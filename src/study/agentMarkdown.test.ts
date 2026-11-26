@@ -265,6 +265,58 @@ describe("splitAgentMarkdown: fenced code", () => {
     expect(splitAgentMarkdown("```\nabc\n```")).toEqual([{ kind: "code", lang: "", code: "abc" }]);
   });
 
+  it("the info string is the whole rest of the line; its first word is the language", () => {
+    // The reported shape: a `ignore-check` marker after the language used to
+    // reject the opening line, leak the body into a paragraph and turn the
+    // closing fence into an empty block.
+    const src = '```ts ignore-check\nctx.on("x", (p) => p);\n```';
+    expect(splitAgentMarkdown(src)).toEqual([
+      { kind: "code", lang: "ts", code: 'ctx.on("x", (p) => p);' },
+    ]);
+    const html = renderAgentMarkdown(src);
+    expect(html).toBe(
+      '<pre class="agent-code language-ts"><code>ctx.on(&quot;x&quot;, (p) =&gt; p);</code></pre>',
+    );
+    expect(html).not.toContain("ignore-check");
+  });
+
+  it("a preview fence's extra words do not stop the preview", () => {
+    expect(splitAgentMarkdown("```html ignore-check\n<p>x</p>\n```")).toEqual([
+      { kind: "html", code: "<p>x</p>" },
+    ]);
+  });
+
+  it("the language token is the first run of class-name characters", () => {
+    expect(splitAgentMarkdown("```c++\nint a;\n```")).toEqual([
+      { kind: "code", lang: "c++", code: "int a;" },
+    ]);
+    expect(splitAgentMarkdown("```ts,foo\nx\n```")).toEqual([
+      { kind: "code", lang: "ts", code: "x" },
+    ]);
+  });
+
+  it("a longer fence may contain a shorter one", () => {
+    expect(splitAgentMarkdown("````md\n```\ninner\n```\n````")).toEqual([
+      { kind: "code", lang: "md", code: "```\ninner\n```" },
+    ]);
+  });
+
+  it("tilde fences close only with tildes of at least the same length", () => {
+    expect(splitAgentMarkdown("~~~ts\nconst a = 1;\n~~~")).toEqual([
+      { kind: "code", lang: "ts", code: "const a = 1;" },
+    ]);
+    expect(splitAgentMarkdown("~~~\na\n```\nb\n~~~")).toEqual([
+      { kind: "code", lang: "", code: "a\n```\nb" },
+    ]);
+  });
+
+  it("a backtick fence whose info string holds a backtick is inline code, not a fence", () => {
+    // CommonMark's rule, and the line must still advance as a paragraph.
+    const html = renderAgentMarkdown("```a`b\nx");
+    expect(html).toContain("<p>");
+    expect(html).toContain("x</p>");
+  });
+
   it("fencePreviews: false keeps html and mermaid fences as source", () => {
     const src = "```html\n<p>x</p>\n```\n\n```mermaid\nA-->B\n```";
     expect(splitAgentMarkdown(src, { fencePreviews: false })).toEqual([

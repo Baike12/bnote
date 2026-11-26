@@ -105,7 +105,54 @@ export function renderInline(src: string, options: MarkdownOptions = {}): string
 // Block rules
 // ---------------------------------------------------------------------------
 
-const FENCE_RE = /^\s{0,3}```\s*(\S*)\s*$/;
+/** A fence line's marker: three or more backticks or tildes, at most three spaces of indent. */
+const FENCE_START_RE = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
+/** The language token of an info string. Everything after the first word is ignored. */
+const FENCE_LANG_RE = /^[A-Za-z0-9_+#.-]+/;
+
+interface Fence {
+  /** The marker character: a backtick or a tilde. */
+  char: string;
+  /** How many of them the opening fence wrote; the closing one may not be shorter. */
+  length: number;
+  /** The first word of the info string, already restricted to class-safe characters. */
+  lang: string;
+}
+
+/**
+ * The fence a line opens, or null.
+ *
+ * The whole rest of the line is the info string (CommonMark's rule) and its
+ * first word is the language, so ` ```ts ignore-check ` is a ts block: a
+ * stricter single-token regex used to reject the line outright, after which
+ * its body leaked into a paragraph and the closing fence opened an empty
+ * block. A backtick fence cannot carry a backtick in its info string — that
+ * line is inline code, not a fence.
+ */
+function parseFence(line: string): Fence | null {
+  const match = FENCE_START_RE.exec(line);
+  if (!match) return null;
+  const marker = match[1];
+  const info = match[2].trim();
+  if (marker[0] === "`" && info.includes("`")) return null;
+  return {
+    char: marker[0],
+    length: marker.length,
+    lang: FENCE_LANG_RE.exec(info)?.[0] ?? "",
+  };
+}
+
+/** A closing fence: the opening character, at least as long, and nothing but whitespace after it. */
+function closesFence(line: string, open: Fence): boolean {
+  const match = FENCE_START_RE.exec(line);
+  return (
+    match !== null &&
+    match[1][0] === open.char &&
+    match[1].length >= open.length &&
+    !match[2].trim()
+  );
+}
+
 const HEADING_RE = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 const HR_RE = /^\s{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const QUOTE_RE = /^\s{0,3}>/;
@@ -244,9 +291,15 @@ function renderList(lines: string[], start: number, options: MarkdownOptions): [
   return [renderItems(root), i];
 }
 
+/**
+ * Whether a line starts a block. The fence test is `parseFence` itself, not a
+ * second regex: a line this returns true for must be consumed by the block
+ * loop, or `renderParagraph` would stop on its first line, emit an empty `<p>`
+ * and never advance.
+ */
 function startsBlock(line: string): boolean {
   return (
-    FENCE_RE.test(line) ||
+    parseFence(line) !== null ||
     HEADING_RE.test(line) ||
     HR_RE.test(line) ||
     QUOTE_RE.test(line) ||
@@ -392,12 +445,12 @@ export function splitAgentMarkdown(src: string, options: MarkdownOptions = {}): 
       i += 1;
       continue;
     }
-    const fence = FENCE_RE.exec(line);
+    const fence = parseFence(line);
     if (fence) {
-      const lang = fence[1];
+      const lang = fence.lang;
       const code: string[] = [];
       i += 1;
-      while (i < lines.length && !FENCE_RE.test(lines[i])) {
+      while (i < lines.length && !closesFence(lines[i], fence)) {
         code.push(lines[i]);
         i += 1;
       }
