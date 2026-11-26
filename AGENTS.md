@@ -5,10 +5,10 @@
 bnote is a local-first Markdown notebook for macOS: a vault is a folder of plain `.md` files, and the app is the editor over it.
 
 - **Frontend:** TypeScript (strict) + React 19 + Vite 8 + CodeMirror 6 + Zustand 5.
-- **Backend:** Rust + Tauri 2. Commands live in `src-tauri/src/commands/` and return `CmdResult<T>` (`Result<T, String>`); feature logic lives in `src-tauri/src/{agent,code,lsp,python}/`.
-- **What it does:** live-preview Markdown with vim mode, LaTeX snippets and KaTeX math, callouts, daily notes with cross-file todo sync, study mode (PDF/web reading plus an agent), a code-project pane with LSP, kanban projects, a pomodoro focus mode that takes over the screen, and a drawing canvas.
+- **Backend:** Rust + Tauri 2. Commands live in `src-tauri/src/commands/` and return `CmdResult<T>` (`Result<T, String>`); feature logic lives in `src-tauri/src/{agent,invest,code,remote,lsp,python,term}/`.
+- **What it does:** live-preview Markdown with vim mode, LaTeX snippets and KaTeX math, callouts, daily notes with cross-file todo sync, study mode (PDF/web reading with a study or creative agent), an invest workspace over a local A-share database with its own agent, a code-project pane with LSP, an integrated terminal and the coding agent, remote access driven by the iPhone client, kanban projects, a pomodoro focus mode that takes over the screen, and a drawing canvas.
 - **Runtime:** `pnpm dev` serves the app on `localhost:1430`; the Tauri window loads the same URL. In browser mode, `src/dev/browserMode.ts` mocks `window.__TAURI_INTERNALS__` and routes IPC to `src-tauri/src/devbridge.rs` (`127.0.0.1:1439`), which calls the real `#[tauri::command]` implementations.
-- **Entry points:** `src/main.tsx` → `src/App.tsx` (startup order: config → vault → focus restore); `src-tauri/src/main.rs` → `src-tauri/src/lib.rs`.
+- **Entry points:** `src/main.tsx` → `src/App.tsx` (startup order: config → settings → focus/remote restore → vault); `src-tauri/src/main.rs` → `src-tauri/src/lib.rs`.
 - **Platform:** macOS-first. Window levels, event taps, IME, and the pen cursor are native; they cannot be exercised in a browser.
 
 ## Project Structure
@@ -18,46 +18,59 @@ src/                          frontend
 ├── main.tsx, App.tsx         entry, app shell, startup order
 ├── editor/                   CodeMirror core: setup.ts assembles extensions; live preview,
 │                             decorations, vim, snippets, math, typewriter, geometry
-├── study/                    study mode: assistant | content | notes columns, PDF, web, materials
-├── code/                     code-project pane: file tree, editor, LSP client, git diff, problems
-├── agent/                    agent panel: sessions, providers, tools, markdown rendering
+├── study/                    study mode logic: PDF/web reading, annotations, materials, assistant
+│                             transcripts; the three columns are components/study/
+├── code/                     code-project pane: file tree, editor, LSP client, git diff, problems, terminal
+├── agent/                    agent composer helpers: /skill and @file suggestions, key routing
+├── invest/                   invest workspace: layout model, K-line data, staleness, snapshot notes
 ├── daily/                    daily notes, cross-file todo sync, rollover
 ├── projects/                 kanban project view
 ├── footprint/                today's-footprint aggregation into the daily note
 ├── python/                   embedded Python: extraction, LSP, runner
 ├── focus/                    pomodoro timer and screen-lock state (native side: commands/focus.rs)
+├── remote/                   the UI's mirror of the remote channel status
+├── app/                      app-level actions: open, save, quit, quick add, drawing windows
+├── templates/                template expansion for new notes ({{date}}, {{title}})
+├── perf/                     performance instrumentation, traces and the load gate
 ├── commands/                 command registry, key bindings, key regions
 ├── state/                    app store, settings, config persistence
 ├── components/               views: app chrome (title bar, status bar, settings, palettes)
 │                             plus one folder per domain view (agent, study, code, daily,
-│                             projects, focus, python); views sit in the composition layer
+│                             projects, focus, python, invest, pdf); views sit in the
+│                             composition layer
 ├── vault/                    vault MRU and quick switch
 ├── lib/                      shared helpers and the typed IPC boundary (lib/tauri.ts)
 ├── dev/                      browser mode and harness hooks
 ├── styles/                   index.css imports one file per domain (tokens, editor, agent, code…)
+├── test/                     integration setup and the fake IPC boundary
 └── assets/                   static assets (custom cursors)
 
 src-tauri/src/                Rust backend
 ├── lib.rs, main.rs           Tauri setup, window creation, command registration
 ├── state.rs                  AppState: vault, watchers, sessions, LSP managers
 ├── commands/                 #[tauri::command] surface; mod.rs lists the modules
-├── agent/                    providers, sessions, tools, MCP
+├── agent/                    providers, sessions, tools, MCP, instruction and skill discovery
+├── invest/                   A-share SQLite schema, K-line, quotes, ingest, forecast, backtest
 ├── code/                     project tree cache, LSP manager, git
+├── remote/                   relay WebSocket, end-to-end crypto, the iPhone RPC surface
+├── term/                     PTY sessions behind the code pane's terminal
+├── daily_sync/               end-to-end-encrypted daily todo sync client
 ├── lsp/                      shared LSP transport
 ├── python/                   runtimes, venvs, runner
 ├── devbridge.rs              HTTP bridge for browser mode (same command implementations)
 └── dict.rs, translate.rs     offline dictionary and translation
 
-docs/                       generated keybinding table (`pnpm docs:keybindings`)
-vendor/                     vendored crates (anydoc, pdf-inspector)
-scripts/                      dev-signing setup
+docs/                       keybinding table (`pnpm docs:keybindings`) and the
+                            performance, testing and deployed-check contracts
+scripts/                    dev signing, dictionary data, perf report, related tests
 ```
 
 ### Key Concepts
 
 - **Commands, not ad-hoc handlers.** User-visible actions are commands (`src/commands/builtin.ts`, registered in `registry.ts`, bound in `keys.ts`, scoped by key regions). A UI control and its keybinding call the same command, so the palette and rebinding stay honest.
-- **Extensions are assembled in one place.** `src/editor/setup.ts` composes the CodeMirror extension tree; settings change behavior through compartments (`wrapCompartment`, `typewriterCompartment`), never by rebuilding editor state.
-- **Agent modes have their own roots.** Coding, creative and study each read `<vault>/.bnote/agents/<mode>/` (`settings.json`, `AGENTS.md`, `skills/`); only coding also reads the code project (its `.bnote/settings.json`, `.mcp.json` and instruction hierarchy, `.agents/skills`). The agent's home is the open vault's `.bnote` (credentials in `agent.json`, transcripts, tasks and plans all live there; `$HOME/.bnote` is only the fallback when no vault is open).
+- **Extensions are assembled in one place.** `src/editor/setup.ts` composes the CodeMirror extension tree; settings change behavior through compartments (`vimCompartment`, `typewriterCompartment`, `livePreviewCompartment`), never by rebuilding editor state. The code editor keeps its own compartments (`wrapCompartment` in `code/editor/CodeEditor.tsx`).
+- **Agent modes have their own roots.** `coding`, `creative`, `invest` and `study` each read `<vault>/.bnote/agents/<mode>/` (`settings.json`, `AGENTS.md`, `rules/`, `skills/`, `output-styles/`), and `agent.json` may override a mode's root (`agent_roots`). Only coding also reads the code project (its `.bnote/settings.json`, `.mcp.json`, instruction hierarchy and `.agents/skills`). Skills are per mode: coding adds each project ancestor's `.agents/skills` and `~/.agents/skills`, creative reads only its root, invest loads the current instrument's scope bundle through `read_skill` (`.bnote/invest/skills/`), and study has no tools and no skills. The agent's home is the open vault's `.bnote` (credentials in `agent.json`, transcripts, tasks, plans, project memory and prompt history live there; `$HOME/.bnote` is only the fallback when no vault is open).
+- **Instructions are `AGENTS.md`, never `CLAUDE.md`.** Every mode reads its root's `AGENTS.md` (`agent.md` only as the legacy fallback) plus `rules/*.md`; coding additionally walks the repository from the git root down to the project root (`AGENTS.md`, `.bnote/AGENTS.md`, `.bnote/rules/*.md`, `AGENTS.local.md`). `@import` is expanded depth-first to depth 5, and reading a file under a subdirectory attaches that subdirectory's `AGENTS.md` / `.bnote/AGENTS.md`. The session's set travels in a `<system-reminder>` user message built once when the session starts (nested files are appended when read), so it precedes the cached transcript instead of sitting inside the system prompt; an edit to an instruction file is picked up by the next session.
 - **Single writer.** Zustand stores (and the Rust `AppState`) own their data. Components subscribe with selectors and do not mirror store state locally; async results must prove they still belong to the current state before writing.
 - **Thin Rust surface.** Commands parse and validate input, then call feature modules. Long work (LSP, indexing) runs off the command thread and reports through events.
 - **Two debugging loops.** Real backend on `localhost:1430`; deterministic harness at `/harness.html`. See DEBUG.md.
@@ -70,7 +83,9 @@ scripts/                      dev-signing setup
 | `src/editor/setup.ts` | The single place where CodeMirror extensions are assembled |
 | `src/commands/builtin.ts`, `keys.ts` | Command registry and key bindings |
 | `src/state/appStore.ts` | Settings, config snapshot, persistence |
+| `src/components/agent/AgentPanel.tsx` | The agent panel: transcript, streaming, session restore |
 | `src/lib/tauri.ts` | Typed IPC boundary (`api`, `agentApi`, `focusApi`, ...) |
+| `src-tauri/src/agent/{home,instructions,skills}.rs` | Agent home, mode roots, and `AGENTS.md` / skill discovery |
 | `src-tauri/src/lib.rs` | Tauri setup and command registration |
 | `src-tauri/src/state.rs` | `AppState` shared by every command |
 | `src-tauri/src/devbridge.rs` | HTTP bridge used by browser mode; calls the same command implementations |
@@ -93,7 +108,7 @@ Architecture and code must read like poetry — simple, clear, elegant — and b
 1. **Correctness and clarity first.** New code must not `unwrap()`, `expect()`, or `panic!` on paths reachable from user input, disk contents, or IPC; propagate with `?`. Never discard a fallible result with `let _ =` — handle it or log it deliberately.
 2. **Indexing and slicing can panic.** Use `get`, `strip_prefix`, and `split_once`; slice user text only on character boundaries. Markdown and PDF parsing code gets extra care.
 3. **Errors must cross the IPC boundary.** Every command returns `CmdResult<T>` with a message the UI can act on. A command that fails silently is a bug.
-4. **Follow the existing module layout.** One file per logical component; prefer extending an existing file over adding a small one. Feature directories keep their `mod.rs` module list (`commands/`, `agent/`, `code/`, `lsp/`, `python/`).
+4. **Follow the existing module layout.** One file per logical component; prefer extending an existing file over adding a small one. Feature directories keep their `mod.rs` module list (`commands/`, `agent/`, `invest/`, `code/`, `remote/`, `lsp/`, `python/`).
 5. **Never hold a lock across blocking work or `.await`.** `AppState` mutexes are shared by every command: clone what you need, drop the guard, then do the work.
 
 ### Design: SOLID and root-cause fixes
