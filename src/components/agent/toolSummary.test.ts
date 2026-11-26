@@ -10,8 +10,9 @@ import {
 describe("toolSummary", () => {
   it("labels Read with the file path", () => {
     expect(toolSummary("Read", { file_path: "src/lib.rs" }, false)).toEqual({
-      kind: "读取",
+      kind: "已读取",
       primary: "src/lib.rs",
+      file: "lib.rs",
       diff: null,
     });
     expect(toolSummary("Read", { file_path: "src/lib.rs" }, true).kind).toBe("正在读取");
@@ -23,7 +24,7 @@ describe("toolSummary", () => {
       { file_path: "a.rs", old_string: "a\nb", new_string: "x" },
       false,
     );
-    expect(s.kind).toBe("编辑");
+    expect(s.kind).toBe("已编辑");
     expect(s.primary).toBe("a.rs");
     expect(s.diff).toEqual({ added: 1, removed: 2 });
   });
@@ -34,8 +35,8 @@ describe("toolSummary", () => {
   });
 
   it("resolves legacy snake_case names to the same labels", () => {
-    expect(toolSummary("edit_file", { file_path: "a" }, false).kind).toBe("编辑");
-    expect(toolSummary("bash", { command: "ls" }, false).kind).toBe("执行");
+    expect(toolSummary("edit_file", { file_path: "a" }, false).kind).toBe("已编辑");
+    expect(toolSummary("bash", { command: "ls" }, false).kind).toBe("已执行");
     expect(toolSummary("task", { description: "探索目录" }, false).kind).toBe("子代理");
   });
 
@@ -50,18 +51,25 @@ describe("toolSummary", () => {
     expect(toolSummary("TodoWrite", { todos: [{}, {}, {}] }, false)).toEqual({
       kind: "任务清单",
       primary: "3 项",
+      file: null,
       diff: null,
     });
     expect(toolSummary("TodoRead", {}, false)).toEqual({
       kind: "查看任务清单",
       primary: "",
+      file: null,
       diff: null,
     });
     expect(toolSummary("Skill", { skill: "html-blog" }, false).primary).toBe("html-blog");
   });
 
   it("a malformed input never throws and yields empty fields", () => {
-    expect(toolSummary("Read", null, false)).toEqual({ kind: "读取", primary: "", diff: null });
+    expect(toolSummary("Read", null, false)).toEqual({
+      kind: "已读取",
+      primary: "",
+      file: null,
+      diff: null,
+    });
     expect(toolSummary("Read", "a string", false).primary).toBe("");
     expect(toolSummary("Edit", 42, false).diff).toBeNull();
     expect(toolSummary("Bash", { command: 7 }, false).primary).toBe("");
@@ -83,8 +91,9 @@ describe("toolSummary", () => {
 
   it("Write names the file it creates", () => {
     expect(toolSummary("Write", { file_path: "out.md" }, false)).toEqual({
-      kind: "写入",
+      kind: "已写入",
       primary: "out.md",
+      file: "out.md",
       diff: null,
     });
     expect(toolSummary("write_file", { path: "out.md" }, true).kind).toBe("正在写入");
@@ -105,18 +114,21 @@ describe("toolSummary", () => {
 
   it("a search shows the pattern, a listing names the project", () => {
     expect(toolSummary("Glob", { pattern: "**/*.ts" }, false)).toEqual({
-      kind: "搜索",
+      kind: "已搜索",
       primary: "**/*.ts",
+      file: null,
       diff: null,
     });
     expect(toolSummary("grep", { pattern: "TODO" }, true)).toEqual({
       kind: "正在搜索",
       primary: "TODO",
+      file: null,
       diff: null,
     });
     expect(toolSummary("list_files", {}, false)).toEqual({
-      kind: "列出",
+      kind: "已读取",
       primary: "项目文件",
+      file: null,
       diff: null,
     });
     expect(toolSummary("WebFetch", { url: "https://a" }, false).primary).toBe("https://a");
@@ -127,6 +139,7 @@ describe("toolSummary", () => {
     expect(toolSummary("Agent", { description: "调研 API" }, false)).toEqual({
       kind: "子代理",
       primary: "调研 API",
+      file: null,
       diff: null,
     });
     expect(toolSummary("Agent", { subagent_type: "explore" }, false).primary).toBe("explore");
@@ -139,6 +152,7 @@ describe("toolSummary", () => {
     expect(toolSummary("TaskCreate", { subject: "写测试" }, false)).toEqual({
       kind: "任务",
       primary: "写测试",
+      file: null,
       diff: null,
     });
     expect(toolSummary("TaskUpdate", { taskId: "7" }, false).primary).toBe("7");
@@ -148,6 +162,7 @@ describe("toolSummary", () => {
     expect(toolSummary("TaskList", {}, false)).toEqual({
       kind: "任务",
       primary: "全部任务",
+      file: null,
       diff: null,
     });
   });
@@ -156,16 +171,19 @@ describe("toolSummary", () => {
     expect(toolSummary("TaskOutput", { task_id: "b1" }, false)).toEqual({
       kind: "后台输出",
       primary: "#b1",
+      file: null,
       diff: null,
     });
     expect(toolSummary("bash_output", { id: "b2" }, true)).toEqual({
       kind: "正在读取输出",
       primary: "#b2",
+      file: null,
       diff: null,
     });
     expect(toolSummary("TaskStop", {}, false)).toEqual({
       kind: "停止任务",
       primary: "",
+      file: null,
       diff: null,
     });
     expect(toolSummary("bash_kill", { id: "b3" }, false).primary).toBe("#b3");
@@ -175,11 +193,13 @@ describe("toolSummary", () => {
     expect(toolSummary("send_message", { to: "a1" }, false)).toEqual({
       kind: "发消息",
       primary: "a1",
+      file: null,
       diff: null,
     });
     expect(toolSummary("AskUserQuestion", {}, false)).toEqual({
       kind: "提问",
       primary: "等待你的选择",
+      file: null,
       diff: null,
     });
   });
@@ -189,11 +209,13 @@ describe("toolSummary", () => {
     expect(toolSummary("ExitPlanMode", {}, false)).toEqual({
       kind: "计划",
       primary: "",
+      file: null,
       diff: null,
     });
     expect(toolSummary("preview_html", { path: "a.html" }, false)).toEqual({
       kind: "预览",
       primary: "a.html",
+      file: "a.html",
       diff: null,
     });
     expect(toolSummary("read_study_content", {}, true).kind).toBe("正在读取");

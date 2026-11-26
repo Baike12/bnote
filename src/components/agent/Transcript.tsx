@@ -16,6 +16,10 @@ import { MermaidBlock } from "@/components/agent/MermaidBlock";
 import { CodeBlock } from "@/components/CodeBlock";
 import { splitAgentMarkdown } from "@/study/agentMarkdown";
 import { ThinkingBlock } from "./ThinkingBlock";
+import { EditDiff } from "./EditDiff";
+import { lineDiff } from "./fileDiff";
+import { fileIconSrc } from "@/code/fileIcon";
+import { workIcon, workStats, workStatsLabel } from "./turnStats";
 import {
   applySectionToggle,
   openWhenSettled,
@@ -107,12 +111,55 @@ export function AgentWelcome({
   );
 }
 
+/** A file's own icon, colored by the Material Icon Theme (see `code/fileIcon`). */
+function FileChip({ path, name }: { path: string; name: string }) {
+  return (
+    <span className="agent-file" title={path}>
+      <img className="agent-file-icon" src={fileIconSrc(name)} alt="" aria-hidden="true" />
+      <span className="agent-file-name">{name}</span>
+    </span>
+  );
+}
+
+/** The leading glyph of a row that is not about a file (ZCode's icon set). */
+function RowIcon({ kind }: { kind: "terminal" | "search" }) {
+  return (
+    <svg
+      className="agent-tool-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {kind === "terminal" ? (
+        <>
+          <path d="m4 17 6-6-6-6" />
+          <path d="M12 19h8" />
+        </>
+      ) : (
+        <>
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 /**
  * One tool call, ZCode's ToolSummaryRow: a single line — category word (a
  * shimmer sweep while running, never a spinner: dozens of cards update per
- * turn and rotating loaders would keep re-rendering), the primary text, the
- * Edit +N/−N counts, the failure word only when it failed — and the raw IO
- * collapsed inside.
+ * turn and rotating loaders would keep re-rendering), a file chip or the plain
+ * primary text, the change's +N/−N counts, the failure word only when it
+ * failed — and what the call did collapsed inside.
+ *
+ * What opens depends on the call, as in ZCode: an edit or a write opens to the
+ * diff its own old/new strings describe, a command to its output, a todo write
+ * to the list; a read has nothing the row does not already say, so it has no
+ * expander at all.
  *
  * The collapsed body is **not built until the card is opened**: a restored
  * transcript can hold hundreds of cards whose payloads outweigh the prose by
@@ -126,48 +173,83 @@ const ToolCard = memo(function ToolCard({ tool }: { tool: ToolRecord }) {
   const summary = toolSummary(tool.name, tool.input, running);
   const canonical = canonicalToolName(tool.name);
   const [open, setOpen] = useState(false);
+  const isChange = canonical === "Edit" || canonical === "Write" || canonical === "NotebookEdit";
+  const isTodo = canonical === "TodoWrite";
+  const isCommand = canonical === "Bash";
+  // A read says everything in its row; only a result that carries images (a
+  // rendered preview) has anything left to open.
+  const expandable = isChange || isTodo || isCommand || (tool.images?.length ?? 0) > 0;
   // A todo write is a plan, not a payload: the card shows the list the call
   // wrote (the same rows as the panel) instead of a wall of JSON.
-  const todos = open && canonical === "TodoWrite" ? todoFromInput(tool.input) : null;
-  const input = open ? JSON.stringify(tool.input ?? {}, null, 2) : "{}";
+  const todos = open && isTodo ? todoFromInput(tool.input) : null;
+  // The diff of an edit/write, built only while the card is open.
+  const diff = useMemo(() => {
+    if (!open || !isChange) return null;
+    const input = tool.input as Record<string, unknown> | undefined;
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    if (canonical === "Write") return lineDiff("", text(input?.content));
+    if (canonical === "NotebookEdit") {
+      return lineDiff(text(input?.old_source), text(input?.new_source));
+    }
+    return lineDiff(text(input?.old_string), text(input?.new_string));
+  }, [open, isChange, canonical, tool.input]);
+  const input =
+    open && !isChange && !isTodo && !isCommand ? JSON.stringify(tool.input ?? {}, null, 2) : "{}";
   // An Agent's output is model-addressed (it carries the agent id for a later
   // SendMessage); the card is read by the user, so the id line is dropped.
   const output =
     open && tool.output !== undefined && canonical === "Agent"
       ? stripAgentTrailer(tool.output)
       : tool.output;
+  const command = isCommand
+    ? String((tool.input as Record<string, unknown> | undefined)?.command ?? "")
+    : "";
   return (
     <details
-      className="agent-tool"
+      className={`agent-tool${expandable ? "" : " is-plain"}`}
       data-status={running ? "running" : tool.ok === false ? "fail" : "ok"}
-      open={open}
+      open={expandable && open}
       onToggle={(event) => {
         if (event.target !== event.currentTarget) return;
+        if (!expandable) return;
         setOpen((event.target as HTMLDetailsElement).open);
       }}
     >
       <summary>
         <span className={`agent-tool-kind${running ? " is-running" : ""}`}>{summary.kind}</span>
-        {summary.primary && <span className="agent-tool-primary">{summary.primary}</span>}
+        {summary.file ? (
+          <FileChip path={summary.primary} name={summary.file} />
+        ) : canonical === "Bash" ? (
+          <RowIcon kind="terminal" />
+        ) : canonical === "Glob" || canonical === "Grep" ? (
+          <RowIcon kind="search" />
+        ) : null}
+        {!summary.file && summary.primary && (
+          <span className="agent-tool-primary">{summary.primary}</span>
+        )}
         {summary.diff && (
           <span className="agent-tool-diff">
-            <span className="is-added">+{summary.diff.added}</span>
-            <span className="is-removed">−{summary.diff.removed}</span>
+            {summary.diff.added > 0 && <span className="is-added">+{summary.diff.added}</span>}
+            {summary.diff.removed > 0 && (
+              <span className="is-removed">−{summary.diff.removed}</span>
+            )}
           </span>
         )}
         {tool.ok === false && <span className="agent-tool-fail">失败</span>}
-        <svg
-          className="agent-tool-chevron"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m9 18 6-6-6-6" />
-        </svg>
+        {expandable && (
+          <svg
+            className="agent-tool-chevron"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        )}
       </summary>
       {open &&
         (todos ? (
@@ -178,6 +260,18 @@ const ToolCard = memo(function ToolCard({ tool }: { tool: ToolRecord }) {
               todos.map((row, i) => <TodoRowView key={`${i}:${row.content}`} row={row} />)
             )}
           </div>
+        ) : isChange ? (
+          diff && diff.length > 0 ? (
+            <EditDiff lines={diff} />
+          ) : (
+            tool.output !== undefined && <pre className="agent-tool-io">{tool.output}</pre>
+          )
+        ) : isCommand ? (
+          <pre className="agent-tool-io">
+            <span className="agent-tool-prompt">$ </span>
+            {command}
+            {tool.output !== undefined && `\n\n${tool.output}`}
+          </pre>
         ) : (
           <pre className="agent-tool-io">
             {input !== "{}" && input}
@@ -344,6 +438,11 @@ function TurnWork({
 
   if (!turn || !hasWork) return <>{children}</>;
   const liveMs = streaming && turn.startedAt != null ? now - turn.startedAt : (turn.turnMs ?? null);
+  // The header carries the turn's statistics (ZCode's summary group): what the
+  // work amounted to, readable without opening anything. A turn that only
+  // thought keeps the duration alone.
+  const stats = workStats(turn.tools);
+  const statsText = turn.tools.length > 0 ? workStatsLabel(stats, !streaming) : "";
   return (
     <details
       className={`agent-turn-work${streaming ? " is-streaming" : ""}`}
@@ -360,16 +459,71 @@ function TurnWork({
       }}
     >
       <summary>
+        {statsText && (
+          <span className="agent-turn-work-icon" aria-hidden="true">
+            {workIcon(stats) === "edit" ? (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z" />
+              </svg>
+            ) : workIcon(stats) === "terminal" ? (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m4 17 6-6-6-6" />
+                <path d="M12 19h8" />
+              </svg>
+            ) : workIcon(stats) === "search" ? (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 5a3 3 0 0 0-3 3 3 3 0 0 0-1 5.8V17a3 3 0 0 0 4 2.8 3 3 0 0 0 4-2.8v-3.2A3 3 0 0 0 15 8a3 3 0 0 0-3-3Z" />
+              </svg>
+            )}
+          </span>
+        )}
         <span className={`agent-turn-work-label${streaming ? " is-running" : ""}`}>
-          {streaming
-            ? "工作中"
-            : turn.stopReason === "aborted"
-              ? "已停止"
-              : turn.error
-                ? "已出错"
-                : "已工作"}
-          {(liveMs != null || turn.turnMs != null) && ` · ${workDurationLabel(liveMs)}`}
+          {statsText
+            ? statsText
+            : streaming
+              ? "工作中"
+              : turn.stopReason === "aborted"
+                ? "已停止"
+                : turn.error
+                  ? "已出错"
+                  : "已工作"}
         </span>
+        {(liveMs != null || turn.turnMs != null) && (
+          <span className="agent-turn-work-time">· {workDurationLabel(liveMs)}</span>
+        )}
         <svg
           className="agent-tool-chevron"
           viewBox="0 0 24 24"

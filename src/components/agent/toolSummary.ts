@@ -7,12 +7,20 @@
  * snake_case names from restored transcripts resolve to the same labels.
  */
 
+import { diffCounts } from "./fileDiff";
+
 export interface ToolSummary {
-  /** The category word of the title row ("正在读取" while running, "读取" after). */
+  /** The category word of the title row ("正在读取" while running, "已读取" after). */
   kind: string;
   /** The primary text: what the call touched (a path, a pattern, a command). */
   primary: string;
-  /** For Edit: the +N/−N line counts ZCode shows next to the file name. */
+  /**
+   * The file name the row shows as a chip, with the language's own icon
+   * (ZCode's file chip: basename in the row, full path in the tooltip). Null
+   * when the call is not about a file.
+   */
+  file: string | null;
+  /** For Edit/Write: the real +N/−N line counts ZCode shows next to the name. */
   diff: { added: number; removed: number } | null;
 }
 
@@ -52,13 +60,19 @@ function pathOf(input: Record<string, unknown>): string {
   return str(input.file_path) || str(input.path) || str(input.notebook_path);
 }
 
-/** The +N/−N of an Edit: the replaced lines removed and the replacement added. */
-function diffOfEdit(input: Record<string, unknown>): ToolSummary["diff"] {
-  const count = (text: string) => (text === "" ? 0 : text.split("\n").length);
-  const removed = count(str(input.old_string));
-  const added = count(str(input.new_string));
-  if (removed === 0 && added === 0) return null;
-  return { added, removed };
+/** The chip text of a path: the last segment (the tooltip carries the rest). */
+function fileNameOf(path: string): string | null {
+  if (!path) return null;
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return cut < 0 ? trimmed : trimmed.slice(cut + 1);
+}
+
+/** The +N/−N of an edit's own strings, from a real line diff. */
+function diffOfChange(before: string, after: string): ToolSummary["diff"] {
+  const counts = diffCounts(before, after);
+  if (counts.added === 0 && counts.removed === 0) return null;
+  return counts;
 }
 
 /** The tool's canonical name (Claude Code's vocabulary); legacy names resolve to it. */
@@ -85,85 +99,139 @@ export function toolSummary(name: string, input: unknown, running: boolean): Too
   const canonical = canonicalToolName(name);
   const inp = inputOf(input);
   const kind = (live: string, done: string) => (running ? live : done);
+  /** A file row: the path in full (tooltip), the name as the chip. */
+  const fileRow = (live: string, done: string, path: string): ToolSummary => ({
+    kind: kind(live, done),
+    primary: path,
+    file: fileNameOf(path),
+    diff: null,
+  });
   switch (canonical) {
     case "Read":
-      return { kind: kind("正在读取", "读取"), primary: pathOf(inp), diff: null };
+      return fileRow("正在读取", "已读取", pathOf(inp));
     case "Write":
-      return { kind: kind("正在写入", "写入"), primary: pathOf(inp), diff: null };
+      return {
+        ...fileRow("正在写入", "已写入", pathOf(inp)),
+        diff: diffOfChange("", str(inp.content)),
+      };
     case "Edit":
       return {
-        kind: kind("正在编辑", "编辑"),
-        primary: pathOf(inp),
-        diff: diffOfEdit(inp),
+        ...fileRow("正在编辑", "已编辑", pathOf(inp)),
+        diff: diffOfChange(str(inp.old_string), str(inp.new_string)),
+      };
+    case "NotebookEdit":
+      return {
+        ...fileRow("正在编辑", "已编辑", pathOf(inp)),
+        diff: diffOfChange(str(inp.old_source), str(inp.new_source)),
       };
     case "Bash": {
       const command = str(inp.command).replace(/\s+/g, " ").trim();
       return {
-        kind: kind("正在执行", "执行"),
+        kind: kind("正在执行", "已执行"),
         primary: command,
+        file: null,
         diff: null,
       };
     }
     case "Glob":
-      return { kind: kind("正在搜索", "搜索"), primary: str(inp.pattern), diff: null };
+      return {
+        kind: kind("正在搜索", "已搜索"),
+        primary: str(inp.pattern),
+        file: null,
+        diff: null,
+      };
     case "Grep":
-      return { kind: kind("正在搜索", "搜索"), primary: str(inp.pattern), diff: null };
+      return {
+        kind: kind("正在搜索", "已搜索"),
+        primary: str(inp.pattern),
+        file: null,
+        diff: null,
+      };
     case "LS":
-      return { kind: kind("正在列出", "列出"), primary: "项目文件", diff: null };
+      return {
+        kind: kind("正在读取", "已读取"),
+        primary: str(inp.path) || "项目文件",
+        file: null,
+        diff: null,
+      };
     case "WebFetch":
-      return { kind: kind("正在获取", "获取"), primary: str(inp.url), diff: null };
+      return {
+        kind: kind("正在获取", "已获取"),
+        primary: str(inp.url),
+        file: null,
+        diff: null,
+      };
     case "TodoWrite": {
       const todos = Array.isArray(inp.todos) ? inp.todos.length : 0;
-      return { kind: kind("更新任务清单", "任务清单"), primary: `${todos} 项`, diff: null };
+      return {
+        kind: kind("更新任务清单", "任务清单"),
+        primary: `${todos} 项`,
+        file: null,
+        diff: null,
+      };
     }
     case "TodoRead":
-      return { kind: "查看任务清单", primary: "", diff: null };
+      return { kind: "查看任务清单", primary: "", file: null, diff: null };
     case "Agent":
       return {
         kind: kind("派发子代理", "子代理"),
         primary: str(inp.description) || str(inp.subagent_type) || "通用",
+        file: null,
         diff: null,
       };
     case "SendMessage":
-      return { kind: kind("正在发消息", "发消息"), primary: str(inp.to), diff: null };
+      return { kind: kind("正在发消息", "发消息"), primary: str(inp.to), file: null, diff: null };
     case "TaskCreate":
-      return { kind: "任务", primary: str(inp.subject), diff: null };
+      return { kind: "任务", primary: str(inp.subject), file: null, diff: null };
     case "TaskUpdate":
-      return { kind: "任务", primary: str(inp.taskId) || str(inp.task_id), diff: null };
+      return {
+        kind: "任务",
+        primary: str(inp.taskId) || str(inp.task_id),
+        file: null,
+        diff: null,
+      };
     case "TaskList":
-      return { kind: "任务", primary: "全部任务", diff: null };
+      return { kind: "任务", primary: "全部任务", file: null, diff: null };
     case "TaskGet":
-      return { kind: "任务", primary: str(inp.taskId) || str(inp.task_id), diff: null };
+      return {
+        kind: "任务",
+        primary: str(inp.taskId) || str(inp.task_id),
+        file: null,
+        diff: null,
+      };
     case "TaskOutput":
       return {
         kind: kind("正在读取输出", "后台输出"),
         primary: str(inp.task_id ?? inp.id) ? `#${str(inp.task_id ?? inp.id)}` : "",
+        file: null,
         diff: null,
       };
     case "TaskStop":
       return {
         kind: "停止任务",
         primary: str(inp.task_id ?? inp.id) ? `#${str(inp.task_id ?? inp.id)}` : "",
+        file: null,
         diff: null,
       };
     case "Skill":
       return {
         kind: kind("正在加载技能", "技能"),
         primary: str(inp.skill) || str(inp.name),
+        file: null,
         diff: null,
       };
     case "AskUserQuestion":
-      return { kind: "提问", primary: "等待你的选择", diff: null };
+      return { kind: "提问", primary: "等待你的选择", file: null, diff: null };
     case "EnterPlanMode":
-      return { kind: kind("进入计划模式", "计划模式"), primary: "", diff: null };
+      return { kind: kind("进入计划模式", "计划模式"), primary: "", file: null, diff: null };
     case "ExitPlanMode":
-      return { kind: kind("提交计划", "计划"), primary: "", diff: null };
+      return { kind: kind("提交计划", "计划"), primary: "", file: null, diff: null };
     case "preview_html":
-      return { kind: kind("正在预览", "预览"), primary: pathOf(inp), diff: null };
+      return fileRow("正在预览", "预览", pathOf(inp));
     case "read_study_content":
-      return { kind: kind("正在读取", "读取"), primary: "当前材料", diff: null };
+      return { kind: kind("正在读取", "已读取"), primary: "当前材料", file: null, diff: null };
     default:
-      return { kind: kind("正在调用", canonical), primary: "", diff: null };
+      return { kind: kind("正在调用", canonical), primary: "", file: null, diff: null };
   }
 }
 

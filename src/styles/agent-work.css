@@ -11,6 +11,7 @@
 .agent-tool {
   margin: 2px 0 6px;
   font-size: calc(var(--agent-text) * 0.8);
+  min-width: 0;
 }
 .agent-tool summary {
   display: flex;
@@ -758,4 +759,121 @@
 }
 .agent-send.stop:hover {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+/* The file a tool row touched (ZCode's file chip): the language's own icon and
+   the bare file name; the full path lives in the tooltip. A chip is a label,
+   not a button — the row already opens what it has to show. */
+.agent-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.agent-file-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+.agent-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: calc(var(--agent-text) * 0.77);
+  color: var(--text);
+}
+/* The leading glyph of a command or a search row. */
+.agent-tool-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+/* A row with nothing to expand (a read): the same line, no pointer, no
+   chevron — clicking it does nothing, so it must not look clickable. */
+.agent-tool.is-plain summary { cursor: default; }
+.agent-tool.is-plain summary:hover { background: transparent; color: var(--text-dim, var(--text)); }
+/* The command a tool ran, in the output card. */
+.agent-tool-prompt { color: var(--text-faint); user-select: none; }
+
+/* An edit's diff (ZCode's inline preview): one gutter, removed rows above
+   added rows, unchanged lines plain. The tint is a mix so it reads the same in
+   both themes without a second token. `max-width` is the containment: the rows
+   are `max-content` wide for the horizontal scroll, and without it a long line
+   widens the whole panel column instead of scrolling inside the card. */
+.agent-diff {
+  max-width: 100%;
+  max-height: 320px;
+  overflow: auto;
+  margin: 4px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg0);
+  font-family: var(--font-mono);
+  font-size: calc(var(--agent-text) * 0.73);
+  line-height: 1.55;
+}
+.agent-diff-row {
+  display: flex;
+  min-width: 100%;
+  width: max-content;
+}
+.agent-diff-no {
+  position: sticky;
+  left: 0;
+  flex-shrink: 0;
+  width: 34px;
+  padding: 0 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  background: var(--bg0);
+  border-right: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  user-select: none;
+}
+.agent-diff-text {
+  display: block;
+  flex: 1;
+  padding: 0 10px 0 12px;
+  white-space: pre;
+  color: var(--text-dim, var(--text));
+}
+.agent-diff-row.is-add .agent-diff-text {
+  color: var(--text);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+.agent-diff-row.is-add .agent-diff-no {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, var(--bg0));
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+.agent-diff-row.is-remove .agent-diff-text {
+  color: var(--text);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+.agent-diff-row.is-remove .agent-diff-no {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, var(--bg0));
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+/* The work header's statistics: the group's representative icon and the time
+   the turn took, both after the sentence. */
+.agent-turn-work-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--text-dim, var(--text));
+}
+.agent-turn-work-icon svg { width: 13px; height: 13px; }
+.agent-turn-work-time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
 }
