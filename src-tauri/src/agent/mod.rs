@@ -3,6 +3,7 @@
 
 pub mod cancel;
 pub mod cassette;
+pub mod compact;
 pub mod concurrency;
 pub mod defs;
 pub mod file_state;

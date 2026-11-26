@@ -302,7 +302,7 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。�
 - **子代理**：`general-purpose`（全工具）、`explore`（只读）、`plan`（只读计划）、`fork`（继承当前上下文），可并行、可后台，记录落在 `.bnote/projects/<项目键>/<会话>/subagents/`
 - **权限四档**（盾牌菜单）：变更前确认 / 自主模式 / 完全访问 / 计划模式；设置文件里的 `permissions.allow / ask / deny` 规则先于档位判定，支持 `Bash(git push:*)`、路径 glob 这类写法
 - **计划模式**：只读调研，写文件与有副作用的命令一律拒绝；`ExitPlanMode` 把计划写进 `.bnote/plans/<slug>.md` 并弹批准卡，批准后才恢复原档位
-- **上下文**：超长会话自动压缩（带熔断），大工具结果落盘只回一条引用，Anthropic 的系统提示分静态/动态两块并给静态块加 `cache_control`
+- **上下文**：三层预算——占用到窗口 55% 先清旧工具结果（不调模型），到阈值再摘要并原样保留最近一轮和正在编辑的文件，provider 真报超长时依次降级重试后才报错；摘要请求复用会话前缀以命中 prompt 缓存。大工具结果落盘只回一条引用，Anthropic 的系统提示分静态/动态两块并给静态块加 `cache_control`
 
 ### 设置分层、hooks 与输出风格
 

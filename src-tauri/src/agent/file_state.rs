@@ -72,4 +72,15 @@ impl FileStateCache {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         cache.put(path.to_path_buf(), state);
     }
+
+    /// The most recently used paths, newest first (the LRU order Read and
+    /// Write/Edit keep). Compaction restores the head of this list.
+    pub fn recent(&self, count: usize) -> Vec<PathBuf> {
+        let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache
+            .iter()
+            .take(count)
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
 }

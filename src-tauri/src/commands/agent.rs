@@ -431,6 +431,7 @@ pub async fn agent_generate_title(
         log,
         session: session_id.unwrap_or_default(),
         purpose: "title",
+        cache_write: true,
     };
     let provider = Provider::from_resolved(&resolved);
     let items = vec![crate::agent::types::ChatItem::user_text(&text)];

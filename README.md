@@ -302,7 +302,7 @@ The model, endpoint and API key live in the home's `agent.json` (`<vault>/.bnote
 - **Subagents**: `general-purpose` (all tools), `explore` (read-only), `plan` (read-only planning), and `fork` (inherits the current context); they run in parallel or in the background, and their transcripts land in `.bnote/projects/<project key>/<session>/subagents/`
 - **Four permission modes** (shield menu): confirm before changes / autonomous / full access / plan. Rules in `permissions.allow / ask / deny` are evaluated before the mode and accept forms such as `Bash(git push:*)` and path globs
 - **Plan mode**: read-only investigation; file writes and side-effecting commands are refused. `ExitPlanMode` writes the plan to `.bnote/plans/<slug>.md` and shows an approval card; the previous mode returns only after you approve
-- **Context**: long sessions are compacted automatically (with a circuit breaker), large tool results are persisted and referenced, and Anthropic system prompts are split into static/dynamic blocks with `cache_control` on the static one
+- **Context**: three budgets — old tool results are evicted at 55% of the window (no model call), the history is summarized at the limit while the newest round and the files you were editing stay verbatim, and a provider overflow walks both steps before surfacing the error. The summary request reuses the conversation's prefix so it reads the prompt cache, large tool results are persisted and referenced, and Anthropic system prompts are split into static/dynamic blocks with `cache_control` on the static one
 
 ### Settings layers, hooks, and output styles
 

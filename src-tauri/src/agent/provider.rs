@@ -459,6 +459,12 @@ pub struct TurnOptions {
     /// What the request is for, recorded in the log: turn | compact | title |
     /// subagent.
     pub purpose: &'static str,
+    /// Whether this request writes the cache breakpoint. A sidecar request
+    /// (the compaction summary) is appended to a prefix the next real turn
+    /// will reuse: its breakpoint stays on the last message the prefix shares
+    /// (Claude Code's `skipCacheWrite`), so the summary prompt and reply are
+    /// not cached and the next turn reuses what it had.
+    pub cache_write: bool,
 }
 
 pub struct Provider {
@@ -588,6 +594,7 @@ impl Provider {
             log: None,
             session: String::new(),
             purpose: "turn",
+            cache_write: true,
         };
         self.stream_turn_with(system, items, tools, sink, &opts)
             .await
@@ -761,8 +768,16 @@ impl Provider {
             }
         }
         // Claude Code caches the conversation prefix: the newest message carries
-        // the breakpoint, so each turn re-reads only what it appended.
-        if let Some(last) = messages.last_mut() {
+        // the breakpoint, so each turn re-reads only what it appended. A sidecar
+        // request (a compaction summary) moves the breakpoint one message back:
+        // the message after it is the sidecar prompt, and the next real turn
+        // appends to the prefix before it.
+        let breakpoint = if opts.cache_write {
+            messages.len().wrapping_sub(1)
+        } else {
+            messages.len().saturating_sub(2)
+        };
+        if let Some(last) = messages.get_mut(breakpoint) {
             if let Some(blocks) = last.get_mut("content").and_then(|c| c.as_array_mut()) {
                 if let Some(block) = blocks.last_mut() {
                     block["cache_control"] = json!({"type": "ephemeral"});
