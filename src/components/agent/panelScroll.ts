@@ -43,3 +43,81 @@ export function followTranscript(scroller: HTMLDivElement, cap: number | null): 
   }
   return null;
 }
+
+/** How long the transcript must stay quiet before the landing lets go of it. */
+export const LAND_QUIET_MS = 250;
+
+/**
+ * Land the transcript on its newest row and hold it there while the content
+ * settles. Returns the stop function.
+ *
+ * Entering a mode with an assistant mounts the panel fresh and restores the
+ * newest conversation, so the reader always starts at the end. One scroll
+ * cannot do that: the rows arrive in one update and then keep growing while
+ * fonts, KaTeX, code highlighting and mermaid settle, so a scroll read at the
+ * first layout lands short of the tail, and a fixed timeout stops watching
+ * before the last growth — the reader is dropped at an arbitrary position
+ * above the newest message. The landing therefore re-pins on every row resize
+ * and on every added row, and ends when the content has been quiet for
+ * `quietMs` or the reader takes the view (wheel / touch / key / a drag on the
+ * scrollbar); after that the streaming follow owns the scroll again.
+ */
+export function landAtEnd(
+  scroller: HTMLDivElement,
+  options: { quietMs?: number; onStop?: () => void } = {},
+): () => void {
+  const { quietMs = LAND_QUIET_MS, onStop } = options;
+  let stopped = false;
+  let quietTimer = 0;
+  let rows: ResizeObserver | null = null;
+  let added: MutationObserver | null = null;
+
+  function takeOver() {
+    stop();
+  }
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    window.clearTimeout(quietTimer);
+    rows?.disconnect();
+    added?.disconnect();
+    scroller.removeEventListener("wheel", takeOver);
+    scroller.removeEventListener("touchstart", takeOver);
+    scroller.removeEventListener("keydown", takeOver);
+    scroller.removeEventListener("pointerdown", takeOver);
+    onStop?.();
+  }
+
+  const pin = () => {
+    if (stopped) return;
+    scroller.scrollTop = scroller.scrollHeight;
+    window.clearTimeout(quietTimer);
+    quietTimer = window.setTimeout(stop, quietMs);
+  };
+
+  /** Observe the rows the scroller holds now: the resize of any of them is a content growth. */
+  const sync = () => {
+    if (!rows) return;
+    rows.disconnect();
+    for (const row of Array.from(scroller.children)) rows.observe(row);
+  };
+
+  if (typeof ResizeObserver !== "undefined") rows = new ResizeObserver(pin);
+  if (typeof MutationObserver !== "undefined") {
+    added = new MutationObserver(() => {
+      sync();
+      pin();
+    });
+    added.observe(scroller, { childList: true });
+  }
+  sync();
+  // The reader's own gestures end the landing at once; a plain `scroll` event
+  // cannot tell their scroll from ours.
+  scroller.addEventListener("wheel", takeOver, { passive: true });
+  scroller.addEventListener("touchstart", takeOver, { passive: true });
+  scroller.addEventListener("keydown", takeOver);
+  scroller.addEventListener("pointerdown", takeOver);
+  pin();
+  return stop;
+}

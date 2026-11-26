@@ -23,7 +23,13 @@ class ResizeObserverStub {
 }
 
 if (!("ResizeObserver" in globalThis)) {
-  Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub });
+  // Configurable: a test that drives resize callbacks replaces it with its own
+  // recordable stub (`vi.stubGlobal`), and restores it afterwards.
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    value: ResizeObserverStub,
+    configurable: true,
+    writable: true,
+  });
 }
 
 if (typeof window.matchMedia !== "function") {

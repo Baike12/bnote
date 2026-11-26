@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ClipboardEvent as ReactClipboardEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -84,7 +84,7 @@ import {
 } from "@/components/agent/subagents";
 import { collectAgentCards, createAgentCards } from "@/components/agent/agentCards";
 import { lastUserEntryIndex, rewindKeep, rewindPrefix } from "@/components/agent/editResend";
-import { followTranscript, measureTurnCap } from "@/components/agent/panelScroll";
+import { followTranscript, landAtEnd, measureTurnCap } from "@/components/agent/panelScroll";
 import { resolveSelection, sessionSelection } from "@/components/agent/modelSelection";
 import { createStreamHandler } from "@/components/agent/streamEvents";
 import { createTranscriptWriter } from "@/components/agent/transcriptWriter";
@@ -1197,65 +1197,43 @@ export function AgentPanel() {
     return () => setAgentPageTurn(null);
   }, []);
 
-  // Scroll to the bottom after switching the session (every session is looked at from its newest message).
-  useEffect(() => {
-    requestAnimationFrame(() => {
-      const scroller = scrollRef.current;
-      if (!scroller) return;
-      // Adopt the cap of a turn that may already be streaming: measured from
-      // the newest user row, so a switched-to session freezes at the same
-      // shade line a fresh send would have.
-      turnCapRef.current = measureTurnCap(scroller);
-      scroller.scrollTo({ top: scroller.scrollHeight });
-    });
-  }, [activeKey]);
-
-  // A restored session fills its transcript asynchronously: the effect above
-  // ran while the list was empty, so land on the newest entries once they
-  // arrive. Without this the reader opens a history at its first message.
+  // Landing on the newest row: one owner for every way the end of the
+  // transcript comes into view — a mode entry mounts this panel fresh and a
+  // session switch swaps the rows, and both must open at the newest message.
   //
-  // One rAF scroll is not enough: the rows keep growing after the first
-  // layout (fonts, math, code highlighting), and a scroll read at that moment
-  // lands short of the tail. The pin follows the content's resizes until the
-  // reader scrolls up or the window closes, then it stops for good.
-  const landedKeyRef = useRef<string | null>(null);
-  const pinStopRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => pinStopRef.current?.(), []);
-  useEffect(() => {
+  // The jump is a layout effect, so the first painted frame of the restored
+  // transcript is already at the end (an effect or a rAF paints the top first
+  // and then scrolls, which reads as the content sliding). `landAtEnd` keeps
+  // it there while the rows settle and lets go when they are quiet or the
+  // reader takes the view.
+  const landedRef = useRef<{ key: string; filled: boolean } | null>(null);
+  const landingStopRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => landingStopRef.current?.(), []);
+  useLayoutEffect(() => {
     const conv = activeConv;
-    if (!conv || conv.entries.length === 0) return;
-    if (landedKeyRef.current === conv.key) return;
-    landedKeyRef.current = conv.key;
-    pinStopRef.current?.();
+    if (!conv) return;
+    const filled = conv.entries.length > 0;
+    const landed = landedRef.current;
+    // Once per conversation, and once more when its rows finally land: a
+    // restore fills an empty conversation asynchronously, so the first run
+    // has nothing to scroll.
+    if (landed?.key === conv.key && (landed.filled || !filled)) return;
+    landedRef.current = { key: conv.key, filled };
+    if (!filled) return;
     const scroller = scrollRef.current;
     if (!scroller) return;
+    landingStopRef.current?.();
     followRef.current = true;
     lastFollowPosRef.current = null;
+    // Adopt the cap of a turn that may already be streaming: measured from
+    // the newest user row, so a switched-to session freezes at the same shade
+    // line a fresh send would have.
     turnCapRef.current = measureTurnCap(scroller);
-    let stopped = false;
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      observer?.disconnect();
-      window.clearTimeout(timer);
-      cancelAnimationFrame(raf);
-      pinStopRef.current = null;
-    };
-    const pin = () => {
-      if (stopped) return;
-      // Re-validate: a newer restore, a switched conversation, or the reader
-      // taking over the view all end the pin.
-      if (followRef.current && landedKeyRef.current === conv.key) {
-        scroller.scrollTo({ top: scroller.scrollHeight });
-        return;
-      }
-      stop();
-    };
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(pin);
-    if (observer) for (const child of scroller.children) observer.observe(child);
-    const raf = requestAnimationFrame(pin);
-    const timer = window.setTimeout(stop, 1500);
-    pinStopRef.current = stop;
+    landingStopRef.current = landAtEnd(scroller, {
+      onStop: () => {
+        landingStopRef.current = null;
+      },
+    });
   }, [activeConv]);
 
   /** Writes the whole prompt (history, completion, cleared after a send). */
