@@ -342,6 +342,12 @@ export function AgentPanel() {
   /** The scrollTop the follow last left the view at: any decrease below it
    *  while streaming is the user taking over (see the scroll listener). */
   const lastFollowPosRef = useRef<number | null>(null);
+  /**
+   * The reader is parked at the end. A column swap, a window resize or a
+   * divider drag reflows every row, so the same scrollTop then sits above the
+   * end; this is what tells the resize handler to go back there.
+   */
+  const atEndRef = useRef(true);
 
   useEffect(() => {
     convsRef.current = convs;
@@ -1156,7 +1162,9 @@ export function AgentPanel() {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const atEnd = () => el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
     const onScroll = () => {
+      atEndRef.current = atEnd();
       if (followRef.current && el.scrollTop < (lastFollowPosRef.current ?? 0) - 1) {
         followRef.current = false;
       }
@@ -1164,9 +1172,24 @@ export function AgentPanel() {
     const onWheel = (e: WheelEvent) => {
       if (e.deltaY < 0) followRef.current = false;
     };
+    // The scroller's box changes without a remount: the column swap (the
+    // assistant trades the middle for the left column) and a window or divider
+    // resize both reflow every row, so a reader parked at the end would be
+    // left reading an older message with the end pushed out of view. The
+    // reflow is already measured by the time this observer runs, so the fix is
+    // one assignment — and only for the reader who was at the end.
+    const resized =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (atEndRef.current) el.scrollTop = el.scrollHeight;
+          });
+    atEndRef.current = atEnd();
+    resized?.observe(el);
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: true });
     return () => {
+      resized?.disconnect();
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("wheel", onWheel);
     };
