@@ -1,6 +1,7 @@
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -8,6 +9,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { MermaidConfig } from "mermaid";
+import { beginPendingContent } from "./pendingContent";
+import { holdViewOverBlock } from "./panelScroll";
 import {
   ZOOM_STEP,
   parseViewBox,
@@ -250,12 +253,19 @@ interface MermaidBlockProps {
  * not re-parse the diagram on every token. A parse failure falls back to the
  * source with the reason, and never breaks the surrounding message.
  *
+ * Only a diagram near the transcript's viewport is rendered: a restored
+ * session holds dozens of them, and rendering every one up front costs about
+ * 45 ms of main thread each (measured: 34 diagrams, 1.6 s) for blocks the
+ * reader never scrolls to.
+ *
  * Click opens a viewer with wheel zoom, drag pan and Esc close.
  */
 export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockProps) {
   const [svg, setSvg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  /** The block has come near the transcript's viewport and may render. */
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
   const [theme, setTheme] = useState<"light" | "dark">(currentTheme);
   /** Bumped when the panel's --agent-fs changes, so the diagram font is re-measured. */
   const [fontRevision, setFontRevision] = useState(0);
@@ -283,6 +293,33 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
   const resetView = () => setView({ scale: 1, x: 0, y: 0 });
 
   const zoomBy = (factor: number) => setView((prev) => zoomView(prev, factor));
+
+  // Watch the block against its own scroller (.agent-scroll, or a subagent
+  // card's body): a diagram is rendered once it comes within a screen of the
+  // viewport, and stays rendered afterwards.
+  useEffect(() => {
+    if (near) return;
+    const figure = figureRef.current;
+    if (!figure) return;
+    const root = figure.closest(".agent-scroll, .agent-sub-body");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { root, rootMargin: "800px 0px" },
+    );
+    observer.observe(figure);
+    return () => observer.disconnect();
+  }, [near]);
+
+  // Rendering a diagram above the view grows everything below it; the transcript
+  // owns the scroll, so the growth is paid there instead of under the reader.
+  useEffect(() => {
+    const figure = figureRef.current;
+    const scroller = figure?.closest(".agent-scroll, .agent-sub-body");
+    if (!figure || !(scroller instanceof HTMLElement)) return;
+    return holdViewOverBlock(scroller, figure);
+  }, []);
 
   // Wheel zoom anchored on the pointer. This must be a non-passive listener:
   // React's onWheel cannot prevent the page from scrolling.
@@ -340,7 +377,16 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
     return () => observer.disconnect();
   }, []);
 
+  // A diagram is a placeholder line until Mermaid answers: the panel must not
+  // unveil a restored transcript on a layout this block is about to grow.
+  // Registered in a layout effect so it holds before the panel's landing runs.
+  useLayoutEffect(() => {
+    if (!near || !loading) return;
+    return beginPendingContent();
+  }, [near, loading]);
+
   useEffect(() => {
+    if (!near) return;
     const fontSize = measureFontSize(figureRef.current?.closest(".agent-md") ?? null);
     const id = `bnote-mermaid-${(renderSeq += 1)}`;
     let cancelled = false;
@@ -366,7 +412,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
     return () => {
       cancelled = true;
     };
-  }, [code, theme, fontRevision]);
+  }, [code, theme, fontRevision, near]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -442,7 +488,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : (
-        <p className="agent-mermaid-note">{loading ? "正在渲染图表…" : ""}</p>
+        <p className="agent-mermaid-note">{near && loading ? "正在渲染图表…" : ""}</p>
       )}
 
       {expanded &&

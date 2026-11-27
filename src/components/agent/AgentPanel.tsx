@@ -85,6 +85,7 @@ import {
 import { collectAgentCards, createAgentCards } from "@/components/agent/agentCards";
 import { lastUserEntryIndex, rewindKeep, rewindPrefix } from "@/components/agent/editResend";
 import { followTranscript, landAtEnd, measureTurnCap } from "@/components/agent/panelScroll";
+import { contentPending } from "@/components/agent/pendingContent";
 import { resolveSelection, sessionSelection } from "@/components/agent/modelSelection";
 import { createStreamHandler } from "@/components/agent/streamEvents";
 import { createTranscriptWriter } from "@/components/agent/transcriptWriter";
@@ -1206,9 +1207,25 @@ export function AgentPanel() {
   // and then scrolls, which reads as the content sliding). `landAtEnd` keeps
   // it there while the rows settle and lets go when they are quiet or the
   // reader takes the view.
+  //
+  // Growing rows are not drawn while this runs. A restored transcript mounts
+  // blocks whose height is not final (Mermaid diagrams, pasted images); pinning
+  // the view to a bottom that moves thirty-odd times is the visible slide, and
+  // no scroll position can hide it — the rows are unveiled at their end
+  // instead, as one frame.
   const landedRef = useRef<{ key: string; filled: boolean } | null>(null);
   const landingStopRef = useRef<(() => void) | null>(null);
+  const [settling, setSettling] = useState(false);
   useEffect(() => () => landingStopRef.current?.(), []);
+  // A turn that starts streaming is content the reader must see grow: the
+  // cover lifts at the first byte and the follow takes over the scroll (it
+  // stops at the turn cap, which the landing's pin to the very bottom would
+  // override).
+  useEffect(() => {
+    if (!activeBusy) return;
+    setSettling(false);
+    landingStopRef.current?.();
+  }, [activeBusy]);
   useLayoutEffect(() => {
     const conv = activeConv;
     if (!conv) return;
@@ -1219,7 +1236,12 @@ export function AgentPanel() {
     // has nothing to scroll.
     if (landed?.key === conv.key && (landed.filled || !filled)) return;
     landedRef.current = { key: conv.key, filled };
-    if (!filled) return;
+    // Nothing to land on: an empty conversation shows its welcome, never the
+    // loading line (a switch away from a settling transcript must lift it).
+    if (!filled) {
+      setSettling(false);
+      return;
+    }
     const scroller = scrollRef.current;
     if (!scroller) return;
     landingStopRef.current?.();
@@ -1229,9 +1251,12 @@ export function AgentPanel() {
     // the newest user row, so a switched-to session freezes at the same shade
     // line a fresh send would have.
     turnCapRef.current = measureTurnCap(scroller);
+    setSettling(true);
     landingStopRef.current = landAtEnd(scroller, {
+      ready: () => !contentPending(),
       onStop: () => {
         landingStopRef.current = null;
+        setSettling(false);
       },
     });
   }, [activeConv]);
@@ -2308,6 +2333,7 @@ export function AgentPanel() {
         entries={activeConv?.entries ?? []}
         busy={activeBusy}
         reading={readingKey !== null && readingKey === activeConv?.key}
+        settling={settling}
         allowFork={!activeConv?.agent}
         onFork={forkFrom}
         editTarget={editTargetIndex}

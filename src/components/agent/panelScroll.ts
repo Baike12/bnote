@@ -44,8 +44,36 @@ export function followTranscript(scroller: HTMLDivElement, cap: number | null): 
   return null;
 }
 
+/**
+ * Holds the viewport still when `block` changes height above it.
+ *
+ * WebKit has no CSS scroll anchoring (`overflow-anchor` is Chromium-only), so a
+ * diagram that renders a screen above the view announces its new height by
+ * shoving every visible row down. Growth that starts above the scroller's top
+ * edge is paid for in scrollTop instead: the rows the reader is looking at stay
+ * put, and a reader parked at the end stays at the end.
+ */
+export function holdViewOverBlock(scroller: HTMLElement, block: HTMLElement): () => void {
+  if (typeof ResizeObserver === "undefined") return () => {};
+  let height = block.getBoundingClientRect().height;
+  const observer = new ResizeObserver(() => {
+    const next = block.getBoundingClientRect().height;
+    const delta = next - height;
+    height = next;
+    if (delta === 0) return;
+    if (block.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+      scroller.scrollTop += delta;
+    }
+  });
+  observer.observe(block);
+  return () => observer.disconnect();
+}
+
 /** How long the transcript must stay quiet before the landing lets go of it. */
 export const LAND_QUIET_MS = 250;
+
+/** How often the landing re-checks the content while a block is still growing. */
+const PENDING_RECHECK_MS = 100;
 
 /**
  * Land the transcript on its newest row and hold it there while the content
@@ -61,12 +89,18 @@ export const LAND_QUIET_MS = 250;
  * and on every added row, and ends when the content has been quiet for
  * `quietMs` or the reader takes the view (wheel / touch / key / a drag on the
  * scrollbar); after that the streaming follow owns the scroll again.
+ *
+ * `ready` is the caller's answer to "can the content still grow?" — a Mermaid
+ * diagram still rendering, an image still decoding. While it returns false the
+ * landing keeps holding even through a quiet spell, so a block that takes
+ * longer than `quietMs` is still followed instead of leaving the view stranded
+ * above the newest row.
  */
 export function landAtEnd(
   scroller: HTMLDivElement,
-  options: { quietMs?: number; onStop?: () => void } = {},
+  options: { quietMs?: number; ready?: () => boolean; onStop?: () => void } = {},
 ): () => void {
-  const { quietMs = LAND_QUIET_MS, onStop } = options;
+  const { quietMs = LAND_QUIET_MS, ready, onStop } = options;
   let stopped = false;
   let quietTimer = 0;
   let rows: ResizeObserver | null = null;
@@ -89,11 +123,21 @@ export function landAtEnd(
     onStop?.();
   }
 
+  /** Ends the landing once the content is both final and quiet. */
+  const quiet = () => {
+    if (stopped) return;
+    if (ready && !ready()) {
+      quietTimer = window.setTimeout(quiet, PENDING_RECHECK_MS);
+      return;
+    }
+    stop();
+  };
+
   const pin = () => {
     if (stopped) return;
     scroller.scrollTop = scroller.scrollHeight;
     window.clearTimeout(quietTimer);
-    quietTimer = window.setTimeout(stop, quietMs);
+    quietTimer = window.setTimeout(quiet, quietMs);
   };
 
   /** Observe the rows the scroller holds now: the resize of any of them is a content growth. */

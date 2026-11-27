@@ -862,6 +862,20 @@
   font-size: 12.5px;
 }
 
+/* A restored transcript is laid out but not drawn until its rows reach their
+   final heights (see `settling`): pinning a visible view to a bottom that
+   async blocks keep growing is the slide the reader sees as a scroll. The
+   loading line takes its place, so the reveal is one frame at the end. */
+.agent-transcript-wrap[data-settling] .agent-scroll {
+  visibility: hidden;
+}
+.agent-settling {
+  position: absolute;
+  top: 16px;
+  left: 0;
+  right: 0;
+}
+
 /* Half-screen read shade of the assistant column: the same veil as the PDF
    pane (see .pdf-read-guide there) — the top half dims out with a gradient
    that tapers to its lightest tone at the boundary, no divider line, rounded

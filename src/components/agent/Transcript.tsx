@@ -20,6 +20,7 @@ import { EditDiff } from "./EditDiff";
 import { lineDiff } from "./fileDiff";
 import { fileIconSrc } from "@/code/fileIcon";
 import { workIcon, workStats, workStatsLabel } from "./turnStats";
+import { beginPendingContent } from "./pendingContent";
 import {
   applySectionToggle,
   openWhenSettled,
@@ -108,6 +109,33 @@ export function AgentWelcome({
               : "悬停任意消息点「⤷」,可以从那里分叉一条辅助会话"}
       </p>
     </div>
+  );
+}
+
+/**
+ * An image whose height exists only once it decodes. While it decodes it counts
+ * as pending content, so a restored transcript is not unveiled on a layout the
+ * image is about to grow (see `pendingContent`).
+ */
+function SettlingImage({ src, alt }: { src: string; alt: string }) {
+  const [loaded, setLoaded] = useState(false);
+  const ref = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    if (loaded) return;
+    const release = beginPendingContent();
+    // A data URI already decoded before this effect ran never fires onLoad.
+    if (ref.current?.complete) setLoaded(true);
+    return release;
+  }, [loaded]);
+  return (
+    <img
+      ref={ref}
+      className="agent-msg-image"
+      src={src}
+      alt={alt}
+      onLoad={() => setLoaded(true)}
+      onError={() => setLoaded(true)}
+    />
   );
 }
 
@@ -282,9 +310,8 @@ const ToolCard = memo(function ToolCard({ tool }: { tool: ToolRecord }) {
       {open && tool.images && tool.images.length > 0 && (
         <div className="agent-msg-images">
           {tool.images.map((img, j) => (
-            <img
+            <SettlingImage
               key={j}
-              className="agent-msg-image"
               src={`data:${img.mediaType};base64,${img.data}`}
               alt="工具返回的截图"
             />
@@ -717,9 +744,8 @@ const EntryRow = memo(function EntryRow({
           {entry.images && entry.images.length > 0 && (
             <div className="agent-msg-images">
               {entry.images.map((img, j) => (
-                <img
+                <SettlingImage
                   key={j}
-                  className="agent-msg-image"
                   src={`data:${img.mediaType};base64,${img.data}`}
                   alt="随消息发送的图片"
                 />
@@ -1021,6 +1047,7 @@ export function AgentTranscript({
   entries,
   busy,
   reading = false,
+  settling = false,
   welcome,
   onFork,
   editTarget = null,
@@ -1039,6 +1066,13 @@ export function AgentTranscript({
   busy: boolean;
   /** The record is being read from disk: an empty list means "loading", not "new session". */
   reading?: boolean;
+  /**
+   * The rows are mounted but their heights are not final yet (a restored
+   * transcript whose diagrams are still rendering). They are drawn hidden
+   * behind the loading line: showing them means following a bottom that keeps
+   * moving, which reads as the panel scrolling by itself.
+   */
+  settling?: boolean;
   welcome: ReactNode;
   onFork: (index: number) => void;
   /**
@@ -1090,7 +1124,7 @@ export function AgentTranscript({
   // same "already read" veil as the PDF pane (.pdf-read-shade), fixed to the
   // top half of the visible column.
   return (
-    <div className="agent-transcript-wrap">
+    <div className="agent-transcript-wrap" data-settling={settling ? "" : undefined}>
       <div className="agent-scroll" ref={scrollRef}>
         {entries.length === 0 ? (
           reading ? (
@@ -1137,6 +1171,7 @@ export function AgentTranscript({
             );
           })}
       </div>
+      {settling && <p className="agent-reading agent-settling">正在读取会话…</p>}
       <div className="agent-read-guide" aria-hidden="true">
         <div className="agent-read-shade" />
       </div>
