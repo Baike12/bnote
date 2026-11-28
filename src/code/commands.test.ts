@@ -129,6 +129,7 @@ function resetState(over: Record<string, unknown> = {}): void {
     requestTreeFocus: vi.fn(),
     spawnTerminal: vi.fn(async () => {}),
     setLspState: vi.fn(),
+    ensureLsp: vi.fn(async () => true),
     ...over,
   };
 }
@@ -451,13 +452,23 @@ describe("git staging", () => {
 });
 
 describe("the language server restart", () => {
-  it("stops every server and clears the failed bookkeeping", async () => {
-    resetState({ lspStates: { typescript: "off", python: "running" } });
+  it("stops every server, clears the failed bookkeeping and starts the open documents again", async () => {
+    resetState({
+      lspStates: { typescript: "off", python: "running" },
+      files: {
+        "src/a.ts": { path: "src/a.ts", languageId: "typescript", binary: false },
+        "data.bin": { path: "data.bin", languageId: "plaintext", binary: true },
+      },
+    });
     run("code.lsp-restart");
-    await vi.waitFor(() => expect(mocks.state.setLspState).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(mocks.state.ensureLsp).toHaveBeenCalledTimes(1));
     expect(mocks.lspStop).toHaveBeenCalledWith("/repo");
     expect(mocks.state.setLspState).toHaveBeenCalledWith("typescript", "");
     expect(mocks.state.setLspState).toHaveBeenCalledWith("python", "");
+    // Only the open, non-binary document is handed back to the server: an
+    // already-open tab never passes through openFile, which is the only other
+    // caller of ensureLsp.
+    expect(mocks.state.ensureLsp).toHaveBeenCalledWith("typescript", "src/a.ts");
   });
 });
 

@@ -182,15 +182,25 @@ export const codeCommandDefs: CommandDef[] = [
       const store = useCodeStore.getState();
       const root = store.project?.root;
       if (!root) return;
-      void import("./api")
-        .then(({ codeApi }) => codeApi.lspStop(root))
-        .then(() => {
-          // Clear the "tried and failed" bookkeeping so the next file open
-          // tries again.
-          for (const language of Object.keys(useCodeStore.getState().lspStates)) {
-            useCodeStore.getState().setLspState(language, "");
+      void (async () => {
+        const { codeApi } = await import("./api");
+        await codeApi.lspStop(root);
+        // Clear the "tried and failed" bookkeeping so every language starts over.
+        for (const language of Object.keys(useCodeStore.getState().lspStates)) {
+          useCodeStore.getState().setLspState(language, "");
+        }
+        // The stop killed every server, and `ensureLsp` is otherwise reached
+        // only from `openFile` — which short-circuits for a file that is
+        // already open. Without this the "restart" left the project with no
+        // server at all until the user closed and reopened the tab.
+        for (const file of Object.values(useCodeStore.getState().files)) {
+          if (!file.binary) {
+            await useCodeStore.getState().ensureLsp(file.languageId, file.path);
           }
-        });
+        }
+      })().catch((e) => {
+        useAppStore.getState().showToast(`语言服务器重启失败: ${String(e)}`);
+      });
     },
   },
   {
