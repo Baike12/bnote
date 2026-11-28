@@ -227,6 +227,22 @@ describe("stream events: the streaming draft keeps one entry", () => {
     expect(entries[1]?.text).toBe("新答");
   });
 
+  it("a notice that lands after the draft does not duplicate the answer on the next write", () => {
+    // The observed defect: a background-task notice arrives while the last
+    // round's text is already drawn; the commit then looked at the last entry
+    // (the notice), missed the draft and appended the whole text again.
+    const h = makeHarness();
+    h.send({ type: "thinking_delta", text: "想" });
+    h.send({ type: "text_delta", text: "环境已重建完成" });
+    h.send({ type: "notice", text: "后台任务 0 已结束(成功, exit 0)" });
+    h.send({ type: "turn_end", reason: "end_turn", items: 1 });
+
+    const entries = h.convs()[0]?.entries ?? [];
+    expect(entries.map((e) => e.role)).toEqual(["assistant", "notice"]);
+    expect(entries[0]?.text).toBe("环境已重建完成");
+    expect(entries[1]?.text).toBe("后台任务 0 已结束(成功, exit 0)");
+  });
+
   it("a turn with no start time never claims a duration", () => {
     const h = makeHarness();
     h.turns.set("c1", newTurn(null));

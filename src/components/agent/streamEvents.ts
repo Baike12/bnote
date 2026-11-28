@@ -88,8 +88,16 @@ export function createStreamHandler(
     ctx.persistTurn(convKey, turn, undefined, force);
   }
 
-  /** Replace the streaming draft in place (a second append put every reply twice). */
-  function writeEntries(convKey: string, turn: Turn, finalize: boolean, items: number | null) {
+  /**
+   * Replace the turn's streaming draft in place.
+   *
+   * The draft is found by the turn it belongs to, not by being the last entry:
+   * a display-only row (a notice of compaction / a background task / a
+   * subagent) can land after the draft while the turn still streams, and
+   * matching only the tail appended the whole accumulated text a second time
+   * on the next write — the reader saw the same answer twice around the notice.
+   */
+  function writeEntries(convKey: string, turn: Turn, items: number | null) {
     if (discarded(convKey)) return;
     ctx.patchConvs((prev) =>
       prev.map((c) => {
@@ -102,12 +110,16 @@ export function createStreamHandler(
           turn,
           items,
         };
-        const last = entries[entries.length - 1];
-        if (last && last.role === "assistant" && last.turn === turn) {
-          entries[entries.length - 1] = finalize ? { ...draft } : draft;
-        } else {
-          entries.push(draft);
+        let draftIndex = -1;
+        for (let i = entries.length - 1; i >= 0; i -= 1) {
+          const entry = entries[i];
+          if (entry.role === "assistant" && entry.turn === turn) {
+            draftIndex = i;
+            break;
+          }
         }
+        if (draftIndex >= 0) entries[draftIndex] = draft;
+        else entries.push(draft);
         return { ...c, entries };
       }),
     );
@@ -127,7 +139,7 @@ export function createStreamHandler(
     // A turn being edited away never lands: no row and no record line — the
     // caller rewinds both to before the prompt.
     if (discarded(convKey)) return;
-    writeEntries(convKey, turn, true, items);
+    writeEntries(convKey, turn, items);
     ctx.persistTurn(convKey, turn);
   }
 
@@ -210,7 +222,7 @@ export function createStreamHandler(
         // what came before is complete, write it before the tail grows.
         flush(conv.key, turn);
         appendThinking(turn, event.text, Date.now());
-        writeEntries(conv.key, turn, false, null);
+        writeEntries(conv.key, turn, null);
         break;
       }
       case "thinking_block_end": {
@@ -232,7 +244,7 @@ export function createStreamHandler(
         // The delta joins the timeline where it arrived: narration between two
         // tool batches keeps its place instead of piling up after the last one.
         appendText(turn, event.text);
-        writeEntries(conv.key, turn, false, null);
+        writeEntries(conv.key, turn, null);
         break;
       }
       case "tool_start": {
@@ -243,7 +255,7 @@ export function createStreamHandler(
         flush(conv.key, turn);
         turn.tools = [...turn.tools, { id: event.id, name: event.name, input: event.input }];
         pushToolStep(turn, event.id, Date.now());
-        writeEntries(conv.key, turn, false, null);
+        writeEntries(conv.key, turn, null);
         break;
       }
       case "tool_end": {
@@ -254,7 +266,7 @@ export function createStreamHandler(
             ? { ...t, output: event.output, ok: event.ok, images: event.images }
             : t,
         );
-        writeEntries(conv.key, turn, false, null);
+        writeEntries(conv.key, turn, null);
         break;
       }
       case "usage": {
