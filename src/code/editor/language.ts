@@ -1,5 +1,6 @@
 import { LanguageDescription } from "@codemirror/language";
 import { languages as dataLanguages } from "@codemirror/language-data";
+import { pythonLanguageDescription } from "@/editor/python";
 
 /**
  * languageId → CodeMirror syntax package.
@@ -55,12 +56,9 @@ export const CORE_LANGUAGES: Record<string, LanguageDescription> = {
     extensions: ["go"],
     load: async () => (await import("@codemirror/lang-go")).go(),
   }),
-  python: LanguageDescription.of({
-    name: "Python",
-    alias: ["python", "py"],
-    extensions: ["py", "pyi"],
-    load: async () => (await import("@codemirror/lang-python")).python(),
-  }),
+  // Python's own grammar cannot tell a type annotation from a parameter (see
+  // `editor/python.ts`), so its description carries an extra style rule.
+  python: pythonLanguageDescription,
 };
 
 /** Index of the generic set of language-data, keyed by alias (a miss means the language is unknown). */

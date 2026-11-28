@@ -1,17 +1,17 @@
 import { HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
+import { pythonTypeRole } from "./python";
 
 /**
- * The code palette is the GitHub one (Primer "prettylights"), read from
- * the sheet's variables (:root dark, [data-theme="light"] override) so the
- * highlight follows the theme switch without reconfiguring. One hue per
- * semantic role — keyword red, function purple, type/class orange, constant
- * blue, string pale blue, regex green, comment gray — and everything else
- * (identifiers, operators, punctuation) keeps the body color, the way GitHub
- * renders code. That restraint is the point: a function name, a parameter and
- * a module used to land on the same warm red because one `definition` rule sat
- * after the function rule and repainted every `def name`; now a colored token
- * always means the same thing.
+ * The code palette is VSCode's "Dark+ / Light+" — the default theme of the most
+ * widely used editor — read from the sheet's variables (:root dark,
+ * [data-theme="light"] override) so the highlight follows the theme switch
+ * without reconfiguring. One hue per semantic role: keyword blue, control
+ * keyword magenta, function yellow, type/class teal, variable and parameter
+ * light blue, constant cyan, string salmon, number pale green, comment green.
+ * Identifiers are colored on purpose: a parameter, a module name and a field
+ * must be legible as names, and a type must not borrow the variable's color.
+ * Operators, punctuation and prose keep the body color, as Dark+ renders them.
  *
  * Rules run from general to specific: a function *definition* is tagged both
  * `definition(function(variableName))` and its ancestors, and the last matching
@@ -30,43 +30,61 @@ import { tags as t } from "@lezer/highlight";
  */
 export const bnoteHighlightStyle = HighlightStyle.define([
   { tag: t.link, color: "var(--link, #79a9ec)" },
-  { tag: t.url, color: "var(--tok-comment, #7f848e)" },
+  { tag: t.url, color: "var(--tok-comment, #6a9955)" },
   { tag: t.monospace, color: "var(--tok-number, #d19a66)" },
 
-  // Embedded code — plain roles first.
-  { tag: t.comment, color: "var(--tok-comment, #7f848e)" },
-  { tag: t.keyword, color: "var(--tok-keyword, #c678dd)" },
-  { tag: t.controlKeyword, color: "var(--tok-keyword, #c678dd)" },
-  { tag: t.moduleKeyword, color: "var(--tok-keyword, #c678dd)" },
-  { tag: t.operatorKeyword, color: "var(--tok-keyword, #c678dd)" },
-  { tag: t.definitionKeyword, color: "var(--tok-keyword, #c678dd)" },
-  { tag: t.modifier, color: "var(--tok-keyword, #c678dd)" },
-  { tag: t.string, color: "var(--tok-string, #98c379)" },
-  { tag: t.special(t.string), color: "var(--tok-string, #98c379)" },
-  { tag: t.escape, color: "var(--tok-string, #98c379)" },
-  { tag: t.regexp, color: "var(--tok-regexp, #98c379)" },
-  { tag: t.number, color: "var(--tok-const, #d19a66)" },
-  { tag: t.bool, color: "var(--tok-const, #d19a66)" },
-  { tag: t.null, color: "var(--tok-const, #d19a66)" },
-  { tag: t.atom, color: "var(--tok-const, #d19a66)" },
-  { tag: t.self, color: "var(--tok-const, #d19a66)" },
-  { tag: t.constant(t.variableName), color: "var(--tok-const, #d19a66)" },
-  { tag: t.typeName, color: "var(--tok-type, #e5c07b)" },
-  { tag: t.className, color: "var(--tok-type, #e5c07b)" },
-  { tag: t.namespace, color: "var(--tok-type, #e5c07b)" },
-  { tag: t.tagName, color: "var(--tok-type, #e5c07b)" },
-  { tag: t.invalid, color: "var(--tok-invalid, #f66)" },
+  // Every identifier that is not a function or a type: locals, parameters,
+  // fields and member access, keys (YAML / JSON / TOML, object literals) and
+  // labels. Colored uniformly — Dark+ gives variables and properties one hue,
+  // and the type roles below are what keeps an annotation from looking local.
+  { tag: t.variableName, color: "var(--tok-var, #9cdcfe)" },
+  { tag: t.propertyName, color: "var(--tok-property, #9cdcfe)" },
+  { tag: t.definition(t.propertyName), color: "var(--tok-property, #9cdcfe)" },
+  { tag: t.labelName, color: "var(--tok-var, #9cdcfe)" },
 
-  // Keys: YAML and JSON map keys, TOML keys, JS/TS object literal keys and
-  // class fields. Without this rule a YAML document showed only its strings
-  // and comments — every key stayed the body color, which read as "no
-  // highlighting at all". Member access (`obj.key`) is plain `propertyName`
-  // and deliberately keeps the body color, as on GitHub.
-  { tag: t.definition(t.propertyName), color: "var(--tok-property, #79c0ff)" },
+  // Python's annotation role (see ./python): it is inherited into the whole
+  // `: T` region, so it sits after the identifiers (every name inside the
+  // annotation becomes a type) and before the literal / keyword / punctuation
+  // roles, which must win over it for `None`, strings and the separators. A
+  // style defined further down wins a class tie in the generated CSS.
+  { tag: pythonTypeRole, color: "var(--tok-type, #4ec9b0)" },
+
+  // Embedded code — plain roles.
+  { tag: t.comment, color: "var(--tok-comment, #6a9955)" },
+  { tag: t.keyword, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.controlKeyword, color: "var(--tok-control, #c586c0)" },
+  { tag: t.moduleKeyword, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.operatorKeyword, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.definitionKeyword, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.modifier, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.string, color: "var(--tok-string, #ce9178)" },
+  { tag: t.special(t.string), color: "var(--tok-string, #ce9178)" },
+  { tag: t.escape, color: "var(--tok-escape, #d7ba7d)" },
+  { tag: t.regexp, color: "var(--tok-regexp, #d16969)" },
+  { tag: t.number, color: "var(--tok-num, #b5cea8)" },
+  // Dark+ paints the truthy/literal keywords (`true`, `None`, `this`) with
+  // the keyword blue rather than a separate constant color.
+  { tag: t.bool, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.null, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.atom, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.self, color: "var(--tok-keyword, #569cd6)" },
+  { tag: t.constant(t.variableName), color: "var(--tok-const, #4fc1ff)" },
+  { tag: t.standard(t.variableName), color: "var(--tok-const, #4fc1ff)" },
+  { tag: t.typeName, color: "var(--tok-type, #4ec9b0)" },
+  { tag: t.className, color: "var(--tok-type, #4ec9b0)" },
+  { tag: t.namespace, color: "var(--tok-type, #4ec9b0)" },
+  { tag: t.tagName, color: "var(--tok-type, #4ec9b0)" },
+  { tag: t.invalid, color: "var(--tok-invalid, #f44747)" },
 
   // Names that are functions: a declaration, a call, a macro, a decorator.
-  { tag: t.function(t.variableName), color: "var(--tok-func, #61afef)" },
-  { tag: t.function(t.propertyName), color: "var(--tok-func, #61afef)" },
-  { tag: t.macroName, color: "var(--tok-func, #61afef)" },
-  { tag: t.annotation, color: "var(--tok-func, #61afef)" },
+  { tag: t.function(t.variableName), color: "var(--tok-func, #dcdcaa)" },
+  { tag: t.function(t.propertyName), color: "var(--tok-func, #dcdcaa)" },
+  { tag: t.macroName, color: "var(--tok-func, #dcdcaa)" },
+  { tag: t.annotation, color: "var(--tok-func, #dcdcaa)" },
+
+  // Operators and punctuation are body-colored in Dark+. They are listed at
+  // the end so they also beat the inherited annotation role above (`x: int`
+  // keeps a normal colon, `A | B` a normal bar).
+  { tag: t.operator, color: "var(--text)" },
+  { tag: t.punctuation, color: "var(--text)" },
 ]);

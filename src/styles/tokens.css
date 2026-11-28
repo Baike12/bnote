@@ -57,25 +57,30 @@
   /* Heavy tint shared by the callout left rule and the anchor underline
      dashed line (evaluated separately per theme). */
   --callout-accent: color-mix(in srgb, var(--h2-color) 50%, transparent);
-  /* Code tokens — the GitHub syntax palette (Primer "prettylights", the colors
-     github.com paints code and diffs with; values from @primer/primitives
-     9.1.1 `dark.json`). One hue per semantic role: keyword red, function
-     purple, type/class orange, constant blue, string pale blue, regex green,
-     comment gray. Operators, punctuation and plain identifiers keep the body
-     color, as GitHub renders them — a colored token therefore always means
-     something, and a function name never shares its color with a parameter.
+  /* Code tokens — the VSCode "Dark+ (default dark)" palette, the default
+     theme of the most widely used editor (stable and contrast-checked by
+     Microsoft). One hue per semantic role: comment green, string salmon,
+     number pale green, keyword blue, control keyword magenta, function
+     yellow, type/class teal, variable/parameter light blue, constant cyan,
+     regex salmon, escape sand. Operators, punctuation and plain prose keep
+     the body color, as Dark+ renders them.
      highlightStyle.ts references these through var(); --tok-number is the
-     markdown inline-code / formula-brace tint and is not a code token;
-     --tok-property colors map keys (YAML / JSON / TOML) and object keys. */
-  --tok-comment: #9198a1;
-  --tok-keyword: #ff7b72;
-  --tok-func: #d2a8ff;
-  --tok-type: #ffa657;
-  --tok-const: #79c0ff;
-  --tok-property: #79c0ff;
-  --tok-string: #a5d6ff;
-  --tok-regexp: #7ee787;
-  --tok-invalid: #f85149;
+     markdown inline-code / formula-brace tint and is not a code token
+     (--tok-num is the code number); --tok-property colors map keys
+     (YAML / JSON / TOML) and member access. */
+  --tok-comment: #6a9955;
+  --tok-keyword: #569cd6;
+  --tok-control: #c586c0;
+  --tok-func: #dcdcaa;
+  --tok-type: #4ec9b0;
+  --tok-var: #9cdcfe;
+  --tok-const: #4fc1ff;
+  --tok-property: #9cdcfe;
+  --tok-string: #ce9178;
+  --tok-regexp: #d16969;
+  --tok-escape: #d7ba7d;
+  --tok-num: #b5cea8;
+  --tok-invalid: #f44747;
   --tok-number: #d19a66; /* inline code and formula braces (markdown), not code numbers */
   /* White overlay for selection / visual mode (inverted to low-alpha black in light theme) */
   --sel: rgba(255, 255, 255, 0.22);
@@ -196,17 +201,21 @@
   --strong-color: #c94f8c;
   --callout-title-color: #0a7f55; /* same hue darkened, 5.0:1 contrast on white */
   --callout-accent: color-mix(in srgb, var(--h2-color) 50%, transparent);
-  /* Code tokens — the light half of the GitHub palette (@primer/primitives
-     9.1.1 `light.json`, contrast-checked on white). */
-  --tok-comment: #59636e;
-  --tok-keyword: #cf222e;
-  --tok-func: #6639ba;
-  --tok-type: #953800;
-  --tok-const: #0550ae;
-  --tok-property: #0550ae;
-  --tok-string: #0a3069;
-  --tok-regexp: #116329;
-  --tok-invalid: #82071e;
+  /* Code tokens — the light half of the same theme, VSCode
+     "Light+ (default light)" (contrast-checked by Microsoft on white). */
+  --tok-comment: #008000;
+  --tok-keyword: #0000ff;
+  --tok-control: #af00db;
+  --tok-func: #795e26;
+  --tok-type: #267f99;
+  --tok-var: #001080;
+  --tok-const: #0070c7;
+  --tok-property: #001080;
+  --tok-string: #a31515;
+  --tok-regexp: #811f3f;
+  --tok-escape: #ee0000;
+  --tok-num: #098658;
+  --tok-invalid: #cd3131;
   --tok-number: #b76b01;
   --sel: rgba(0, 0, 0, 0.16);
   --code-font: var(--font-mono);

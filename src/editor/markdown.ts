@@ -4,13 +4,16 @@ import { GFM } from "@lezer/markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 import { bnoteHighlightStyle } from "./highlightStyle";
+import { pythonLanguageDescription } from "./python";
 
 /** Markdown with GFM (tables, strikethrough, task lists, autolinks)
- *  and lazy-loaded embedded languages for fenced code blocks. */
+ *  and lazy-loaded embedded languages for fenced code blocks. Python comes
+ *  first so a ```python fence gets the palette's type roles too (see
+ *  `./python`); the rest resolve through the generic language data. */
 export function markdownExtensions(): Extension {
   return markdown({
     base: markdownLanguage,
-    codeLanguages: languages,
+    codeLanguages: [pythonLanguageDescription, ...languages],
     extensions: [GFM],
   });
 }
