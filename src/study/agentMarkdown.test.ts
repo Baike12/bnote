@@ -317,9 +317,25 @@ describe("splitAgentMarkdown: fenced code", () => {
     expect(html).toContain("x</p>");
   });
 
-  it("fencePreviews: false keeps html and mermaid fences as source", () => {
+  it("html fences stay source with htmlPreview: false while mermaid still diagrams", () => {
     const src = "```html\n<p>x</p>\n```\n\n```mermaid\nA-->B\n```";
-    expect(splitAgentMarkdown(src, { fencePreviews: false })).toEqual([
+    expect(splitAgentMarkdown(src, { htmlPreview: false })).toEqual([
+      { kind: "code", lang: "html", code: "<p>x</p>" },
+      { kind: "mermaid", code: "A-->B" },
+    ]);
+  });
+
+  it("mermaid fences stay source with mermaid: false while html still previews", () => {
+    const src = "```html\n<p>x</p>\n```\n\n```mermaid\nA-->B\n```";
+    expect(splitAgentMarkdown(src, { mermaid: false })).toEqual([
+      { kind: "html", code: "<p>x</p>" },
+      { kind: "code", lang: "mermaid", code: "A-->B" },
+    ]);
+  });
+
+  it("both flags off keeps every fence a code block", () => {
+    const src = "```html\n<p>x</p>\n```\n\n```mermaid\nA-->B\n```";
+    expect(splitAgentMarkdown(src, { htmlPreview: false, mermaid: false })).toEqual([
       { kind: "code", lang: "html", code: "<p>x</p>" },
       { kind: "code", lang: "mermaid", code: "A-->B" },
     ]);

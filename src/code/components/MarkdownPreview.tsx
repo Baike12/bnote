@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { CodeBlock } from "@/components/CodeBlock";
+import { MermaidBlock } from "@/components/agent/MermaidBlock";
 import { splitAgentMarkdown } from "@/study/agentMarkdown";
 import type { OpenFile } from "../store";
 import { markdownImageResolver } from "../markdownPreview";
@@ -19,7 +20,9 @@ export function MarkdownPreview({ root, file }: { root: string; file: OpenFile }
     () =>
       splitAgentMarkdown(file.content, {
         image: markdownImageResolver(root, file.path),
-        fencePreviews: false,
+        // Diagrams render here exactly as in the agent panel; an html fence
+        // stays source, because a project file must not run markup on open.
+        htmlPreview: false,
       }),
     [file.content, file.path, root],
   );
@@ -43,6 +46,7 @@ export function MarkdownPreview({ root, file }: { root: string; file: OpenFile }
         {blocks.map((block, index) => {
           if (block.kind === "code")
             return <CodeBlock key={index} code={block.code} lang={block.lang} />;
+          if (block.kind === "mermaid") return <MermaidBlock key={index} code={block.code} />;
           if (block.kind === "markdown")
             return <div key={index} dangerouslySetInnerHTML={{ __html: block.html }} />;
           return null;

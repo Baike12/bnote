@@ -50,15 +50,17 @@ export function renderMath(tex: string, display: boolean): string {
  * which base directory (the vault, the code project) the document lives in.
  * Without it the reference stays literal.
  *
- * `fencePreviews` (default true) is the agent panel's behavior: a closed
- * `html` fence renders as a live preview and a `mermaid` fence as a diagram.
- * A markdown *file* preview wants the fence's source — VSCode shows code in
- * its preview too — so the code-mode preview turns it off and every fence is
- * a highlighted code block.
+ * `htmlPreview` and `mermaid` (both default true) are the agent panel's
+ * behavior: a closed `html` fence renders as a live preview and a `mermaid`
+ * fence as a diagram. They are separate switches because the callers differ:
+ * the code-mode file preview renders diagrams like the agent panel, but keeps
+ * an `html` fence as source — a README is not a place to execute markup.
+ * Turning both off leaves every fence a highlighted code block.
  */
 export interface MarkdownOptions {
   image?: (ref: string, alt: string) => string | null;
-  fencePreviews?: boolean;
+  htmlPreview?: boolean;
+  mermaid?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -458,13 +460,12 @@ export function splitAgentMarkdown(src: string, options: MarkdownOptions = {}): 
       // render code, never a half-preview.
       const closed = i < lines.length;
       if (closed) i += 1; // the closing fence (or the end of the text)
-      const previews = options.fencePreviews !== false;
-      if (closed && previews && isHtmlLanguage(lang) && code.length > 0) {
+      if (closed && options.htmlPreview !== false && isHtmlLanguage(lang) && code.length > 0) {
         flush();
         blocks.push({ kind: "html", code: code.join("\n") });
         continue;
       }
-      if (closed && previews && isMermaidLanguage(lang) && code.length > 0) {
+      if (closed && options.mermaid !== false && isMermaidLanguage(lang) && code.length > 0) {
         flush();
         blocks.push({ kind: "mermaid", code: code.join("\n") });
         continue;

@@ -8,8 +8,9 @@ import { imageSrc } from "./image";
  * markdown model, one set of escaping rules, KaTeX already wired. What code
  * mode adds is the part the agent never needs — **resolving relative image
  * references against the file's own directory** through the asset protocol,
- * exactly like the code area's image view. Fences stay code blocks (a README's
- * html / mermaid fences are source there, as in VSCode's preview).
+ * exactly like the code area's image view. A `mermaid` fence renders as a
+ * diagram through the same component the agent panel uses; every other fence
+ * (an `html` one included) stays source, as in VSCode's preview.
  */
 
 /** Escape one HTML attribute value. */

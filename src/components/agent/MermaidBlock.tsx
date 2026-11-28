@@ -22,6 +22,14 @@ import {
 /** Render ids must be unique per mounted diagram, including across remounts. */
 let renderSeq = 0;
 
+/**
+ * The scroll container a diagram lives in: the agent transcript, a subagent
+ * card's body, or the code pane's markdown preview (which renders this same
+ * block). Nearness and the view-holding both measure against it, so every
+ * caller of this component must have one of these above the figure.
+ */
+const SCROLL_ROOT = ".agent-scroll, .agent-sub-body, .code-md-preview";
+
 function CloseIcon() {
   return (
     <svg
@@ -301,7 +309,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
     if (near) return;
     const figure = figureRef.current;
     if (!figure) return;
-    const root = figure.closest(".agent-scroll, .agent-sub-body");
+    const root = figure.closest(SCROLL_ROOT);
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) setNear(true);
@@ -316,7 +324,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
   // owns the scroll, so the growth is paid there instead of under the reader.
   useEffect(() => {
     const figure = figureRef.current;
-    const scroller = figure?.closest(".agent-scroll, .agent-sub-body");
+    const scroller = figure?.closest(SCROLL_ROOT);
     if (!figure || !(scroller instanceof HTMLElement)) return;
     return holdViewOverBlock(scroller, figure);
   }, []);
