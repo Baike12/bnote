@@ -58,19 +58,27 @@ export function EditorPane() {
     handoff = null;
     const reuse = carried?.path === useAppStore.getState().currentFile ? carried : null;
 
-    const view = createEditor(hostRef.current!, reuse?.doc ?? "", {
-      onDocChanged: () => {
-        const store = useAppStore.getState();
-        store.markDirty(true);
-        if (store.settings.autoSave) scheduleAutosave();
+    const view = createEditor(
+      hostRef.current!,
+      reuse?.doc ?? "",
+      {
+        onDocChanged: () => {
+          const store = useAppStore.getState();
+          store.markDirty(true);
+          if (store.settings.autoSave) scheduleAutosave();
+        },
+        onCursorMoved: () => {
+          updateStatus();
+          // Remember where the user is per file (debounced; flushed on switch).
+          const path = useAppStore.getState().currentFile;
+          if (path) scheduleCursorSave(path, view);
+        },
       },
-      onCursorMoved: () => {
-        updateStatus();
-        // Remember where the user is per file (debounced; flushed on switch).
-        const path = useAppStore.getState().currentFile;
-        if (path) scheduleCursorSave(path, view);
-      },
-    });
+      // A reused document must be born with its path: every path-dependent
+      // rule (relative images, daily-note heading numbering, the save target)
+      // read the carried document as an unnamed buffer otherwise.
+      { docPath: reuse?.path ?? null },
+    );
     editorApi.view = view;
     registerEditorView(view);
     // Scrolling with the wheel is reading progress too: the scroll position and the caret share one debounced save.

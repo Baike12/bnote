@@ -1,6 +1,6 @@
 import { Compartment, EditorSelection, EditorState, Prec } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
-import { documentPath, setDocPath, docPathField } from "./docPath";
+import { documentPath, setDocPath, docPathField, initialDocPath } from "./docPath";
 import { setActiveEditor } from "./api";
 import { EditorView, keymap, drawSelection } from "@codemirror/view";
 import {
@@ -94,6 +94,10 @@ export interface EditorCreateOptions {
   /** Extra extensions for this instance (the project card's drag handles, etc.),
    *  registered in the same batch as the base extensions. */
   extraExtensions?: Extension[];
+  /** The file the view is created for. Set together with a non-empty `doc` when
+   *  a document is reused across instances; a view must never hold a document
+   *  while claiming to be an unnamed buffer (see docPath.ts). */
+  docPath?: string | null;
 }
 
 export function baseExtensions(
@@ -105,6 +109,10 @@ export function baseExtensions(
     // that shows the result) and allocates on slow/full tracing, so it stays
     // first where it sees the raw keydown before any handler.
     editorPerfProbe(),
+
+    // The file the view starts on: a reused document (layout handoff) is born
+    // knowing its path, so no rule ever reads it as an unnamed buffer.
+    initialDocPath.of(options.docPath ?? null),
 
     // Snippet Tab handling takes precedence over everything else.
     snippetsExtension(),
@@ -490,7 +498,12 @@ function restoreCompartments(view: EditorView) {
 export function loadDocument(view: EditorView, doc: string, docPath: string | null = null) {
   const extensions = ownExtensions(view);
   if (!extensions) return;
-  view.setState(EditorState.create({ doc, extensions }));
+  // The state is born for this file: the field starts at the right path
+  // instead of null-then-corrected, so no listener can ever observe a document
+  // without its path (see docPath.ts).
+  view.setState(
+    EditorState.create({ doc, extensions: [...extensions, initialDocPath.of(docPath)] }),
+  );
   restoreCompartments(view);
   primeSyntaxTree(view);
   view.dispatch({ effects: setDocPath.of(docPath) });
@@ -504,7 +517,9 @@ export function reloadDocument(view: EditorView, doc: string, docPath: string | 
   if (!extensions) return;
   const ranges = view.state.selection.ranges;
   const scrollTop = view.scrollDOM.scrollTop;
-  view.setState(EditorState.create({ doc, extensions }));
+  view.setState(
+    EditorState.create({ doc, extensions: [...extensions, initialDocPath.of(docPath)] }),
+  );
   restoreCompartments(view);
   primeSyntaxTree(view);
   view.dispatch({ effects: setDocPath.of(docPath) });
