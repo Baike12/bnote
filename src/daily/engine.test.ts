@@ -106,17 +106,12 @@ function memIO() {
   };
 }
 
-function deps(
-  io: DailyIO,
-  toasts: string[] = [],
-  templatePath: () => string | null = () => null,
-): DailyDeps {
+function deps(io: DailyIO, toasts: string[] = []): DailyDeps {
   return {
     io,
     vaultRoot: () => VAULT,
     today: () => "2026-09-23",
     toast: (m) => toasts.push(m),
-    templatePath,
   };
 }
 
@@ -132,6 +127,18 @@ function makeLink(patch: Partial<DailyLink>): DailyLink {
     dailyLine: 3,
     ...patch,
   };
+}
+
+/** The fixed daily template of the fixture day with entries filled in. */
+function dailyText(today: string[] = [], history: string[] = [], temp: string[] = []): string {
+  const out = ["# 2026-09-23", "", "# 待办", "", "## 今日待办"];
+  if (today.length > 0) out.push(...today);
+  out.push("", "## 临时待办");
+  if (temp.length > 0) out.push(...temp);
+  out.push("", "## 历史待办");
+  if (history.length > 0) out.push(...history);
+  out.push("", "# 足迹");
+  return out.join("\n") + "\n";
 }
 
 /** The same transaction -> intent pipeline as extension.ts (it swallows the accumulated transactions). */
@@ -183,13 +190,13 @@ describe("the send command", () => {
       [13],
     );
     await sendTodoToDaily(view, deps(io, toasts), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 写章节\n  - [ ] 查资料\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 写章节", "  - [ ] 查资料"]));
     expect(store.all()).toHaveLength(1);
     expect(store.all()[0]).toMatchObject({
       kind: "copied",
       text: "写章节",
       srcLine: 3,
-      dailyLine: 3,
+      dailyLine: 6,
     });
     expect(toasts).toEqual(["已发送到今日日记"]);
   });
@@ -203,19 +210,7 @@ describe("the send command", () => {
     const store = new LinkStore();
     const { view } = makeDocView("- [ ] 新任务\n", "/vault/p.md", [0]);
     await sendTodoToDaily(view, deps(io), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 昨天没做完\n- [ ] 新任务\n");
-  });
-
-  it("the daily note does not exist at send time and a template is configured: the template opens the file, the sent entry goes into the todo region", async () => {
-    const { files, io } = memIO();
-    files.set("/vault/Templates/日记.md", "# {{date}}\n\n## 计划\n");
-    const { view } = makeDocView("- [ ] 新任务\n", "/vault/p.md", [0]);
-    await sendTodoToDaily(
-      view,
-      deps(io, [], () => "Templates/日记.md"),
-      new LinkStore(),
-    );
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 新任务\n\n## 计划\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 新任务"], ["- [ ] 昨天没做完"]));
   });
 
   it("a second send is appended after the existing entries in chronological order", async () => {
@@ -225,7 +220,7 @@ describe("the send command", () => {
     await sendTodoToDaily(v1, deps(io), store);
     const { view: v2 } = makeDocView("- [ ] 乙\n", "/vault/p.md", [0]);
     await sendTodoToDaily(v2, deps(io), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 甲\n- [ ] 乙\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 甲", "- [ ] 乙"]));
   });
 
   it("pressed on a child todo line: the child todo becomes a top-level entry, its own subtree keeps the hierarchy", async () => {
@@ -233,7 +228,7 @@ describe("the send command", () => {
     const store = new LinkStore();
     const { view } = makeDocView("- [ ] 父\n  - [ ] 子\n    - [ ] 孙\n", "/vault/p.md", [8]);
     await sendTodoToDaily(view, deps(io), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 子\n  - [ ] 孙\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 子", "  - [ ] 孙"]));
     expect(store.all()[0]).toMatchObject({ text: "子", srcLine: 2 });
   });
 
@@ -244,7 +239,7 @@ describe("the send command", () => {
     const { view } = makeDocView("- [ ] 甲\n", "/vault/p.md", [0]);
     await sendTodoToDaily(view, deps(io, toasts), store);
     await sendTodoToDaily(view, deps(io, toasts), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 甲\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 甲"]));
     expect(store.all()).toHaveLength(1);
     expect(toasts[1]).toBe("已在今日日记中,自动保持同步");
   });
@@ -257,7 +252,7 @@ describe("the send command", () => {
     await sendTodoToDaily(view, deps(io, toasts), store);
     const { view: v2 } = makeDocView("- [ ] 父\n  - [ ] 子\n", "/vault/p.md", [8]);
     await sendTodoToDaily(v2, deps(io, toasts), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 父\n  - [ ] 子\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 父", "  - [ ] 子"]));
     expect(store.all()).toHaveLength(1);
     expect(toasts[1]).toBe("已在今日日记中,自动保持同步");
   });
@@ -293,7 +288,7 @@ describe("the send command", () => {
     await sendTodoToDaily(view, deps(io, toasts), store);
     files.delete(DAILY);
     await sendTodoToDaily(view, deps(io, toasts), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 甲\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 甲"]));
     expect(store.all()).toHaveLength(1);
     expect(toasts[1]).toBe("已发送到今日日记");
   });
@@ -306,7 +301,7 @@ describe("the send command", () => {
     await sendTodoToDaily(view, deps(io, toasts), store);
     files.set(DAILY, "# 2026-09-23\n");
     await sendTodoToDaily(view, deps(io, toasts), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 甲\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 甲"]));
     expect(toasts[1]).toBe("已发送到今日日记");
   });
 
@@ -319,7 +314,7 @@ describe("the send command", () => {
     files.set(DAILY, "# 2026-09-23\n");
     const { view: v2 } = makeDocView("- [ ] 父\n  - [ ] 子\n", "/vault/p.md", [8]);
     await sendTodoToDaily(v2, deps(io, toasts), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 子\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 子"]));
     expect(toasts[1]).toBe("已发送到今日日记");
   });
 
@@ -332,7 +327,9 @@ describe("the send command", () => {
     files.set(yesterday, "# 2026-09-22\n\n- [ ] 任务甲\n");
     const { view } = makeDocView("- [ ] 任务甲\n", "/vault/p.md", [0]);
     await sendTodoToDaily(view, deps(io, toasts), store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 任务甲\n");
+    // The rollover carried the unfinished todo into 历史待办 already, and an
+    // entry with the same text is claimed instead of being listed twice.
+    expect(files.get(DAILY)).toBe(dailyText([], ["- [ ] 任务甲"]));
     expect(files.get(yesterday)).toBe("# 2026-09-22\n\n- [ ] 任务甲\n"); // the link of yesterday is kept
     expect(store.all()).toHaveLength(2);
     expect(toasts[0]).toBe("已发送到今日日记");
@@ -347,7 +344,7 @@ describe("the send command", () => {
     expect(toasts).toEqual(["光标行不是待办"]);
     const { view: v2 } = makeDocView("- [ ] 甲\n", DAILY, [0]);
     await sendTodoToDaily(v2, deps(io, toasts), store);
-    expect(toasts[1]).toBe("日记文件的头部就是待办列表,无需发送");
+    expect(toasts[1]).toBe("当前就是日记,无需发送");
     expect(files.size).toBe(0);
   });
 });
@@ -359,7 +356,7 @@ describe("auto sync (touch sends)", () => {
     const { view, transactions } = makeDocView("- [ ] 任务甲\n- [ ] 任务乙\n", "/vault/p.md", [0]);
     toggleTodo(view);
     await sync(view, "/vault/p.md", transactions, io, store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [x] 任务甲 ✅ 2026-09-23\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [x] 任务甲 ✅ 2026-09-23"]));
     expect(store.all()[0]).toMatchObject({ kind: "auto", text: "任务甲", srcLine: 1 });
   });
 
@@ -369,18 +366,18 @@ describe("auto sync (touch sends)", () => {
     const { view, transactions } = makeDocView("- [ ] 新任务\n", "/vault/p.md", [6]);
     view.dispatch({ changes: { from: 9, to: 9, insert: "!" } }); // a plain text edit, nothing checked
     await sync(view, "/vault/p.md", transactions, io, store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 新任务!\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 新任务!"]));
     expect(store.all()[0]).toMatchObject({ kind: "auto", text: "新任务!" });
   });
 
   it("the send is appended after the existing entries (chronological order)", async () => {
     const { files, io } = memIO();
-    files.set(DAILY, "# 2026-09-23\n\n- [ ] 早上的事\n");
+    files.set(DAILY, dailyText(["- [ ] 早上的事"]));
     const store = new LinkStore();
     const { view, transactions } = makeDocView("- [ ] 任务甲\n", "/vault/p.md", [0]);
     toggleTodo(view);
     await sync(view, "/vault/p.md", transactions, io, store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 早上的事\n- [x] 任务甲 ✅ 2026-09-23\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 早上的事", "- [x] 任务甲 ✅ 2026-09-23"]));
   });
 
   it("the send also follows when it creates the daily note: the unfinished todos of the previous note come first, the sent entry after them", async () => {
@@ -390,7 +387,7 @@ describe("auto sync (touch sends)", () => {
     const { view, transactions } = makeDocView("- [ ] 任务甲\n", "/vault/p.md", [0]);
     toggleTodo(view);
     await sync(view, "/vault/p.md", transactions, io, store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 昨天没做完\n- [x] 任务甲 ✅ 2026-09-23\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [x] 任务甲 ✅ 2026-09-23"], ["- [ ] 昨天没做完"]));
   });
 
   it("unchecking a recorded todo again: the daily note entry is removed, the link is dropped", async () => {
@@ -458,7 +455,7 @@ describe("auto sync (touch sends)", () => {
     toggleTodo(view);
     await sync(view, "/vault/p.md", transactions, io, store);
     expect(files.get(DAILY)).toBe(
-      "# 2026-09-23\n\n- [ ] 父\n  - [x] 子 ✅ 2026-09-23\n    - [ ] 孙\n",
+      dailyText(["- [ ] 父", "  - [x] 子 ✅ 2026-09-23", "    - [ ] 孙"]),
     );
     expect(store.all()[0]).toMatchObject({ kind: "auto", text: "父" });
   });
@@ -493,7 +490,7 @@ describe("two-way mirroring", () => {
       changes: { from: line.from, to: line.to, insert: "- [x] 任务甲 ✅ 2026-09-23" },
     });
     await sync(view, "/vault/p.md", transactions, io, store);
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [x] 任务甲 ✅ 2026-09-23\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [x] 任务甲 ✅ 2026-09-23"]));
     expect(store.all()).toHaveLength(1);
   });
 
@@ -703,7 +700,7 @@ describe("write discipline: the other side may be open in an editor", () => {
     try {
       const { view } = makeDocView("- [ ] 甲\n", "/vault/p.md", [0]);
       await sendTodoToDaily(view, deps(io), store);
-      expect(daily.view.state.doc.toString()).toBe("# 2026-09-23\n\n- [ ] 甲\n");
+      expect(daily.view.state.doc.toString()).toBe(dailyText(["- [ ] 甲"]));
       expect(files.has(DAILY)).toBe(false);
     } finally {
       unregisterEditorView(daily.view);
@@ -819,7 +816,7 @@ describe("send command: input guards and multi-cursor semantics", () => {
     const toasts: string[] = [];
     const { view } = makeDocView(doc, "/vault/p.md", [0, doc.indexOf("乙"), doc.indexOf("乙")]);
     await sendTodoToDaily(view, deps(io, toasts), new LinkStore());
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 甲\n- [ ] 乙\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 甲", "- [ ] 乙"]));
     expect(toasts).toEqual(["已发送 2 条到今日日记"]);
   });
 
@@ -829,16 +826,16 @@ describe("send command: input guards and multi-cursor semantics", () => {
     const toasts: string[] = [];
     const { view } = makeDocView(doc, "/vault/p.md", [0, doc.indexOf("普通"), doc.indexOf("乙")]);
     await sendTodoToDaily(view, deps(io, toasts), new LinkStore());
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 甲\n- [ ] 乙\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 甲", "- [ ] 乙"]));
     expect(toasts).toEqual(["已发送 2 条到今日日记"]);
   });
 
   it("the prepend position puts the entry at the front of the todo region", async () => {
     const { files, io } = memIO();
-    files.set(DAILY, "# 2026-09-23\n\n- [ ] 已有\n");
+    files.set(DAILY, dailyText(["- [ ] 已有"]));
     const { view } = makeDocView("- [ ] 新的\n", "/vault/p.md", [0]);
     await sendTodoToDaily(view, deps(io), new LinkStore(), "prepend");
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 新的\n- [ ] 已有\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 新的", "- [ ] 已有"]));
   });
 });
 

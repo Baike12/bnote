@@ -2,11 +2,12 @@
  * Templates: plain text files whose content is written into a new file.
  *
  * The template directory is a vault-relative path; every file under it (including subdirectories) can be picked as a
- * template from the "quick add" command and from the daily note. Templates are neither registered nor cached: each
- * creation reads the file once by path, so editing a template takes effect immediately.
+ * template from the "quick add" command. Templates are neither registered nor cached: each creation reads the file once
+ * by path, so editing a template takes effect immediately. The daily note does not read a template - its structure is
+ * fixed in code (see daily/model).
  *
- * There are only two variables -- `{{date}}` (YYYY-MM-DD) and `{{title}}` (the new file name without extension; for a daily
- * note it is the date). Unknown `{{...}}` placeholders are kept verbatim: braces written for other purposes must not be swallowed.
+ * There are only two variables -- `{{date}}` (YYYY-MM-DD) and `{{title}}` (the new file name without extension).
+ * Unknown `{{...}}` placeholders are kept verbatim: braces written for other purposes must not be swallowed.
  */
 
 export interface TemplateVars {

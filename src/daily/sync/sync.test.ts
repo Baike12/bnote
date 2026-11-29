@@ -60,7 +60,7 @@ vi.mock("@/lib/tauri", () => ({
 }));
 
 const settings = {
-  daily: { template: "", sync: { enabled: true, server: "http://sync.local", key: "k" } },
+  daily: { numberHeadings: false, sync: { enabled: true, server: "http://sync.local", key: "k" } },
 };
 let vaultPath: string | null = null;
 

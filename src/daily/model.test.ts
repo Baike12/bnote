@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import {
+  addEntryToSection,
   appendEntrySpec,
   blockEnd,
   blockLines,
@@ -8,9 +9,13 @@ import {
   composeDailyScaffold,
   dailyDayOf,
   dailyPathFor,
+  dailyScaffold,
+  dailyShellChanges,
+  findDailyEntry,
   findEntryByText,
   isDailyPath,
   linksFilePath,
+  parseDailyDoc,
   parseDailyRegion,
   parseListLine,
   prependEntrySpec,
@@ -130,7 +135,7 @@ describe("parseDailyRegion", () => {
   it("header H1 + entries + blank line separator + the body ends the region", () => {
     const d = doc("# 2026-09-23\n\n- [ ] 甲\n  - [ ] 甲1\n\n- [ ] 乙\n\n今天写了日记。\n");
     const r = parseDailyRegion(d);
-    expect(r.headerEnd).toBe(1);
+    expect(r.anchor).toBe(1);
     expect(r.entries).toEqual([
       { start: 3, end: 4 },
       { start: 6, end: 6 },
@@ -139,7 +144,7 @@ describe("parseDailyRegion", () => {
   });
 
   it("no header / empty document / pure body", () => {
-    expect(parseDailyRegion(doc("- [ ] 甲\n- [ ] 乙\n")).headerEnd).toBe(0);
+    expect(parseDailyRegion(doc("- [ ] 甲\n- [ ] 乙\n")).anchor).toBe(0);
     expect(parseDailyRegion(doc("")).entries).toEqual([]);
     const prose = doc("今天的事\n- 不是待办区开头\n");
     expect(parseDailyRegion(prose).entries).toEqual([]);
@@ -151,13 +156,105 @@ describe("parseDailyRegion", () => {
   });
 });
 
+describe("the fixed daily template", () => {
+  const SCAFFOLD =
+    "# 2026-10-03\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
+
+  it("dailyScaffold is the fixed template: title, 待办 with its three lists, 足迹", () => {
+    expect(dailyScaffold("2026-10-03")).toBe(SCAFFOLD);
+  });
+
+  it("parseDailyDoc reads the five headings and three empty lists", () => {
+    const parsed = parseDailyDoc(doc(SCAFFOLD));
+    expect(parsed.shell).toEqual({ day: 3, today: 5, temp: 7, history: 9, footprint: 11 });
+    for (const key of ["today", "temp", "history"] as const) {
+      expect(parsed.sections[key].entries).toEqual([]);
+    }
+  });
+
+  it("a numbering prefix on a heading does not break the lookup (auto-numbered daily notes stay readable)", () => {
+    const text =
+      "# 1 2026-10-03\n\n# 2 待办\n\n## 2.1 今日待办\n- [ ] 甲\n\n## 2.2 临时待办\n\n## 2.3 历史待办\n\n# 3 足迹\n";
+    const parsed = parseDailyDoc(doc(text));
+    expect(parsed.sections.today.entries).toEqual([{ start: 6, end: 6 }]);
+  });
+
+  it("a note without the template parses as legacy: its head list is 今日待办, the other two lists are empty", () => {
+    const parsed = parseDailyDoc(doc("# 2026-10-03\n\n- [ ] 甲\n\n正文\n"));
+    expect(parsed.shell).toBe(null);
+    expect(parsed.sections.today.entries).toEqual([{ start: 3, end: 3 }]);
+    expect(parsed.sections.temp.entries).toEqual([]);
+  });
+
+  it("dailyShellChanges is empty for a note that already has the template", () => {
+    expect(dailyShellChanges(doc(SCAFFOLD), "2026-10-03")).toEqual([]);
+  });
+
+  it("dailyShellChanges instals the template around a legacy note without moving its list", () => {
+    const text = "# 2026-11-27\n\n- [ ] 甲\n";
+    const upgraded = textAfterChanges(text, dailyShellChanges(doc(text), "2026-11-27"));
+    expect(upgraded).toBe(
+      "# 2026-11-27\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+    );
+    expect(parseDailyDoc(doc(upgraded)).sections.today.entries).toEqual([{ start: 7, end: 7 }]);
+  });
+
+  it("dailyShellChanges on an empty file writes the whole scaffold", () => {
+    expect(textAfterChanges("", dailyShellChanges(doc(""), "2026-10-03"))).toBe(SCAFFOLD);
+  });
+
+  it("addEntryToSection: 临时待办 gets the entry after the heading, and a legacy note is upgraded in the same write", () => {
+    const text = "# 2026-11-27\n\n- [ ] 甲\n";
+    const write = addEntryToSection(doc(text), "temp", ["- [ ] 随手记"], "end", "2026-11-27");
+    expect(write.steps).toHaveLength(2);
+    let next = text;
+    for (const step of write.steps) next = textAfterChanges(next, step);
+    expect(next).toBe(
+      "# 2026-11-27\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n- [ ] 随手记\n\n## 历史待办\n\n# 足迹\n",
+    );
+    expect(write.line).toBe(10);
+  });
+
+  it("addEntryToSection: entries of one section never leak into another", () => {
+    const write = addEntryToSection(
+      doc(SCAFFOLD),
+      "history",
+      ["- [ ] 昨天没做完"],
+      "end",
+      "2026-10-03",
+    );
+    expect(write.steps).toHaveLength(1);
+    const next = textAfterChanges(SCAFFOLD, write.steps[0]);
+    const parsed = parseDailyDoc(doc(next));
+    expect(parsed.sections.history.entries).toEqual([{ start: 10, end: 10 }]);
+    expect(parsed.sections.today.entries).toEqual([]);
+    expect(parsed.sections.temp.entries).toEqual([]);
+  });
+
+  it("findDailyEntry looks in all three lists and takes the closest match", () => {
+    const text =
+      "# 2026-10-03\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n- [ ] 甲\n\n## 历史待办\n\n# 足迹\n";
+    const d = doc(text);
+    const parsed = parseDailyDoc(d);
+    expect(findDailyEntry(d, parsed, "甲", 7)?.start).toBe(6);
+    expect(findDailyEntry(d, parsed, "甲", 11)?.start).toBe(9);
+    expect(findDailyEntry(d, parsed, "乙", 0)).toBe(null);
+  });
+
+  it("rolloverBlocks only takes the three todo lists, never a list under 足迹", () => {
+    const text =
+      "# 2026-10-03\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n- [ ] 乙\n\n## 历史待办\n\n# 足迹\n\n- [ ] 这是正文里的列表\n";
+    expect(rolloverBlocks(text)).toEqual([["- [ ] 甲"], ["- [ ] 乙"]]);
+  });
+});
+
 describe("appendEntrySpec / replaceEntrySpec / removeEntrySpec", () => {
-  it("empty region + header: inserted after one blank line following the header", () => {
+  it("empty region + header: inserted directly below the header", () => {
     const d = doc("# 2026-09-23\n");
     const r = parseDailyRegion(d);
     const { change, entry } = appendEntrySpec(d, r, ["- [ ] 甲"]);
-    expect(textAfterChanges("# 2026-09-23\n", [change])).toBe("# 2026-09-23\n\n- [ ] 甲\n");
-    expect(entry).toEqual({ start: 3, end: 3 });
+    expect(textAfterChanges("# 2026-09-23\n", [change])).toBe("# 2026-09-23\n- [ ] 甲\n");
+    expect(entry).toEqual({ start: 2, end: 2 });
   });
 
   it("existing entries: inserted right after the last entry (chronological order)", () => {
@@ -202,6 +299,16 @@ describe("appendEntrySpec / replaceEntrySpec / removeEntrySpec", () => {
       "# d\n\n正文\n",
     );
   });
+
+  it("deleting the last entry of a template section keeps the blank before the next heading", () => {
+    const text =
+      "# d\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n- [ ] 乙\n\n# 足迹\n";
+    const d = doc(text);
+    const history = parseDailyDoc(d).sections.history.entries[0];
+    expect(textAfterChanges(text, [removeEntrySpec(d, history)])).toBe(
+      "# d\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+    );
+  });
 });
 
 describe("prependEntrySpec", () => {
@@ -226,10 +333,10 @@ describe("prependEntrySpec", () => {
     expect(entry).toEqual({ start: 3, end: 4 });
   });
 
-  it("empty region: the same shape as appendEntrySpec (one blank line after the header)", () => {
+  it("empty region: the same shape as appendEntrySpec (directly below the header)", () => {
     const d = doc("# 2026-10-26\n");
     const { change } = prependEntrySpec(d, parseDailyRegion(d), ["- [ ] 新"]);
-    expect(textAfterChanges(d.toString(), [change])).toBe("# 2026-10-26\n\n- [ ] 新\n");
+    expect(textAfterChanges(d.toString(), [change])).toBe("# 2026-10-26\n- [ ] 新\n");
   });
 
   it("a plain list without a header: pushed to the very front, before the first entry", () => {
@@ -369,14 +476,22 @@ describe("todo rollover: previousDailyFile", () => {
 });
 
 describe("todo rollover: composeDailyScaffold", () => {
-  it("no blocks = the bare scaffold (byte for byte identical)", () => {
-    expect(composeDailyScaffold("2026-10-03", [])).toBe("# 2026-10-03\n");
+  it("no blocks = the bare fixed template", () => {
+    expect(composeDailyScaffold("2026-10-03", [])).toBe(dailyScaffold("2026-10-03"));
   });
 
-  it("with blocks = the same shape as the engine's appendEntrySpec: the entries are adjacent with a single newline, the file ends with a single newline", () => {
+  it("with blocks: they land in 历史待办, adjacent, and nothing else moves", () => {
     expect(composeDailyScaffold("2026-10-03", [["- [ ] 甲", "  - [ ] 乙"], ["- [ ] 丙"]])).toBe(
-      "# 2026-10-03\n\n- [ ] 甲\n  - [ ] 乙\n- [ ] 丙\n",
+      "# 2026-10-03\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] 甲\n  - [ ] 乙\n- [ ] 丙\n\n# 足迹\n",
     );
+  });
+
+  it("a block is never written into 今日待办 or 临时待办 by the rollover", () => {
+    const text = composeDailyScaffold("2026-10-03", [["- [ ] 甲"]]);
+    const parsed = parseDailyDoc(doc(text));
+    expect(parsed.sections.today.entries).toEqual([]);
+    expect(parsed.sections.temp.entries).toEqual([]);
+    expect(parsed.sections.history.entries).toEqual([{ start: 10, end: 10 }]);
   });
 });
 
@@ -423,9 +538,9 @@ describe("appendEntrySpec / prependEntrySpec: empty and headerless shapes", () =
   it("an empty block array produces a zero-line range", () => {
     const d = doc("# d\n");
     const appended = appendEntrySpec(d, parseDailyRegion(d), []);
-    expect(appended.entry).toEqual({ start: 3, end: 3 });
+    expect(appended.entry).toEqual({ start: 2, end: 2 });
     const prepended = prependEntrySpec(d, parseDailyRegion(d), []);
-    expect(prepended.entry).toEqual({ start: 3, end: 3 });
+    expect(prepended.entry).toEqual({ start: 2, end: 2 });
   });
 
   it("a headerless document with entries prepends in front of the first one", () => {
@@ -448,8 +563,9 @@ describe("appendEntrySpec / prependEntrySpec: empty and headerless shapes", () =
 
 describe("composeDailyScaffold: a custom base", () => {
   it("the blocks are appended to the given body instead of the bare scaffold", () => {
-    expect(composeDailyScaffold("2026-10-03", [["- [ ] 甲"]], "# 标题\n\n## 计划\n")).toBe(
-      "# 标题\n\n- [ ] 甲\n\n## 计划\n",
+    const base = "# 标题\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
+    expect(composeDailyScaffold("2026-10-03", [["- [ ] 甲"]], base)).toBe(
+      "# 标题\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] 甲\n\n# 足迹\n",
     );
   });
 });

@@ -1,7 +1,6 @@
 import { api } from "@/lib/tauri";
 import { todayStamp } from "@/lib/todoStamp";
 import { useAppStore } from "@/state/appStore";
-import { normalizeTemplateDir } from "@/templates/template";
 import type { DailyDeps, DailyIO } from "./engine";
 
 /** File IO of the Tauri backend; a failed read (file does not exist and the like) folds into null. */
@@ -26,19 +25,12 @@ export const tauriIO: DailyIO = {
   },
 };
 
-/** The current daily note template (vault-relative path); null when unset or the path is invalid. */
-export function dailyTemplatePath(): string | null {
-  const rel = useAppStore.getState().settings.daily?.template ?? "";
-  return normalizeTemplateDir(rel) || null;
-}
-
-/** Runtime sync dependencies of the app: vault root / today / toast / daily template, read live. */
+/** Runtime sync dependencies of the app: vault root / today / toast, read live. */
 export function runtimeDeps(): DailyDeps {
   return {
     io: tauriIO,
     vaultRoot: () => useAppStore.getState().vaultPath,
     today: () => todayStamp(),
     toast: (msg) => useAppStore.getState().showToast(msg),
-    templatePath: dailyTemplatePath,
   };
 }

@@ -38,7 +38,6 @@ vi.mock("./runtime", () => ({
     vaultRoot: () => "/v",
     today: () => "2026-09-27",
     toast: (msg: string) => appState.toast(msg),
-    templatePath: () => null,
   }),
 }));
 
@@ -95,7 +94,6 @@ function harness(files: Record<string, string> = {}, over: Partial<OpenDailyDeps
     setDailyBack: (p) => {
       dailyBack = p;
     },
-    templatePath: () => null,
     ...over,
   };
   return {
@@ -117,7 +115,7 @@ describe("opening today's daily note", () => {
     const h = harness();
     expect(await openDailyNote(h.deps)).toBe(DAILY);
     expect(h.written).toEqual([{ path: DAILY, content: dailyScaffold(DAY) }]);
-    expect(h.written[0].content).toBe(`# ${DAY}\n`);
+    expect(h.written[0].content).toBe(dailyScaffold(DAY));
     expect(h.stats().refreshed).toBe(1);
     expect(h.opened).toEqual([DAILY]);
   });
@@ -161,68 +159,21 @@ describe("todo rollover of a newly created daily note", () => {
     });
     expect(await openDailyNote(h.deps)).toBe(DAILY);
     expect(h.written[0].content).toBe(
-      "# 2026-09-27\n\n- [ ] 还没做完\n  - [x] 中间步骤 ✅ 2026-09-26\n    - [ ] 剩下的子项\n",
+      "# 2026-09-27\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] 还没做完\n  - [x] 中间步骤 ✅ 2026-09-26\n    - [ ] 剩下的子项\n\n# 足迹\n",
     );
   });
 
   it("it takes the most recent note instead of strictly yesterday: it follows even after a gap of days", async () => {
     const h = harness({ "/v/Daily/2026-09-24.md": "# d\n- [ ] 前几天没做完\n" });
     await openDailyNote(h.deps);
-    expect(h.written[0].content).toBe("# 2026-09-27\n\n- [ ] 前几天没做完\n");
+    expect(h.written[0].content).toBe(
+      "# 2026-09-27\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] 前几天没做完\n\n# 足迹\n",
+    );
   });
 
   it("the Daily directory cannot be listed: the bare scaffold, a failed rollover does not block the creation", async () => {
     const h = harness();
     h.deps.io = { ...h.deps.io, readDir: async () => null };
-    await openDailyNote(h.deps);
-    expect(h.written[0].content).toBe(dailyScaffold(DAY));
-  });
-});
-
-describe("the template of a newly created daily note", () => {
-  const TPL = "/v/Templates/日记.md";
-
-  it("the template content opens the file, {{date}}/{{title}} are replaced with the date of the day", async () => {
-    const h = harness(
-      { [TPL]: "# {{date}}\n\n## 计划\n- 早会\n" },
-      { templatePath: () => "Templates/日记.md" },
-    );
-    await openDailyNote(h.deps);
-    expect(h.written[0].content).toBe("# 2026-09-27\n\n## 计划\n- 早会\n");
-  });
-
-  it("template and todo rollover stack up: the todo region still follows the first H1 immediately", async () => {
-    const h = harness(
-      {
-        "/v/Daily/2026-09-26.md": "# 前一天\n- [ ] 还没做完\n",
-        [TPL]: "# {{title}}\n\n## 计划\n",
-      },
-      { templatePath: () => "Templates/日记.md" },
-    );
-    await openDailyNote(h.deps);
-    expect(h.written[0].content).toBe("# 2026-09-27\n\n- [ ] 还没做完\n\n## 计划\n");
-  });
-
-  it("the template file cannot be read: it falls back to the default `# <date>` heading, the creation is not blocked", async () => {
-    const h = harness({}, { templatePath: () => "Templates/已删除.md" });
-    await openDailyNote(h.deps);
-    expect(h.written[0].content).toBe(dailyScaffold(DAY));
-  });
-
-  it("the template has no H1: the todos go to the very front of the file by the existing engine rule", async () => {
-    const h = harness(
-      {
-        "/v/Daily/2026-09-26.md": "# 前一天\n- [ ] 还没做完\n",
-        [TPL]: "## 计划\n",
-      },
-      { templatePath: () => "Templates/日记.md" },
-    );
-    await openDailyNote(h.deps);
-    expect(h.written[0].content).toBe("- [ ] 还没做完\n\n## 计划\n");
-  });
-
-  it("the template path escapes the vault (`..`): it is treated as not set", async () => {
-    const h = harness({ "/v/../secret.md": "# 不该读\n" }, { templatePath: () => "../secret.md" });
     await openDailyNote(h.deps);
     expect(h.written[0].content).toBe(dailyScaffold(DAY));
   });

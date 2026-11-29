@@ -3,7 +3,7 @@ import { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { docPathField, setDocPath } from "@/editor/docPath";
 import type { DailyIO } from "./engine";
-import { captureTodo, formatTodoLine, insertTodoAtFront } from "./capture";
+import { addTempTodo, captureTodo, formatTodoLine } from "./capture";
 
 const appState = vi.hoisted(() => ({
   currentFile: null as string | null,
@@ -30,7 +30,6 @@ vi.mock("./runtime", () => ({
     vaultRoot: () => appState.vaultPath,
     today: () => "2026-10-26",
     toast: (msg: string) => appState.toast(msg),
-    templatePath: () => null,
   }),
 }));
 
@@ -62,7 +61,6 @@ function deps(io: DailyIO, overrides: Partial<Parameters<typeof captureTodo>[1]>
     currentFile: () => null,
     refresh: vi.fn(async () => {}),
     toast: vi.fn(),
-    templatePath: () => null,
     ...overrides,
   };
 }
@@ -86,28 +84,50 @@ describe("formatTodoLine", () => {
   });
 });
 
-describe("insertTodoAtFront", () => {
-  it("inserted before the first todo of the todo region", () => {
-    expect(insertTodoAtFront("# d\n\n- [ ] 甲\n", "- [ ] 新")).toEqual({
-      text: "# d\n\n- [ ] 新\n- [ ] 甲\n",
-      line: 3,
+describe("addTempTodo", () => {
+  it("appended under 临时待办 of a note that already has the template", () => {
+    const base = "# d\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
+    expect(addTempTodo(base, "- [ ] 新", TODAY)).toEqual({
+      text: "# d\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n- [ ] 新\n\n## 历史待办\n\n# 足迹\n",
+      line: 8,
     });
+  });
+
+  it("a legacy note is upgraded first, its head list stays 今日待办", () => {
+    const { text } = addTempTodo("# d\n\n- [ ] 甲\n", "- [ ] 新", TODAY);
+    expect(text).toBe(
+      "# d\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n- [ ] 新\n\n## 历史待办\n\n# 足迹\n",
+    );
   });
 });
 
+const SCAFFOLD = "# 2026-10-26\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
+
 describe("captureTodo", () => {
-  it("the daily note exists: the todo lands at the very front, the file tree is not refreshed", async () => {
-    const { map, io } = fakeIO({ [DAILY]: "# d\n\n- [ ] 甲\n" });
+  it("the daily note exists: the todo lands in 临时待办, nothing else moves, the file tree is not refreshed", async () => {
+    const { map, io } = fakeIO({
+      [DAILY]: "# d\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n- [ ] 已有\n\n## 历史待办\n\n# 足迹\n",
+    });
     const toast = vi.fn();
     const refresh = vi.fn(async () => {});
     const path = await captureTodo("新任务", deps(io, { toast, refresh }));
     expect(path).toBe(DAILY);
-    expect(map.get(DAILY)).toBe("# d\n\n- [ ] 新任务\n- [ ] 甲\n");
+    expect(map.get(DAILY)).toBe(
+      "# d\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n- [ ] 已有\n- [ ] 新任务\n\n## 历史待办\n\n# 足迹\n",
+    );
     expect(refresh).not.toHaveBeenCalled();
-    expect(toast).toHaveBeenCalledWith("已加入今日日记");
+    expect(toast).toHaveBeenCalledWith("已加入今日日记的临时待办");
   });
 
-  it("the daily note is missing: the creation copies the unfinished todos of the previous note, the new todo is still at the front", async () => {
+  it("a legacy daily note is upgraded on the first capture: its head list stays 今日待办", async () => {
+    const { map, io } = fakeIO({ [DAILY]: "# d\n\n- [ ] 甲\n" });
+    await captureTodo("新任务", deps(io));
+    expect(map.get(DAILY)).toBe(
+      "# d\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n- [ ] 新任务\n\n## 历史待办\n\n# 足迹\n",
+    );
+  });
+
+  it("the daily note is missing: the creation copies the unfinished todos of the previous note into 历史待办", async () => {
     const { map, io } = fakeIO(
       {
         [PREV]: "# 2026-10-25\n\n- [ ] 未完成\n  - [ ] 子项\n- [x] 已完成\n",
@@ -116,22 +136,16 @@ describe("captureTodo", () => {
     );
     const refresh = vi.fn(async () => {});
     await captureTodo("今天的新任务", deps(io, { refresh }));
-    expect(map.get(DAILY)).toBe("# 2026-10-26\n\n- [ ] 今天的新任务\n- [ ] 未完成\n  - [ ] 子项\n");
+    expect(map.get(DAILY)).toBe(
+      "# 2026-10-26\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n- [ ] 今天的新任务\n\n## 历史待办\n- [ ] 未完成\n  - [ ] 子项\n\n# 足迹\n",
+    );
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("no previous daily note: only the header and the new todo are written", async () => {
+  it("no previous daily note: the fixed template plus the new todo in 临时待办", async () => {
     const { map, io } = fakeIO({}, []);
     await captureTodo("新任务", deps(io));
-    expect(map.get(DAILY)).toBe("# 2026-10-26\n\n- [ ] 新任务\n");
-  });
-
-  it("a daily note template is configured: the template opens the file, the new todo still follows the header immediately", async () => {
-    const { map, io } = fakeIO({
-      [`${ROOT}/Templates/日记.md`]: "# {{date}} · 记录\n\n## 计划\n",
-    });
-    await captureTodo("新任务", deps(io, { templatePath: () => "Templates/日记.md" }));
-    expect(map.get(DAILY)).toBe("# 2026-10-26 · 记录\n\n- [ ] 新任务\n\n## 计划\n");
+    expect(map.get(DAILY)).toBe(SCAFFOLD.replace("## 临时待办\n", "## 临时待办\n- [ ] 新任务\n"));
   });
 
   it("the daily note is open in the editor: the in-memory document is edited (autosave handles it), nothing is written to disk", async () => {
@@ -158,7 +172,9 @@ describe("captureTodo", () => {
       deps(io, { view: () => view, currentFile: () => DAILY }),
     );
     expect(path).toBe(DAILY);
-    expect(state.doc.toString()).toBe("# d\n\n- [ ] 新任务\n- [ ] 甲\n");
+    expect(state.doc.toString()).toBe(
+      "# d\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n- [ ] 新任务\n\n## 历史待办\n\n# 足迹\n",
+    );
     expect(writeFile).not.toHaveBeenCalled();
   });
 

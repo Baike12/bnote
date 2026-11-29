@@ -123,7 +123,7 @@ describe("workspace.open-daily", () => {
     // Rollover keeps the unfinished blocks with their subtree and drops the
     // completed one; the file is written once through the write IPC.
     expect(fakeVault.read("Daily/2026-01-05.md")).toBe(
-      "# 2026-01-05\n\n- [ ] carried\n  - [ ] child\n- [ ] second\n",
+      "# 2026-01-05\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] carried\n  - [ ] child\n- [ ] second\n\n# 足迹\n",
     );
     expect(fakeVault.writes.filter((w) => w.kind === "write")).toHaveLength(1);
   });

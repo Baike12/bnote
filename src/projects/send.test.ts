@@ -94,13 +94,20 @@ function memIO(initial: Record<string, string> = {}) {
   };
 }
 
+/** The fixed daily template of the fixture day with 今日待办 entries filled in. */
+function dailyText(today: string[] = []): string {
+  const out = ["# 2026-09-23", "", "# 待办", "", "## 今日待办"];
+  if (today.length > 0) out.push(...today);
+  out.push("", "## 临时待办", "", "## 历史待办", "", "# 足迹");
+  return out.join("\n") + "\n";
+}
+
 function makeDeps(io: DailyIO) {
   return {
     io,
     vaultRoot: () => VAULT,
     today: () => "2026-09-23",
     toast: () => {},
-    templatePath: () => null,
   };
 }
 
@@ -132,7 +139,7 @@ describe("sendTodoToTodayFront", () => {
     const { files, io } = memIO({ [PROJECT]: "- [ ] 甲\n- [ ] 乙\n" });
     const result = await sendTodoToTodayFront({ srcPath: PROJECT, line: 2 }, makeDeps(io));
     expect(result).toBe("sent");
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 乙\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 乙"]));
   });
 
   it("entries already exist: insert at the front of the todo section (not the end)", async () => {
@@ -141,7 +148,9 @@ describe("sendTodoToTodayFront", () => {
       [DAILY]: "# 2026-09-23\n\n- [ ] 旧\n",
     });
     await sendTodoToTodayFront({ srcPath: PROJECT, line: 1 }, makeDeps(io));
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 甲\n- [ ] 旧\n");
+    expect(files.get(DAILY)).toBe(
+      "# 2026-09-23\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n- [ ] 旧\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+    );
   });
 
   it("sending twice on the same day: claims the existing entry instead of inserting it again", async () => {
@@ -159,7 +168,7 @@ describe("sendTodoToTodayFront", () => {
       [DAILY]: "# 2026-09-23\n",
     });
     await sendTodoToTodayFront({ srcPath: PROJECT, line: 1 }, makeDeps(io));
-    expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 甲\n  - [ ] 甲子\n");
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 甲", "  - [ ] 甲子"]));
   });
 
   it("a copied mapping is created: both paths, the identity text and the line numbers", async () => {
@@ -177,7 +186,7 @@ describe("sendTodoToTodayFront", () => {
       dailyPath: DAILY,
       text: "甲",
       srcLine: 1,
-      dailyLine: 3,
+      dailyLine: 6,
     });
   });
 
@@ -234,8 +243,11 @@ describe("the daily note is already open in an editor", () => {
     const result = await sendTodoToTodayFront({ srcPath: PROJECT, line: 1 }, makeDeps(io));
 
     expect(result).toBe("sent");
-    expect(view.state.doc.toString()).toBe("# 2026-09-23\n\n- [ ] 甲\n- [ ] 旧\n");
-    expect(view.dispatches).toHaveLength(1);
+    expect(view.state.doc.toString()).toBe(
+      "# 2026-09-23\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n- [ ] 旧\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+    );
+    // The template upgrade and the entry are two steps against a legacy note.
+    expect(view.dispatches).toHaveLength(2);
     // The disk copy is the editor's business (autosave); the send must not
     // fight the editor with a second writer.
     expect(files.get(DAILY)).toBe("# 2026-09-23\n\n- [ ] 旧\n");

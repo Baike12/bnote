@@ -46,7 +46,7 @@ vi.mock("@/state/appStore", () => ({
   useAppStore: {
     getState: () => ({
       vaultPath: appState.vaultPath,
-      settings: { daily: { template: "" } },
+      settings: { daily: { numberHeadings: false } },
       showToast: (msg: string) => appState.toasts.push(msg),
     }),
   },
@@ -151,6 +151,14 @@ function link(patch: Partial<DailyLink> = {}): DailyLink {
   };
 }
 
+/** The fixed daily template of the fixture day with 今日待办 entries filled in. */
+function dailyText(today: string[] = []): string {
+  const out = ["# 2026-09-23", "", "# 待办", "", "## 今日待办"];
+  if (today.length > 0) out.push(...today);
+  out.push("", "## 临时待办", "", "## 历史待办", "", "# 足迹");
+  return out.join("\n") + "\n";
+}
+
 describe("the update listener guards", () => {
   it("a transaction that does not change the document schedules nothing", async () => {
     const h = harness("- [ ] 甲\n", src);
@@ -229,7 +237,7 @@ describe("the debounced apply", () => {
     await vi.advanceTimersByTimeAsync(249);
     expect(disk.has(daily)).toBe(false);
     await vi.advanceTimersByTimeAsync(2);
-    expect(disk.get(daily)).toBe("# 2026-09-23\n\n- [ ] 甲!\n");
+    expect(disk.get(daily)).toBe(dailyText(["- [ ] 甲!"]));
   });
 
   it("two edits inside the window merge into one round: the daily note holds the final text once", async () => {
@@ -239,7 +247,7 @@ describe("the debounced apply", () => {
     await vi.advanceTimersByTimeAsync(200);
     h.edit(h.lineEnd(), "?");
     await settle();
-    expect(disk.get(daily)).toBe("# 2026-09-23\n\n- [ ] 甲!?\n");
+    expect(disk.get(daily)).toBe(dailyText(["- [ ] 甲!?"]));
     expect(store.all()).toHaveLength(1);
     expect(store.all()[0]).toMatchObject({ kind: "auto", text: "甲!?" });
   });
@@ -251,7 +259,7 @@ describe("the debounced apply", () => {
     other.edit(other.lineEnd(), "?");
     h.goTo(`${vault}/other.md`);
     await settle();
-    expect(disk.get(daily)).toBe("# 2026-09-23\n\n- [ ] 甲!?\n");
+    expect(disk.get(daily)).toBe(dailyText(["- [ ] 甲!?"]));
   });
 
   it("a view that switched files before the fire time drops its stale intents", async () => {
@@ -275,6 +283,7 @@ describe("the debounced apply", () => {
     store.upsert(link({ text: "甲!" }));
     h.edit(h.lineEnd(), "?");
     await settle();
+    // A mirror rewrites the entry in place: the legacy layout of the seed is kept.
     expect(disk.get(daily)).toBe("# 2026-09-23\n\n- [ ] 甲!?\n");
   });
 });

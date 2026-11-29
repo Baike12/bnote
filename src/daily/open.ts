@@ -32,8 +32,6 @@ export interface OpenDailyDeps {
   currentFile: () => string | null;
   getDailyBack: () => string | null;
   setDailyBack: (path: string | null) => void;
-  /** Template file used to scaffold a new daily note (vault-relative path); empty = the default `# YYYY-MM-DD` opening. */
-  templatePath: () => string | null;
 }
 
 /** Returns the path of the daily note that was opened; null when no vault is open. */
@@ -68,10 +66,7 @@ export async function openDailyNote(deps: OpenDailyDeps): Promise<string | null>
   // Only a failed read (file missing) means the file is absent: content already on
   // disk is never touched, we just open it.
   if ((await deps.io.readFile(path)) === null) {
-    await deps.io.writeFile(
-      path,
-      await dailyScaffoldWithRollover(deps.io, vaultRoot, day, deps.templatePath()),
-    );
+    await deps.io.writeFile(path, await dailyScaffoldWithRollover(deps.io, vaultRoot, day));
     await deps.refresh();
   }
   await deps.open(path);

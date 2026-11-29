@@ -3,24 +3,21 @@ import type { EditorView } from "@codemirror/view";
 import { documentPath } from "@/editor/docPath";
 import { findEditorFor } from "@/editor/api";
 import { DONE_STAMP_RE } from "@/lib/todoStamp";
-import { joinPath } from "@/lib/path";
-import { normalizeTemplateDir, renderTemplate } from "@/templates/template";
 import type { DailyLink, LinkStore } from "./links";
 import { scheduleLinksPersist } from "./links";
 import {
-  appendEntrySpec,
+  addEntryToSection,
   blockEnd,
   blockLines,
   blockRootLine,
   composeDailyScaffold,
   dailyPathFor,
   dailyScaffold,
-  findEntryByText,
+  findDailyEntry,
   isDailyPath,
   isTodo,
-  parseDailyRegion,
+  parseDailyDoc,
   parseListLine,
-  prependEntrySpec,
   previousDailyFile,
   removeEntrySpec,
   replaceEntrySpec,
@@ -30,6 +27,7 @@ import {
   textAfterChanges,
   todoText,
   todoTextAt,
+  type DailyWrite,
   type DocChange,
 } from "./model";
 
@@ -77,8 +75,6 @@ export interface DailyDeps {
   vaultRoot: () => string | null;
   today: () => string;
   toast: (msg: string) => void;
-  /** Template file used to scaffold a new daily note (vault-relative path); null/empty = the default `# YYYY-MM-DD` opening. */
-  templatePath: () => string | null;
 }
 
 /** Tag the engine puts on a transaction when writing back into an open editor; a listener seeing it skips the transaction (loop guard). */
@@ -302,6 +298,35 @@ function commitSpecs(
   return deps.io.writeFile(path, textAfterChanges(baseText, specs));
 }
 
+/**
+ * Apply a daily-note write to whichever side holds the file: the open editor (in
+ * memory, autosave flushes it) or the disk.
+ *
+ * A write carries its steps in order - the fixed template first for a note that
+ * predates it, then the entry - because the entry offsets are computed against
+ * the text the previous step produced. In an editor that is one dispatch per
+ * step; on disk the steps fold into one read-modify-write, so nobody sees the
+ * half-upgraded document. Returns the resulting text.
+ */
+export async function commitDailyWrite(
+  deps: DailyDeps,
+  path: string,
+  baseText: string,
+  write: DailyWrite,
+  editor: EditorView | null,
+): Promise<string> {
+  if (editor && editor.dom.isConnected && documentPath(editor.state) === path) {
+    for (const step of write.steps) {
+      if (step.length > 0) editor.dispatch({ changes: step, userEvent: SYNC_USER_EVENT });
+    }
+    return editor.state.doc.toString();
+  }
+  let text = baseText;
+  for (const step of write.steps) text = textAfterChanges(text, step);
+  await deps.io.writeFile(path, text);
+  return text;
+}
+
 /** Current content of the other side plus the "baseline editor": with an editor the in-memory document (newest), otherwise the file on disk. */
 async function readOther(
   deps: DailyDeps,
@@ -346,8 +371,7 @@ async function applyMirror(
     if (isTodo(root) && link.kind === "recorded" && root.box === " ") {
       if (side === "src") {
         // The source side was unchecked: delete the daily note entry and unlink
-        const region = parseDailyRegion(otherDoc);
-        const entry = findEntryByText(otherDoc, region, link.text, link.dailyLine);
+        const entry = findDailyEntry(otherDoc, parseDailyDoc(otherDoc), link.text, link.dailyLine);
         if (entry)
           await commitSpecs(
             deps,
@@ -374,8 +398,7 @@ async function applyMirror(
       // user is tidying today's list, so only unlink and leave the project todos
       // alone.
       if (side === "src") {
-        const region = parseDailyRegion(otherDoc);
-        const entry = findEntryByText(otherDoc, region, link.text, link.dailyLine);
+        const entry = findDailyEntry(otherDoc, parseDailyDoc(otherDoc), link.text, link.dailyLine);
         if (entry)
           await commitSpecs(
             deps,
@@ -392,8 +415,7 @@ async function applyMirror(
 
     const block = blockLines(doc, rootNo);
     if (side === "src") {
-      const region = parseDailyRegion(otherDoc);
-      const entry = findEntryByText(otherDoc, region, link.text, link.dailyLine);
+      const entry = findDailyEntry(otherDoc, parseDailyDoc(otherDoc), link.text, link.dailyLine);
       if (!entry) {
         // The user deleted the daily note entry = unlink, do not resurrect it
         // (to sync again, press the shortcut again)
@@ -442,8 +464,7 @@ async function applyMirror(
 
 /** Remove the entry of a link from the open daily note editor (when it is not found, only unlink). */
 function removeLocalEntry(view: EditorView, doc: Text, link: DailyLink, store: LinkStore): void {
-  const region = parseDailyRegion(doc);
-  const entry = findEntryByText(doc, region, link.text, link.dailyLine);
+  const entry = findDailyEntry(doc, parseDailyDoc(doc), link.text, link.dailyLine);
   if (entry) view.dispatch({ changes: removeEntrySpec(doc, entry), userEvent: SYNC_USER_EVENT });
   store.remove(link.id);
   scheduleLinksPersist();
@@ -481,23 +502,19 @@ async function applySend(
     if (store.findByText(path, text, rootNo)) return; // a link exists already (race): mirroring will pick it up
     const block = blockLines(doc, rootNo);
     const reindented = reindentBlock(block, root.indent.length, "");
-    const base =
-      daily.text ??
-      (await dailyScaffoldWithRollover(deps.io, vaultRoot, deps.today(), deps.templatePath()));
+    const day = deps.today();
+    const base = daily.text ?? (await dailyScaffoldWithRollover(deps.io, vaultRoot, day));
     const bdoc = parseDoc(base);
-    const region = parseDailyRegion(bdoc);
-    const existing = findEntryByText(bdoc, region, text, 0);
+    const existing = findDailyEntry(bdoc, parseDailyDoc(bdoc), text, 0);
     let dailyLine: number;
     if (existing) {
       // The daily note already holds an entry with the same text (carried over by
       // rollover or pasted by hand): claim it as the mirror root
       dailyLine = existing.start;
     } else {
-      const { change } = appendEntrySpec(bdoc, region, reindented);
-      const ndoc = parseDoc(textAfterChanges(base, [change]));
-      dailyLine =
-        findEntryByText(ndoc, parseDailyRegion(ndoc), text, Number.MAX_SAFE_INTEGER)?.start ?? 1;
-      await commitSpecs(deps, dailyPath, base, [change], daily.editor);
+      const write = addEntryToSection(bdoc, "today", reindented, "end", day);
+      await commitDailyWrite(deps, dailyPath, base, write, daily.editor);
+      dailyLine = write.line;
     }
     store.upsert({
       id: uuid(),
@@ -516,24 +533,24 @@ async function applySend(
 // ---------------------------------------------------------------- todo rollover
 
 /**
- * Initial content of a new day's daily note: the template (used when configured,
- * with the variables replaced by the day's date) plus the unfinished todos of the
- * previous note (todo rollover, the rule lives in model.rolloverBlocks). The
- * "previous note" is the most recent one in Daily/ that is older than today.
- * Rollover and template are enhancements, not obligations: if the directory
- * cannot be listed, the previous note cannot be read or the template cannot be
- * read, every failure folds back to the default content and never blocks the
- * creation of the daily note. All creation entry points (⌘⇧O open, ⌘⇧J send,
- * check-and-record, project send, daily column) go through here, so whoever
- * creates it first, the bytes on disk are identical.
+ * Initial content of a new day's daily note: the fixed template (model.dailyScaffold
+ * - the structure is part of the product, not a user file) plus the unfinished
+ * todos of the previous note, appended to 历史待办 (todo rollover, the rule lives
+ * in model.rolloverBlocks). The "previous note" is the most recent one in Daily/
+ * that is older than today.
+ *
+ * Rollover is an enhancement, not an obligation: if the directory cannot be
+ * listed or the previous note cannot be read, the plain template is returned and
+ * the creation of the daily note is never blocked. All creation entry points
+ * (⌘⇧O open, ⌘⇧J send, check-and-record, project send, daily column) go through
+ * here, so whoever creates it first, the bytes on disk are identical.
  */
 export async function dailyScaffoldWithRollover(
   io: DailyIO,
   vaultRoot: string,
   today: string,
-  templatePath: string | null = null,
 ): Promise<string> {
-  const base = await dailyBase(io, vaultRoot, today, templatePath);
+  const base = dailyScaffold(today);
   try {
     const names = await io.readDir("Daily");
     if (!names) return base;
@@ -544,31 +561,6 @@ export async function dailyScaffoldWithRollover(
     return composeDailyScaffold(today, rolloverBlocks(prevText), base);
   } catch {
     return base;
-  }
-}
-
-/**
- * Starting point of the body of a new daily note: when a template file is
- * configured it is read and `{{date}}` / `{{title}}` are replaced by the day's
- * date; when there is none or it cannot be read (file deleted or renamed) we fall
- * back to the default `# YYYY-MM-DD`. The template content lands in the file
- * verbatim, and the todo region still follows the first H1 by the rules of
- * parseDailyRegion.
- */
-async function dailyBase(
-  io: DailyIO,
-  vaultRoot: string,
-  today: string,
-  templatePath: string | null,
-): Promise<string> {
-  const fallback = dailyScaffold(today);
-  const rel = normalizeTemplateDir(templatePath ?? "");
-  if (!rel) return fallback;
-  try {
-    const text = await io.readFile(joinPath(vaultRoot, rel));
-    return text === null ? fallback : renderTemplate(text, { date: today, title: today });
-  } catch {
-    return fallback;
   }
 }
 
@@ -653,7 +645,7 @@ export async function sendTodoToDaily(
     return;
   }
   if (isDailyPath(srcPath)) {
-    deps.toast("日记文件的头部就是待办列表,无需发送");
+    deps.toast("当前就是日记,无需发送");
     return;
   }
   const today = deps.today();
@@ -672,7 +664,7 @@ export async function sendTodoToDaily(
     const dailyHas = (text: string): boolean => {
       if (dailyText === null) return false;
       const d = parseDoc(dailyText);
-      return findEntryByText(d, parseDailyRegion(d), text, 0) !== null;
+      return findDailyEntry(d, parseDailyDoc(d), text, 0) !== null;
     };
     const seenLines = new Set<number>();
     for (const range of view.state.selection.ranges) {
@@ -715,32 +707,35 @@ export async function sendTodoToDaily(
       const block = blockLines(doc, lineNo);
       const reindented = reindentBlock(block, l.indent.length, "");
       if (dailyText === null)
-        dailyText = await dailyScaffoldWithRollover(deps.io, vaultRoot, today, deps.templatePath());
+        dailyText = await dailyScaffoldWithRollover(deps.io, vaultRoot, today);
       const bdoc = parseDoc(dailyText);
-      const region = parseDailyRegion(bdoc);
-      const existing = findEntryByText(bdoc, region, text, 0);
+      const existing = findDailyEntry(bdoc, parseDailyDoc(bdoc), text, 0);
       let dailyLine: number;
       if (existing) {
         dailyLine = existing.start; // an entry with the same text exists: claim it, do not append twice
       } else {
-        const { change } =
-          position === "prepend"
-            ? prependEntrySpec(bdoc, region, reindented)
-            : appendEntrySpec(bdoc, region, reindented);
-        const newDaily = textAfterChanges(dailyText, [change]);
-        const ndoc = parseDoc(newDaily);
-        dailyLine =
-          findEntryByText(ndoc, parseDailyRegion(ndoc), text, Number.MAX_SAFE_INTEGER)?.start ?? 1;
-        if (
+        const write = addEntryToSection(
+          bdoc,
+          "today",
+          reindented,
+          position === "prepend" ? "front" : "end",
+          today,
+        );
+        // The editor is dispatched in place (autosave flushes it); without one the
+        // steps fold into the text this round keeps building on, and the single
+        // disk write happens after the loop.
+        const liveEditor =
           dailyEditor &&
           dailyEditor.dom.isConnected &&
           documentPath(dailyEditor.state) === dailyPath
-        ) {
-          dailyEditor.dispatch({ changes: change, userEvent: SYNC_USER_EVENT });
-          dailyText = dailyEditor.state.doc.toString();
+            ? dailyEditor
+            : null;
+        if (liveEditor) {
+          dailyText = await commitDailyWrite(deps, dailyPath, dailyText, write, liveEditor);
         } else {
-          dailyText = newDaily;
+          for (const step of write.steps) dailyText = textAfterChanges(dailyText, step);
         }
+        dailyLine = write.line;
       }
       store.upsert({
         id: uuid(),

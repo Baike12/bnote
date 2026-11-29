@@ -16,6 +16,7 @@ import { takeVimVisual } from "./vim/vim";
 import { readClipboardText, writeClipboardText } from "@/lib/clipboard";
 import { useAppStore } from "@/state/appStore";
 import { DONE_STAMP_RE, todayStamp } from "@/lib/todoStamp";
+import { parseDailyDoc } from "@/daily/model";
 
 /** Text-editing operations shared by commands and keybindings. */
 
@@ -511,23 +512,21 @@ export function toggleList(view: EditorView, kind: ListKind) {
  * non-todo line ends the block.
  *
  * The start line depends on the shape of the file: for a daily note
- * (Daily/YYYY-MM-DD.md) the todo area is after the date heading (from line 2
- * when there is an H1, the same region as parseDailyRegion in daily); for
- * other notes the header todo area is the very top of the file (from line 1)
+ * (Daily/YYYY-MM-DD.md) the todo area is 今日待办 of its fixed template (see
+ * planDailyTodoJump); for other notes the header todo area is the very top of
+ * the file (from line 1)
  * — in a note todos are habitually written on the first line (writing them to
  * the top of the note is the same position for the cross-file sync), and
  * that is true even when the first line is an H1 heading: a new todo is
  * inserted before the title. When the header has no todo block yet, an empty
- * todo is created (after the H1 for a daily note, at the top of the document
- * for a plain note, with the caret after the todo marker so you can type
- * right away); pressing it again returns to the previous position. When the
+ * todo is created (under the 今日待办 heading for a daily note, at the top of
+ * the document for a plain note, with the caret after the todo marker so you
+ * can type right away); pressing it again returns to the previous position. When the
  * caret is already at the header position but a return memory exists, it
  * jumps back.
  */
 const HEADER_TODO_RE = /^(\s*)(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\]/;
 const BLANK_LINE_RE = /^\s*$/;
-/** The H1 header test (same shape as HEADER_RE in daily): line 1 is a `# ` heading → the todo area starts at line 2. */
-const H1_RE = /^#\s/;
 /** The daily note test: a date file name under the Daily directory (same shape as dailyPathFor). */
 export const DAILY_FILE_RE = /(^|\/)Daily\/\d{4}-\d{2}-\d{2}\.md$/;
 
@@ -542,13 +541,15 @@ export type HeaderTodoPlan =
   | { action: "create"; at: number; insert: string; cursor: number };
 
 export function planHeaderTodoJump(
-  doc: { lines: number; line(n: number): { text: string; from: number; to: number } },
+  doc: Text,
   headLine: number,
   hasReturn: boolean,
   isDaily: boolean,
 ): HeaderTodoPlan {
-  const headerDoc = isDaily && doc.lines >= 1 && H1_RE.test(doc.line(1).text);
-  const start = headerDoc ? 2 : 1;
+  // A daily note has a fixed structure: its "header todos" are 今日待办 (the
+  // other two lists have their own writers - quick capture and rollover).
+  if (isDaily) return planDailyTodoJump(doc, headLine, hasReturn);
+  const start = 1;
   let first: number | null = null;
   let last: number | null = null;
   // Scan only up to the first non-empty non-todo line: the header block is
@@ -575,13 +576,6 @@ export function planHeaderTodoJump(
   // the block in place; a caret after the start line remembers where it came
   // from and creates the block.
   if (headLine <= start && hasReturn) return { action: "back" };
-  if (headerDoc) {
-    // Daily note: the empty todo grows after the H1, matching the start of
-    // the todo area in parseDailyRegion.
-    const at = doc.line(1).to;
-    const insert = "\n- [ ] ";
-    return { action: "create", at, insert, cursor: at + insert.length };
-  }
   // Plain note: the empty todo becomes the first line of the file (an H1
   // heading is pushed to the second line as well — the header todo area of a
   // note is the very top of the file). An empty document gets no trailing
@@ -591,6 +585,29 @@ export function planHeaderTodoJump(
   // newline.
   const insert = doc.lines === 1 && doc.line(1).text === "" ? "- [ ] " : "- [ ] \n";
   return { action: "create", at: 0, insert, cursor: "- [ ] ".length };
+}
+
+/**
+ * ⌘T inside a daily note: the target is 今日待办 - jump to the end of its last
+ * entry, or create an empty todo under its heading when the list is empty. A
+ * legacy note (written before the fixed template) addresses the list under the
+ * title, which is what its 今日待办 means; the first engine write upgrades the
+ * file and keeps that list as 今日待办.
+ */
+function planDailyTodoJump(doc: Text, headLine: number, hasReturn: boolean): HeaderTodoPlan {
+  const section = parseDailyDoc(doc).sections.today;
+  const first = section.entries[0]?.start ?? null;
+  const last = section.entries.length > 0 ? section.lastListLine : null;
+  if (first !== null && last !== null) {
+    if (headLine >= first && headLine <= last) {
+      return hasReturn ? { action: "back" } : { action: "stay" };
+    }
+    return { action: "jump", anchor: doc.line(last).to };
+  }
+  if (headLine <= section.anchor && hasReturn) return { action: "back" };
+  const at = doc.line(section.anchor).to;
+  const insert = "\n- [ ] ";
+  return { action: "create", at, insert, cursor: at + insert.length };
 }
 
 /**

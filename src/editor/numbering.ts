@@ -3,6 +3,7 @@ import type { Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { fenceStateScan } from "./context";
 import { calloutRegions } from "./callout";
+import { isDailyPath } from "@/daily/model";
 import { perfEnd, perfFields, perfStart } from "@/perf/trace";
 
 /**
@@ -186,4 +187,24 @@ export function renumberHeadings(view: EditorView) {
   if (changes.length > 0) {
     view.dispatch({ changes, userEvent: "input.bnote-renumber" });
   }
+}
+
+/** The part of the settings this policy reads (kept structural so the function stays pure). */
+export interface NumberingSettings {
+  autoNumberHeadings: boolean;
+  daily: { numberHeadings: boolean };
+}
+
+/**
+ * Whether heading auto-numbering applies to the document at `path`.
+ *
+ * A daily note has a switch of its own: its document is a fixed template
+ * (待办 / 今日待办 / 临时待办 / 历史待办 / 足迹), and numbers in front of those
+ * headings are noise the user did not ask for - so the default is off, and the
+ * global switch does not reach into it. Every other note follows the global one.
+ */
+export function autoNumberEnabledFor(path: string | null, settings: NumberingSettings): boolean {
+  return path !== null && isDailyPath(path)
+    ? settings.daily.numberHeadings
+    : settings.autoNumberHeadings;
 }

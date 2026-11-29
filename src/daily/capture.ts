@@ -3,13 +3,19 @@ import type { EditorView } from "@codemirror/view";
 import { getView } from "@/editor/api";
 import { documentPath } from "@/editor/docPath";
 import { useAppStore } from "@/state/appStore";
-import { dailyScaffoldWithRollover, withFileLock, type DailyIO } from "./engine";
-import { dailyPathFor, parseDailyRegion, prependEntrySpec, textAfterChanges } from "./model";
+import { dailyScaffoldWithRollover, SYNC_USER_EVENT, withFileLock, type DailyIO } from "./engine";
+import { addEntryToSection, dailyPathFor, textAfterChanges } from "./model";
 import { runtimeDeps } from "./runtime";
 
 /**
- * Quick todo: type one line and it lands at the front of today's daily note todo
- * region.
+ * Quick todo: type one line and it lands at the end of 临时待办 in today's daily
+ * note.
+ *
+ * 临时待办 is the inbox of the day: 今日待办 holds what was deliberately sent
+ * from a note or a project card, 历史待办 what rolled over unfinished from the
+ * previous day. The quick capture never touches those two, so one input box no
+ * longer scrambles the ordered lists (it used to prepend to the top of the whole
+ * note).
  *
  * When the daily note does not exist yet we go through dailyScaffoldWithRollover -
  * the same creation entry point as "open today's daily note" and "send todo" - so
@@ -27,14 +33,12 @@ export interface CaptureTodoDeps {
   currentFile: () => string | null;
   refresh: () => Promise<void>;
   toast: (msg: string) => void;
-  /** Template file used to scaffold a new daily note (vault-relative path); empty = the default `# YYYY-MM-DD` opening. */
-  templatePath: () => string | null;
 }
 
 /** Input -> the todo line for the daily note: a line that is already a checkbox is taken as is, multiple lines are folded into one. */
 export function formatTodoLine(raw: string): string | null {
   const text = raw
-    .replace(/\r\n?/g, "\n")
+    .replace(/\r?\n/g, "\n")
     .split("\n")
     .map((s) => s.trim())
     .filter(Boolean)
@@ -43,11 +47,17 @@ export function formatTodoLine(raw: string): string | null {
   return /^[-*+]\s+\[[ xX]\]\s+/.test(text) ? text : `- [ ] ${text}`;
 }
 
-/** Plain text insertion: returns the new text and the line the todo landed on (1-based). */
-export function insertTodoAtFront(base: string, todoLine: string): { text: string; line: number } {
+/** Plain text insertion into 临时待办: returns the new text and the line the todo landed on (1-based). */
+export function addTempTodo(
+  base: string,
+  todoLine: string,
+  day: string,
+): { text: string; line: number } {
   const doc = EditorState.create({ doc: base }).doc;
-  const spec = prependEntrySpec(doc, parseDailyRegion(doc), [todoLine]);
-  return { text: textAfterChanges(base, [spec.change]), line: spec.entry.start };
+  const write = addEntryToSection(doc, "temp", [todoLine], "end", day);
+  let text = base;
+  for (const step of write.steps) text = textAfterChanges(text, step);
+  return { text, line: write.line };
 }
 
 /** Returns the path of the daily note that was written; null for empty input or when no vault is open. */
@@ -68,23 +78,21 @@ export async function captureTodo(raw: string, deps: CaptureTodoDeps): Promise<s
     deps.currentFile() === path &&
     documentPath(view.state) === path
   ) {
-    const spec = prependEntrySpec(view.state.doc, parseDailyRegion(view.state.doc), [todo]);
-    view.dispatch({ changes: spec.change, userEvent: "input.bnote-quick-todo" });
-    deps.toast("已加入今日日记");
+    for (const step of addEntryToSection(view.state.doc, "temp", [todo], "end", day).steps) {
+      if (step.length > 0) view.dispatch({ changes: step, userEvent: SYNC_USER_EVENT });
+    }
+    deps.toast("已加入今日日记的临时待办");
     return path;
   }
   return withFileLock(path, async () => {
     const existing = await deps.io.readFile(path);
     const created = existing === null;
     const base =
-      existing === null
-        ? await dailyScaffoldWithRollover(deps.io, vaultRoot, day, deps.templatePath())
-        : existing;
-    const doc = EditorState.create({ doc: base }).doc;
-    const spec = prependEntrySpec(doc, parseDailyRegion(doc), [todo]);
-    await deps.io.writeFile(path, textAfterChanges(base, [spec.change]));
+      existing === null ? await dailyScaffoldWithRollover(deps.io, vaultRoot, day) : existing;
+    const { text } = addTempTodo(base, todo, day);
+    await deps.io.writeFile(path, text);
     if (created) await deps.refresh();
-    deps.toast(created ? "已创建今日日记并加入待办" : "已加入今日日记");
+    deps.toast(created ? "已创建今日日记并加入临时待办" : "已加入今日日记的临时待办");
     return path;
   });
 }

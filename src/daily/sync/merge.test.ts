@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { mergeDocs } from "./merge";
 
-/** The canonical day document shape the engine writes: header, entries, prose. */
-function doc(entries: string[], below = "下午写点别的。"): string {
-  return `# 2026-11-19\n\n${entries.join("\n")}\n\n${below}\n`;
+/**
+ * The canonical day document shape the merge emits: the fixed template (title,
+ * 待办 with its three lists, 足迹) and the tail after it.
+ */
+function doc(
+  today: string[],
+  rest = "下午写点别的。",
+  temp: string[] = [],
+  history: string[] = [],
+): string {
+  const out = ["# 2026-11-19", "", "# 待办", "", "## 今日待办"];
+  if (today.length > 0) out.push("", ...today);
+  out.push("", "## 临时待办");
+  if (temp.length > 0) out.push("", ...temp);
+  out.push("", "## 历史待办");
+  if (history.length > 0) out.push("", ...history);
+  out.push("", "# 足迹");
+  if (rest !== "") out.push("", ...rest.split("\n"));
+  return out.join("\n").replace(/\s+$/, "") + "\n";
 }
 
 describe("mergeDocs — content edits", () => {
@@ -63,6 +79,31 @@ describe("mergeDocs — content edits", () => {
   });
 });
 
+describe("mergeDocs — the three lists are independent", () => {
+  it("a quick capture in 临时待办 and a daily todo edit in 今日待办 both land", () => {
+    const base = doc(["- [ ] 甲"]);
+    const local = doc(["- [x] 甲 ✅ 2026-11-19"]);
+    const remote = doc(["- [ ] 甲"], "下午写点别的。", ["- [ ] 手机上随手记的"]);
+    expect(mergeDocs(base, local, remote)).toBe(
+      doc(["- [x] 甲 ✅ 2026-11-19"], "下午写点别的。", ["- [ ] 手机上随手记的"]),
+    );
+  });
+
+  it("rolled-over entries live in 历史待办 and never mix into 今日待办", () => {
+    const base = doc([], "下午写点别的。", [], ["- [ ] 昨天没做完的"]);
+    const local = doc([], "下午写点别的。", [], ["- [ ] 昨天没做完的", "- [ ] 今天新加的"]);
+    expect(mergeDocs(base, local, base)).toBe(
+      doc([], "下午写点别的。", [], ["- [ ] 昨天没做完的", "- [ ] 今天新加的"]),
+    );
+  });
+
+  it("the same text in two lists stays two entries", () => {
+    const base = doc(["- [ ] 甲"]);
+    const local = doc(["- [ ] 甲"], "下午写点别的。", ["- [ ] 甲"]);
+    expect(mergeDocs(base, local, base)).toBe(doc(["- [ ] 甲"], "下午写点别的。", ["- [ ] 甲"]));
+  });
+});
+
 describe("mergeDocs — additions and order", () => {
   it("appends entries added on either side", () => {
     const base = doc(["- [ ] 甲"]);
@@ -74,8 +115,8 @@ describe("mergeDocs — additions and order", () => {
   });
 
   it("creates a whole document from two empty sides", () => {
-    const remote = "- [ ] 从网页加的\n";
-    expect(mergeDocs("", "", remote)).toBe(remote);
+    const remote = "# 2026-11-19\n\n- [ ] 从网页加的\n";
+    expect(mergeDocs("", "", remote)).toBe(doc(["- [ ] 从网页加的"], ""));
   });
 
   it("follows the remote order when local did not reorder", () => {
@@ -99,7 +140,7 @@ describe("mergeDocs — additions and order", () => {
   });
 });
 
-describe("mergeDocs — header and prose", () => {
+describe("mergeDocs — title and prose", () => {
   it("the prose side that changed keeps its version", () => {
     const base = doc(["- [ ] 甲"], "原始正文");
     const local = doc(["- [ ] 甲"], "本地改的正文");
@@ -123,5 +164,19 @@ describe("mergeDocs — header and prose", () => {
   it("is a no-op when all three sides agree", () => {
     const doc1 = doc(["- [ ] 甲", "- [x] 乙 ✅ 2026-11-18"]);
     expect(mergeDocs(doc1, doc1, doc1)).toBe(doc1);
+  });
+});
+
+describe("mergeDocs — a note written before the fixed template", () => {
+  it("upgrades the legacy shape and keeps its head list as 今日待办", () => {
+    const legacy = "# 2026-11-19\n\n- [ ] 甲\n- [ ] 乙\n\n下午写点别的。\n";
+    const local = "# 2026-11-19\n\n- [x] 甲 ✅ 2026-11-19\n- [ ] 乙\n\n下午写点别的。\n";
+    expect(mergeDocs(legacy, local, legacy)).toBe(doc(["- [x] 甲 ✅ 2026-11-19", "- [ ] 乙"]));
+  });
+
+  it("merges a legacy side against an upgraded side entry by entry", () => {
+    const legacy = "# 2026-11-19\n\n- [ ] 甲\n\n下午写点别的。\n";
+    const upgraded = doc(["- [ ] 甲"], "下午写点别的。", ["- [ ] 手机上随手记的"]);
+    expect(mergeDocs(upgraded, upgraded, legacy)).toBe(upgraded);
   });
 });

@@ -1,6 +1,6 @@
 import { Compartment, EditorSelection, EditorState, Prec } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
-import { setDocPath, docPathField } from "./docPath";
+import { documentPath, setDocPath, docPathField } from "./docPath";
 import { setActiveEditor } from "./api";
 import { EditorView, keymap, drawSelection } from "@codemirror/view";
 import {
@@ -28,7 +28,7 @@ import { snippetsExtension, deleteDollarPair, deleteScriptBraces } from "./snipp
 import { matrixEnter } from "./snippets/matrix";
 import { configureLatexSuite } from "./snippets/config";
 import { installMathMotionClamp } from "./motionClamp";
-import { numberingMayChange, renumberHeadings } from "./numbering";
+import { autoNumberEnabledFor, numberingMayChange, renumberHeadings } from "./numbering";
 import {
   vimModeExtension,
   vimKeyCaptureExtension,
@@ -290,14 +290,17 @@ export function baseExtensions(
           (t) =>
             t.isUserEvent("input.bnote-renumber") || t.isUserEvent("undo") || t.isUserEvent("redo"),
         ) &&
-        useAppStore.getState().settings.autoNumberHeadings &&
+        autoNumberEnabledFor(documentPath(u.state), useAppStore.getState().settings) &&
         numberingMayChange(u.transactions)
       ) {
         const view = u.view;
         queueMicrotask(() => {
           // isConnected: the view may already be destroyed before the
           // microtask runs (file switch / window closed).
-          if (useAppStore.getState().settings.autoNumberHeadings && view.dom.isConnected) {
+          if (
+            autoNumberEnabledFor(documentPath(u.state), useAppStore.getState().settings) &&
+            view.dom.isConnected
+          ) {
             renumberHeadings(view);
           }
         });

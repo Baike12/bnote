@@ -1,24 +1,39 @@
 /**
  * Three-way merge of one day document (base / local / remote), entry-level.
  *
+ * The document is the fixed daily template (see daily/model): `# title`, then
+ * `# 待办` with the `## 今日待办` / `## 临时待办` / `## 历史待办` lists, then
+ * `# 足迹`. Each list is merged on its own - an entry never crosses a section,
+ * so a phone completing a todo in 今日待办 and a desktop capturing one into
+ * 临时待办 both land.
+ *
  * The identity of a top-level entry is its todo text (checkbox and done stamp
  * stripped), the same rule the cross-file link engine uses. Per entry: a side
  * that differs from base wins over an unmodified other side; both modified →
  * local wins (the user is looking at that screen). Deletion loses against a
  * remote modification, so a phone edit is never erased by a desktop delete.
  * Reorders follow the local sequence when local actually reordered, otherwise
- * the remote one. Everything below the todo region merges as one block: the
- * side that changed keeps its version.
+ * the remote one.
  *
- * Pure string arithmetic — no editor, no IO — so sync.ts can run it against
+ * The title and the tail (everything that is not a template heading or a list
+ * entry - prose written under 足迹, a line typed between two lists) merge as one
+ * block: the side that changed keeps its version, and the tail is re-emitted
+ * after `# 足迹`, so no user text is dropped.
+ *
+ * Pure string arithmetic - no editor, no IO - so sync.ts can run it against
  * editor documents and disk files alike, and the whole rule set is locked
  * down in merge.test.ts.
  */
+
+import { DAILY_SHELL, type DailySection } from "@/daily/model";
 
 const LIST_LINE_RE = /^([ \t]*)([-*+]|\d+[.)])([ \t]+)(.*)$/;
 const BOX_RE = /^\[([ xX])\][ \t]?/;
 const BLANK_RE = /^\s*$/;
 const HEADER_RE = /^#\s/;
+const HEADING_RE = /^(#{1,6})[ \t]+(.*)$/;
+/** A heading numbering prefix (`1.1 `), stripped so the lookup survives auto-numbering. */
+const NUMBER_RE = /^\d+(\.\d+)*[ \t]+/;
 /** Trailing " ✅ YYYY-MM-DD" completion stamp, with surrounding whitespace. */
 const DONE_STAMP_RE = /(\s*✅\s*\d{4}-\d{2}-\d{2})\s*$/;
 
@@ -31,32 +46,41 @@ interface Block {
 interface ParsedDoc {
   /** The `# …` line, or null. */
   header: string | null;
-  blocks: Block[];
-  /** Line index where the todo region ends (the prose part starts). */
-  regionEnd: number;
+  /** Whether every heading of the fixed template is present: a note created before it carries no opinion about 临时待办 / 历史待办. */
+  shell: boolean;
+  /** The three todo lists of the template (a legacy note: its head list is 今日待办). */
+  sections: Record<DailySection, Block[]>;
+  /** Every line outside the template's headings and entry lists, in document order. */
+  rest: string;
 }
 
-/** Mirrors bnote's parseDailyRegion, on a plain line array. */
-function parseDoc(doc: string): ParsedDoc {
-  const lines = doc.split("\n");
-  const headerEnd = lines.length >= 1 && HEADER_RE.test(lines[0]) ? 1 : 0;
-  let i = headerEnd;
+const SECTION_KEYS: readonly DailySection[] = ["today", "temp", "history"];
+
+function headingOf(line: string): { level: number; title: string } | null {
+  const m = HEADING_RE.exec(line);
+  if (!m) return null;
+  return { level: m[1].length, title: m[2].replace(NUMBER_RE, "").trim() };
+}
+
+function identityOf(rootText: string): string {
+  return rootText.replace(DONE_STAMP_RE, "").trim();
+}
+
+/** Top-level entries of the list starting at `from` (0-based): a blank line continues only when a list line follows it. */
+function listBlocks(lines: string[], from: number): { blocks: Block[]; end: number } {
+  let i = from;
   while (i < lines.length && BLANK_RE.test(lines[i])) i++;
   const blocks: Block[] = [];
   let cur: Block | null = null;
-  let regionEnd = lines.length;
+  let end = from;
   for (; i < lines.length; i++) {
     const text = lines[i];
     if (BLANK_RE.test(text)) {
       if (i + 1 < lines.length && LIST_LINE_RE.test(lines[i + 1])) continue;
-      regionEnd = i;
       break;
     }
     const p = LIST_LINE_RE.exec(text);
-    if (!p) {
-      regionEnd = i;
-      break;
-    }
+    if (!p) break;
     if (p[1].length === 0) {
       const box = BOX_RE.exec(p[4]);
       const content = box ? p[4].slice(box[0].length) : p[4];
@@ -65,20 +89,50 @@ function parseDoc(doc: string): ParsedDoc {
     } else if (cur) {
       cur.lines.push(text);
     } else {
-      // A deeper line before any top-level entry is not part of the region.
-      regionEnd = i;
-      break;
+      break; // a deeper line before any top-level entry is not part of the list
     }
+    end = i + 1;
   }
-  return {
-    header: headerEnd >= 1 ? lines[0] : null,
-    blocks,
-    regionEnd,
-  };
+  return { blocks, end };
 }
 
-function identityOf(rootText: string): string {
-  return rootText.replace(DONE_STAMP_RE, "").trim();
+/** Parses a document into the fixed template's pieces; a note created before the template (title + one list) parses with its head list as 今日待办. */
+function parseDoc(doc: string): ParsedDoc {
+  const lines = doc.split("\n");
+  const header = lines.length >= 1 && HEADER_RE.test(lines[0]) ? lines[0] : null;
+  const found = new Map<string, number>();
+  for (let i = 0; i < lines.length; i++) {
+    const h = headingOf(lines[i]);
+    if (!h) continue;
+    for (const part of DAILY_SHELL) {
+      if (h.level === part.level && h.title === part.title && !found.has(part.key))
+        found.set(part.key, i);
+    }
+  }
+  const shell = DAILY_SHELL.every((p) => found.has(p.key));
+  const sections: Record<DailySection, Block[]> = { today: [], temp: [], history: [] };
+  /** Line indices consumed by the template (headings and entry lists). */
+  const consumed = new Set<number>();
+  if (header !== null) consumed.add(0);
+  if (shell) {
+    for (const part of DAILY_SHELL) {
+      const at = found.get(part.key)!;
+      consumed.add(at);
+      if (!SECTION_KEYS.includes(part.key as DailySection)) continue;
+      const { blocks, end } = listBlocks(lines, at + 1);
+      sections[part.key as DailySection] = blocks;
+      for (let i = at + 1; i < end; i++) consumed.add(i);
+    }
+  } else {
+    const { blocks, end } = listBlocks(lines, header !== null ? 1 : 0);
+    sections.today = blocks;
+    for (let i = header !== null ? 1 : 0; i < end; i++) consumed.add(i);
+  }
+  const rest = lines
+    .filter((_, i) => !consumed.has(i))
+    .join("\n")
+    .trim();
+  return { header, shell, sections, rest };
 }
 
 function blocksByIdentity(blocks: Block[]): Map<string, Block> {
@@ -102,28 +156,20 @@ function sameLines(a: string[] | undefined, b: string[]): boolean {
   return a.every((l, i) => l === b[i]);
 }
 
-/**
- * Merge the three documents. Identities present only in one side are kept
- * (additions); present in base but gone from a side count as that side's
- * deletion, and a deletion loses to the other side's modification.
- */
-export function mergeDocs(base: string, local: string, remote: string): string {
-  const b = parseDoc(base);
-  const l = parseDoc(local);
-  const r = parseDoc(remote);
-
-  const baseMap = blocksByIdentity(b.blocks);
-  const localMap = blocksByIdentity(l.blocks);
-  const remoteMap = blocksByIdentity(r.blocks);
+/** Three-way merge of one section's entries; the winning sequence plus the additions. */
+function mergeBlocks(base: Block[], local: Block[], remote: Block[]): string[][] {
+  const baseMap = blocksByIdentity(base);
+  const localMap = blocksByIdentity(local);
+  const remoteMap = blocksByIdentity(remote);
 
   // The identities base knew about that both sides still hold: whichever
   // side actually reordered against base decides the sequence.
-  const commonInBase = b.blocks
+  const commonInBase = base
     .filter((x) => localMap.has(x.identity) && remoteMap.has(x.identity))
     .map((x) => x.identity);
-  const commonInLocal = l.blocks.filter((x) => remoteMap.has(x.identity)).map((x) => x.identity);
+  const commonInLocal = local.filter((x) => remoteMap.has(x.identity)).map((x) => x.identity);
   const localReordered = commonInLocal.join("\n") !== commonInBase.join("\n");
-  const remoteOrder = orderOf(r.blocks);
+  const remoteOrder = orderOf(remote);
 
   const merged = new Map<string, string[]>();
   const addedOrder: string[] = [];
@@ -134,7 +180,7 @@ export function mergeDocs(base: string, local: string, remote: string): string {
   };
 
   // 1. Every identity base knew about: three-way per entry.
-  for (const block of b.blocks) {
+  for (const block of base) {
     const id = block.identity;
     const inLocal = localMap.get(id);
     const inRemote = remoteMap.get(id);
@@ -158,20 +204,18 @@ export function mergeDocs(base: string, local: string, remote: string): string {
   }
 
   // 2. Local additions, in local order.
-  for (const block of l.blocks) {
+  for (const block of local) {
     if (baseMap.has(block.identity) || merged.has(block.identity)) continue;
     keep(block.identity, block.lines);
   }
 
   // 3. Remote additions, in remote order (identical text added on both sides
   //    collapses into one entry via the merged check above).
-  for (const block of r.blocks) {
+  for (const block of remote) {
     if (baseMap.has(block.identity) || merged.has(block.identity)) continue;
     keep(block.identity, block.lines);
   }
 
-  // Assemble: the common entries in the winning order (local's own sequence
-  // when local reordered, otherwise the remote one), then the additions.
   const orderedCommon = localReordered
     ? commonInLocal
     : [...commonInBase].sort((a, z) => (remoteOrder.get(a) ?? 0) - (remoteOrder.get(z) ?? 0));
@@ -185,34 +229,42 @@ export function mergeDocs(base: string, local: string, remote: string): string {
     const lines = merged.get(id);
     if (lines) body.push(lines);
   }
-
-  // 4. Header and below-region: the side that changed keeps its version.
-  const header = l.header !== b.header ? l.header : r.header;
-  const below = (() => {
-    const baseBelow = belowOf(base, b.regionEnd);
-    const localBelow = belowOf(local, l.regionEnd);
-    return localBelow !== baseBelow ? localBelow : belowOf(remote, r.regionEnd);
-  })();
-
-  // The engine's written shape: header, one blank line, then the entries
-  // ADJACENT (a single newline between blocks, appendEntrySpec semantics),
-  // then one blank line before the prose.
-  const parts: string[] = [];
-  if (header !== null) parts.push(header);
-  if (body.length > 0 && header !== null) parts.push("");
-  parts.push(...body.flat());
-  if (below !== "") {
-    if (parts.length > 0) parts.push("");
-    parts.push(...below.split("\n"));
-  }
-  return parts.join("\n").replace(/\s+$/, "") + "\n";
+  return body;
 }
 
-function belowOf(doc: string, regionEnd: number): string {
-  return doc
-    .split("\n")
-    .slice(regionEnd)
-    .join("\n")
-    .replace(/^\s*\n/, "")
-    .replace(/\s+$/, "");
+/** Merge the three documents into the fixed template shape. */
+export function mergeDocs(base: string, local: string, remote: string): string {
+  const b = parseDoc(base);
+  const l = parseDoc(local);
+  const r = parseDoc(remote);
+
+  const header = l.header !== b.header ? l.header : r.header;
+  const rest = l.rest !== b.rest ? l.rest : r.rest;
+  // A side without the fixed template has no opinion about the two inbox lists
+  // (it cannot even show them): its own copy counts as "unchanged from base"
+  // instead of "everything deleted".
+  const side = (doc: ParsedDoc, key: "temp" | "history") =>
+    doc.shell ? doc.sections[key] : b.sections[key];
+  const sections = {
+    today: mergeBlocks(b.sections.today, l.sections.today, r.sections.today),
+    temp: mergeBlocks(b.sections.temp, side(l, "temp"), side(r, "temp")),
+    history: mergeBlocks(b.sections.history, side(l, "history"), side(r, "history")),
+  };
+
+  const out: string[] = [];
+  if (header !== null) out.push(header);
+  for (const part of DAILY_SHELL) {
+    if (out.length > 0) out.push("");
+    out.push("#".repeat(part.level) + " " + part.title);
+    if (!(part.key in sections)) continue;
+    const entries = sections[part.key as DailySection];
+    if (entries.length === 0) continue;
+    out.push("");
+    out.push(...entries.flat());
+  }
+  if (rest !== "") {
+    if (out.length > 0) out.push("");
+    out.push(...rest.split("\n"));
+  }
+  return out.join("\n").replace(/\s+$/, "") + "\n";
 }

@@ -19,7 +19,7 @@ import {
 } from "@/editor/ops";
 import { setSearchQuery, SearchQuery } from "@codemirror/search";
 import { configureLivePreview } from "@/editor/livePreview";
-import { renumberHeadings } from "@/editor/numbering";
+import { autoNumberEnabledFor, renumberHeadings } from "@/editor/numbering";
 import * as actions from "@/app/actions";
 import { openNewDrawing, openDrawingFile, finalizeDrawingSession } from "@/app/drawing";
 import {
@@ -106,7 +106,7 @@ function settleHeadingNumbering(
   lineFrom: number,
   headingRemoved: boolean,
 ) {
-  if (!useAppStore.getState().settings.autoNumberHeadings) return;
+  if (!autoNumberEnabledFor(documentPath(view.state), useAppStore.getState().settings)) return;
   if (headingRemoved) {
     const after = view.state.doc.lineAt(Math.min(lineFrom, view.state.doc.length));
     const m = /^(\d+(?:\.\d+)*[ \t]+)/.exec(after.text);
@@ -155,7 +155,7 @@ const defs: CommandDef[] = [
   },
   {
     id: "workspace.capture-todo",
-    title: "快速待办:添加到今日日记最前(⌘⇧K)",
+    title: "快速待办:添加到今日日记的临时待办(⌘⇧K)",
     category: "工作区",
     run: () => useAppStore.getState().setModal("quicktodo"),
   },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
-import { renumberChanges } from "./numbering";
+import { autoNumberEnabledFor, renumberChanges } from "./numbering";
 
 /** Runs one renumbering pass, applies all replacements and returns the resulting text. */
 function renumber(text: string): string {
@@ -37,5 +37,28 @@ describe("the callout scope of heading numbering", () => {
     expect(renumber(":::\n```\n## 不算\n```\n:::\n# 一")).toBe(
       ":::\n```\n## 不算\n```\n:::\n# 1 一",
     );
+  });
+});
+
+describe("autoNumberEnabledFor: the daily note has its own switch", () => {
+  const settings = (autoNumberHeadings: boolean, numberHeadings: boolean) => ({
+    autoNumberHeadings,
+    daily: { numberHeadings },
+  });
+
+  it("a daily note follows the daily switch, whatever the global one says - off by default", () => {
+    const daily = "/vault/Daily/2026-11-29.md";
+    expect(autoNumberEnabledFor(daily, settings(false, false))).toBe(false);
+    expect(autoNumberEnabledFor(daily, settings(true, false))).toBe(false);
+    expect(autoNumberEnabledFor(daily, settings(false, true))).toBe(true);
+  });
+
+  it("every other note follows the global switch", () => {
+    expect(autoNumberEnabledFor("/vault/notes/a.md", settings(true, false))).toBe(true);
+    expect(autoNumberEnabledFor("/vault/notes/a.md", settings(false, true))).toBe(false);
+  });
+
+  it("no document path (an unnamed buffer) is not a daily note", () => {
+    expect(autoNumberEnabledFor(null, settings(true, false))).toBe(true);
   });
 });

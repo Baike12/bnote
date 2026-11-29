@@ -9,7 +9,8 @@ import { loadKeymap, reloadKeymap } from "@/commands/keybindingOverrides";
 import { installEditingChords } from "@/lib/editingChords";
 import { registerVimExCommands } from "@/editor/vim/vim";
 import { reloadDocument } from "@/editor/setup";
-import { renumberHeadings } from "@/editor/numbering";
+import { autoNumberEnabledFor, renumberHeadings } from "@/editor/numbering";
+import { documentPath } from "@/editor/docPath";
 import { editorApi, findEditorFor } from "@/editor/api";
 import { refreshProjects } from "@/projects/store";
 import { PROJECTS_DIR } from "@/projects/model";
@@ -291,10 +292,19 @@ export default function App() {
   useEffect(() => {
     const unsub = useAppStore.subscribe((s, prev) => {
       if (s.settings !== prev.settings) void applySettingsToEditor();
-      // Heading auto-numbering was just enabled: renumber the current file once
-      // right away so the feedback is immediate.
-      if (s.settings.autoNumberHeadings && !prev.settings.autoNumberHeadings) {
-        if (editorApi.view) renumberHeadings(editorApi.view);
+      // Heading auto-numbering was just enabled (globally, or for the daily
+      // notes with their own switch): renumber the current file once right away
+      // so the feedback is immediate - only when the switch that governs this
+      // document is the one that just went on.
+      const numberingJustOn =
+        (s.settings.autoNumberHeadings && !prev.settings.autoNumberHeadings) ||
+        (s.settings.daily.numberHeadings && !prev.settings.daily.numberHeadings);
+      if (
+        numberingJustOn &&
+        editorApi.view &&
+        autoNumberEnabledFor(documentPath(editorApi.view.state), s.settings)
+      ) {
+        renumberHeadings(editorApi.view);
       }
       // A modal (settings / switcher / palette / quick add) handing control
       // back: put the caret focus on the note again. Deferred past the modal

@@ -2,13 +2,13 @@ import { EditorState } from "@codemirror/state";
 import { findEditorFor } from "@/editor/api";
 import { useAppStore } from "@/state/appStore";
 import {
+  addEntryToSection,
   blockLines,
   dailyPathFor,
-  findEntryByText,
+  findDailyEntry,
   isTodo,
-  parseDailyRegion,
+  parseDailyDoc,
   parseListLine,
-  prependEntrySpec,
   reindentBlock,
   textAfterChanges,
   todoText,
@@ -23,13 +23,13 @@ import { ensureLinks, scheduleLinksPersist } from "@/daily/links";
 import { runtimeDeps } from "@/daily/runtime";
 
 /**
- * Project todo -> the **front** of the todo region of today's daily note.
+ * Project todo -> the **front** of 今日待办 in today's daily note.
  *
  * This is a different intent from ⌘⇧J (which appends at the end, in chronological
  * order): sending or dragging from a project card means "do this one first
- * today", so the entry goes to the front. The shape on disk is the same as for the
- * quick capture (prependEntrySpec) and a `copied` link is created - from then on
- * the two sides mirror each other, and the project side shows "sent" because of it.
+ * today", so the entry goes to the front of 今日待办 (not 临时待办 - that inbox
+ * belongs to the quick capture). A `copied` link is created - from then on the
+ * two sides mirror each other, and the project side shows "sent" because of it.
  *
  * When the daily note is open in an editor the in-memory document is patched (and
  * autosave writes it), the same discipline as in captureTodo: writing to disk
@@ -56,8 +56,6 @@ export interface SendTodoDeps {
   vaultRoot: () => string | null;
   today: () => string;
   toast: (msg: string) => void;
-  /** Template file used to scaffold a new daily note (vault-relative path); empty = the default `# YYYY-MM-DD` opening. */
-  templatePath: () => string | null;
 }
 
 export async function sendTodoToTodayFront(
@@ -90,33 +88,35 @@ export async function sendTodoToTodayFront(
   const dailyView = findEditorFor(dailyPath);
   if (dailyView) {
     const doc = dailyView.state.doc;
-    const region = parseDailyRegion(doc);
-    const existing = findEntryByText(doc, region, text, 0);
+    const existing = findDailyEntry(doc, parseDailyDoc(doc), text, 0);
     if (existing) {
       dailyLine = existing.start;
     } else {
-      const spec = prependEntrySpec(doc, region, block);
-      dailyView.dispatch({ changes: spec.change, userEvent: SYNC_USER_EVENT });
-      dailyLine = spec.entry.start;
+      const write = addEntryToSection(doc, "today", block, "front", today);
+      for (const step of write.steps) {
+        if (step.length > 0) dailyView.dispatch({ changes: step, userEvent: SYNC_USER_EVENT });
+      }
+      dailyLine = write.line;
       inserted = true;
     }
   } else {
     await withFileLock(dailyPath, async () => {
       let raw = await deps.io.readFile(dailyPath);
       if (raw === null) {
-        raw = await dailyScaffoldWithRollover(deps.io, vaultRoot, today, deps.templatePath());
+        raw = await dailyScaffoldWithRollover(deps.io, vaultRoot, today);
         createdDaily = true;
       }
       const doc = EditorState.create({ doc: raw }).doc;
-      const region = parseDailyRegion(doc);
-      const existing = findEntryByText(doc, region, text, 0);
+      const existing = findDailyEntry(doc, parseDailyDoc(doc), text, 0);
       if (existing) {
         dailyLine = existing.start;
         return;
       }
-      const spec = prependEntrySpec(doc, region, block);
-      await deps.io.writeFile(dailyPath, textAfterChanges(raw, [spec.change]));
-      dailyLine = spec.entry.start;
+      const write = addEntryToSection(doc, "today", block, "front", today);
+      let next = raw;
+      for (const step of write.steps) next = textAfterChanges(next, step);
+      await deps.io.writeFile(dailyPath, next);
+      dailyLine = write.line;
       inserted = true;
     });
   }

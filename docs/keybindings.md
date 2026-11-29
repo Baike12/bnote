@@ -20,7 +20,7 @@ Active whatever has focus. Disjoint from every region's keys.
 | `Cmd+P` | 全局区：命令面板 — `nav.command-palette` |
 | `Cmd+Q` | 全局区：退出应用 — `app.quit` |
 | `Cmd+Shift+A` | 全局区：快速添加文件 — `workspace.quick-add` |
-| `Cmd+Shift+K` | 全局区：快速待办:添加到今日日记最前(⌘⇧K) — `workspace.capture-todo` |
+| `Cmd+Shift+K` | 全局区：快速待办:添加到今日日记的临时待办(⌘⇧K) — `workspace.capture-todo` |
 | `Cmd+Shift+P` | 全局区：进入 / 退出项目区(项目列表、项目待办、日记) — `view.toggle-projects` |
 | `Cmd+Shift+R` | 全局区：切换到最近打开的仓库(⌘⇧R) — `workspace.switch-recent-vault` |
 | `Cmd+Shift+S` | 全局区：进入 / 退出三栏工作区(左 Agent、中内容、右笔记) — `view.toggle-study-mode` |

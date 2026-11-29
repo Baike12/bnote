@@ -86,7 +86,7 @@ export function EditorTab() {
         />
         <Toggle
           label="标题自动编号"
-          desc="用 ⌘1–⌘6 设置标题时自动按层级编号（1 / 1.1 / 1.1.2），并重排全文已有编号"
+          desc="用 ⌘1–⌘6 设置标题时自动按层级编号（1 / 1.1 / 1.1.2），并重排全文已有编号；日记文件不受这里影响，它在「日记」页有自己的开关"
           checked={settings.autoNumberHeadings}
           onChange={(v) => patch({ autoNumberHeadings: v })}
         />

@@ -64,10 +64,10 @@ export interface DailySyncSettings {
   key: string;
 }
 
-/** Daily notes: which template a new daily note uses, plus the sync configuration. */
+/** Daily notes: heading numbering (their own switch) plus the sync configuration. The document template is fixed in code (see daily/model). */
 export interface DailySettings {
-  /** The template file (vault-relative path); empty = the default `# <date>` opening. */
-  template: string;
+  /** Heading auto-numbering inside a daily note; off by default - the fixed template headings (待办 / 今日待办 / 足迹 …) read best unnumbered, and the global switch must not number them behind the user's back. */
+  numberHeadings: boolean;
   sync: DailySyncSettings;
 }
 
@@ -275,7 +275,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quickAdd: [],
   templatesDir: "",
   daily: {
-    template: "",
+    numberHeadings: false,
     sync: { enabled: false, server: "https://realbaike.tech/bnote/todo", key: "" },
   },
 };

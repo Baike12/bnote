@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
 const store = vi.hoisted(() => ({
   state: {
     vaultPath: "/vault",
-    settings: { daily: { template: "" as string } },
+    settings: {},
     showToast: vi.fn(),
   },
 }));
@@ -16,12 +16,12 @@ const store = vi.hoisted(() => ({
 vi.mock("@/lib/tauri", () => ({ api }));
 vi.mock("@/state/appStore", () => ({ useAppStore: { getState: () => store.state } }));
 
-import { dailyTemplatePath, runtimeDeps, tauriIO } from "./runtime";
+import { runtimeDeps, tauriIO } from "./runtime";
 
 /**
  * The daily engine is pure; this module is its only IO edge. A missing file
- * is a normal first run (null), not an error, and the runtime reads settings
- * live so a template change applies to the next daily note without a restart.
+ * is a normal first run (null), not an error, and the runtime reads the vault
+ * and the clock live.
  */
 
 describe("tauriIO", () => {
@@ -54,29 +54,13 @@ describe("tauriIO", () => {
   });
 });
 
-describe("dailyTemplatePath", () => {
-  it("normalizes the configured template path", () => {
-    store.state.settings.daily.template = "Templates//Daily/";
-    expect(dailyTemplatePath()).toBe("Templates/Daily");
-  });
-
-  it("is null when unset or when the path escapes the vault", () => {
-    store.state.settings.daily.template = "";
-    expect(dailyTemplatePath()).toBeNull();
-    store.state.settings.daily.template = "../outside";
-    expect(dailyTemplatePath()).toBeNull();
-  });
-});
-
 describe("runtimeDeps", () => {
-  it("reads the vault, the clock, the toast and the template live", () => {
+  it("reads the vault, the clock and the toast live", () => {
     store.state.vaultPath = "/vault";
-    store.state.settings.daily.template = "Templates";
     const deps = runtimeDeps();
 
     expect(deps.io).toBe(tauriIO);
     expect(deps.vaultRoot()).toBe("/vault");
-    expect(deps.templatePath()).toBe("Templates");
     expect(deps.today()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     store.state.vaultPath = "/other";
