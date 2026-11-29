@@ -28,7 +28,7 @@ DMG_DIR="$ROOT/src-tauri/target/release/bundle/dmg"
 # substitution would abort the script silently under set -e.
 instance_pids() {
   ps -Ao pid=,comm= | awk -v root="$ROOT" '
-    { pid = $1; sub(/^[^[:space:]]+[[:space:]]+/, "", $0)
+    { pid = $1; sub(/^[[:space:]]*[^[:space:]]+[[:space:]]+/, "", $0)
       if ($0 ~ /\/bnote\.app\/Contents\/MacOS\/bnote$/) print pid
       else if ($0 == root "/src-tauri/target/debug/bnote" ||
                $0 == root "/src-tauri/target/release/bnote") print pid }'
@@ -37,7 +37,7 @@ instance_pids() {
 # Only the processes of the freshly replaced bundle (used for launch verification).
 app_bin_pids() {
   ps -Ao pid=,comm= | awk -v app="$APP_BIN" '
-    { pid = $1; sub(/^[^[:space:]]+[[:space:]]+/, "", $0); if ($0 == app) print pid }'
+    { pid = $1; sub(/^[[:space:]]*[^[:space:]]+[[:space:]]+/, "", $0); if ($0 == app) print pid }'
 }
 
 SKIP_TYPECHECK=0
