@@ -171,21 +171,40 @@ describe("toCompletion", () => {
     expect(toCompletion({ label: "x" })).toMatchObject({ type: "text" });
   });
 
-  it("carries the detail, the documentation and the preselect boost", () => {
-    const completion = toCompletion({
+  it("puts the detail in the docs header when the item documents itself, on the row otherwise", () => {
+    const documented = toCompletion({
       label: "value",
       detail: "number",
       documentation: { kind: "markdown", value: "the value" },
       preselect: true,
     });
-    expect(completion).toMatchObject({
+    expect(documented).toMatchObject({
       label: "value",
-      detail: "number",
-      info: "the value",
+      docs: "the value",
+      docHeader: "number",
       boost: 1,
     });
+    // The docs pane shows it: the row must not repeat the same text.
+    expect(documented).not.toHaveProperty("detail");
+    expect(typeof documented?.info).toBe("function");
+
+    const bare = toCompletion({ label: "value", detail: "number" });
+    expect(bare).toMatchObject({ label: "value", detail: "number" });
+    expect(bare).not.toHaveProperty("info");
+
     expect(toCompletion({ label: "value" })).toMatchObject({ boost: 0 });
     expect(toCompletion({ label: "value" })).not.toHaveProperty("info");
+  });
+
+  it("carries the LSP labelDetails as the row's signature and qualifier", () => {
+    const completion = toCompletion({
+      label: "value",
+      labelDetails: { detail: "(x: number)", description: "mod" },
+    });
+    expect(completion).toMatchObject({ signature: "(x: number)", qualifier: "mod" });
+    expect(toCompletion({ label: "value", labelDetails: { detail: 42 } })).not.toHaveProperty(
+      "signature",
+    );
   });
 
   it("the textEdit range decides what the insertion replaces", () => {

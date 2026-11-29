@@ -257,7 +257,29 @@ describe("mapLspCompletions", () => {
         },
       },
     ]);
-    expect(out[0].info).toBe("print(*values)\n输出到 stdout。");
+    expect(out[0].docs).toBe("print(*values)\n输出到 stdout。");
+    // The docs body is rendered by the shared suggest widget, not as raw text.
+    expect(typeof out[0].info).toBe("function");
+  });
+
+  it("the detail sits in the docs header when the item has documentation, on the row otherwise", () => {
+    const [withDocs] = mapLspCompletions([
+      { label: "print", detail: "(built-in)", documentation: "输出到 stdout。" },
+    ]);
+    expect(withDocs.detail).toBeUndefined();
+    expect(withDocs.docHeader).toBe("(built-in)");
+
+    const [bare] = mapLspCompletions([{ label: "print", detail: "(built-in)" }]);
+    expect(bare.detail).toBe("(built-in)");
+    expect(bare.info).toBeUndefined();
+  });
+
+  it("labelDetails go inline after the label", () => {
+    const [completion] = mapLspCompletions([
+      { label: "print", labelDetails: { detail: "(*values)", description: "builtins" } },
+    ]);
+    expect(completion.signature).toBe("(*values)");
+    expect(completion.qualifier).toBe("builtins");
   });
 
   it("malformed entries are dropped and a non-list input returns empty", () => {

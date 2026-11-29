@@ -1,4 +1,4 @@
-import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
+import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import { hoverTooltip, type EditorView } from "@codemirror/view";
 import { forceLinting, linter, type Diagnostic as CmDiagnostic } from "@codemirror/lint";
 import type { Text } from "@codemirror/state";
@@ -8,6 +8,7 @@ import type { LspDiagnostic, LspRange } from "../types";
 import { activeCodeEditor, handleForView } from "./registry";
 import { cmToLspPosition, lspRangeToCm } from "./positions";
 import { completionRequestContext, triggerCharacterFor } from "./completionTrigger";
+import { withDetail, type SuggestCompletion } from "@/editor/completionUi";
 
 /**
  * Bridge between the language server and CodeMirror.
@@ -131,7 +132,7 @@ export async function lspCompletion(context: CompletionContext): Promise<Complet
   if (items.length === 0) return null;
   const options = items
     .map((item) => toCompletion(item))
-    .filter((c): c is Completion => c !== null);
+    .filter((c): c is SuggestCompletion => c !== null);
   if (options.length === 0) return null;
   return { from: word ? word.from : context.pos, options, validFor: /^[\w$]*$/ };
 }
@@ -146,18 +147,34 @@ function completionItemsOf(raw: unknown): Record<string, unknown>[] {
   return [];
 }
 
-/** One LSP CompletionItem → CM Completion. */
-export function toCompletion(item: Record<string, unknown>): Completion | null {
+/**
+ * One LSP CompletionItem → CM Completion.
+ *
+ * `detail` and the documentation are placed the way VSCode's suggest widget
+ * does it (`withDetail`): an item with documentation shows the detail in the
+ * docs header and nothing on the row, an item without documentation keeps it
+ * on the right of the row. `labelDetails` goes inline after the label.
+ */
+export function toCompletion(item: Record<string, unknown>): SuggestCompletion | null {
   const label = typeof item.label === "string" ? item.label : null;
   if (!label) return null;
-  const completion: Completion = {
+  let completion: SuggestCompletion = {
     label,
-    detail: typeof item.detail === "string" ? item.detail : undefined,
     type: KIND_TO_TYPE[Number(item.kind)] ?? "text",
     boost: item.preselect ? 1 : 0,
   };
-  const info = documentationToText(item.documentation);
-  if (info) completion.info = info;
+  const labelDetails = item.labelDetails as { detail?: unknown; description?: unknown } | undefined;
+  if (typeof labelDetails?.detail === "string" && labelDetails.detail) {
+    completion.signature = labelDetails.detail;
+  }
+  if (typeof labelDetails?.description === "string" && labelDetails.description) {
+    completion.qualifier = labelDetails.description;
+  }
+  completion = withDetail(
+    completion,
+    typeof item.detail === "string" && item.detail ? item.detail : undefined,
+    documentationToText(item.documentation) || undefined,
+  );
 
   const edit = item.textEdit as { range?: LspRange; newText?: string } | undefined;
   if (edit?.range && typeof edit.newText === "string") {

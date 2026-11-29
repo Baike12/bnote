@@ -9,12 +9,7 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import {
-  autocompletion,
-  closeBrackets,
-  closeBracketsKeymap,
-  completionKeymap,
-} from "@codemirror/autocomplete";
+import { closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import {
   bracketMatching,
   foldGutter,
@@ -25,6 +20,7 @@ import {
 import { lintKeymap } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { codeHighlighting } from "@/editor/markdown";
+import { suggestCompletion } from "@/editor/completionUi";
 import {
   vimModeExtension,
   vimKeyCaptureExtension,
@@ -202,7 +198,7 @@ export function CodeEditor({ file, onCursor, onMode }: CodeEditorProps) {
       closeBrackets(),
       search({ top: true }),
       codeHighlighting(),
-      autocompletion({ override: [lspCompletion], activateOnTyping: true }),
+      suggestCompletion({ override: [lspCompletion] }),
       lspHoverTooltip,
       lspDiagnosticsLinter,
       keymap.of([

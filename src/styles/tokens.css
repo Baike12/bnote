@@ -82,6 +82,23 @@
   --tok-num: #b5cea8;
   --tok-invalid: #f44747;
   --tok-number: #d19a66; /* inline code and formula braces (markdown), not code numbers */
+  /* Completion popup — VSCode's suggest widget defaults, read from the color
+     registry of the editor on this machine plus the dark_plus theme:
+     editorWidget.background / .border, list.activeSelectionBackground,
+     list.highlightForeground, widget.shadow and symbolIcon.*. Only
+     src/editor/completionUi.ts reads them. */
+  --sug-bg: #252526;
+  --sug-fg: #d4d4d4;
+  --sug-border: #454545;
+  --sug-shadow: #0000005c; /* widget.shadow: black at 36% */
+  --sug-sel-bg: #04395e;
+  --sug-sel-fg: #ffffff;
+  --sug-sel-icon: #ffffff;
+  --sug-match: #2aaaFF;
+  --sug-match-sel: #2aaaFF;
+  --sug-icon-func: #b180d7;
+  --sug-icon-class: #ee9d28;
+  --sug-icon-var: #75beff;
   /* White overlay for selection / visual mode (inverted to low-alpha black in light theme) */
   --sel: rgba(255, 255, 255, 0.22);
   --sel-hint: rgba(255, 255, 255, 0.1);
@@ -217,6 +234,20 @@
   --tok-num: #098658;
   --tok-invalid: #cd3131;
   --tok-number: #b76b01;
+  /* Completion popup — the light half of the same VSCode defaults (light_vs
+     widget surface, list selection, highlight and symbol colors). */
+  --sug-bg: #f3f3f3;
+  --sug-fg: #000000;
+  --sug-border: #c8c8c8;
+  --sug-shadow: #00000029; /* widget.shadow: black at 16% */
+  --sug-sel-bg: #0060c0;
+  --sug-sel-fg: #ffffff;
+  --sug-sel-icon: #ffffff;
+  --sug-match: #0066bf;
+  --sug-match-sel: #bbe7ff;
+  --sug-icon-func: #652d90;
+  --sug-icon-class: #d67e00;
+  --sug-icon-var: #007acc;
   --sel: rgba(0, 0, 0, 0.16);
   --code-font: var(--font-mono);
   --code-font-size: 12.5px;

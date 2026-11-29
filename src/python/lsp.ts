@@ -13,8 +13,6 @@
  */
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import {
-  autocompletion,
-  acceptCompletion,
   closeCompletion,
   startCompletion,
   type CompletionContext,
@@ -23,6 +21,7 @@ import {
 import { Prec, type Extension, type Text } from "@codemirror/state";
 import { EditorView, hoverTooltip, keymap } from "@codemirror/view";
 import { listen } from "@tauri-apps/api/event";
+import { suggestCompletion } from "@/editor/completionUi";
 import { documentPath } from "@/editor/docPath";
 import { editorApi } from "@/editor/api";
 import { api, type PythonLspDiagnosticEvent } from "@/lib/tauri";
@@ -86,33 +85,12 @@ async function installListeners() {
   }
 }
 
-/** The completion and hover cards share the editor theme: the app variables override CM's light baseTheme directly. */
+/**
+ * The hover card shares the editor theme: the app variables override CM's
+ * light baseTheme directly. The completion popup is not styled here — it
+ * comes from `@/editor/completionUi`, the same widget the code editor uses.
+ */
 const lspTooltipTheme = EditorView.theme({
-  ".cm-tooltip.cm-tooltip-autocomplete": {
-    background: "var(--bg2, #17171a)",
-    border: "1px solid var(--border, #27272c)",
-    borderRadius: "6px",
-    overflow: "hidden",
-  },
-  ".cm-tooltip-autocomplete > ul": {
-    fontFamily: "var(--font-mono, monospace)",
-    fontSize: "13px",
-    maxHeight: "260px",
-    maxWidth: "380px",
-  },
-  ".cm-tooltip-autocomplete > ul > li": {
-    color: "var(--text, #d8d8da)",
-    padding: "2px 10px",
-  },
-  ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
-    background: "var(--bg3, #212125)",
-    color: "var(--accent, #f5a83c)",
-  },
-  ".cm-tooltip-autocomplete .cm-completionDetail": {
-    color: "var(--text-faint, #67676d)",
-    fontStyle: "normal",
-    marginLeft: "10px",
-  },
   ".cm-tooltip.cm-tooltip-hover": {
     background: "var(--bg2, #17171a)",
     border: "1px solid var(--border, #27272c)",
@@ -139,14 +117,14 @@ export function pythonLspExtension(): Extension {
     EditorView.updateListener.of((u) => {
       if (u.docChanged) scheduleSync(u.view, SYNC_DEBOUNCE_MS);
     }),
-    autocompletion({ override: [pythonCompletionSource] }),
+    suggestCompletion({ override: [pythonCompletionSource] }),
     hoverTooltip(pythonHoverSource, { hoverTime: 450 }),
     lspTooltipTheme,
     // Only consume a key when a completion panel is open or the request was explicit; everything else falls
-    // through (snippet Tab and vim Esc keep their own semantics on top of this).
+    // through (snippet Tab and vim Esc keep their own semantics on top of this). Tab lives in
+    // `suggestCompletion` — one owner for the popup's keys, shared with the code editor.
     Prec.high(
       keymap.of([
-        { key: "Tab", run: acceptCompletion },
         { key: "Escape", run: closeCompletion },
         { key: "Ctrl-Space", run: startCompletion },
       ]),

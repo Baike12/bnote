@@ -133,6 +133,7 @@ function stripIndent(line: string, indent: number): string {
 // ---------------------------------------------------------------------------
 
 import type { Text } from "@codemirror/state";
+import { withDetail, type SuggestCompletion } from "@/editor/completionUi";
 
 export interface LspPoint {
   line: number;
@@ -212,16 +213,12 @@ function severityOf(n: number | undefined): UiSeverity {
 // Completion / hover: LSP replies -> frontend structures (pure mapping, no DOM, testable in the node environment)
 // ---------------------------------------------------------------------------
 
-export interface UiCompletion {
-  label: string;
-  /** Text to insert; undefined means use the label (snippet format is not parsed for placeholders, it falls back to the label). */
-  apply?: string;
-  detail?: string;
-  /** CM completion type (class/function/variable/...), it decides the icon in the list. */
-  type?: string;
-  /** The documentation field as plain text. */
-  info?: string;
-}
+/**
+ * A completion of a python fence: CodeMirror's own Completion plus the LSP
+ * documentation split (`withDetail` in `@/editor/completionUi` decides whether
+ * the detail sits on the row or in the docs header).
+ */
+export type UiCompletion = SuggestCompletion;
 
 /** The common subset of LSP CompletionItemKind (1-25) -> CM completion type. */
 const COMPLETION_KINDS: Record<number, string> = {
@@ -279,18 +276,30 @@ export function mapLspCompletions(raw: unknown): UiCompletion[] {
       detail?: unknown;
       documentation?: unknown;
       kind?: unknown;
+      labelDetails?: unknown;
     };
     if (typeof it.label !== "string" || !it.label) continue;
-    out.push({
+    const completion: SuggestCompletion = {
       label: it.label,
-      apply:
-        typeof it.insertText === "string" && it.insertText && it.insertTextFormat !== 2
-          ? it.insertText
-          : undefined,
-      detail: typeof it.detail === "string" && it.detail ? it.detail : undefined,
       type: typeof it.kind === "number" ? COMPLETION_KINDS[it.kind] : undefined,
-      info: markupText(it.documentation),
-    });
+    };
+    if (typeof it.insertText === "string" && it.insertText && it.insertTextFormat !== 2) {
+      completion.apply = it.insertText;
+    }
+    const labelDetails = it.labelDetails as { detail?: unknown; description?: unknown } | undefined;
+    if (typeof labelDetails?.detail === "string" && labelDetails.detail) {
+      completion.signature = labelDetails.detail;
+    }
+    if (typeof labelDetails?.description === "string" && labelDetails.description) {
+      completion.qualifier = labelDetails.description;
+    }
+    out.push(
+      withDetail(
+        completion,
+        typeof it.detail === "string" && it.detail ? it.detail : undefined,
+        markupText(it.documentation),
+      ),
+    );
   }
   return out;
 }
