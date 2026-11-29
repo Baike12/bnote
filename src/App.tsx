@@ -242,7 +242,7 @@ export default function App() {
       // screen and the hard lock together - quitting the app does not end that
       // session; after restoring, re-sync the native state once more (a lock
       // left behind by a crash is released here).
-      await useFocusStore.getState().restore(cfg?.focusTimer, cfg?.focusSchedule);
+      await useFocusStore.getState().restore(cfg?.focusTimer, cfg?.focusRest, cfg?.focusExit);
       await useFocusStore.getState().refreshStatus();
       // The scheduled week starts after the timer was restored: on a restart in
       // the middle of a block the restored stretch wins, and an idle app starts

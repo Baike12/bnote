@@ -1,24 +1,24 @@
 /**
- * Pure model of the scheduled focus week: the rolling seven-day grid the
- * settings page edits, and the block geometry the scheduler reads.
+ * Pure model of the focus plan: **focus by default, rest by exception**.
  *
- * A schedule is **append-only**. Saving unions the chosen cells into the
- * persisted days; nothing here can remove a block. That is the rule "a day
- * that was set cannot be cancelled from the settings page" expressed in the
- * model, so not even a bug in the grid can produce a removal.
+ * The plan used to be the opposite shape - only the cells saved into it were
+ * focused, and saving was append-only, so a saved cell could never be taken
+ * back. Both are inverted: an hour without a mark focuses, and the settings
+ * page writes the two visible days as one selection, so a mark is cancelled by
+ * saving a selection without it.
  *
  * One block is one local hour: focus from :00 to :50, then ten minutes with
- * the lock off. Only the first fifty minutes form a focus window, so
- * `activeBlock` deliberately reports nothing during the break.
+ * the lock off. Only the first fifty minutes form a focus window, so a rest
+ * hour and the ten-minute break both report no window.
  *
  * Dates are local (`YYYY-MM-DD`) and every row is derived from the wall clock
- * through `new Date(y, m, d)` instead of millisecond arithmetic: the week
+ * through `new Date(y, m, d)` instead of millisecond arithmetic: the window
  * crosses DST switches, and adding 24h to a timestamp would land on the wrong
  * hour (and on the wrong day at the far end of the year).
  */
 
-/** Rows of the grid: today plus the next six local dates. */
-export const WEEK_DAYS = 7;
+/** Rows of the grid: today plus the next local date. */
+export const WINDOW_DAYS = 2;
 
 /** Columns of the grid: one block per hour of the day. */
 export const HOURS_PER_DAY = 24;
@@ -36,8 +36,8 @@ export const BLOCK_BREAK_MINUTES = BLOCK_MINUTES - BLOCK_FOCUS_MINUTES;
 export type DayKey = string;
 
 export interface FocusSchedule {
-  /** Local date → the hours whose first fifty minutes are focus, ascending. */
-  days: Record<DayKey, number[]>;
+  /** Local date → the hours that do **not** focus (rest exceptions), ascending. */
+  rest: Record<DayKey, number[]>;
 }
 
 export interface GridCell {
@@ -45,7 +45,7 @@ export interface GridCell {
   hour: number;
 }
 
-/** One focus window: the first fifty minutes of a scheduled hour. */
+/** One focus window: the first fifty minutes of a non-rest hour. */
 export interface FocusBlock {
   cell: GridCell;
   /** Epoch ms of the hour's start. */
@@ -55,7 +55,7 @@ export interface FocusBlock {
 }
 
 export function emptySchedule(): FocusSchedule {
-  return { days: {} };
+  return { rest: {} };
 }
 
 function pad2(n: number): string {
@@ -84,29 +84,29 @@ export function dayDate(key: DayKey): Date | null {
   return date;
 }
 
-/** The seven rows shown today: the local date of `now` plus the next six. */
-export function weekDays(now: Date): DayKey[] {
+/** The two rows shown today: the local date of `now` plus the next one. */
+export function windowDays(now: Date): DayKey[] {
   const first = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const days: DayKey[] = [];
-  for (let i = 0; i < WEEK_DAYS; i++) {
+  for (let i = 0; i < WINDOW_DAYS; i++) {
     days.push(dayKey(new Date(first.getFullYear(), first.getMonth(), first.getDate() + i)));
   }
   return days;
 }
 
 /**
- * Read a persisted schedule. Every malformed entry is dropped instead of
- * escaped into the grid: hand-edited configs and configs from a future shape
- * must not produce hours the 24-column grid cannot address.
+ * Read a persisted plan. Every malformed entry is dropped instead of escaped
+ * into the grid: hand-edited configs and configs from a future shape must not
+ * produce hours the 24-column grid cannot address.
  */
 export function normalizeSchedule(raw: unknown): FocusSchedule {
   if (typeof raw !== "object" || raw === null) return emptySchedule();
-  const daysRaw = (raw as { days?: unknown }).days;
-  if (typeof daysRaw !== "object" || daysRaw === null || Array.isArray(daysRaw)) {
+  const restRaw = (raw as { rest?: unknown }).rest;
+  if (typeof restRaw !== "object" || restRaw === null || Array.isArray(restRaw)) {
     return emptySchedule();
   }
-  const days: Record<DayKey, number[]> = {};
-  for (const [key, value] of Object.entries(daysRaw)) {
+  const rest: Record<DayKey, number[]> = {};
+  for (const [key, value] of Object.entries(restRaw)) {
     if (dayDate(key) === null || !Array.isArray(value)) continue;
     const hours = [
       ...new Set(
@@ -116,53 +116,85 @@ export function normalizeSchedule(raw: unknown): FocusSchedule {
         ),
       ),
     ].sort((a, b) => a - b);
-    if (hours.length > 0) days[key] = hours;
+    if (hours.length > 0) rest[key] = hours;
   }
-  return { days };
-}
-
-export function hoursFor(schedule: FocusSchedule, day: DayKey): readonly number[] {
-  return schedule.days[day] ?? [];
-}
-
-export function isBlockSet(schedule: FocusSchedule, day: DayKey, hour: number): boolean {
-  return hoursFor(schedule, day).includes(hour);
+  return { rest };
 }
 
 /**
- * The append-only write: union the cells into the schedule.
- *
- * Returns the same schedule object and `added: 0` when every cell was already
- * there, so a no-op save does not rewrite the config. There is intentionally
- * no counterpart that removes a cell.
+ * Drop days before `today`: the grid cannot address them any more, and keeping
+ * them would grow the config for the lifetime of the plan. Days keep their
+ * `YYYY-MM-DD` lexicographic order.
  */
-export function addBlocks(
-  schedule: FocusSchedule,
-  cells: readonly GridCell[],
-): { schedule: FocusSchedule; added: number } {
-  const merged: Record<DayKey, Set<number>> = {};
-  for (const [day, hours] of Object.entries(schedule.days)) {
-    merged[day] = new Set(hours);
+export function pruneBefore(schedule: FocusSchedule, today: DayKey): FocusSchedule {
+  let dropped = false;
+  const rest: Record<DayKey, number[]> = {};
+  for (const [day, hours] of Object.entries(schedule.rest)) {
+    if (day < today) {
+      dropped = true;
+      continue;
+    }
+    rest[day] = hours;
   }
-  let added = 0;
-  for (const cell of cells) {
-    if (dayDate(cell.day) === null) continue;
-    if (!Number.isInteger(cell.hour) || cell.hour < 0 || cell.hour >= HOURS_PER_DAY) continue;
-    const set = merged[cell.day] ?? (merged[cell.day] = new Set<number>());
-    if (set.has(cell.hour)) continue;
-    set.add(cell.hour);
-    added += 1;
-  }
-  if (added === 0) return { schedule, added: 0 };
-  const days: Record<DayKey, number[]> = {};
-  for (const [day, set] of Object.entries(merged)) {
-    if (set.size > 0) days[day] = [...set].sort((a, b) => a - b);
-  }
-  return { schedule: { days }, added };
+  return dropped ? { rest } : schedule;
 }
 
-function clampHour(hour: number): number {
-  return Math.min(HOURS_PER_DAY - 1, Math.max(0, Math.trunc(hour)));
+export function restHoursFor(schedule: FocusSchedule, day: DayKey): readonly number[] {
+  return schedule.rest[day] ?? [];
+}
+
+export function isRestHour(schedule: FocusSchedule, day: DayKey, hour: number): boolean {
+  return restHoursFor(schedule, day).includes(hour);
+}
+
+/**
+ * The write of the settings page: the selection **replaces** the two visible
+ * days, and every other day before them is dropped. Cancelling a rest hour is
+ * therefore saving a selection without it - there is no separate removal path
+ * that could disagree with the grid.
+ *
+ * Returns the same schedule object when the selection did not change anything,
+ * so a no-op save does not rewrite the config.
+ */
+export function applyRestSelection(
+  schedule: FocusSchedule,
+  days: readonly DayKey[],
+  selection: readonly GridCell[],
+): { schedule: FocusSchedule; rest: number } {
+  const first = days[0];
+  if (first === undefined) return { schedule, rest: 0 };
+  const next: Record<DayKey, Set<number>> = {};
+  for (const cell of selection) {
+    if (!days.includes(cell.day) || dayDate(cell.day) === null) continue;
+    if (!Number.isInteger(cell.hour) || cell.hour < 0 || cell.hour >= HOURS_PER_DAY) continue;
+    (next[cell.day] ??= new Set<number>()).add(cell.hour);
+  }
+  const rest: Record<DayKey, number[]> = {};
+  for (const [day, hours] of Object.entries(schedule.rest)) {
+    if (day < first || days.includes(day)) continue;
+    rest[day] = hours;
+  }
+  let count = 0;
+  for (const day of days) {
+    const hours = next[day];
+    if (!hours || hours.size === 0) continue;
+    rest[day] = [...hours].sort((a, b) => a - b);
+    count += hours.size;
+  }
+  if (sameRest(schedule.rest, rest)) return { schedule, rest: count };
+  return { schedule: { rest }, rest: count };
+}
+
+function sameRest(a: Record<DayKey, number[]>, b: Record<DayKey, number[]>): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => {
+    const left = a[key];
+    const right = b[key];
+    return (
+      right !== undefined && left.length === right.length && left.every((h, i) => h === right[i])
+    );
+  });
 }
 
 /** The hour's start as an epoch timestamp, or null for an impossible date. */
@@ -173,41 +205,23 @@ export function blockStart(day: DayKey, hour: number): number | null {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour).getTime();
 }
 
-/** The focus window of `now`, or null outside one (including every break). */
-export function activeBlock(schedule: FocusSchedule, now: number): FocusBlock | null {
+/** The identity of a block across restarts and scheduler ticks. */
+export function blockId(cell: GridCell): string {
+  return `${cell.day}:${cell.hour}`;
+}
+
+/**
+ * The focus window of `now`, or null outside one. Every hour focuses unless it
+ * was marked as rest, so a plain clock with an empty plan focuses all day.
+ */
+export function focusBlockAt(schedule: FocusSchedule, now: number): FocusBlock | null {
   const at = new Date(now);
   const day = dayKey(at);
   const hour = at.getHours();
-  if (!isBlockSet(schedule, day, hour)) return null;
+  if (isRestHour(schedule, day, hour)) return null;
   const start = blockStart(day, hour);
   if (start === null) return null;
   const end = start + BLOCK_FOCUS_MINUTES * 60_000;
   if (now < start || now >= end) return null;
   return { cell: { day, hour }, start, end };
-}
-
-/**
- * Every cell of the rectangle between two corners of the visible grid. Used by
- * the drag selection: the rectangle is a preview while the pointer is down and
- * becomes a draft only when it is released.
- */
-export function rectangleCells(
-  days: readonly DayKey[],
-  anchor: GridCell,
-  target: GridCell,
-): GridCell[] {
-  const anchorRow = days.indexOf(anchor.day);
-  const targetRow = days.indexOf(target.day);
-  if (anchorRow < 0 || targetRow < 0) return [];
-  const rowFrom = Math.min(anchorRow, targetRow);
-  const rowTo = Math.max(anchorRow, targetRow);
-  const hourFrom = Math.min(clampHour(anchor.hour), clampHour(target.hour));
-  const hourTo = Math.max(clampHour(anchor.hour), clampHour(target.hour));
-  const cells: GridCell[] = [];
-  for (let row = rowFrom; row <= rowTo; row++) {
-    for (let hour = hourFrom; hour <= hourTo; hour++) {
-      cells.push({ day: days[row], hour });
-    }
-  }
-  return cells;
 }

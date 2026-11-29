@@ -9,9 +9,9 @@ import { formatClock, isActive, remainingMs } from "@/focus/timer";
  * One chip per configured duration, each showing nothing but that length: a
  * click starts a stretch of exactly that length. Once started the chips are
  * replaced by one pure status chip and every button is disabled: there is no
- * pause, no early end, no way out of the screen lock (the only path that
- * releases the lock is letting the timer run out). The durations themselves
- * live in the settings page, both locks are always fully on.
+ * pause and no early end; the only way to leave before the deadline is the
+ * settings page's 「退出当前时段」 with a written reason. The durations
+ * themselves live in the settings page, both locks are always fully on.
  */
 export function FocusChip() {
   const timer = useFocusStore((s) => s.timer);
@@ -47,7 +47,7 @@ export function FocusChip() {
           type="button"
           className={`focus-chip running${locked ? " locked" : ""}`}
           disabled
-          title="专注进行中:这一段走完才会解锁"
+          title="专注进行中:到点才会解锁;提前离开去「设置 → 专注 → 退出当前时段」填写理由"
         >
           <span className="focus-lock" aria-hidden="true">
             🔒
@@ -64,7 +64,7 @@ export function FocusChip() {
             title={
               error
                 ? `上一次没有开始:${error}`
-                : `开始 ${minutes} 分钟专注:独占屏幕 + 硬锁,开始后不能中途退出`
+                : `开始 ${minutes} 分钟专注:独占屏幕 + 硬锁,提前离开要去设置页填写理由`
             }
             onClick={() => void start(minutes)}
           >

@@ -300,12 +300,12 @@ const defs: CommandDef[] = [
   // ---- Focus mode (pomodoro + exclusive lock) ----
   // The command only forwards: the timer state has exactly one writer in
   // focus/store.ts (see the "single writer" note there). One pomodoro is one
-  // continuous stretch of focus: no break segment, no pause, no ending early
-  // — the only mid-session operation is "start". So there is exactly one
-  // command here and no entry point for exiting or changing the lock.
+  // continuous stretch of focus: no break segment, no pause, no early end
+  // from the keyboard — leaving before the deadline is a written request on
+  // the settings page (FocusExit), so there is nothing to bind here.
   {
     id: "focus.pomodoro-start",
-    title: "专注:开始番茄钟(第一个时长;独占屏幕 + 硬锁,结束前不能退出)",
+    title: "专注:开始番茄钟(第一个时长;独占屏幕 + 硬锁,提前离开去设置页填理由)",
     category: "专注",
     // The keyboard path has no chip to read a length from: it uses the first
     // configured duration (see focus/timer.ts::startTimer).

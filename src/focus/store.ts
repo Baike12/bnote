@@ -18,11 +18,12 @@
  * block.
  *
  * **Starting is a promise**: pressing start takes effect as "own the screen + hard
- * lock + timing" all at once, and there is no way out in between - no pause, no
- * early end, no unlock command. The only path that releases the locks is the
- * stretch running out (the expired branch of `applyTimer`). The hard lock has to
- * be armed successfully before the stretch starts: a stretch that started but
- * cannot block ⌘Tab would be a lie to oneself. Without the accessibility
+ * lock + timing" all at once, and there is no pause and no early end. The only
+ * release paths are the stretch running out (the expired branch of `applyTimer`)
+ * and `exitCurrent` - leaving early costs a written reason and is recorded in
+ * `.bnote/focus-exits.jsonl`; it never happens through a key. The hard lock has
+ * to be armed successfully before the stretch starts: a stretch that started
+ * but cannot block ⌘Tab would be a lie to oneself. Without the accessibility
  * permission the stretch does not start and the user is pointed at the system
  * settings.
  *
@@ -33,7 +34,8 @@
 
 import { create } from "zustand";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { focusApi } from "@/lib/tauri";
+import { api, focusApi } from "@/lib/tauri";
+import { joinPath } from "@/lib/path";
 import { getConfigSnapshot, persistConfig, useAppStore } from "@/state/appStore";
 import {
   createTimerState,
@@ -48,17 +50,28 @@ import {
   type TimerState,
 } from "./timer";
 import {
-  addBlocks,
+  applyRestSelection,
+  blockId,
+  dayKey,
   emptySchedule,
   normalizeSchedule,
+  pruneBefore,
+  type DayKey,
   type FocusSchedule,
   type GridCell,
 } from "./schedule";
+import { checkExitReason, type ExitReasonVerdict } from "./exit";
 
 export interface FocusStore {
   timer: TimerState;
-  /** The scheduled focus week: append-only, see schedule.ts. */
+  /** The focus plan: focus every hour except the marked rest hours, see schedule.ts. */
   schedule: FocusSchedule;
+  /**
+   * The block (`day:hour`) the user left through the settings page. The
+   * scheduler never starts it again, so exiting covers this hour only and the
+   * next hour focuses as usual.
+   */
+  exitedBlock: string | null;
   /** Moment of the last tick - the display uses it to show the remaining time instead of taking Date.now itself. */
   now: number;
   /** Whether the pseudo fullscreen lock is on (the native side is the truth here). */
@@ -88,17 +101,27 @@ export interface FocusStore {
    * takes the first configured one (the keyboard command).
    */
   start: (minutes?: number) => Promise<void>;
-  /** Start a stretch that ends at an absolute timestamp (a saved schedule block); the scheduler is the only caller. */
+  /** Start a stretch that ends at an absolute timestamp (a scheduled block); the scheduler is the only caller. */
   startScheduled: (endsAt: number) => Promise<void>;
-  /** Append the drafted blocks to the schedule and persist them; returns how many were new. There is no removal counterpart. */
-  saveSchedule: (cells: readonly GridCell[]) => number;
+  /**
+   * Replace the selection of the two visible days and persist it; returns how
+   * many rest hours the selection holds. A rest hour is cancelled by saving a
+   * selection without it.
+   */
+  saveSchedule: (days: readonly DayKey[], cells: readonly GridCell[]) => number;
+  /**
+   * Leave the current stretch early: validate and log the reason, mark this
+   * hour as exited (the scheduler will not restart it), then release both
+   * locks. The next hour focuses as usual.
+   */
+  exitCurrent: (reason: string) => Promise<ExitReasonVerdict>;
   setDurations: (patch: Partial<TimerConfig>) => void;
   /** Reconcile the clock after the window came back to the foreground or the system woke up: finish the stretch when it is due, otherwise pull the display up to the present. */
   syncNow: () => void;
   /** Re-read the native lock state and reconcile it with the current timer (on startup, when the settings page opens, when the window returns to the foreground). */
   refreshStatus: () => Promise<void>;
-  /** Restore the timer (and the append-only schedule) from the config on startup; when the timer is still running, reconnect both locks. */
-  restore: (timer: TimerState | undefined, schedule?: unknown) => Promise<void>;
+  /** Restore the timer, the plan and the exited block from the config on startup; when the timer is still running, reconnect both locks. */
+  restore: (timer: TimerState | undefined, schedule?: unknown, exit?: unknown) => Promise<void>;
 }
 
 /** Deep link into the system settings page for the accessibility permission (the hard lock needs it). */
@@ -118,6 +141,30 @@ export async function openAccessibilitySettings(): Promise<void> {
 
 /** Interval of the tick. Half a second, so the second in which the time is up does not read as a whole stuck second. */
 const TICK_MS = 500;
+
+/** Vault-relative log of early exits: one JSON line per exit. */
+const EXIT_LOG_PATH = ".bnote/focus-exits.jsonl";
+
+/** The block a moment belongs to. */
+function currentBlock(now: number): string {
+  const at = new Date(now);
+  return blockId({ day: dayKey(at), hour: at.getHours() });
+}
+
+/**
+ * Append the exit to the vault log. Best effort by design: a disk error must
+ * not trap the user inside the lock, but the failure still has to reach them.
+ */
+async function logExit(block: string, at: number, reason: string): Promise<void> {
+  const vault = useAppStore.getState().vaultPath;
+  if (!vault) return;
+  const line = `${JSON.stringify({ at: new Date(at).toISOString(), block, reason })}\n`;
+  try {
+    await api.appendFile(joinPath(vault, EXIT_LOG_PATH), line);
+  } catch (e) {
+    useAppStore.getState().showToast(`退出理由没有写入日志:${String(e)}`);
+  }
+}
 
 let tickHandle: ReturnType<typeof setTimeout> | null = null;
 
@@ -362,6 +409,7 @@ function sanitize(timer: TimerState | undefined): TimerState {
 export const useFocusStore = create<FocusStore>((set, get) => ({
   timer: createTimerState(),
   schedule: emptySchedule(),
+  exitedBlock: null,
   now: Date.now(),
   locked: false,
   hardLock: false,
@@ -376,12 +424,30 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
 
   startScheduled: (endsAt) => startFocus((timer, now) => startTimerUntil(timer, now, endsAt)),
 
-  saveSchedule: (cells) => {
-    const { schedule, added } = addBlocks(get().schedule, cells);
-    if (added === 0) return 0;
+  saveSchedule: (days, cells) => {
+    const { schedule, rest } = applyRestSelection(get().schedule, days, cells);
+    if (schedule === get().schedule) return rest;
     set({ schedule });
-    persistConfig({ ...getConfigSnapshot(), focusSchedule: schedule });
-    return added;
+    persistConfig({ ...getConfigSnapshot(), focusRest: schedule });
+    return rest;
+  },
+
+  exitCurrent: async (reason) => {
+    const verdict = checkExitReason(reason);
+    if (!verdict.ok) return verdict;
+    const state = get();
+    if (!isActive(state.timer)) {
+      return { ok: false, message: "当前没有进行中的专注" };
+    }
+    const at = Date.now();
+    const block = currentBlock(at);
+    // Mark the block before anything awaits: the scheduler ticks on the same
+    // event loop and must never restart the hour during this exit.
+    set({ exitedBlock: block });
+    persistConfig({ ...getConfigSnapshot(), focusExit: { block, at } });
+    await logExit(block, at, reason.trim());
+    await applyTimer(stopTimer(state.timer));
+    return { ok: true, message: "" };
   },
 
   setDurations: (patch) => {
@@ -449,12 +515,33 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
     }
   },
 
-  restore: async (saved, savedSchedule) => {
+  restore: async (saved, savedSchedule, savedExit) => {
     const next = sanitize(saved);
+    const now = Date.now();
+    const today = dayKey(new Date(now));
+    // Only this hour's exit means anything: an older one described a block
+    // that cannot come back.
+    const exit =
+      typeof savedExit === "object" &&
+      savedExit !== null &&
+      typeof (savedExit as { block?: unknown }).block === "string"
+        ? (savedExit as { block: string })
+        : null;
     revision += 1;
-    set({ timer: next, now: Date.now(), schedule: normalizeSchedule(savedSchedule) });
+    set({
+      timer: next,
+      now,
+      schedule: pruneBefore(normalizeSchedule(savedSchedule), today),
+      exitedBlock: exit !== null && exit.block === currentBlock(now) ? exit.block : null,
+    });
     if (!isActive(next)) {
       await unlockNow();
+      return;
+    }
+    if (get().exitedBlock !== null) {
+      // The exit was persisted before the timer was stopped: the quit landed in
+      // between, and the user already left this hour - do not lock it again.
+      await applyTimer(stopTimer(next));
       return;
     }
     if (!isRunning(next) || isExpired(next, Date.now())) {

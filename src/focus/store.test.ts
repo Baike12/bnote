@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FocusStatus } from "@/lib/tauri";
+import { api } from "@/lib/tauri";
+import { useAppStore } from "@/state/appStore";
 import { createTimerState, remainingMs } from "./timer";
-import { emptySchedule } from "./schedule";
+import { blockId, dayKey, emptySchedule } from "./schedule";
 
 /**
  * The native side (covering the window, the window level, the event tap) is a
  * fake implementation here: the layer this test locks down is the **promise
  * rules** - pressing start means the hard lock is armed, the exclusive lock is
- * taken and the timing starts, all at once; the locks are released only when the
- * stretch ran out; a failed start leaves no half state where the timer runs but
- * the lock is not on. The real window behaviour can only be verified in the real
- * app.
+ * taken and the timing starts, all at once; the locks are released when the
+ * stretch ran out or when the user leaves through `exitCurrent` with a written
+ * reason; a failed start leaves no half state where the timer runs but the lock
+ * is not on. The real window behaviour can only be verified in the real app.
  */
 const focusMock = vi.hoisted(() => ({
   status: vi.fn(async () => ({
@@ -61,7 +63,7 @@ vi.mock("@/lib/tauri", async (importOriginal) => {
     ...actual,
     // Persisting has no IPC in the node environment: use an empty implementation
     // so the test does not spam a screen of warnings.
-    api: { ...actual.api, saveAppConfig: async () => {} },
+    api: { ...actual.api, saveAppConfig: async () => {}, appendFile: vi.fn(async () => {}) },
     focusApi: focusMock,
   };
 });
@@ -123,6 +125,7 @@ function resetStore() {
   useFocusStore.setState({
     timer: createTimerState(),
     schedule: emptySchedule(),
+    exitedBlock: null,
     now: T0,
     locked: false,
     hardLock: false,
@@ -230,7 +233,7 @@ describe("start is a promise: hard lock + exclusive lock + timing all take effec
     expect(focusMock.setHardLockActive).toHaveBeenLastCalledWith(false);
   });
 
-  it("there is no way out halfway: the actions pause / stop / exitLock no longer exist", () => {
+  it("no action pauses or unlocks a stretch directly: the only exit is exitCurrent", () => {
     const api = useFocusStore.getState() as unknown as Record<string, unknown>;
     for (const gone of ["pause", "stop", "enterLock", "exitLock", "toggleLock", "setHardLock"]) {
       expect(api[gone], gone).toBeUndefined();
@@ -305,7 +308,7 @@ describe("the countdown is running", () => {
   });
 });
 
-describe("scheduled blocks: an absolute deadline and an append-only week", () => {
+describe("scheduled blocks: an absolute deadline and the rest plan", () => {
   it("startScheduled ends on the block's deadline rather than now + a configured duration", async () => {
     await useFocusStore.getState().startScheduled(T0 + 50 * 60_000);
 
@@ -323,31 +326,99 @@ describe("scheduled blocks: an absolute deadline and an append-only week", () =>
     expect(focusMock.lock).not.toHaveBeenCalled();
   });
 
-  it("saving unions the cells and reports only the newly added blocks", () => {
+  it("saving replaces the selection of the visible days and can cancel a rest hour", () => {
     const day = "2026-11-07";
+    const next = "2026-11-08";
     expect(
-      useFocusStore.getState().saveSchedule([
-        { day, hour: 9 },
-        { day, hour: 10 },
-      ]),
+      useFocusStore.getState().saveSchedule(
+        [day, next],
+        [
+          { day, hour: 9 },
+          { day, hour: 10 },
+        ],
+      ),
     ).toBe(2);
-    expect(useFocusStore.getState().schedule).toEqual({ days: { [day]: [9, 10] } });
+    expect(useFocusStore.getState().schedule).toEqual({ rest: { [day]: [9, 10] } });
 
-    // Saving an overlapping selection can only add: there is no removal path.
+    // Cancelling is saving a selection without the hour: there is no separate
+    // removal path that could disagree with the grid.
     expect(
-      useFocusStore.getState().saveSchedule([
-        { day, hour: 10 },
-        { day, hour: 11 },
-      ]),
-    ).toBe(1);
-    expect(useFocusStore.getState().schedule).toEqual({ days: { [day]: [9, 10, 11] } });
+      useFocusStore.getState().saveSchedule(
+        [day, next],
+        [
+          { day, hour: 10 },
+          { day, hour: 11 },
+        ],
+      ),
+    ).toBe(2);
+    expect(useFocusStore.getState().schedule).toEqual({ rest: { [day]: [10, 11] } });
   });
 
-  it("restoring reads the persisted week and drops malformed entries", async () => {
-    await useFocusStore
-      .getState()
-      .restore(undefined, { days: { "2026-11-07": [9, 9, 24], "not-a-date": [7] } });
-    expect(useFocusStore.getState().schedule).toEqual({ days: { "2026-11-07": [9] } });
+  it("restoring reads the persisted plan, drops malformed entries and days before today", async () => {
+    await useFocusStore.getState().restore(undefined, {
+      rest: { "2023-11-13": [9], "2026-11-07": [9, 9, 24], "not-a-date": [7] },
+    });
+    expect(useFocusStore.getState().schedule).toEqual({ rest: { "2026-11-07": [9] } });
+  });
+});
+
+describe("leaving early: a written reason, this hour only", () => {
+  /** Twenty-one distinct characters; the rule itself is locked in exit.test.ts. */
+  const REASON = "今天身体不舒服需要去医院检查一下顺便开点药";
+  const START_AT = new Date(T0);
+  const CURRENT_BLOCK = blockId({ day: dayKey(START_AT), hour: START_AT.getHours() });
+
+  beforeEach(() => {
+    useAppStore.setState({ vaultPath: "/vault" });
+    vi.mocked(api.appendFile).mockClear();
+  });
+
+  it("a reason that breaks the rule is rejected without stopping anything", async () => {
+    await useFocusStore.getState().start();
+    const result = await useFocusStore.getState().exitCurrent("太累");
+
+    expect(result.ok).toBe(false);
+    expect(result.message).not.toBe("");
+    expect(useFocusStore.getState().timer.phase).toBe("focus");
+    expect(focusMock.unlock).not.toHaveBeenCalled();
+    expect(api.appendFile).not.toHaveBeenCalled();
+  });
+
+  it("a valid reason stops this block, releases both locks and logs the reason", async () => {
+    await useFocusStore.getState().start();
+    const result = await useFocusStore.getState().exitCurrent(REASON);
+
+    expect(result).toEqual({ ok: true, message: "" });
+    expect(useFocusStore.getState().timer.phase).toBe("idle");
+    expect(useFocusStore.getState().locked).toBe(false);
+    expect(useFocusStore.getState().hardActive).toBe(false);
+    expect(useFocusStore.getState().exitedBlock).toBe(CURRENT_BLOCK);
+    expect(focusMock.setHardLockActive).toHaveBeenLastCalledWith(false);
+    expect(focusMock.unlock).toHaveBeenCalledTimes(1);
+
+    const call = vi.mocked(api.appendFile).mock.calls[0];
+    expect(call?.[0]).toBe("/vault/.bnote/focus-exits.jsonl");
+    expect(JSON.parse(call?.[1] ?? "")).toMatchObject({ block: CURRENT_BLOCK, reason: REASON });
+  });
+
+  it("without a running stretch there is nothing to exit", async () => {
+    const result = await useFocusStore.getState().exitCurrent(REASON);
+    expect(result.ok).toBe(false);
+  });
+
+  it("a persisted exit of this hour stops a restored stretch from locking again", async () => {
+    const saved = { ...createTimerState(), phase: "focus" as const, endsAt: T0 + 10 * 60_000 };
+    await useFocusStore.getState().restore(saved, undefined, { block: CURRENT_BLOCK, at: T0 });
+
+    expect(useFocusStore.getState().timer.phase).toBe("idle");
+    expect(useFocusStore.getState().exitedBlock).toBe(CURRENT_BLOCK);
+    expect(focusMock.lock).not.toHaveBeenCalled();
+  });
+
+  it("a persisted exit of another hour means nothing", async () => {
+    await useFocusStore.getState().restore(undefined, undefined, { block: "2020-01-01:3", at: T0 });
+
+    expect(useFocusStore.getState().exitedBlock).toBeNull();
   });
 });
 

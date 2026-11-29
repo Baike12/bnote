@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { openAccessibilitySettings, useFocusStore } from "@/focus/store";
 import { MinutesInput } from "@/components/focus/MinutesInput";
 import { isActive, MAX_FOCUS_DURATIONS } from "@/focus/timer";
+import { FocusExitCard } from "./FocusExit";
 import { FocusScheduleCard } from "./FocusSchedule";
 import { SettingsCard, Row } from "./primitives";
 
@@ -35,6 +36,8 @@ export function FocusTab() {
     <div className="settings-section">
       <FocusScheduleCard />
 
+      <FocusExitCard />
+
       <SettingsCard title="番茄钟">
         <Row
           label="可选时长"
@@ -48,7 +51,7 @@ export function FocusTab() {
         />
         <div className="setting-hint">
           {active
-            ? "本次专注进行中:不能暂停、不能提前结束。改时长只影响下一段。"
+            ? "本次专注进行中:不能暂停、不能提前结束，只能在「退出当前时段」里写下理由后离开。改时长只影响下一段。"
             : "点状态栏左下角的时间开始对应时长的专注。开始后独占屏幕与硬锁同时生效,到点才解锁;最多三个时长,相同的时间只保留一个。"}
         </div>
       </SettingsCard>

@@ -1,21 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeBlock,
-  addBlocks,
+  applyRestSelection,
+  blockId,
   blockStart,
   dayKey,
   emptySchedule,
-  isBlockSet,
+  focusBlockAt,
+  isRestHour,
   normalizeSchedule,
-  rectangleCells,
-  weekDays,
+  pruneBefore,
+  windowDays,
   type FocusSchedule,
 } from "./schedule";
 
 const DAY = "2026-11-07";
 
-function schedule(days: Record<string, number[]>): FocusSchedule {
-  return { days };
+function schedule(rest: Record<string, number[]>): FocusSchedule {
+  return { rest };
 }
 
 /** Local instant, so the test is independent of the machine's time zone. */
@@ -24,25 +25,14 @@ function at(day: string, hour: number, minute = 0, second = 0): number {
   return new Date(y, m - 1, d, hour, minute, second).getTime();
 }
 
-describe("the rolling week", () => {
-  it("starts on the local date of now and adds six more dates, not 24h steps", () => {
-    // Noon: the date is unambiguous even on a DST switch day.
-    expect(weekDays(new Date(2026, 10, 7, 12))).toEqual([
-      "2026-11-07",
-      "2026-11-08",
-      "2026-11-09",
-      "2026-11-10",
-      "2026-11-11",
-      "2026-11-12",
-      "2026-11-13",
-    ]);
+describe("the two visible days", () => {
+  it("starts on the local date of now and adds the next one, not 24h steps", () => {
+    expect(windowDays(new Date(2026, 10, 7, 12))).toEqual(["2026-11-07", "2026-11-08"]);
   });
 
   it("crosses a month and a year boundary instead of stopping at it", () => {
-    const yearEnd = weekDays(new Date(2026, 11, 29, 12));
-    const monthEnd = weekDays(new Date(2026, 0, 30, 12));
-    expect(yearEnd[yearEnd.length - 1]).toBe("2027-01-04");
-    expect(monthEnd[monthEnd.length - 1]).toBe("2026-02-05");
+    expect(windowDays(new Date(2026, 11, 31, 12))).toEqual(["2026-12-31", "2027-01-01"]);
+    expect(windowDays(new Date(2026, 0, 30, 12))).toEqual(["2026-01-30", "2026-01-31"]);
   });
 
   it("builds the key from the local date, not from UTC", () => {
@@ -52,64 +42,95 @@ describe("the rolling week", () => {
   });
 });
 
-describe("normalizing a persisted schedule", () => {
+describe("normalizing a persisted plan", () => {
   it("keeps valid days and sorts the hours", () => {
-    expect(normalizeSchedule({ days: { [DAY]: [12, 9, 9] } })).toEqual({
-      days: { [DAY]: [9, 12] },
+    expect(normalizeSchedule({ rest: { [DAY]: [12, 9, 9] } })).toEqual({
+      rest: { [DAY]: [9, 12] },
     });
   });
 
   it("drops impossible dates, non-integers, out-of-range hours and empty days", () => {
     const raw = {
-      days: {
+      rest: {
         "2026-02-31": [9],
         nope: [9],
         [DAY]: [9, 24, -1, 8.5, "9", 10],
         "2026-11-08": [],
       },
     };
-    expect(normalizeSchedule(raw)).toEqual({ days: { [DAY]: [9, 10] } });
+    expect(normalizeSchedule(raw)).toEqual({ rest: { [DAY]: [9, 10] } });
   });
 
-  it("treats a missing or malformed payload as an empty schedule", () => {
+  it("treats a missing or malformed payload as an empty plan", () => {
     expect(normalizeSchedule(undefined)).toEqual(emptySchedule());
     expect(normalizeSchedule(null)).toEqual(emptySchedule());
-    expect(normalizeSchedule({ days: [] })).toEqual(emptySchedule());
+    expect(normalizeSchedule({ rest: [] })).toEqual(emptySchedule());
+  });
+
+  it("ignores the old allowlist shape (`days`): that plan meant the opposite", () => {
+    expect(normalizeSchedule({ days: { [DAY]: [9, 10] } })).toEqual(emptySchedule());
   });
 });
 
-describe("appending blocks", () => {
-  it("unions new cells and keeps every saved hour", () => {
-    const base = schedule({ [DAY]: [9, 10] });
-    const result = addBlocks(base, [
-      { day: DAY, hour: 10 },
-      { day: DAY, hour: 14 },
-      { day: "2026-11-08", hour: 7 },
-    ]);
-    expect(result.added).toBe(2);
-    expect(result.schedule).toEqual({
-      days: { [DAY]: [9, 10, 14], "2026-11-08": [7] },
+describe("pruning the past", () => {
+  it("drops days before today and keeps today and later", () => {
+    const base = schedule({ "2026-11-06": [9], [DAY]: [10], "2026-11-08": [11] });
+    expect(pruneBefore(base, DAY)).toEqual({
+      rest: { [DAY]: [10], "2026-11-08": [11] },
     });
   });
 
-  it("is idempotent and never removes an existing block", () => {
-    const base = schedule({ [DAY]: [9] });
-    const same = addBlocks(base, [{ day: DAY, hour: 9 }]);
-    expect(same.added).toBe(0);
-    expect(same.schedule).toBe(base);
+  it("returns the same object when nothing is before today", () => {
+    const base = schedule({ [DAY]: [10] });
+    expect(pruneBefore(base, DAY)).toBe(base);
+  });
+});
 
-    // There is no removal path: an empty append returns the same object.
-    expect(addBlocks(base, []).schedule).toBe(base);
+describe("saving a selection", () => {
+  it("replaces the two visible days and drops older ones", () => {
+    const base = schedule({ "2026-11-06": [9], [DAY]: [9, 10] });
+    const result = applyRestSelection(
+      base,
+      [DAY, "2026-11-08"],
+      [
+        { day: DAY, hour: 23 },
+        { day: "2026-11-08", hour: 0 },
+        { day: "2026-11-08", hour: 7 },
+      ],
+    );
+    expect(result.rest).toBe(3);
+    expect(result.schedule).toEqual({
+      rest: { [DAY]: [23], "2026-11-08": [0, 7] },
+    });
   });
 
-  it("ignores cells outside the 7×24 grid", () => {
+  it("cancels a rest hour by saving a selection without it", () => {
+    const base = schedule({ [DAY]: [9] });
+    const result = applyRestSelection(base, [DAY, "2026-11-08"], []);
+    expect(result.rest).toBe(0);
+    expect(result.schedule).toEqual(emptySchedule());
+  });
+
+  it("is idempotent: an unchanged selection returns the same object", () => {
+    const base = schedule({ [DAY]: [9] });
+    const same = applyRestSelection(base, [DAY, "2026-11-08"], [{ day: DAY, hour: 9 }]);
+    expect(same.schedule).toBe(base);
+    expect(same.rest).toBe(1);
+  });
+
+  it("ignores cells outside the visible days and out of range", () => {
     const base = emptySchedule();
-    const result = addBlocks(base, [
-      { day: "2026-13-01", hour: 9 },
-      { day: DAY, hour: 24 },
-      { day: DAY, hour: -1 },
-    ]);
-    expect(result.added).toBe(0);
+    const result = applyRestSelection(
+      base,
+      [DAY, "2026-11-08"],
+      [
+        { day: "2026-11-20", hour: 9 },
+        { day: DAY, hour: 24 },
+        { day: DAY, hour: -1 },
+        { day: "2026-02-31", hour: 9 },
+      ],
+    );
+    expect(result.rest).toBe(0);
     expect(result.schedule).toBe(base);
   });
 });
@@ -121,48 +142,28 @@ describe("block geometry", () => {
     expect(blockStart("2026-02-31", 9)).toBeNull();
   });
 
-  it("is active from the hour's :00 until :50, and not during the break", () => {
-    const s = schedule({ [DAY]: [9] });
-    expect(activeBlock(s, at(DAY, 8, 59, 59))).toBeNull();
-    expect(activeBlock(s, at(DAY, 9))?.end).toBe(at(DAY, 9, 50));
-    expect(activeBlock(s, at(DAY, 9, 49, 59))).not.toBeNull();
-    // The last ten minutes are the break: no focus window, no lock.
-    expect(activeBlock(s, at(DAY, 9, 50))).toBeNull();
-    expect(activeBlock(s, at(DAY, 10))).toBeNull();
-  });
-
-  it("only reports hours that were actually saved", () => {
-    expect(activeBlock(schedule({ [DAY]: [9] }), at(DAY, 10, 10))).toBeNull();
-    expect(activeBlock(schedule({ [DAY]: [9] }), at(DAY, 9, 10))?.cell).toEqual({
+  it("focuses every hour that is not marked as rest", () => {
+    const empty = emptySchedule();
+    expect(focusBlockAt(empty, at(DAY, 9))?.end).toBe(at(DAY, 9, 50));
+    expect(focusBlockAt(empty, at(DAY, 3, 10))?.cell).toEqual({ day: DAY, hour: 3 });
+    expect(focusBlockAt(schedule({ [DAY]: [9] }), at(DAY, 9))).toBeNull();
+    expect(focusBlockAt(schedule({ [DAY]: [9] }), at(DAY, 10))?.cell).toEqual({
       day: DAY,
-      hour: 9,
+      hour: 10,
     });
-    expect(isBlockSet(schedule({ [DAY]: [9] }), DAY, 9)).toBe(true);
-  });
-});
-
-describe("rectangle selection", () => {
-  const days = weekDays(new Date(2026, 10, 7, 12));
-
-  it("covers both corners regardless of the drag direction", () => {
-    const expected = 3 * 2;
-    const forward = rectangleCells(days, { day: days[1], hour: 8 }, { day: days[3], hour: 9 });
-    const backward = rectangleCells(days, { day: days[3], hour: 9 }, { day: days[1], hour: 8 });
-    expect(forward).toHaveLength(expected);
-    expect(backward).toEqual(forward);
-    expect(forward[0]).toEqual({ day: days[1], hour: 8 });
-    expect(forward[forward.length - 1]).toEqual({ day: days[3], hour: 9 });
   });
 
-  it("clamps an hour that is outside the day", () => {
-    expect(rectangleCells(days, { day: days[0], hour: 30 }, { day: days[0], hour: 30 })).toEqual([
-      { day: days[0], hour: 23 },
-    ]);
+  it("is active from the hour's :00 until :50, and not during the break", () => {
+    const empty = emptySchedule();
+    expect(focusBlockAt(empty, at(DAY, 8, 59, 59))).toBeNull();
+    expect(focusBlockAt(empty, at(DAY, 9, 49, 59))).not.toBeNull();
+    // The last ten minutes are the break: no focus window, no lock.
+    expect(focusBlockAt(empty, at(DAY, 9, 50))).toBeNull();
+    expect(isRestHour(schedule({ [DAY]: [9] }), DAY, 9)).toBe(true);
+    expect(isRestHour(empty, DAY, 9)).toBe(false);
   });
 
-  it("returns nothing when a corner is not on a visible row", () => {
-    expect(rectangleCells(days, { day: "2026-11-20", hour: 9 }, { day: days[0], hour: 9 })).toEqual(
-      [],
-    );
+  it("identifies a block by day and hour", () => {
+    expect(blockId({ day: DAY, hour: 9 })).toBe("2026-11-07:9");
   });
 });

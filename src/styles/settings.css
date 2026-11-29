@@ -213,11 +213,10 @@
   color: var(--text);
 }
 
-/* The scheduled focus week: a heatmap with seven rolling rows and 24 hourly
-   columns. A saved cell is filled with the accent (the schedule is append-only,
-   so it cannot be cancelled); a draft only carries the soft accent until the
-   Save button commits it, and the preview border paints the rectangle while the
-   pointer is down. */
+/* The focus exceptions: a heatmap with today and tomorrow as rows and 24 hourly
+   columns. An empty cell focuses by default; a filled cell is a rest hour
+   (solid once saved, soft while it is only a draft), and a saved rest hour the
+   draft drops keeps its outline until the selection is saved. */
 .focus-schedule-toolbar {
   display: flex;
   align-items: center;
@@ -267,10 +266,6 @@
 .focus-schedule-cell.saved {
   background: var(--accent);
   border-color: var(--accent);
-  cursor: default;
-}
-.focus-schedule-cell.saved:hover {
-  border-color: var(--accent);
 }
 .focus-schedule-cell.preview {
   border-color: var(--text);
@@ -300,6 +295,29 @@
 }
 .focus-schedule-swatch.saved {
   background: var(--accent);
+}
+
+/* The exit-reason form, unfolded inside the card: the settings textarea, then
+   the counter and the two buttons on one row. */
+.exit-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 12px;
+}
+.exit-reason-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.exit-reason-count {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+.exit-reason-actions {
+  display: inline-flex;
+  gap: 8px;
 }
 
 /* A whole content block inside a card (textarea, error list, action row). */

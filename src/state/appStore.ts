@@ -370,11 +370,17 @@ export interface PersistedConfig {
    */
   focusTimer?: FocusTimerState;
   /**
-   * The scheduled focus week (see focus/schedule.ts). Append-only: the store
-   * only unions new blocks in, so a day that was set cannot be cancelled from
-   * the settings page.
+   * The focus plan (see focus/schedule.ts): focus every hour except the hours
+   * marked as rest. Only the two visible days are ever written, so cancelling
+   * a rest hour replaces that selection.
    */
-  focusSchedule?: FocusSchedule;
+  focusRest?: FocusSchedule;
+  /**
+   * The block the user left through the settings page (`day:hour`) and when
+   * they left it. The scheduler never starts that block again; the record
+   * repeats the reason already appended to `.bnote/focus-exits.jsonl`.
+   */
+  focusExit?: { block: string; at: number };
 }
 
 export interface WindowState {

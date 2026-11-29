@@ -8,18 +8,19 @@
  *
  * The rules are deliberately small:
  *
- * - Only the first fifty minutes of a saved block can start a stretch, and the
- *   end comes from the block itself (see `schedule.ts`), so even a start
- *   observed thirty minutes late ends at :50 and the remaining ten minutes stay
- *   unlocked.
+ * - Every hour focuses unless the plan marks it as rest, and only its first
+ *   fifty minutes can start a stretch; the end comes from the block itself
+ *   (see `schedule.ts`), so even a start observed thirty minutes late ends at
+ *   :50 and the remaining ten minutes stay unlocked.
  * - A block is observed **once**. A running stretch (manual or scheduled)
- *   already is the focus for that hour, and a failed start leaves its toast as
- *   the evidence instead of retrying every second.
+ *   already is the focus for that hour, a failed start leaves its toast as the
+ *   evidence instead of retrying every second, and an hour the user exited
+ *   through the settings page never starts again.
  * - The store stays the single writer: this module only calls
  *   `startScheduled` and never touches the timer or the native locks itself.
  */
 
-import { activeBlock, type GridCell } from "./schedule";
+import { blockId, focusBlockAt } from "./schedule";
 import { isActive, isExpired } from "./timer";
 import { useFocusStore } from "./store";
 
@@ -31,10 +32,6 @@ let generation = 0;
 
 /** Block ids observed in this process, so one block cannot start two stretches. */
 const handled = new Set<string>();
-
-function blockId(cell: GridCell): string {
-  return `${cell.day}:${cell.hour}`;
-}
 
 /**
  * Starts the scheduler. The returned function stops this generation; a newer
@@ -51,7 +48,8 @@ export function installFocusScheduler(): () => void {
     if (mine !== generation) return;
     tickHandle = null;
     const now = Date.now();
-    const block = activeBlock(useFocusStore.getState().schedule, now);
+    const state = useFocusStore.getState();
+    const block = focusBlockAt(state.schedule, now);
     if (block !== null) {
       // Ids are day-scoped: yesterday's observations can never match today's
       // block and would only grow this set for the lifetime of the process.
@@ -59,8 +57,8 @@ export function installFocusScheduler(): () => void {
         if (!id.startsWith(`${block.cell.day}:`)) handled.delete(id);
       }
       const id = blockId(block.cell);
-      if (!handled.has(id)) {
-        const timer = useFocusStore.getState().timer;
+      if (id !== state.exitedBlock && !handled.has(id)) {
+        const timer = state.timer;
         const running = isActive(timer) && !isExpired(timer, now);
         if (running) {
           // A running stretch is this block's focus; do not queue a late start.

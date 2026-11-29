@@ -15,7 +15,7 @@ Active whatever has focus. Disjoint from every region's keys.
 | `Cmd+,` | 全局区：打开设置 — `workspace.open-settings` |
 | `Cmd+\` | 全局区：显示/隐藏侧边栏 — `nav.toggle-sidebar` |
 | `Cmd+Alt+I` | 全局区：进入 / 退出投资模式(左标的、中 K 线与详情、右笔记;⌘⌥←/→切换标的) — `view.toggle-invest-mode` |
-| `Cmd+Alt+T` | 全局区：专注:开始番茄钟(第一个时长;独占屏幕 + 硬锁,结束前不能退出) — `focus.pomodoro-start` |
+| `Cmd+Alt+T` | 全局区：专注:开始番茄钟(第一个时长;独占屏幕 + 硬锁,提前离开去设置页填理由) — `focus.pomodoro-start` |
 | `Cmd+I` | 全局区：聚焦侧边栏 — `nav.focus-sidebar` |
 | `Cmd+P` | 全局区：命令面板 — `nav.command-palette` |
 | `Cmd+Q` | 全局区：退出应用 — `app.quit` |

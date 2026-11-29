@@ -68,7 +68,9 @@ function resetMocks() {
 function resetStore() {
   useFocusStore.setState({
     timer: createTimerState(),
-    schedule: { days: { [DAY]: [9] } },
+    // An empty plan focuses every hour: that is what the scheduler must start.
+    schedule: { rest: {} },
+    exitedBlock: null,
     now: START,
     locked: false,
     hardLock: false,
@@ -121,6 +123,31 @@ describe("scheduled focus", () => {
     expect(useFocusStore.getState().timer.phase).toBe("idle");
     expect(focusMock.setHardLock).not.toHaveBeenCalled();
     expect(focusMock.lock).not.toHaveBeenCalled();
+  });
+
+  it("a rest hour starts nothing", async () => {
+    useFocusStore.setState({ schedule: { rest: { [DAY]: [9] } } });
+
+    stop = installFocusScheduler();
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(useFocusStore.getState().timer.phase).toBe("idle");
+    expect(focusMock.setHardLock).not.toHaveBeenCalled();
+  });
+
+  it("an hour the user exited is not restarted, and the next hour still focuses", async () => {
+    useFocusStore.setState({ exitedBlock: `${DAY}:9` });
+
+    stop = installFocusScheduler();
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(useFocusStore.getState().timer.phase).toBe("idle");
+    expect(focusMock.lock).not.toHaveBeenCalled();
+
+    // 10:00: a new block, so the exit no longer applies.
+    vi.setSystemTime(at(10) + 5_000);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(useFocusStore.getState().timer.phase).toBe("focus");
+    expect(useFocusStore.getState().timer.endsAt).toBe(at(10, 50));
   });
 
   it("does not queue a late start after a manual stretch covered the block", async () => {
