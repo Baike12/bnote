@@ -667,6 +667,52 @@ describe("language server state", () => {
     expect(mocks.lspSync).not.toHaveBeenCalledWith("/repo-a", "src/b.py", expect.anything());
   });
 
+  it("pushes a document once and remembers it, so a second request costs nothing", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    const store = useCodeStore.getState();
+    await store.syncLspDocument("/repo-a", "src/a.ts", "a\n");
+    await store.syncLspDocument("/repo-a", "src/a.ts", "a\n");
+    expect(mocks.lspSync).toHaveBeenCalledTimes(1);
+    // The text changed: the server has to see the new one.
+    await store.syncLspDocument("/repo-a", "src/a.ts", "b\n");
+    expect(mocks.lspSync).toHaveBeenLastCalledWith("/repo-a", "src/a.ts", "b\n");
+    expect(mocks.lspSync).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed push is not remembered, so the next request retries", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    mocks.lspSync.mockResolvedValueOnce(false);
+    await useCodeStore.getState().syncLspDocument("/repo-a", "src/a.ts", "a\n");
+    await useCodeStore.getState().syncLspDocument("/repo-a", "src/a.ts", "a\n");
+    expect(mocks.lspSync).toHaveBeenCalledTimes(2);
+  });
+
+  it("a restarted server holds nothing again, so the text is pushed again", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    useCodeStore.setState({
+      files: {
+        "src/a.ts": {
+          path: "src/a.ts",
+          saved: "a\n",
+          content: "a\n",
+          languageId: "typescript",
+          binary: false,
+          size: 2,
+          indentUnit: "  ",
+          tabSize: 2,
+          external: false,
+        },
+      },
+    });
+    await useCodeStore.getState().syncLspDocument("/repo-a", "src/a.ts", "a\n");
+    expect(mocks.lspSync).toHaveBeenCalledTimes(1);
+    // The restart command clears the state before starting over; the server
+    // that replaces the old one has no document.
+    useCodeStore.getState().setLspState("typescript", "");
+    await useCodeStore.getState().syncLspDocument("/repo-a", "src/a.ts", "a\n");
+    expect(mocks.lspSync).toHaveBeenCalledTimes(2);
+  });
+
   it("a failure marks the language off so no open retries it", async () => {
     mocks.lspStart.mockRejectedValueOnce(new Error("not installed"));
     await useCodeStore.getState().openProject("/repo-a");

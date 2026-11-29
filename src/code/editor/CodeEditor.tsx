@@ -38,7 +38,6 @@ import {
   scheduleCursorSave,
 } from "@/editor/cursorMemory";
 import { useCodeStore, type OpenFile } from "../store";
-import { codeApi } from "../api";
 import { findLanguage } from "./language";
 import { lspCompletion, lspDiagnosticsLinter, lspHoverTooltip } from "./lsp";
 import { readOnlyExtensions } from "./readOnly";
@@ -158,7 +157,7 @@ export function CodeEditor({ file, onCursor, onMode }: CodeEditorProps) {
       // mean the last few keystrokes never reach the server.
       for (const [path, pending] of timers) {
         clearTimeout(pending.timer);
-        void codeApi.lspSync(pending.root, path, pending.text).catch(() => {});
+        void useCodeStore.getState().syncLspDocument(pending.root, path, pending.text);
       }
       timers.clear();
       view.destroy();
@@ -270,7 +269,7 @@ export function CodeEditor({ file, onCursor, onMode }: CodeEditorProps) {
                 text,
                 timer: setTimeout(() => {
                   timers.delete(handle.path);
-                  void codeApi.lspSync(handle.root, handle.path, text).catch(() => {});
+                  void useCodeStore.getState().syncLspDocument(handle.root, handle.path, text);
                 }, 300),
               });
             }

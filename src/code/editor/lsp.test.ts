@@ -14,13 +14,20 @@ import { EditorState, type Text } from "@codemirror/state";
 
 const mocks = vi.hoisted(() => ({
   lspRequest: vi.fn(),
+  syncDocument: vi.fn(async () => {}),
   diagnostics: {} as Record<string, unknown[]>,
   forceLinting: vi.fn(),
 }));
 
 vi.mock("../api", () => ({ codeApi: { lspRequest: mocks.lspRequest } }));
 vi.mock("../store", () => ({
-  useCodeStore: { getState: () => ({ diagnostics: mocks.diagnostics }) },
+  useCodeStore: {
+    getState: () => ({
+      diagnostics: mocks.diagnostics,
+      lspStates: { typescript: "running" },
+      syncLspDocument: mocks.syncDocument,
+    }),
+  },
 }));
 vi.mock("@codemirror/lint", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@codemirror/lint")>()),
@@ -261,11 +268,38 @@ describe("lspCompletion", () => {
     expect(result).toMatchObject({ from: 6, options: [{ label: "value" }] });
   });
 
+  it("pushes the document before asking, so the answer cannot come from older text", async () => {
+    const state = register("const va");
+    mocks.lspRequest.mockResolvedValue([{ label: "value" }]);
+    await lspCompletion(contextAt(state, state.doc.length));
+    expect(mocks.syncDocument).toHaveBeenCalledWith("/proj", "src/a.ts", "const va");
+    // The order is the point: the debounced didChange may still be 300ms away,
+    // and ty clamps the position into the document it has, answering with a
+    // module-scope list for a member access.
+    expect(mocks.syncDocument.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.lspRequest.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("abandons the request when the editor moved on during the push", async () => {
+    const state = register("const va");
+    mocks.syncDocument.mockImplementationOnce(async () => {
+      // A keystroke landed while the text was being pushed.
+      (handle!.view as unknown as { state: EditorState }).state = state.update({
+        changes: { from: 8, insert: "l" },
+      }).state;
+    });
+    const result = await lspCompletion(contextAt(state, state.doc.length));
+    expect(result).toBeNull();
+    expect(mocks.lspRequest).not.toHaveBeenCalled();
+  });
+
   it("does not bother the server on a bare punctuation keystroke", async () => {
     const state = register("const x = 1;");
     const result = await lspCompletion(contextAt(state, state.doc.length));
     expect(result).toBeNull();
     expect(mocks.lspRequest).not.toHaveBeenCalled();
+    expect(mocks.syncDocument).not.toHaveBeenCalled();
   });
 
   it("a trigger character with no word yet still asks, with the LSP trigger kind", async () => {

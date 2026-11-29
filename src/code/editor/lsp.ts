@@ -102,8 +102,11 @@ export function toCmDiagnostic(d: LspDiagnostic, doc: Text): CmDiagnostic {
  * error popup).
  */
 export async function lspCompletion(context: CompletionContext): Promise<CompletionResult | null> {
-  const handle = activeCodeEditor();
+  // The handle of **this** view, not "the focused one": the completion is
+  // computed for the document the request is about.
+  const handle = (context.view ? handleForView(context.view) : null) ?? activeCodeEditor();
   if (!handle) return null;
+  const doc = context.state.doc;
   // `matchBefore(/[\w$]*/)` always matches (an empty match is a match too),
   // so "no word started yet" has to be decided by whether the text is empty —
   // looking at the return value alone makes this guard dead code and would ask
@@ -120,9 +123,25 @@ export async function lspCompletion(context: CompletionContext): Promise<Complet
       );
   if (!typed && !trigger && !context.explicit) return null;
 
+  // A server answers against the text **it** holds, and the didChange of this
+  // editor is debounced (300ms, for diagnostics) while completion is not: a
+  // request sent inside that window is computed on the older document. ty then
+  // clamps the position into it — measured, `a = torch.on` in the not-yet-
+  // synced text answered with the module-scope keyword/builtin list, never
+  // `torch.ones`. Push the current text first; `syncLspDocument` dedupes, so
+  // an unchanged document costs no message. No running server means the
+  // request below has nothing to answer it either.
+  const store = useCodeStore.getState();
+  if (store.lspStates[handle.language] === "running") {
+    await store.syncLspDocument(handle.root, handle.path, doc.toString());
+  }
+  // A keystroke landed while the text was pushed: the answer would describe a
+  // position that no longer exists, and the next keystroke asks again.
+  if (handle.view.state.doc !== doc) return null;
+
   const raw = await codeApi
     .lspRequest(handle.root, handle.language, "textDocument/completion", handle.path, {
-      position: cmToLspPosition(handle.view.state.doc, context.pos),
+      position: cmToLspPosition(doc, context.pos),
       context: completionRequestContext(trigger),
     })
     .catch(() => null);

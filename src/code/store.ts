@@ -44,6 +44,35 @@ function syncProjectRef(info: CodeProjectInfo | null): void {
   useAppStore.getState().setCodeProject(info ? { path: info.root, title: info.name } : null);
 }
 
+/**
+ * What each language server already holds: `root\0path` → the text the server
+ * acknowledged. It exists because the code editor's didChange is **debounced**
+ * (300ms, to keep the server from re-checking on every keystroke) while
+ * completion requests are not: a request that outruns the push is answered
+ * against the older document, and ty clamps the position into it — measured
+ * on `torch.on`, it returned the module-scope keyword/builtin list instead of
+ * `torch`'s members. Every path that hands text to a server goes through
+ * `syncLspDocument`, so this record is the single truth about "what the
+ * server can answer from".
+ *
+ * It is a cache of another process's state: anything that may have replaced
+ * that process (a start, a stop, a project switch) drops it. Sending a
+ * didChange twice costs one message; trusting a stale entry shows the user a
+ * wrong completion list.
+ */
+const lspDocs = new Map<string, { language: string; text: string }>();
+
+function lspDocKey(root: string, path: string): string {
+  return `${root}\u0000${path}`;
+}
+
+/** Drop the records of one language (its server was started, stopped or died). */
+function clearLspDocsOf(language: string): void {
+  for (const [key, record] of [...lspDocs]) {
+    if (record.language === language) lspDocs.delete(key);
+  }
+}
+
 export interface OpenFile {
   path: string;
   /** Content as opened (used to compute "is it modified"). */
@@ -215,6 +244,13 @@ export interface CodeState {
   setLspState: (language: string, state: string) => void;
   appendLspLog: (language: string, level: number, message: string) => void;
   ensureLsp: (language: string, path: string, overrides?: ServerConfig) => Promise<boolean>;
+  /**
+   * Push a document to its language server unless the server already holds
+   * that text. The one owner of "what the server knows": the debounced
+   * diagnostics push, the file open and the completion source all go through
+   * here, so a request can never be answered from older text.
+   */
+  syncLspDocument: (root: string, path: string, text: string) => Promise<void>;
   setTreeOpen: (open: boolean) => void;
   /** Toggle the expanded state of a directory. */
   toggleDir: (path: string) => void;
@@ -396,6 +432,9 @@ export const useCodeStore = create<CodeState>((set, get) => ({
 
   async openProject(root) {
     const info = await codeApi.openProject(root);
+    // Opening is where servers are (re)started per root, and a fresh process
+    // holds no documents: the cache of "what the server knows" starts empty.
+    lspDocs.clear();
     const previous = get().project;
     // Reopening the same project (picked the current project from the history
     // menu): swap in a fresh file tree and **leave the tabs and buffers
@@ -454,6 +493,8 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   },
 
   async closeProject() {
+    // The servers stop with the project: nothing is known to be held anymore.
+    lspDocs.clear();
     // Flush every modified file to disk before closing the project (the
     // buffers are cleared together with the project).
     for (const path of Object.keys(get().files)) {
@@ -638,7 +679,10 @@ export const useCodeStore = create<CodeState>((set, get) => ({
     // The document has to be closed on the server too: otherwise it keeps
     // pushing diagnostics for the closed file (a "ghost file" hanging in the
     // problems panel) and keeps holding that text.
-    if (root) void codeApi.lspClose(root, path).catch(() => {});
+    if (root) {
+      lspDocs.delete(lspDocKey(root, path));
+      void codeApi.lspClose(root, path).catch(() => {});
+    }
   },
 
   setActiveTab(path) {
@@ -706,6 +750,9 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   },
 
   setLspState(language, state) {
+    // Anything but "running" means the process is gone or on its way out, and
+    // a new one holds no documents: drop what was recorded for it.
+    if (state !== "running") clearLspDocsOf(language);
     set((s) => ({ lspStates: { ...s.lspStates, [language]: state } }));
   },
 
@@ -745,7 +792,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       const s = get();
       for (const file of Object.values(s.files)) {
         if (file.languageId === language) {
-          await codeApi.lspSync(root, file.path, file.content).catch(() => {});
+          await get().syncLspDocument(root, file.path, file.content);
         }
       }
       return true;
@@ -753,6 +800,16 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       get().setLspState(language, "off");
       return false;
     }
+  },
+
+  async syncLspDocument(root, path, text) {
+    const key = lspDocKey(root, path);
+    if (lspDocs.get(key)?.text === text) return;
+    const language = get().files[path]?.languageId ?? "";
+    // `false` means the document's workspace has no live server: nothing was
+    // sent, so nothing may be recorded and the next call has to try again.
+    const sent = await codeApi.lspSync(root, path, text).catch(() => false);
+    if (sent) lspDocs.set(key, { language, text });
   },
 
   setTreeOpen(open) {
