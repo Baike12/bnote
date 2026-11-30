@@ -118,7 +118,7 @@ describe("a send while the previous turn is still generating", () => {
     // panel stayed on "generating", and `send()` returned without a word when
     // the user pressed Enter again — the only feedback-free path in the panel.
     const send = panel.slice(panel.indexOf("async function send()"));
-    const guardAt = send.indexOf("if (busyRef.current === info)");
+    const guardAt = send.indexOf("if (!editingThis && busyRef.current.has(info))");
     expect(guardAt).toBeGreaterThan(-1);
     const guard = send.slice(guardAt, send.indexOf("return;", guardAt));
     expect(guard).toMatch(/showToast\(/);

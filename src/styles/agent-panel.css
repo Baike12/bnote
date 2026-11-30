@@ -2,6 +2,31 @@
 
    Imported by index.css. The import order is the cascade contract: a rule
    here must not depend on being moved relative to another file. */
+/* The workspace's placement (see AgentWorkspace): the layout reserves an
+   empty slot, and the live panel is the slot's DOM child. The slot and the
+   moved mount both fill their column, so the panel keeps the column's real
+   width and height (the assistant's own CSS expects a flex column parent). */
+.agent-slot,
+.agent-host-mount {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+/* A background panel is parked here: out of the flow, invisible, but laid out
+   for real (measuring effects and the scroll follow keep working). */
+.agent-host-hidden {
+  position: fixed;
+  top: 0;
+  left: -20000px;
+  width: 520px;
+  height: 900px;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
 /* A single session: a static title with the same font and height as the
    clickable button, only without the hover base. */
 .agent-conv-static {

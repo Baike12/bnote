@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { AgentPanel } from "@/components/agent/AgentPanel";
+import { AgentSlot } from "@/components/agent/AgentWorkspace";
 import { EditorPane } from "@/components/EditorPane";
 import { JsonFilePane } from "@/components/JsonFilePane";
 import { startSplitDrag } from "@/components/splitDrag";
@@ -283,7 +283,7 @@ export function InvestLayout() {
            analyst's report both asked for it) — the middle column keeps the
            chart + details permanently, so switching to the analysis pane no
            longer makes every detail tab vanish. */}
-        {leftPane === "agent" ? <AgentPanel /> : <InstrumentList />}
+        {leftPane === "agent" ? <AgentSlot kind="invest" /> : <InstrumentList />}
       </div>
       <div
         className="study-resizer resizer-agent"

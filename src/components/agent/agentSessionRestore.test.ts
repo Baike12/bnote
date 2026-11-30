@@ -44,24 +44,36 @@ describe("restart restore: the session family, not the most recent one", () => {
       }),
     );
     const body = fn.slice(0, end);
-    // A family restore must replace the whole table; a single setConvs([conv]) is only allowed in "create a new main session" and in the remote attach (a live session has no family).
-    expect(body).toMatch(/setConvs\(convs\)/);
+    // Idle families are replaced (their record is the restore source); the
+    // only conversations carried over are the ones still streaming.
+    expect(body).toMatch(/const kept = retainBackground \? now : \[\]/);
+    expect(body).toMatch(/setConvs\(\[\.\.\.kept, \.\.\.additions\]\)/);
+    expect(body).toMatch(/keepRunning|retainBackground/);
     expect(body).not.toMatch(/setConvs\(\[conv\]\)/);
+  });
+
+  it("a restore that lands on a session already live in this panel only activates it", () => {
+    const body = code.slice(code.indexOf("const restoreFamily = useCallback"));
+    const fn = body.slice(0, body.indexOf("const activateConv"));
+    // Starting it again would create a second backend session for the same
+    // record (the background turn the user came back to must keep running).
+    expect(fn).toMatch(/if \(keptFocus\?\.sessionId\) \{/);
+    expect(fn).toMatch(/return;/);
   });
 
   it("only the landing session is started (the backend session is single-flight, two at once would invalidate each other)", () => {
     const body = code.slice(code.indexOf("const restoreFamily = useCallback"));
     const fn = body.slice(0, body.indexOf("const activateConv"));
-    expect(fn).toMatch(/const focusKey = activate === "anchor"/);
+    expect(fn).toMatch(/const focusId = activate === "anchor" && keyByFile\.has\(anchorId\)/);
+    expect(fn).toMatch(/const focusKey = keyFor\(focusId\)/);
     expect(fn).toMatch(/launchRestored\(focus, token\)/);
     // Only one launchRestored call is allowed (the root and the anchor do not each start one).
     expect(fn.match(/launchRestored\(/g)?.length ?? 0).toBe(1);
   });
 
   it("family members map from parent back to the in-memory key (after a restart parent is a file id)", () => {
-    expect(code).toMatch(
-      /parent: member\.parent \? \(keyByFile\.get\(member\.parent\) \?\? null\)/,
-    );
+    expect(code).toMatch(/parent: member\.parent \? keyFor\(member\.parent\) : null/);
+    expect(code).toMatch(/keptByFile\.get\(id\)\?\.key \?\? keyByFile\.get\(id\) \?\? null/);
   });
 });
 
@@ -91,10 +103,13 @@ describe("session switch: lazy start", () => {
   });
 
   it("the ⌘⇧Y switch and the command palette back both go through activateConv (no bare setActiveKey anymore)", () => {
-    const start = code.indexOf("if (agentSwitchSignal === 0) return;");
-    const switchEffect = code.slice(start, code.indexOf("}, [agentSwitchSignal", start));
+    const start = code.indexOf("if (!active || agentSwitchSignal === 0) {");
+    const switchEffect = code.slice(start, code.indexOf("}, [active, agentSwitchSignal", start));
     expect(switchEffect).toMatch(/activateConv\(next\)/);
     expect(switchEffect).not.toMatch(/setActiveKey/);
+    // Each panel acts on a signal once: a kept-alive background panel must not
+    // replay the switch when it comes back on screen.
+    expect(switchEffect).toMatch(/agentSwitchSignal === lastAgentSwitchSignal\.current/);
   });
 
   it("restore generation guard: the result is dropped when the token changed while reading from disk", () => {

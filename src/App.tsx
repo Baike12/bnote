@@ -58,6 +58,7 @@ import { EditorPane } from "@/components/EditorPane";
 import { JsonFilePane } from "@/components/JsonFilePane";
 import { StudyLayout } from "@/components/study/StudyLayout";
 import { CodeLayout } from "@/components/code/CodeLayout";
+import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
 import { ProjectsLayout } from "@/components/projects/ProjectsLayout";
 import { InvestLayout } from "@/components/invest/InvestLayout";
 import { QuickSwitcher } from "@/components/QuickSwitcher";
@@ -515,6 +516,10 @@ export default function App() {
   return (
     <div className="app">
       {main}
+      {/* One assistant panel per scope, placed into the active layout's column
+          by a portal (see AgentWorkspace): a running turn keeps streaming
+          while the user opens another project or another mode. */}
+      <AgentWorkspace />
       {/* The vault tree sits to the right of the notes: the window's left edge
           belongs to what the current mode is about (projects and sessions in
           code mode, the assistant in study mode), and the notebook is the

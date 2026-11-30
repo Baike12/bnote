@@ -40,6 +40,8 @@ export interface StreamContext {
   clearBusy(sessionId: string): void;
   setApproval(approval: ApprovalRequest | null): void;
   setPendingQuestion(question: PendingQuestion | null): void;
+  /** The other view answered the card with this request id: retract it everywhere. */
+  resolveInteraction?(id: string): void;
   setPlanActive(active: boolean): void;
   /** A whole turn finished successfully: the caller may name the session now. */
   onTurnClosed?(convKey: string): void;
@@ -212,8 +214,9 @@ export function createStreamHandler(
       }
       case "permission_resolved":
       case "question_resolved": {
-        // The other view answered; the panel clears the card it is showing for
-        // this id (a stale card would otherwise ask a question that is gone).
+        // The other view answered; every panel clears the card parked for this
+        // id (a stale card would otherwise ask a question that is gone).
+        ctx.resolveInteraction?.(event.id);
         break;
       }
       case "thinking_delta": {

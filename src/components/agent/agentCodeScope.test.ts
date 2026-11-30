@@ -43,9 +43,9 @@ describe("which definition a session runs with", () => {
     // before the layout had picked a scope, freezing invest_scope at None —
     // every read_skill then failed. The guard must short-circuit first.
     expect(code).toMatch(/if \(mode === "invest" && !investScope\) return;/);
-    expect(code).toMatch(
-      /mode === "invest" \? \(useInvestStore\.getState\(\)\.selectedScope \?\? undefined\) : undefined/,
-    );
+    // The scope comes from the panel's binding, not the live store: a panel
+    // kept alive in the background must keep its own instrument.
+    expect(code).toMatch(/mode === "invest" \? \(investScope \?\? undefined\) : undefined/);
   });
 });
 

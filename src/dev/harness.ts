@@ -31,7 +31,7 @@ import { useFocusStore } from "@/focus/store";
 import { EditorPane } from "@/components/EditorPane";
 import { relDirname } from "@/lib/path";
 import * as actions from "@/app/actions";
-import { createElement, createRef } from "react";
+import { createElement, createRef, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { Sidebar } from "@/components/Sidebar";
 import { LinkSuggest } from "@/components/study/LinkSuggest";
@@ -43,6 +43,7 @@ import { setClipboardOverrides } from "@/lib/clipboard";
 import { renderAgentMarkdown } from "@/study/agentMarkdown";
 import { StudyLayout } from "@/components/study/StudyLayout";
 import { CodeLayout } from "@/components/code/CodeLayout";
+import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
 import { useCodeStore } from "@/code/store";
 import { AgentHeader } from "@/components/agent/AgentHeader";
 import { HtmlPreview } from "@/components/agent/HtmlPreview";
@@ -995,8 +996,14 @@ window.__mountStudyLayout = () => {
   host.style.display = "flex";
   host.style.background = "var(--panel, #faf8f3)";
   document.body.appendChild(host);
+  // The assistant is no longer a child of the layout: it is portalled into
+  // the layout's slot by the workspace (see AgentWorkspace), so the harness
+  // mounts the same pair the app does and enters the mode the binding needs.
+  useAppStore.setState({ mode: "study" });
   const root = createRoot(host);
-  root.render(createElement(StudyLayout));
+  root.render(
+    createElement(Fragment, null, createElement(StudyLayout), createElement(AgentWorkspace)),
+  );
   return () => {
     root.unmount();
     host.remove();
@@ -1012,8 +1019,11 @@ window.__mountCodeLayout = () => {
   host.style.display = "flex";
   host.style.background = "var(--bg0)";
   document.body.appendChild(host);
+  useAppStore.setState({ mode: "code" });
   const root = createRoot(host);
-  root.render(createElement(CodeLayout));
+  root.render(
+    createElement(Fragment, null, createElement(CodeLayout), createElement(AgentWorkspace)),
+  );
   return () => {
     root.unmount();
     host.remove();

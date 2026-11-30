@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { AgentPanel } from "../agent/AgentPanel";
+import { AgentSlot } from "../agent/AgentWorkspace";
 import { ContentPane } from "./ContentPane";
 import { CreativePreview } from "./CreativePreview";
 import { EditorPane } from "../EditorPane";
@@ -245,7 +245,7 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
           therefore its PDF reader / web page. */}
       {parked ? null : (
         <div className="study-left">
-          <AgentPanel />
+          <AgentSlot kind="study" />
         </div>
       )}
       {parked ? null : (

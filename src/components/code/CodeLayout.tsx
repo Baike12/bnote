@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { AgentPanel } from "../agent/AgentPanel";
+import { AgentSlot } from "../agent/AgentWorkspace";
 import { CodeProjectPane } from "@/code/components/CodeProjectPane";
 import { ProjectsSidebar } from "@/code/components/ProjectsSidebar";
 import { WorktreeModal } from "@/code/components/WorktreeModal";
@@ -172,7 +172,7 @@ export function CodeLayout() {
         </>
       )}
       <div className="study-left">
-        <AgentPanel />
+        <AgentSlot kind="code" />
       </div>
       <div
         className="study-resizer resizer-agent"

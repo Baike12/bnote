@@ -51,8 +51,6 @@ import {
   sessionTitleFromLines,
   type TranscriptLine,
 } from "@/study/transcript";
-import { isWereadUrl } from "@/study/weread";
-import { useInvestStore } from "@/invest/store";
 import { scopeDocDir } from "@/invest/layoutModel";
 import { setAgentPageTurn } from "@/study/pageTurn";
 import {
@@ -99,26 +97,30 @@ import { AgentHistoryDrawer } from "@/components/agent/HistoryDrawer";
 import { AgentApprovalCard, type ApprovalRequest } from "@/components/agent/ApprovalCard";
 import { AgentQuestionCard, type PendingQuestion } from "@/components/agent/QuestionCard";
 import { AgentComposer, type ComposerController } from "@/components/agent/AgentComposer";
+import type { AgentBinding } from "@/components/agent/agentBinding";
 import { composerKeyAction } from "@/agent/composerKeys";
 
 /**
- * The left column of study mode: asking questions about the current content.
+ * The assistant column of one scope: study content, a code project or an
+ * invest instrument.
  *
- * The session model: a main session (follows the current PDF or web page,
- * it is reopened when the content or the config changes) plus a few
- * auxiliary sessions (forked from any message with the "fork" button, the
- * backend copies the history prefix and the original session stays
- * untouched). The dropdown in the header and ⌘⇧Y switch between the
- * sessions.
+ * The session model: a main session (follows the scope, it is reopened when
+ * the content or the config changes) plus a few auxiliary sessions (forked
+ * from any message with the "fork" button, the backend copies the history
+ * prefix and the original session stays untouched). The dropdown in the
+ * header and ⌘⇧Y switch between the sessions.
  *
  * The events are routed by sessionId: a streaming reply of a background
  * session (one that is not displayed) is still written into its own entries
  * and is complete when the user switches back to it.
  *
- * The panel stays mounted in the three column layout (it is there as soon as
- * study mode is entered), so the main session is created as soon as the
- * content is ready: opening a material connects once, switching the material
- * opens it again.
+ * The scope arrives as a prop, never from the app store: `AgentWorkspace`
+ * keeps one panel per scope and keeps a running one mounted after the user
+ * moves elsewhere (another project, another material, another mode), so the
+ * reader's input and the reply's writer survive the move. `active` says
+ * whether this panel is the one on screen; only the active panel consumes the
+ * global commands (a background panel must not react to a shortcut pressed in
+ * the visible column).
  */
 /**
  * Warm parses of the recently opened session records. Switching between
@@ -128,13 +130,27 @@ import { composerKeyAction } from "@/agent/composerKeys";
  */
 const transcriptCache = createTranscriptCache();
 
-export function AgentPanel() {
-  const studyContent = useAppStore((s) => s.studyContent);
-  const mode = useAppStore((s) => s.mode);
-  const codeProject = useAppStore((s) => s.codeProject);
-  const creativeMode = useAppStore((s) => s.creativeMode);
-  /** The invest session scope: switching the instrument re-scopes the panel's sessions. */
-  const investScope = useInvestStore((s) => s.selectedScope);
+export function AgentPanel({
+  binding,
+  active,
+  onActivity,
+}: {
+  binding: AgentBinding;
+  /** Whether this panel is the one on screen (the global commands belong to it). */
+  active: boolean;
+  /** Report a live turn / a waiting answer, so the workspace keeps the panel mounted while it is in the background. */
+  onActivity: (active: boolean) => void;
+}) {
+  /**
+   * The scope is frozen at the binding: a background panel whose project or
+   * material is no longer the store's current one must keep reading and
+   * writing its own scope (the store moved on when the user switched).
+   */
+  const mode = binding.kind;
+  const codeProject = binding.codeProject;
+  const creativeMode = binding.creative;
+  const investScope = binding.investScope;
+  const materialContent = binding.materialContent;
   const setCreativeMode = useAppStore((s) => s.setCreativeMode);
   const flatFiles = useAppStore((s) => s.flatFiles);
   const recentFiles = useAppStore((s) => s.recentFiles);
@@ -167,7 +183,12 @@ export function AgentPanel() {
   const [starting, setStarting] = useState(false);
   /** The conv whose record is being read from disk (the transcript shows a placeholder, not the welcome state). */
   const [readingKey, setReadingKey] = useState<string | null>(null);
-  const [busySession, setBusySession] = useState<string | null>(null);
+  /**
+   * The backend sessions this panel is streaming right now. A panel holds
+   * more than one while a session runs in the background (another session of
+   * the same project was opened), so the flag is a set, never one id.
+   */
+  const [busySessions, setBusySessions] = useState<ReadonlySet<string>>(() => new Set());
   /** The saved Agent catalog (providers, models, thinking levels); the picker and the footnote read it. */
   const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null);
   /** convKey → the catalog selection that session runs on (the picker's single source; a not-yet-started session keeps the choice its start will use). */
@@ -193,23 +214,33 @@ export function AgentPanel() {
   /** The sessions whose title was already requested (a failure is not retried, the local fallback title stays). */
   const titleAskedRef = useRef<Set<string>>(new Set());
   const turnsRef = useRef<Map<string, Turn>>(new Map());
-  const busyRef = useRef<string | null>(null);
+  /** The same set as `busySessions`, readable from callbacks without a stale closure. */
+  const busyRef = useRef<Set<string>>(new Set());
   /** The content plus config a main session was already created for. */
   const startedKeyRef = useRef<string | null>(null);
   /** The request sequence number of the session start: an expired callback (the content or the config changed) is dropped instead of writing blindly. */
   const startTokenRef = useRef(0);
   /** The "restart the main session" button of ⌘⇧Y shares the same start path. */
   const [restartNonce, setRestartNonce] = useState(0);
-  /** The output directory of this material (annotations + session records) and the list of the saved sessions. */
-  const studyWereadBook = useAppStore((s) => s.studyWereadBook);
   /** The heading of the history drawer: which material / project these sessions belong to. */
   const [scopeLabel, setScopeLabel] = useState<{ title: string; detail: string } | null>(null);
   const [savedSessions, setSavedSessions] = useState<SavedSessionMeta[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
-  /** A tool marked `ask` is waiting for approval. */
-  const [approval, setApproval] = useState<ApprovalRequest | null>(null);
-  /** `ask_user_question` is waiting for an answer. */
-  const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
+  /**
+   * convKey -> the backend interaction parked on the user (a tool approval or
+   * `ask_user_question`). Keyed by conversation, not held as one panel-wide
+   * card: two sessions can be waiting at once in the background, and
+   * activating one must show its own card. ZCode draws the same status from
+   * the task's pending interaction; the sidebar's badge comes from the
+   * backend (`agent_live_sessions`), this map is the card itself.
+   */
+  const [interactions, setInteractions] = useState<
+    Record<
+      string,
+      | { kind: "approval"; approval: ApprovalRequest }
+      | { kind: "question"; question: PendingQuestion }
+    >
+  >({});
   /** The prompt box's editor (text, caret, vim mode); null until mounted. */
   const composerRef = useRef<ComposerController | null>(null);
   /** The global vim switch: with it on, the composer is a vim surface too. */
@@ -245,8 +276,15 @@ export function AgentPanel() {
   }, [pendingImages]);
   const historyRef = useRef<HTMLDivElement>(null);
   const historyFocusPending = useRef(false);
-  /** agentPanelCommand is an increasing counter: only the entry that is newer than the last one is executed. */
-  const lastAgentCommandSeq = useRef(0);
+  /**
+   * agentPanelCommand is an increasing counter: only the entry that is newer
+   * than the last one is executed. A panel mounted after a command existed
+   * starts at that sequence — the command belonged to the panel that was on
+   * screen then, not to this one.
+   */
+  const lastAgentCommandSeq = useRef(agentPanelCommand?.seq ?? 0);
+  /** The last session-switch signal this panel acted on (each panel has its own). */
+  const lastAgentSwitchSignal = useRef(agentSwitchSignal);
   const materialRef = useRef<{ identity: string; info: MaterialInfo | null } | null>(null);
   /**
    * The coding session scope: its transcript lives in the agent home
@@ -403,20 +441,6 @@ export function AgentPanel() {
     };
   }, [agentConfigVersion]);
 
-  /**
-   * The material content the sessions belong to: for WeRead the studyContent
-   * stops at the entry of the middle column (the bookshelf), only the in-page
-   * router knows the book that is really being read — the sessions belong to
-   * the book, the sessions of all books must not be mixed on the bookshelf.
-   */
-  const materialContent = useMemo<StudyContent | null>(() => {
-    if (!studyContent) return null;
-    if (studyContent.kind !== "url" || !isWereadUrl(studyContent.url)) return studyContent;
-    return studyWereadBook
-      ? { kind: "url", url: studyWereadBook.url, title: studyWereadBook.title }
-      : studyContent;
-  }, [studyContent, studyWereadBook]);
-
   const suggestItems = useMemo(
     () =>
       buildSuggestItems({
@@ -432,6 +456,8 @@ export function AgentPanel() {
   );
 
   const activeConv = convs.find((c) => c.key === activeKey) ?? null;
+  /** The visible session's own parked card: a background session's card stays hidden until it is activated. */
+  const activeInteraction = activeConv ? interactions[activeConv.key] : undefined;
   /**
    * The row the "edit and resend" handle sits on: the last user message of a
    * conversation that has a live session. A subagent's timeline and a session
@@ -448,40 +474,135 @@ export function AgentPanel() {
    */
   const activeSessionFileId = activeConv?.sessionFileId ?? null;
   useEffect(() => {
-    if (mode !== "code" || !codeProject) return;
+    if (!active || mode !== "code" || !codeProject) return;
     // The row's presence is the record writer's news (see
     // `notifySessionsChanged`); the panel only reports which row is selected.
     useProjectSidebarStore.getState().setActiveSession(codeProject.path, activeSessionFileId);
-  }, [mode, codeProject, activeSessionFileId]);
+  }, [active, mode, codeProject, activeSessionFileId]);
   /**
-   * The sidebar's running indicator: the one backend session this panel is
-   * streaming, published with its record id so the row shows a spinner and
-   * leads its group (ZCode's running-first order). The panel tracks one busy
-   * session, so this mirrors exactly that, not a guess.
+   * The sidebar's running indicator for the session on screen. The store
+   * holds one local mark; the backend's live-session overlay carries every
+   * other running session of the project, so this only needs to publish the
+   * visible one (the immediate spinner before the next overlay read).
    */
   const runningFileId =
-    busySession === null
-      ? null
-      : (convs.find((c) => c.sessionId === busySession)?.sessionFileId ?? null);
+    activeConv?.sessionId != null && busySessions.has(activeConv.sessionId)
+      ? activeConv.sessionFileId
+      : null;
   useEffect(() => {
+    // A background panel must not speak for the row: the visible project's
+    // panel publishes the local busy mark, and the backend's live-session
+    // overlay carries every other running session.
+    if (!active) return;
     const sidebar = useProjectSidebarStore.getState();
     if (mode !== "code" || !codeProject || runningFileId === null) {
       sidebar.setRunningSession(null);
       return;
     }
     sidebar.setRunningSession({ workdir: codeProject.path, id: runningFileId });
-  }, [mode, codeProject, runningFileId]);
-  // Only a non-empty sessionId counts as "generating": while the session is not up yet (or the start failed) both sessionId and busySession are null, they are equal but that is not a streaming reply.
+  }, [active, mode, codeProject, runningFileId]);
+  // Only a non-empty sessionId counts as "generating": while the session is
+  // not up yet (or the start failed) it is not in the busy set.
   // A subagent's own transcript streams while its row is running — it is not
   // the panel's busy session (that one is the parent's), so it is derived from
   // the run record instead.
   const activeBusy = activeConv?.agent
     ? activeConv.agent.status === "running"
-    : activeConv?.sessionId != null && busySession === activeConv.sessionId;
+    : activeConv?.sessionId != null && busySessions.has(activeConv.sessionId);
 
   const updateConv = useCallback((key: string, patch: (c: Conv) => Conv) => {
     setConvs((prev) => prev.map((c) => (c.key === key ? patch(c) : c)));
   }, []);
+
+  const publishBusy = useCallback(() => {
+    setBusySessions(new Set(busyRef.current));
+  }, []);
+
+  /** The backend session started a turn. */
+  const markBusy = useCallback(
+    (sessionId: string) => {
+      if (busyRef.current.has(sessionId)) return;
+      busyRef.current.add(sessionId);
+      publishBusy();
+    },
+    [publishBusy],
+  );
+
+  /** The backend session's turn ended (or failed): it is no longer generating. */
+  const markIdle = useCallback(
+    (sessionId: string) => {
+      if (!busyRef.current.delete(sessionId)) return;
+      publishBusy();
+    },
+    [publishBusy],
+  );
+
+  /**
+   * The conversations a new/restored session must not evict: every one whose
+   * backend turn is still streaming. An idle conversation is replaced (its
+   * record is on disk); a running one keeps its rows, writer and events.
+   */
+  function keepRunning(convs: Conv[]): Conv[] {
+    return convs.some((c) => c.sessionId != null && busyRef.current.has(c.sessionId)) ? convs : [];
+  }
+
+  /** Park an approval/question on its own conversation (a background session must not steal the visible card). */
+  const setInteraction = useCallback(
+    (
+      sessionId: string,
+      entry:
+        | { kind: "approval"; approval: ApprovalRequest }
+        | { kind: "question"; question: PendingQuestion },
+    ) => {
+      setInteractions((prev) => {
+        const conv = convsRef.current.find((c) => c.sessionId === sessionId);
+        if (!conv) return prev;
+        return { ...prev, [conv.key]: entry };
+      });
+    },
+    [],
+  );
+
+  /** The other view answered (or the turn ended): drop the card by request id, wherever it was parked. */
+  const resolveInteraction = useCallback((id: string) => {
+    setInteractions((prev) => {
+      let changed = false;
+      const next: typeof prev = {};
+      for (const [key, entry] of Object.entries(prev)) {
+        const entryId = entry.kind === "approval" ? entry.approval.id : entry.question.id;
+        if (entryId === id) changed = true;
+        else next[key] = entry;
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  /** Drop every interaction of a session (abort / terminal event): no channel is left to answer it. */
+  const clearSessionInteractions = useCallback((sessionId: string) => {
+    setInteractions((prev) => {
+      const keys = new Set(
+        convsRef.current.filter((c) => c.sessionId === sessionId).map((c) => c.key),
+      );
+      if (!Object.keys(prev).some((key) => keys.has(key))) return prev;
+      const next: typeof prev = {};
+      for (const [key, entry] of Object.entries(prev)) if (!keys.has(key)) next[key] = entry;
+      return next;
+    });
+  }, []);
+
+  /**
+   * The workspace's keep-alive signal: a turn that streams, a session that is
+   * still starting and a card waiting for the user all mean the panel must
+   * stay mounted after the user looks elsewhere — unmounting would end the
+   * transcript writer in the middle of a reply or lose the card's answer.
+   */
+  const onActivityRef = useRef(onActivity);
+  onActivityRef.current = onActivity;
+  useEffect(() => {
+    onActivityRef.current(
+      busySessions.size > 0 || starting || Object.keys(interactions).length > 0,
+    );
+  }, [busySessions, starting, interactions]);
 
   /** Fetch the session list of this material again (the history drawer + the restore of the most recent one). */
   const refreshSessions = useCallback(async (): Promise<SavedSessionMeta[]> => {
@@ -573,7 +694,7 @@ export function AgentPanel() {
           opts?.taskListId,
           // An invest session binds to one scope: the read_skill tool reads
           // exactly that instrument's bundle, nothing else.
-          mode === "invest" ? (useInvestStore.getState().selectedScope ?? undefined) : undefined,
+          mode === "invest" ? (investScope ?? undefined) : undefined,
         );
         // Dropped when it expired: the content changed in the meantime (a new material / a new session), a new start has taken over.
         if (startTokenRef.current !== token) return;
@@ -651,7 +772,7 @@ export function AgentPanel() {
         if (startTokenRef.current === token) setStarting(false);
       }
     },
-    [showToast, updateConv, refreshSessions],
+    [showToast, updateConv, refreshSessions, investScope, writer],
   );
 
   /**
@@ -708,7 +829,7 @@ export function AgentPanel() {
         setReadingKey((key) => (key === conv.key ? null : key));
       }
     },
-    [materialContent, showToast, startSession, updateConv],
+    [materialContent, showToast, startSession, updateConv, writer],
   );
 
   /**
@@ -736,41 +857,71 @@ export function AgentPanel() {
       if (!family) return;
       const token = ++restoreTokenRef.current;
 
-      const keyByFile = new Map<string, string>();
-      for (const member of family.members) keyByFile.set(member.id, nextConvKey());
-      const convs: Conv[] = family.members.map((member) => ({
-        key: keyByFile.get(member.id)!,
-        sessionId: null,
-        entries: [],
-        label: member.title,
-        parent: member.parent ? (keyByFile.get(member.parent) ?? null) : null,
-        basedOn: member.basedOn,
-        forkAt: member.forkAt,
-        titleSource: "first-message",
-        mcpErrors: [],
-        transcriptPath: recordPath(member.id),
-        // The record store follows the session kind (the same rule as
-        // startSession): coding records live in the agent home and must read
-        // and write through the home IPC, not the vault commands.
-        transcriptHome: code !== null,
-        sessionFileId: member.id,
-        model: null,
-        usage: null,
-        todos: [],
-      }));
-      setConvs(convs);
-      turnsRef.current.clear();
-      lazyStartingRef.current.clear();
+      // A running session of this project stays loaded: opening another
+      // session switches what the reader sees, it does not stop the reply
+      // (ZCode keeps every task running the same way). Idle conversations are
+      // still dropped — their record on disk is the restore source, and
+      // keeping every visited family alive would grow without bound.
+      const now = convsRef.current;
+      const retainBackground = now.some(
+        (c) => c.sessionId != null && busyRef.current.has(c.sessionId),
+      );
+      const kept = retainBackground ? now : [];
+      const keptByFile = new Map(
+        kept
+          .filter((c) => c.sessionFileId !== null)
+          .map((c) => [c.sessionFileId as string, c] as const),
+      );
 
-      const rootKey = keyByFile.get(family.rootId)!;
-      const focusKey = activate === "anchor" ? (keyByFile.get(anchorId) ?? rootKey) : rootKey;
-      setActiveKey(focusKey);
-      // Only the landing one is started: a backend session is globally single flight (the token of startSession), starting two at once voids the one that arrives first. The others start lazily when they are switched to.
-      const focus = convs.find((c) => c.key === focusKey);
-      if (focus) {
-        lazyStartingRef.current.add(focusKey);
-        void launchRestored(focus, token).finally(() => lazyStartingRef.current.delete(focusKey));
+      const keyByFile = new Map<string, string>();
+      for (const member of family.members) {
+        keyByFile.set(member.id, keptByFile.get(member.id)?.key ?? nextConvKey());
       }
+      const keyFor = (id: string): string | null =>
+        keptByFile.get(id)?.key ?? keyByFile.get(id) ?? null;
+      const additions: Conv[] = family.members
+        .filter((member) => !keptByFile.has(member.id))
+        .map((member) => ({
+          key: keyByFile.get(member.id)!,
+          sessionId: null,
+          entries: [],
+          label: member.title,
+          parent: member.parent ? keyFor(member.parent) : null,
+          basedOn: member.basedOn,
+          forkAt: member.forkAt,
+          titleSource: "first-message",
+          mcpErrors: [],
+          transcriptPath: recordPath(member.id),
+          // The record store follows the session kind (the same rule as
+          // startSession): coding records live in the agent home and must read
+          // and write through the home IPC, not the vault commands.
+          transcriptHome: code !== null,
+          sessionFileId: member.id,
+          model: null,
+          usage: null,
+          todos: [],
+        }));
+      setConvs([...kept, ...additions]);
+
+      const focusId = activate === "anchor" && keyByFile.has(anchorId) ? anchorId : family.rootId;
+      const focusKey = keyFor(focusId);
+      if (!focusKey) return;
+      setActiveKey(focusKey);
+      // Only the landing one is started: a backend session is globally single
+      // flight (the token of startSession), starting two at once voids the one
+      // that arrives first. The others start lazily when they are switched to.
+      const keptFocus = keptByFile.get(focusId);
+      if (keptFocus?.sessionId) {
+        // Already live in this panel (the background session the user came
+        // back to): activating is enough, a second start would fork the
+        // backend state.
+        return;
+      }
+      const focus = keptFocus ?? additions.find((c) => c.sessionFileId === focusId);
+      if (!focus) return;
+      if (lazyStartingRef.current.has(focus.key)) return;
+      lazyStartingRef.current.add(focus.key);
+      void launchRestored(focus, token).finally(() => lazyStartingRef.current.delete(focus.key));
     },
     [launchRestored],
   );
@@ -817,9 +968,7 @@ export function AgentPanel() {
           todos: [],
           origin: "remote",
         };
-        setConvs([conv]);
-        turnsRef.current.clear();
-        lazyStartingRef.current.clear();
+        setConvs((prev) => [...keepRunning(prev), conv]);
         setActiveKey(conv.key);
         transcriptRef.current.set(conv.key, path);
         writer.markMetaWritten(conv.key, true);
@@ -860,10 +1009,14 @@ export function AgentPanel() {
    */
   /** The sidebar's click on a remote row while the project is already open. */
   useEffect(() => {
-    if (mode !== "code") return;
+    if (!active || mode !== "code") return;
     return onRemoteAttachRequest((id) => {
+      // Any in-memory conv for this record is already a view over the same
+      // conversation (the phone may have taken over a session this panel
+      // opened): activating it is the attach, a second conv would duplicate
+      // the rows and the writer.
       const existing = convsRef.current.find((c) => c.sessionFileId === id);
-      if (existing && existing.origin === "remote") {
+      if (existing) {
         activateConv(existing.key);
         return;
       }
@@ -871,10 +1024,10 @@ export function AgentPanel() {
         if (!ok) requestSessionRestore(id);
       });
     });
-  }, [mode, activateConv, attachRemoteSession]);
+  }, [active, mode, activateConv, attachRemoteSession]);
 
   useEffect(() => {
-    if (mode !== "code") return;
+    if (!active || mode !== "code") return;
     return onSessionRestore((id) => {
       const existing = convsRef.current.find((c) => c.sessionFileId === id);
       if (existing) {
@@ -885,7 +1038,7 @@ export function AgentPanel() {
         void restoreFamily(id, savedSessionsRef.current, "anchor");
       }
     });
-  }, [mode, activateConv, restoreFamily]);
+  }, [active, mode, activateConv, restoreFamily]);
 
   /**
    * The sidebar's "new session": the same restart the history drawer's
@@ -894,9 +1047,67 @@ export function AgentPanel() {
    * inside the panel and the sidebar is a sibling column.
    */
   useEffect(() => {
-    if (mode !== "code") return;
+    if (!active || mode !== "code") return;
     return onNewSessionRequest(() => setRestartNonce((n) => n + 1));
-  }, [mode]);
+  }, [active, mode]);
+
+  /**
+   * A kept-alive code panel becoming visible again: the sidebar may have been
+   * clicked for a session of this project while another project was open, and
+   * the first-mount bootstrap does not run for a panel that already exists.
+   * Consume the pending pick here (a session already in memory is simply
+   * activated; one of another family is rebuilt from disk).
+   */
+  const wasActiveRef = useRef(active);
+  useEffect(() => {
+    const becameActive = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (!becameActive || mode !== "code") return;
+    const path = codeProject?.path;
+    if (!path) return;
+    const startFresh = takePendingCodeNewSession(path);
+    const remote = startFresh ? null : takePendingRemoteAttach(path);
+    const picked = startFresh || remote ? null : takePendingCodeSession(path);
+    if (!startFresh && !remote && !picked) return;
+    void (async () => {
+      if (startFresh) {
+        setRestartNonce((n) => n + 1);
+        return;
+      }
+      if (remote) {
+        const existing = convsRef.current.find((c) => c.sessionFileId === remote);
+        if (existing) {
+          activateConv(existing.key);
+          return;
+        }
+        if (await attachRemoteSession(remote, restoreTokenRef.current)) return;
+        const sessions = await refreshSessions();
+        if (sessions.some((s) => s.id === remote)) {
+          await restoreFamily(remote, sessions, "anchor");
+        }
+        return;
+      }
+      if (!picked) return;
+      const existing = convsRef.current.find((c) => c.sessionFileId === picked);
+      if (existing) {
+        activateConv(existing.key);
+        return;
+      }
+      let sessions = savedSessionsRef.current;
+      if (!sessions.some((s) => s.id === picked)) sessions = await refreshSessions();
+      if (sessions.some((s) => s.id === picked)) {
+        await restoreFamily(picked, sessions, "anchor");
+      }
+    })();
+  }, [
+    active,
+    mode,
+    codeProject?.path,
+    attachRemoteSession,
+    refreshSessions,
+    restoreFamily,
+    activateConv,
+  ]);
 
   /**
    * After the first reply the model names the session (from the **own** first
@@ -944,7 +1155,7 @@ export function AgentPanel() {
           // No key / network failure / the model refused: keep the local fallback title and do not bother the user.
         });
     },
-    [refreshSessions, updateConv],
+    [refreshSessions, updateConv, writer],
   );
   // - Switching the scope (material / code project): restore the most recent session of that scope (only when there is none a new one is opened);
   // - Clicking ⟳ / ＋ new session: force a new session (the old one stays in the history, the config is the current one from the settings);
@@ -1043,9 +1254,8 @@ export function AgentPanel() {
           usage: null,
           todos: [],
         };
-        setConvs([conv]);
+        setConvs((prev) => [...keepRunning(prev), conv]);
         setActiveKey(conv.key);
-        turnsRef.current.clear();
         void startSession(conv.key, null);
         return;
       }
@@ -1056,17 +1266,16 @@ export function AgentPanel() {
         // directory, next to the analysis notes (the same layout the study
         // material directories follow). The backend's sessions-list
         // whitelist accepts `invest/…` (see commands/materials.rs).
-        const invest = useInvestStore.getState();
-        if (!invest.selectedScope) {
+        if (!investScope) {
           info = null;
         } else {
-          const dir = scopeDocDir(invest.selectedScope);
+          const dir = scopeDocDir(investScope);
           info = dir
             ? {
                 kind: "pdfs",
                 dir: "invest",
                 relDir: `invest/${dir}`,
-                title: invest.selectedTitle || invest.selectedScope,
+                title: binding.investTitle || investScope,
               }
             : null;
         }
@@ -1104,9 +1313,8 @@ export function AgentPanel() {
         usage: null,
         todos: [],
       };
-      setConvs([conv]);
+      setConvs((prev) => [...keepRunning(prev), conv]);
       setActiveKey(conv.key);
-      turnsRef.current.clear();
       void startSession(conv.key, materialContent);
     })();
   }, [
@@ -1119,11 +1327,17 @@ export function AgentPanel() {
     restoreFamily,
     attachRemoteSession,
     investScope,
+    binding.investTitle,
   ]);
 
   // ⌘⇧Y / the command: switch back and forth between the main session and the most recent auxiliary session.
   useEffect(() => {
-    if (agentSwitchSignal === 0) return;
+    if (!active || agentSwitchSignal === 0) {
+      lastAgentSwitchSignal.current = agentSwitchSignal;
+      return;
+    }
+    if (agentSwitchSignal === lastAgentSwitchSignal.current) return;
+    lastAgentSwitchSignal.current = agentSwitchSignal;
     const list = convsRef.current;
     if (list.length < 2) {
       showToast("还没有辅助会话:悬停消息点「⤷」创建");
@@ -1136,7 +1350,7 @@ export function AgentPanel() {
       next = parent ? parent.key : list[0].key;
     }
     activateConv(next);
-  }, [agentSwitchSignal, showToast, activateConv]);
+  }, [active, agentSwitchSignal, showToast, activateConv]);
 
   /**
    * The assistant column owns its own placement. Working in it puts it in the
@@ -1203,6 +1417,10 @@ export function AgentPanel() {
    * second one.
    */
   useEffect(() => {
+    // The page-turn key scrolls the column in the middle; only the visible
+    // panel can be that column. A background panel must not clear the turn
+    // registration of the one on screen.
+    if (!active) return;
     const pageBy = (direction: 1 | -1) => {
       const scroller = scrollRef.current;
       if (!scroller) return;
@@ -1219,7 +1437,7 @@ export function AgentPanel() {
     };
     setAgentPageTurn({ canFlip: () => true, prev: () => pageBy(-1), next: () => pageBy(1) });
     return () => setAgentPageTurn(null);
-  }, []);
+  }, [active]);
 
   // Landing on the newest row: one owner for every way the end of the
   // transcript comes into view — a mode entry mounts this panel fresh and a
@@ -1354,12 +1572,18 @@ export function AgentPanel() {
       updateConv,
       persistTurn: writer.persistTurn,
       clearBusy: (sessionId) => {
-        if (busyRef.current !== sessionId) return;
-        busyRef.current = null;
-        setBusySession(null);
+        // A terminal event closes every parked card of this session: the
+        // backend dropped its channel, so nothing could answer it any more.
+        clearSessionInteractions(sessionId);
+        markIdle(sessionId);
       },
-      setApproval,
-      setPendingQuestion,
+      setApproval: (approval: ApprovalRequest | null) => {
+        if (approval) setInteraction(approval.sessionId, { kind: "approval", approval });
+      },
+      setPendingQuestion: (question: PendingQuestion | null) => {
+        if (question) setInteraction(question.sessionId, { kind: "question", question });
+      },
+      resolveInteraction,
       setPlanActive,
       onTurnClosed: (convKey) => {
         // The first round succeeded: name the session after its own first
@@ -1434,10 +1658,7 @@ export function AgentPanel() {
         if (activeKeyRef.current === convKey && turnsRef.current.has(convKey)) {
           const conv = convsRef.current.find((c) => c.key === convKey);
           const sessionId = conv && !conv.agent ? conv.sessionId : null;
-          if (sessionId && busyRef.current !== sessionId) {
-            busyRef.current = sessionId;
-            setBusySession(sessionId);
-          }
+          if (sessionId) markBusy(sessionId);
         }
         // Stream auto-scroll, only for the conversation that is on screen: a
         // background session's reply must never move the view the user reads.
@@ -1575,14 +1796,12 @@ export function AgentPanel() {
   const builtinContext = useMemo(
     () => ({
       compact: async (sessionId: string) => {
-        if (busyRef.current === sessionId) return;
-        busyRef.current = sessionId;
-        setBusySession(sessionId);
+        if (busyRef.current.has(sessionId)) return;
+        markBusy(sessionId);
         try {
           await agentApi.compact(sessionId);
         } catch (e) {
-          busyRef.current = null;
-          setBusySession(null);
+          markIdle(sessionId);
           showToast(String(e).replace(/^[A-Z_]+:\s*/, ""));
         }
       },
@@ -1593,7 +1812,7 @@ export function AgentPanel() {
           entries: [...c.entries, { role: "notice", text, at: Date.now(), items: null }],
         })),
     }),
-    [showToast, updateConv],
+    [showToast, updateConv, markBusy, markIdle],
   );
 
   /**
@@ -1657,8 +1876,7 @@ export function AgentPanel() {
       // handled yet: without a live turn there is nothing left to commit, so a
       // late one cannot draw the discarded reply above the rewritten message.
       turnsRef.current.delete(conv.key);
-      busyRef.current = info;
-      setBusySession(info);
+      markBusy(info);
       updateConv(conv.key, (c) => ({
         ...c,
         error: undefined,
@@ -1738,7 +1956,7 @@ export function AgentPanel() {
       }));
       return;
     }
-    if (!editingThis && busyRef.current === info) {
+    if (!editingThis && busyRef.current.has(info)) {
       // A turn is still generating. Returning silently here is what reads as
       // "sending does nothing": the backend may be inside a model retry, so
       // the message would disappear without a trace. Say so; the stop button
@@ -1775,8 +1993,7 @@ export function AgentPanel() {
     }
     writeComposer("");
     setPendingImages([]);
-    busyRef.current = info;
-    setBusySession(info);
+    markBusy(info);
     const last = conv.entries[conv.entries.length - 1];
     const items = last?.items != null ? last.items + 1 : null;
     const at = Date.now();
@@ -1807,8 +2024,7 @@ export function AgentPanel() {
         images: images.length > 0 ? images : undefined,
       });
     } catch (e) {
-      busyRef.current = null;
-      setBusySession(null);
+      markIdle(info);
       const message = String(e).replace(/^[A-Z_]+:\s*/, "");
       // The backend did not receive this round: the ghost message that was just inserted into the UI is taken back, the content goes back into the input box and the reason stays on the error banner of the session. Otherwise the UI hangs on a message that will never be answered.
       updateConv(conv.key, (c) => ({
@@ -1834,10 +2050,7 @@ export function AgentPanel() {
         // so the panel clears its own busy state. A silent no-op here kept
         // the panel on "generating" forever with a stop button that did
         // nothing — the one state where stop genuinely cannot work.
-        if (busyRef.current === info) {
-          busyRef.current = null;
-          setBusySession(null);
-        }
+        markIdle(info);
         showToast("会话已失效,已停止等待(重新发送会开启新会话)");
       })
       .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
@@ -1999,6 +2212,13 @@ export function AgentPanel() {
   useEffect(() => {
     const cmd = agentPanelCommand;
     if (!cmd || cmd.seq === lastAgentCommandSeq.current) return;
+    // A command issued while this panel was in the background is consumed by
+    // the panel that was on screen; ignoring the sequence here keeps a stale
+    // "new session" from firing when this panel comes back.
+    if (!active) {
+      lastAgentCommandSeq.current = cmd.seq;
+      return;
+    }
     lastAgentCommandSeq.current = cmd.seq;
     // Focusing the input box = explicitly entering the Chinese writing box: even when it already has the focus (the shortcut pressed again and again, the user switched back to English inside the box) the IME is pulled back to Chinese.
     const focusInput = () => {
@@ -2081,6 +2301,7 @@ export function AgentPanel() {
     insertIntoInput,
     openSlashCommands,
     suggestTrigger,
+    active,
   ]);
 
   // Once the history drawer is open the focus goes to the list, Tab / Enter work right away.
@@ -2252,10 +2473,16 @@ export function AgentPanel() {
   }
 
   return (
+    // The panel is portalled into the layout's column, so the layout's own
+    // pointer capture never sees this click: the explicit "I work here" signal
+    // (the assistant takes the middle column) is written here.
     <aside
       className="agent-panel"
       ref={panelRef}
       data-key-region="agent"
+      onPointerDownCapture={() => {
+        if (active) useAppStore.getState().setMainColumn("agent");
+      }}
       style={{ "--agent-fs": String(agentFontScale) } as React.CSSProperties}
     >
       {/* Study mode has no title bar, the header is the drag area of the window; deep lets the text be dragged too,
@@ -2386,26 +2613,26 @@ export function AgentPanel() {
           directly above the composer, not a centered modal. The backend turn
           is parked on the answer and the composer shows stop while busy, so
           the conversation stays readable and scrollable behind the card. */}
-      {approval && (
+      {activeInteraction?.kind === "approval" && (
         <AgentApprovalCard
-          key={approval.id}
-          approval={approval}
+          key={activeInteraction.approval.id}
+          approval={activeInteraction.approval}
           onReply={(allow, feedback) => {
-            const pending = approval;
-            setApproval(null);
+            const pending = activeInteraction.approval;
+            resolveInteraction(pending.id);
             void agentApi
               .permissionReply(pending.sessionId, pending.id, allow, feedback)
               .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
           }}
         />
       )}
-      {pendingQuestion && (
+      {activeInteraction?.kind === "question" && (
         <AgentQuestionCard
-          key={pendingQuestion.id}
-          pending={pendingQuestion}
+          key={activeInteraction.question.id}
+          pending={activeInteraction.question}
           onSubmit={(answer) => {
-            const pending = pendingQuestion;
-            setPendingQuestion(null);
+            const pending = activeInteraction.question;
+            resolveInteraction(pending.id);
             void agentApi
               .questionReply(pending.sessionId, pending.id, answer)
               .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
