@@ -184,6 +184,18 @@ pub enum AgentEvent {
     Todos { todos: Vec<super::todo::TodoItem> },
     /// The v2 task list after any task tool call.
     Tasks { tasks: Vec<super::tasks::TaskItem> },
+    /// The whole background-job table after a start/finish/stop. The panel's
+    /// job strip is a view of this: every running or recently finished shell,
+    /// subagent and terminal.
+    Jobs { jobs: Vec<super::jobs::JobInfo> },
+    /// Live output tail of one job, throttled per job. A row that is expanded
+    /// replaces its tail with this (not an append: a dropped chunk cannot
+    /// leave a hole).
+    JobOutput {
+        id: String,
+        tail: String,
+        total: u64,
+    },
     /// Plan mode was switched by EnterPlanMode / ExitPlanMode (the panel shows
     /// a "计划中" chip and re-reads the shield's mode).
     PlanMode { enabled: bool },

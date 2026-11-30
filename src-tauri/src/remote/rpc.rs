@@ -164,7 +164,7 @@ fn summary(session: &Arc<Session>) -> Value {
         "liveId": session.id,
         "projectId": project,
         "title": title_of(session),
-        "running": session.running.load(std::sync::atomic::Ordering::SeqCst),
+        "running": session.run.is_running(),
         "origin": match session.origin() { Origin::Local => "local", Origin::Remote => "remote" },
         "pending": if pending == "none" { Value::Null } else { json!(pending) },
         "model": session.provider().model,
@@ -179,7 +179,7 @@ fn state_json(session: &Arc<Session>) -> Value {
     json!({
         "liveId": session.id,
         "transcriptId": session.transcript_id(),
-        "running": session.running.load(std::sync::atomic::Ordering::SeqCst),
+        "running": session.run.is_running(),
         "origin": match session.origin() { Origin::Local => "local", Origin::Remote => "remote" },
         "model": session.provider().model,
         "selection": selection,
@@ -432,18 +432,9 @@ pub async fn dispatch(
             if text.trim().is_empty() {
                 return Err(RpcError::new("BAD_PARAMS", "empty message"));
             }
-            if session
-                .running
-                .compare_exchange(
-                    false,
-                    true,
-                    std::sync::atomic::Ordering::SeqCst,
-                    std::sync::atomic::Ordering::SeqCst,
-                )
-                .is_err()
-            {
+            let Some(guard) = session.claim_turn() else {
                 return Err(RpcError::new("SESSION_BUSY", "a turn is already running"));
-            }
+            };
             if let Some(workdir) = session.ctx.workdir.clone() {
                 let items = session.history().len();
                 let live_id = session.id.clone();
@@ -455,21 +446,20 @@ pub async fn dispatch(
                     handle.app.state::<RemoteManager>().remember_checkpoint(cp);
                 }
             }
-            // Flip the writer only after the busy CAS: a rejected send must not
+            // Flip the writer only after the busy claim: a rejected send must not
             // stop the desktop from recording a turn it is already running.
             session.take_remote_origin();
-            let items = session.history().len() + 1;
-            session.emit(AgentEvent::TurnStart { items });
             audit::append(&data_dir, device, "send", text);
             let turn = session.clone();
             let client_id = client_id.clone();
             let text = text.to_string();
             tauri::async_runtime::spawn(async move {
                 use futures::FutureExt;
-                let fut = std::panic::AssertUnwindSafe(turn.send_with_client(
+                let fut = std::panic::AssertUnwindSafe(turn.send_claimed(
                     &text,
                     Vec::new(),
                     &client_id,
+                    guard,
                 ));
                 if fut.catch_unwind().await.is_err() {
                     turn.emit(AgentEvent::Error {
@@ -628,7 +618,7 @@ pub async fn dispatch(
             let live_id = str_param(&params, "liveId")?;
             let checkpoint_id = str_param(&params, "checkpointId")?;
             let session = live(&state, live_id)?;
-            if session.running.load(std::sync::atomic::Ordering::SeqCst) {
+            if session.run.is_running() {
                 return Err(RpcError::new("SESSION_BUSY", "stop the turn first"));
             }
             let cp = checkpoint::load(&data_dir, checkpoint_id)

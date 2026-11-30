@@ -302,6 +302,10 @@ export type AgentEvent =
     }
   /** A dim status line: compaction, subagent start/finish, background task done. Never enters the history. */
   | { type: "notice"; text: string }
+  /** The whole background-job table after a start/finish/stop (the panel's job strip is a view of it). */
+  | { type: "jobs"; jobs: AgentJobInfo[] }
+  /** Live output tail of one job, throttled per job. Replaces the row's tail; it is never appended to. */
+  | { type: "job_output"; id: string; tail: string; total: number }
   /** The todo tool's list after a `todo` call (the rendering source). */
   | { type: "todos"; todos: AgentTodoItem[] }
   /** The v2 task list after any task tool call. */
@@ -324,6 +328,28 @@ export type AgentEvent =
   | { type: "question_resolved"; id: string }
   /** The phone took the session over; the desktop must stop writing its transcript. */
   | { type: "origin_changed"; origin: "local" | "remote" };
+
+/**
+ * One background job of a session: a detached (or timed-out) shell command, a
+ * subagent run, or an integrated terminal the agent opened. Ids carry the kind
+ * prefix (`b3` / `a2` / `t1`) and are what `TaskOutput` / `TaskStop` address.
+ */
+export interface AgentJobInfo {
+  id: string;
+  kind: "shell" | "agent" | "terminal";
+  label: string;
+  status:
+    | { state: "running" }
+    | { state: "done"; ok: boolean; code: number }
+    | { state: "stopped" }
+    | { state: "interrupted" };
+  startedAt: number;
+  totalBytes: number;
+  /** Last 512 characters (empty for terminals, whose live tail arrives as `job_output`). */
+  tail: string;
+  outputFile: string | null;
+  owner: string;
+}
 
 /** One task of the v2 task list (CC's TaskCreate shape). */
 export interface AgentTaskItem {
@@ -599,6 +625,11 @@ export const agentApi = {
   /** Stops one subagent of a session (its own abort token; the parent turn keeps running). */
   stopSubagent: (sessionId: string, agentId: string) =>
     invoke<boolean>("agent_stop_subagent", { sessionId, agentId }),
+  /** The session's background-job table (the initial read; the `jobs` event keeps it current). */
+  jobs: (sessionId: string) => invoke<AgentJobInfo[]>("agent_jobs", { sessionId }),
+  /** Stops one job by id (`b3` / `a2` / `t1`); null when the id is unknown, false when it had already finished. */
+  stopJob: (sessionId: string, taskId: string) =>
+    invoke<boolean | null>("agent_stop_job", { sessionId, taskId }),
   history: (sessionId: string) => invoke<unknown>("agent_get_history", { sessionId }),
   /** Rough per-part context sizes for the composer's context card (estimated tokens; the real total comes from the usage event). */
   contextBreakdown: (sessionId: string) =>

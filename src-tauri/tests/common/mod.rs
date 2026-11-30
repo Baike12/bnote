@@ -194,7 +194,7 @@ pub async fn harness(provider: Arc<bnote_lib::agent::Provider>) -> Harness {
     use bnote_lib::agent::models::ModelSelection;
     use bnote_lib::agent::permissions;
     use bnote_lib::agent::session::{create_session, SessionMode, SessionSeed};
-    use bnote_lib::agent::shell::{BgRegistry, ShellCwd};
+    use bnote_lib::agent::shell::ShellCwd;
     use bnote_lib::agent::skills::SkillRegistry;
     use bnote_lib::agent::tools::ToolContext;
     use std::sync::atomic::AtomicU64;
@@ -224,7 +224,10 @@ pub async fn harness(provider: Arc<bnote_lib::agent::Provider>) -> Harness {
         preview_seq: AtomicU64::new(0),
         workdir: Some(vault.clone()),
         shell: Arc::new(ShellCwd::new()),
-        bg: Arc::new(BgRegistry::new()),
+        jobs: bnote_lib::agent::jobs::JobRegistry::memory(),
+        terminals: None,
+        files: Arc::new(bnote_lib::agent::file_state::FileStateCache::new()),
+        vision: std::sync::atomic::AtomicBool::new(false),
         read_paths: Mutex::new(Vec::new()),
         extra_roots: Vec::new(),
         // The harness tests no invest flow; the scope stays unset.

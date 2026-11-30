@@ -16,7 +16,7 @@ pub fn term_open(
     cols: u16,
     rows: u16,
 ) -> CmdResult<OpenReply> {
-    state.terminals.open(&app, &root, cols, rows)
+    state.terminals.open(&app, &root, cols, rows, None)
 }
 
 /// Keystrokes / pasted text from xterm (base64, arbitrary bytes).

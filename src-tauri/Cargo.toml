@@ -74,6 +74,10 @@ lru = "0.16"
 # 作业控制、行编辑和光标控制。仿真在前端的 xterm.js,Rust 只负责会话与字节流。
 portable-pty = "0.9"
 
+# Background jobs (agent/jobs.rs, agent/shell.rs): a job owns its process group,
+# so stopping it kills the pipeline instead of leaving grandchildren behind.
+libc = "0.2"
+
 # 投资模式的本地行情库(invest/db.rs):bundled 免系统依赖,单文件随 vault 走。
 # WAL + busy_timeout + 单写连接;命令线程短锁克隆数据,不持锁做网络工作。
 rusqlite = { version = "0.37", features = ["bundled"] }

@@ -49,8 +49,10 @@ pub struct AppState {
     /// app (the agent, a shell, `git checkout`) and pushes the difference to
     /// the UI as `code-tree-changed`.
     pub code_watcher: Mutex<Option<WatcherHandle>>,
-    /// Live integrated-terminal shells (the code pane's bottom drawer).
-    pub terminals: TermManager,
+    /// Live integrated-terminal shells (the code pane's bottom drawer). Shared
+    /// with agent sessions, which read, write and wait on the terminals they
+    /// own.
+    pub terminals: std::sync::Arc<TermManager>,
     /// The invest mode's SQLite connection, opened when the vault opens
     /// (`set_vault`). `None` = no vault open (or the open failed). The `Arc`
     /// lets the async ingest pipeline clone the handle and drop the guard

@@ -56,8 +56,8 @@ async fn mcp_stdio_roundtrip() {
         "mcp errors: {:?}",
         manager.errors
     );
-    assert_eq!(manager.tools.len(), 1);
-    assert_eq!(manager.tools[0].name, "mcp__pytest__echo");
+    assert_eq!(manager.tools().len(), 1);
+    assert_eq!(manager.tools()[0].name, "mcp__pytest__echo");
 
     let (out, is_error) = manager
         .call("pytest", "echo", &json!({"text": "hello bnote"}))

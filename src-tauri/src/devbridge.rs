@@ -91,6 +91,7 @@ fn subscribe_events(app: &AppHandle) {
         "code-tree-changed",
         "term-output",
         "term-exit",
+        "term-created",
         "creative-preview-updated",
         "daily-sync-status",
         "daily-sync-day",
@@ -591,6 +592,12 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             app.state(),
             arg_str(args, "sessionId")?,
             arg_str(args, "agentId")?
+        )),
+        "agent_jobs" => json_ok!(agent::agent_jobs(app.state(), arg_str(args, "sessionId")?)),
+        "agent_stop_job" => json_ok!(agent::agent_stop_job(
+            app.state(),
+            arg_str(args, "sessionId")?,
+            arg_str(args, "taskId")?
         )),
         "agent_context_breakdown" => json_ok!(agent::agent_context_breakdown(
             app.state(),

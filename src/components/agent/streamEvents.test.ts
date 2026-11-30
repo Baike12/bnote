@@ -55,6 +55,9 @@ function makeHarness() {
   const plans: boolean[] = [];
   const subagentStarts: string[] = [];
   const subagentEnds: string[] = [];
+  const busyMarked: string[] = [];
+  const jobTables: string[] = [];
+  const jobOutputs: string[] = [];
   /** The convs whose in-flight turn is being edited away. */
   const discarding = new Set<string>();
 
@@ -78,6 +81,9 @@ function makeHarness() {
     onTurnClosed: (convKey) => closed.push(convKey),
     onSubagentStart: (_parent, event) => subagentStarts.push(event.agentId),
     onSubagentEnd: (_parent, event) => subagentEnds.push(event.agentId),
+    markBusy: (sessionId) => busyMarked.push(sessionId),
+    onJobs: (_sessionId, jobs) => jobTables.push(jobs.map((j) => j.id).join(",")),
+    onJobOutput: (_sessionId, id, tail, total) => jobOutputs.push(`${id}:${total}:${tail}`),
     afterEvent: (convKey) => scrolled.push(convKey),
     discarding: (convKey) => discarding.has(convKey),
   });
@@ -100,6 +106,9 @@ function makeHarness() {
     plans,
     subagentStarts,
     subagentEnds,
+    busyMarked,
+    jobTables,
+    jobOutputs,
     discarding,
   };
 }
@@ -592,5 +601,38 @@ describe("stream events: a turn that is being edited away", () => {
     h.discarding.delete("c1");
     h.send({ type: "text_delta", text: "新的" });
     expect(h.convs()[0]?.entries[0]?.text).toBe("新的");
+  });
+
+  it("a wake turn marks the session busy even though the user sent nothing", () => {
+    const h = makeHarness();
+    h.send({ type: "turn_start", items: 2 });
+    expect(h.busyMarked).toEqual(["s1"]);
+    expect(h.turns.has("c1")).toBe(true);
+    h.send({ type: "text_delta", text: "后台任务完成了" });
+    h.send({ type: "turn_end", reason: "end_turn", items: 3 });
+    expect(h.cleared).toEqual(["s1"]);
+  });
+
+  it("forwards the job table and each live tail to the panel", () => {
+    const h = makeHarness();
+    h.send({
+      type: "jobs",
+      jobs: [
+        {
+          id: "b1",
+          kind: "shell",
+          label: "npm run build",
+          status: { state: "running" },
+          startedAt: 1,
+          totalBytes: 0,
+          tail: "",
+          outputFile: null,
+          owner: "s1",
+        },
+      ],
+    });
+    h.send({ type: "job_output", id: "b1", tail: "vite build\n", total: 11 });
+    expect(h.jobTables).toEqual(["b1"]);
+    expect(h.jobOutputs).toEqual(["b1:11:vite build\n"]);
   });
 });

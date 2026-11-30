@@ -144,6 +144,18 @@ export interface TermExitEvent {
 }
 
 /**
+ * A terminal the agent opened through its `Terminal` tool. The code pane
+ * adopts it as a tab: the user can watch and type into the shell the agent
+ * drives, instead of it running invisibly.
+ */
+export interface TermCreatedEvent {
+  termId: number;
+  title: string;
+  /** The agent session that opened it. */
+  owner: string;
+}
+
+/**
  * IPC surface of the integrated terminal.
  *
  * The PTY lives in Rust (`src-tauri/src/term/`); the frontend only renders with

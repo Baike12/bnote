@@ -5,7 +5,7 @@ use super::CmdResult;
 use crate::agent::defs;
 use crate::agent::mcp::McpManager;
 use crate::agent::session::{create_session, SessionMode, SessionSeed};
-use crate::agent::shell::{BgRegistry, ShellCwd};
+use crate::agent::shell::ShellCwd;
 use crate::agent::skills::SkillRegistry;
 use crate::agent::tools::{StudyContent, ToolContext};
 use crate::agent::Provider;
@@ -24,6 +24,25 @@ use tauri::{Emitter, State};
 /// and cost no API quota.
 static PREVIEW_TRANSLATE_ENABLED: AtomicBool = AtomicBool::new(false);
 static PREVIEW_TRANSLATE_LAST: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// One job registry per conversation record, for the life of the process.
+///
+/// A panel remount restores the same record into a new live session; giving it
+/// its own registry would start the id counter over and hand out ids the
+/// conversation already used. The shared table is also what lets a restored
+/// session list the jobs an earlier live session started.
+fn jobs_for(task_list_id: &str) -> Arc<crate::agent::jobs::JobRegistry> {
+    static REGISTRIES: std::sync::OnceLock<
+        Mutex<std::collections::HashMap<String, Arc<crate::agent::jobs::JobRegistry>>>,
+    > = std::sync::OnceLock::new();
+    let map = REGISTRIES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    let mut map = map.lock().unwrap_or_else(|e| e.into_inner());
+    map.entry(task_list_id.to_string())
+        .or_insert_with(|| {
+            crate::agent::jobs::JobRegistry::persisted(crate::agent::home::jobs_dir(task_list_id))
+        })
+        .clone()
+}
 
 /// Fork point for a helper session: take the first `items` entries of the
 /// `from` session's history (a prefix that includes the forking message) as
@@ -209,6 +228,16 @@ pub async fn agent_start_session(
         .iter()
         .map(PathBuf::from)
         .collect();
+    // A random live id, not a timestamp counter. The id reaches the remote RPC
+    // surface as the session handle, and a phone that guesses one must not be
+    // able to address a session at all (the allowlist gate is the primary
+    // control; unguessable ids are defense in depth).
+    let id = format!("s{:032x}", rand::random::<u128>());
+    // The persisted task list id also names the job directory: a restored
+    // conversation finds its old job records (marked interrupted) and the
+    // high-water mark keeps new ids from colliding with ones it already saw.
+    let task_list_id = task_list_id.unwrap_or_else(|| id.clone());
+    let jobs = jobs_for(&task_list_id);
     let ctx = Arc::new(ToolContext {
         vault: vault.clone(),
         data_dir: state.data_dir(),
@@ -218,19 +247,14 @@ pub async fn agent_start_session(
         preview_seq: std::sync::atomic::AtomicU64::new(0),
         workdir,
         shell: Arc::new(ShellCwd::new()),
-        bg: Arc::new(BgRegistry::new()),
+        jobs,
+        terminals: Some(state.terminals.clone()),
         read_paths: std::sync::Mutex::new(Vec::new()),
         files: Arc::new(crate::agent::file_state::FileStateCache::new()),
         vision: std::sync::atomic::AtomicBool::new(resolved.vision),
         extra_roots,
         invest_scope: invest_scope.clone(),
     });
-
-    // A random live id, not a timestamp counter. The id reaches the remote RPC
-    // surface as the session handle, and a phone that guesses one must not be
-    // able to address a session at all (the allowlist gate is the primary
-    // control; unguessable ids are defense in depth).
-    let id = format!("s{:032x}", rand::random::<u128>());
     let session = Arc::new(create_session(SessionSeed {
         id: id.clone(),
         mode: session_mode,
@@ -246,7 +270,7 @@ pub async fn agent_start_session(
         app: Some(app.clone()),
         context_window: resolved.context_window,
         permission_mode: None,
-        task_list_id,
+        task_list_id: Some(task_list_id),
         log_requests: cfg.log_requests,
         subagent_concurrency: cfg.subagent_concurrency,
         mode_root: Some(mode_root.clone()),
@@ -259,6 +283,8 @@ pub async fn agent_start_session(
     if let Ok(mut slot) = session.self_ref.lock() {
         *slot = Some(Arc::downgrade(&session));
     }
+    // The panel's job strip is fed by the registry's signals.
+    session.observe_jobs();
     // Restore/fork seeds enter the history after construction; the same call
     // derives the "edit and resend" anchor from the record's shape (a record
     // stores the user's own messages only).
@@ -679,16 +705,12 @@ pub async fn agent_compact(state: State<'_, AppState>, session_id: String) -> Cm
             .cloned()
             .ok_or("SESSION_NOT_FOUND".to_string())?
     };
-    if session
-        .running
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(guard) = session.claim_turn() else {
         return Err("SESSION_BUSY: 还有回复在生成".into());
-    }
+    };
     tauri::async_runtime::spawn(async move {
         use futures::FutureExt;
-        let turn = std::panic::AssertUnwindSafe(session.run_compact());
+        let turn = std::panic::AssertUnwindSafe(session.run_compact_claimed(guard));
         if turn.catch_unwind().await.is_err() {
             session.emit(crate::agent::types::AgentEvent::Error {
                 message: "压缩失败,本轮已中止(可重试)".into(),
@@ -717,25 +739,21 @@ pub async fn agent_send(
     };
     // Check and claim must be atomic: loading first and setting the flag
     // later, inside the spawned task, leaves a window in which two sends
-    // both slip in and run the same session history concurrently. With CAS,
-    // whoever arrives first takes the slot; the slot is released by the
-    // session's RunningGuard when the turn ends.
-    if session
-        .running
-        .compare_exchange(
-            false,
-            true,
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-        )
-        .is_err()
-    {
+    // both slip in and run the same session history concurrently. The claim
+    // travels into the task as a guard; its drop ends the turn and may start
+    // a queued wake turn.
+    let Some(guard) = session.claim_turn() else {
         return Err("SESSION_BUSY: 还有回复在生成".into());
-    }
+    };
     // Run the turn in the background; events stream to the frontend.
     tauri::async_runtime::spawn(async move {
         use futures::FutureExt;
-        let turn = std::panic::AssertUnwindSafe(session.send(&text, images.unwrap_or_default()));
+        let turn = std::panic::AssertUnwindSafe(session.send_claimed(
+            &text,
+            images.unwrap_or_default(),
+            "",
+            guard,
+        ));
         // A panic must still produce a terminal event: otherwise the frontend
         // stays stuck on "generating", and later sends are rejected by
         // SESSION_BUSY with only a toast that disappears after seconds.
@@ -784,42 +802,33 @@ pub async fn agent_edit_user_message(
     // The truncation must not race the loop appending its own messages, so a
     // live turn is aborted and awaited before the history is cut. Its terminal
     // event still goes out (the panel clears "generating" from it).
-    if session.running.load(std::sync::atomic::Ordering::SeqCst) {
+    if session.run.is_running() {
         session.ctx.abort.abort();
         let deadline = std::time::Instant::now() + EDIT_IDLE_TIMEOUT;
-        while session.running.load(std::sync::atomic::Ordering::SeqCst) {
+        while session.run.is_running() {
             if std::time::Instant::now() >= deadline {
                 return Err("SESSION_BUSY: 上一轮还在收尾,请稍后再试".into());
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     }
-    if session
-        .running
-        .compare_exchange(
-            false,
-            true,
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-        )
-        .is_err()
-    {
+    let Some(guard) = session.claim_turn() else {
         return Err("SESSION_BUSY: 还有回复在生成".into());
-    }
+    };
     // Nothing destructive happens before the rewind succeeds: a session with
     // no prompt (empty, or compacted) reports it and keeps its slot free.
     let kept = match session.rewind_last_prompt() {
         Ok(kept) => kept,
-        Err(message) => {
-            session
-                .running
-                .store(false, std::sync::atomic::Ordering::SeqCst);
-            return Err(message);
-        }
+        Err(message) => return Err(message),
     };
     tauri::async_runtime::spawn(async move {
         use futures::FutureExt;
-        let turn = std::panic::AssertUnwindSafe(session.send(&text, images.unwrap_or_default()));
+        let turn = std::panic::AssertUnwindSafe(session.send_claimed(
+            &text,
+            images.unwrap_or_default(),
+            "",
+            guard,
+        ));
         if turn.catch_unwind().await.is_err() {
             session.emit(crate::agent::types::AgentEvent::Error {
                 message: "会话内部错误,本轮已中止(可重试)".into(),
@@ -864,6 +873,38 @@ pub fn agent_stop_subagent(
     }
     .ok_or_else(|| "SESSION_NOT_FOUND".to_string())?;
     Ok(parent.stop_child(&agent_id).is_some())
+}
+
+/// The panel's job strip: every shell, subagent and terminal of a session.
+/// The panel also maintains it from `jobs` events; this command is the initial
+/// read when a session panel mounts (or after a reconnect).
+#[tauri::command]
+pub fn agent_jobs(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CmdResult<Vec<crate::agent::jobs::JobInfo>> {
+    let registry = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = registry
+        .get(&session_id)
+        .ok_or_else(|| "SESSION_NOT_FOUND".to_string())?;
+    Ok(session.jobs_snapshot())
+}
+
+/// Stops one job from the panel (the stop button on a job row): a shell
+/// process group, a subagent's run, or a terminal (`t<id>`).
+/// `None` = unknown id (the panel closes a stale row); `Some(running)` says
+/// whether anything was actually stopped.
+#[tauri::command]
+pub fn agent_stop_job(
+    state: State<'_, AppState>,
+    session_id: String,
+    task_id: String,
+) -> CmdResult<Option<bool>> {
+    let registry = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = registry
+        .get(&session_id)
+        .ok_or_else(|| "SESSION_NOT_FOUND".to_string())?;
+    Ok(session.stop_job(&task_id))
 }
 
 /// The composer's context card: rough per-part context sizes (estimated

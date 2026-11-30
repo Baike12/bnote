@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use super::file_state::{FileState, FileStateCache};
-use super::shell::{BgRegistry, ShellCwd};
+use super::shell::ShellCwd;
 use super::types::InlineImage;
 
 /// Files above this size must be read with `offset`/`limit`: reading one into
@@ -72,8 +72,12 @@ pub struct ToolContext {
     pub workdir: Option<PathBuf>,
     /// The bash tool's persistent working directory (one per session).
     pub shell: Arc<ShellCwd>,
-    /// Background tasks of this session (`run_in_background`).
-    pub bg: Arc<BgRegistry>,
+    /// Every background execution of this conversation (shell commands,
+    /// subagents, terminals). A subagent shares its parent's registry.
+    pub jobs: Arc<super::jobs::JobRegistry>,
+    /// The integrated terminal of the code pane. `None` in headless sessions
+    /// (a subagent has no window to show a terminal in).
+    pub terminals: Option<Arc<crate::term::TermManager>>,
     /// Files this session read since the last request. The session uses them to
     /// load nested instruction files (`nested_memory`), the way CC does.
     pub read_paths: std::sync::Mutex<Vec<PathBuf>>,
@@ -299,6 +303,7 @@ pub fn canonical(name: &str) -> &str {
         "bash" => "Bash",
         "bash_output" => "TaskOutput",
         "bash_kill" => "TaskStop",
+        "terminal" => "Terminal",
         "todo" => "TodoWrite",
         "todo_read" => "TodoRead",
         "task" => "Agent",
@@ -390,24 +395,49 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "TaskOutput",
-        "Reads the output of a background shell task started with Bash run_in_background.",
+        "Reads background task output. Ids carry a kind prefix: b<n> a detached shell command (Bash run_in_background, or a foreground Bash that hit its timeout), a<n> a subagent, t<n> an integrated terminal. With no id it lists every background task of this session. block=true waits until the task finishes (or the timeout expires, or wait_for appears in new output, or since has new output) before returning; the session is also woken automatically when a task finishes, so you rarely need block. since is the cursor printed by the previous read: pass it back to get only the new output.",
         json!({
             "type": "object",
             "properties": {
-                "task_id": {"type": "integer", "description": "The background task id"}
-            },
-            "required": ["task_id"]
+                "task_id": {"type": ["string", "integer"], "description": "Task id (b3 / a2 / t1); a bare number means shell task b<n>"},
+                "task_ids": {"type": "array", "items": {"type": "string"}, "description": "Several task ids at once"},
+                "since": {"type": "integer", "description": "Only output after this cursor (from the previous read)"},
+                "block": {"type": "boolean", "description": "Wait for completion or new output before returning"},
+                "timeout": {"type": "integer", "description": "Seconds to wait when block=true; default 30, max 300"},
+                "wait_for": {"type": "string", "description": "Return as soon as new output contains this text"}
+            }
         }),
     ),
     (
         "TaskStop",
-        "Stops a running background shell task (task_id) or a subagent (agent_id). A stopped subagent reports \"stopped\"; resume it with SendMessage.",
+        "Stops a running background task (task_id: a shell command's whole process group, a subagent's run, or a terminal) or a subagent (agent_id). A stopped subagent reports \"stopped\"; resume it with SendMessage.",
         json!({
             "type": "object",
             "properties": {
-                "task_id": {"type": "integer", "description": "The background shell task id (Bash run_in_background)"},
+                "task_id": {"type": ["string", "integer"], "description": "The background task id (b3 / a2 / t1)"},
                 "agent_id": {"type": "string", "description": "The agentId returned by the Agent tool"}
             }
+        }),
+    ),
+    (
+        "Terminal",
+        "Drives the integrated terminal (a real PTY shell in the code pane). open starts a shell in cwd and returns its id t<n> — the workspace shows it in a tab, you may type into it, and this session is woken when the shell exits. read returns the output since a cursor (ANSI stripped); block=true waits for new output or for wait_for. write sends input to a terminal this session opened (user terminals are read-only). close ends the shell. Use a terminal for interactive work (a REPL, a dev server you want to see, ssh); use Bash for one-shot commands.",
+        json!({
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["open", "list", "read", "write", "close"], "description": "What to do"},
+                "term_id": {"type": "integer", "description": "The terminal id (the n in t<n>)"},
+                "cwd": {"type": "string", "description": "open: directory for the shell (default: the working directory)"},
+                "cols": {"type": "integer", "description": "open: columns (default 120)"},
+                "rows": {"type": "integer", "description": "open: rows (default 30)"},
+                "input": {"type": "string", "description": "write: the text to type"},
+                "newline": {"type": "boolean", "description": "write: append a newline (default true)"},
+                "since": {"type": "integer", "description": "read: only output after this cursor"},
+                "block": {"type": "boolean", "description": "read: wait for new output before returning"},
+                "timeout": {"type": "integer", "description": "read with block: seconds to wait, default 30, max 300"},
+                "wait_for": {"type": "string", "description": "read with block: return as soon as new output contains this text"}
+            },
+            "required": ["action"]
         }),
     ),
     (
@@ -1374,7 +1404,8 @@ mod tests {
             preview_seq: std::sync::atomic::AtomicU64::new(0),
             workdir: None,
             shell: Arc::new(crate::agent::shell::ShellCwd::new()),
-            bg: Arc::new(crate::agent::shell::BgRegistry::new()),
+            jobs: crate::agent::jobs::JobRegistry::memory(),
+            terminals: None,
             read_paths: std::sync::Mutex::new(Vec::new()),
             files: Arc::new(FileStateCache::new()),
             vision: AtomicBool::new(true),

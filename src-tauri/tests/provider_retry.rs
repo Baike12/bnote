@@ -116,6 +116,7 @@ fn options() -> TurnOptions {
         log: None,
         session: "retry-test".into(),
         purpose: "turn",
+        cache_write: true,
     }
 }
 

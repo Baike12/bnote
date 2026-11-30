@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
-import { codeApi, termApi, type TermExitEvent } from "./api";
+import { codeApi, termApi, type TermCreatedEvent, type TermExitEvent } from "./api";
 import { ancestorDirs, applyEntries } from "./tree";
 import { disposeAllTerminals, disposeTerminal, ensureTerminalOutputListener } from "./term/session";
 import { closeTab as closeTermTab, nextTitle, type TermTab } from "./term/tabs";
@@ -297,6 +297,11 @@ export interface CodeState {
   setTermOpen: (open: boolean) => void;
   /** The shell process ended on its own (`term-exit`). */
   markTermExited: (id: number) => void;
+  /**
+   * The agent opened a terminal through its `Terminal` tool (`term-created`):
+   * adopt it as a tab so the shell it drives is visible and typeable.
+   */
+  attachTerminal: (id: number, title: string) => void;
   /** Replace the active shell with a fresh one at the project root. */
   restartTerminal: () => Promise<void>;
 }
@@ -371,6 +376,30 @@ function ensureTermExitListener(): void {
   });
 }
 
+/** The `term-created` subscription, installed once with the exit watcher. */
+let termCreatedListening = false;
+
+/**
+ * A terminal the agent opened becomes a tab of the open project.
+ *
+ * Output is subscribed first: the shell prints its prompt immediately, and the
+ * tab is mounted a frame later — without the listener the first bytes would be
+ * lost. The drawer opens so the user sees the shell the agent is driving.
+ */
+function ensureTermCreatedListener(): void {
+  ensureTermExitListener();
+  if (termCreatedListening) return;
+  termCreatedListening = true;
+  void listen<TermCreatedEvent>("term-created", (event) => {
+    void ensureTerminalOutputListener().then(() => {
+      useCodeStore.getState().attachTerminal(event.payload.termId, event.payload.title);
+    });
+  }).catch((e) => {
+    termCreatedListening = false;
+    console.warn("[term] cannot subscribe to term-created", e);
+  });
+}
+
 /**
  * Kill every shell and drop the emulators: a shell is scoped to the project
  * root, so switching or closing the project ends them (the same rule as the
@@ -431,6 +460,9 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   activeTermId: null,
 
   async openProject(root) {
+    // A terminal the agent opens must find a drawer to land in, even if the
+    // user never opened one this session.
+    ensureTermCreatedListener();
     const info = await codeApi.openProject(root);
     // Opening is where servers are (re)started per root, and a fresh process
     // holds no documents: the cache of "what the server knows" starts empty.
@@ -1018,6 +1050,19 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   markTermExited(id) {
     set((s) => ({
       terminals: s.terminals.map((tab) => (tab.id === id ? { ...tab, exited: true } : tab)),
+    }));
+  },
+
+  attachTerminal(id, title) {
+    const { project, terminals } = get();
+    // No project pane, no drawer: the shell still runs and the agent can use
+    // it, the UI simply has nowhere to show it.
+    if (!project) return;
+    if (terminals.some((tab) => tab.id === id)) return;
+    set((s) => ({
+      termOpen: true,
+      terminals: [...s.terminals, { id, title: nextTitle(s.terminals, title), exited: false }],
+      activeTermId: id,
     }));
   },
 

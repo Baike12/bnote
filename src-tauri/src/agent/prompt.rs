@@ -186,7 +186,15 @@ fn tool_rules(tools: &[String]) -> String {
     }
     if has("Bash") {
         r.push_str(
-            "- Bash's working directory persists across calls (cd is remembered); shell state does not. Default timeout 120s; use run_in_background for long work and poll it with TaskOutput.\n",
+            "- Bash's working directory persists across calls (cd is remembered); shell state does not. Default timeout 120s, max 600s; a command that outlives its timeout keeps running as a background task instead of being killed.\n",
+        );
+        r.push_str(
+            "- Background work: run_in_background returns a task id (b<n> shell, a<n> subagent, t<n> terminal). You are woken automatically when a task finishes; read the result with TaskOutput (no id lists every task, block=true waits, `since` returns only new output), stop one with TaskStop. Do not poll a running task in a loop — keep working, the completion wakes you.\n",
+        );
+    }
+    if has("Terminal") {
+        r.push_str(
+            "- Terminal drives the visible integrated terminal: open a shell for interactive work (a REPL, a dev server you want to watch, ssh), read its output with an ANSI-free cursor, write input, close it. Prefer Bash for one-shot commands.\n",
         );
     }
     if has("TodoWrite") {

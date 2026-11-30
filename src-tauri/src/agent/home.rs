@@ -409,6 +409,13 @@ pub fn tasks_dir(list_id: &str) -> PathBuf {
     home_dir().join("tasks").join(sanitize_path(list_id))
 }
 
+/// `<home>/jobs/<list id>` — background job records and their output logs.
+/// Keyed like the task list, so a restored conversation can show the jobs it
+/// started and the panel can read a log that outlived the 200 KB memory tail.
+pub fn jobs_dir(list_id: &str) -> PathBuf {
+    home_dir().join("jobs").join(sanitize_path(list_id))
+}
+
 /// One session's todo list: `<agent home>/todos/<session list id>.json`. Keyed
 /// like the task list (the record id of the session), so a restore finds it.
 pub fn todo_file(list_id: &str) -> PathBuf {

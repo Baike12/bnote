@@ -13,6 +13,7 @@
 
 use super::defs::AgentDefinition;
 use super::defs::DEFAULT_TOOLS as DEFAULT_TOOLS_ITER;
+use super::jobs::{self, Job, JobKind, JobStatus};
 use super::mcp::McpManager;
 use super::permissions::{self, Decision};
 use super::prompt::{assemble, AssembleInput};
@@ -20,7 +21,7 @@ use super::provider::{Provider, TurnOptions, ABORTED};
 use super::request_log::RequestLog;
 use super::results::ResultStore;
 use super::schema;
-use super::shell::{self, BgRegistry, ShellCwd, DEFAULT_TIMEOUT_SECS};
+use super::shell::{self, ShellCwd, DEFAULT_TIMEOUT_SECS};
 use super::tasks::TaskList;
 use super::todo::{self, TodoItem};
 use super::tools::{ToolContext, ToolOutput};
@@ -220,7 +221,11 @@ pub struct Session {
     /// The catalog selection `provider` was built from: the panel shows it and
     /// the session record writes it, so a restore starts from the same model.
     pub selection: Mutex<super::models::ModelSelection>,
-    pub running: Arc<AtomicBool>,
+    /// The turn state machine: "a turn is running" and the notices waiting for
+    /// the next turn share one lock. A completion that lands in the final
+    /// instant of a turn is handed to a wake turn atomically instead of
+    /// sitting in a queue nobody drains.
+    pub run: Arc<RunState>,
     pub seq: Arc<AtomicU64>,
     /// Remote-clients' event stream. A child session shares its root's bus, so
     /// one conversation is one ordered sequence; `event.session_id` still names
@@ -252,8 +257,6 @@ pub struct Session {
     pub tasks: Mutex<TaskList>,
     /// The persisted task list this session owns (subagents share the parent's).
     pub task_list_id: String,
-    /// Background-task completions waiting to be injected as a wakeup message.
-    pub pending_wakeups: Mutex<Vec<String>>,
     /// Closeable tool approvals: request id → channel back to the loop.
     pub pending_permissions: Mutex<HashMap<String, oneshot::Sender<PermissionAnswer>>>,
     /// Closeable `ask_user_question` waits.
@@ -365,15 +368,141 @@ impl<'s> ToolDispatch for SubDispatch<'s> {
 /// Guard for `running`: created on entry to `send`, and it puts the session back
 /// into a sendable state when the scope ends (normal return / error / panic).
 ///
-/// Without it, one hang or panic leaves `running` true forever: every later
-/// `agent_send` is rejected with SESSION_BUSY, and the front end only raises a
-/// toast that vanishes after a few seconds — the user just sees "sending again
-/// does nothing".
-struct RunningGuard(Arc<AtomicBool>);
+/// The turn state machine of one session.
+///
+/// One lock owns the running flag and the queue of notices. Every transition
+/// goes through it, so the release at the end of a turn and a completion that
+/// arrives at that exact instant cannot disagree: either the completion is
+/// queued and the release hands it to a wake turn, or the release saw an empty
+/// queue and the completion claims the turn itself. The old separate
+/// `AtomicBool` + `Vec` pair had a window between the final drain and the
+/// guard drop where a completion was queued and nobody ever ran it — the
+/// session stayed idle until the user typed again.
+pub struct RunState {
+    inner: Mutex<RunInner>,
+}
+
+#[derive(Default)]
+struct RunInner {
+    running: bool,
+    pending: Vec<String>,
+    /// A finished subagent ignores its leftover job completions instead of
+    /// starting a wake turn nobody reads; `try_claim` (SendMessage) unmutes it.
+    muted: bool,
+}
+
+impl RunState {
+    pub fn new() -> Arc<RunState> {
+        Arc::new(RunState {
+            inner: Mutex::new(RunInner::default()),
+        })
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.inner.lock().map(|g| g.running).unwrap_or(false)
+    }
+
+    /// Claims the turn when idle.
+    pub fn try_claim(&self) -> bool {
+        let Ok(mut g) = self.inner.lock() else {
+            return false;
+        };
+        if g.running {
+            false
+        } else {
+            g.running = true;
+            g.muted = false;
+            true
+        }
+    }
+
+    /// Queues a notice for a running turn. When idle, claims the turn and
+    /// returns the notice to run now.
+    pub fn push_or_claim(&self, notice: String) -> Option<String> {
+        let Ok(mut g) = self.inner.lock() else {
+            return None;
+        };
+        if g.muted {
+            return None;
+        }
+        if g.running {
+            g.pending.push(notice);
+            None
+        } else {
+            g.running = true;
+            Some(notice)
+        }
+    }
+
+    /// A finished subagent: drop the notices its leftover jobs produce.
+    pub fn mute(&self) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.muted = true;
+            g.pending.clear();
+        }
+    }
+
+    pub fn push(&self, notice: String) {
+        if let Ok(mut g) = self.inner.lock() {
+            if !g.muted {
+                g.pending.push(notice);
+            }
+        }
+    }
+
+    /// Moves the queued notices into the next request.
+    fn drain(&self) -> Vec<String> {
+        self.inner
+            .lock()
+            .map(|mut g| std::mem::take(&mut g.pending))
+            .unwrap_or_default()
+    }
+
+    /// Ends a turn. If a notice arrived meanwhile, claims the turn again and
+    /// returns it so the caller starts the wake turn; otherwise the session is
+    /// idle.
+    fn release(&self) -> Option<String> {
+        let Ok(mut g) = self.inner.lock() else {
+            return None;
+        };
+        if !g.pending.is_empty() {
+            let notice = g.pending.remove(0);
+            g.running = true;
+            return Some(notice);
+        }
+        g.running = false;
+        None
+    }
+
+    /// Puts a notice back after a failed handoff (no live session to run it).
+    fn requeue_front(&self, notice: String) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.running = false;
+            g.pending.insert(0, notice);
+        }
+    }
+}
+
+/// Holds the turn claim for the duration of a turn and hands off to a queued
+/// notice on drop — including a panic unwind, so a crash can never leave the
+/// session permanently busy.
+pub struct RunningGuard {
+    run: Arc<RunState>,
+    session: Weak<Session>,
+}
 
 impl Drop for RunningGuard {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        let Some(notice) = self.run.release() else {
+            return;
+        };
+        let Some(session) = self.session.upgrade() else {
+            self.run.requeue_front(notice);
+            return;
+        };
+        tauri::async_runtime::spawn(async move {
+            session.run_wakeup(notice).await;
+        });
     }
 }
 
@@ -517,15 +646,53 @@ impl Session {
     /// Contract: **every send ends with exactly one terminal event
     /// (turn_end / error)**. The front end relies on it to clear the "generating"
     /// state; miss it once and the panel stays busy forever.
-    pub async fn send(&self, text: &str, images: Vec<InlineImage>) {
-        self.send_with_client(text, images, "").await;
+    pub async fn send(&self, text: &str, images: Vec<InlineImage>) -> bool {
+        self.send_with_client(text, images, "").await
+    }
+
+    /// Claims the turn for an external caller (`agent_send`, `agent_compact`,
+    /// the remote RPC). The claim is synchronous, so the caller can answer
+    /// SESSION_BUSY before it returns; the guard must travel into the spawned
+    /// task and is released there.
+    pub fn claim_turn(&self) -> Option<RunningGuard> {
+        if !self.run.try_claim() {
+            return None;
+        }
+        Some(RunningGuard {
+            run: self.run.clone(),
+            session: self
+                .self_ref
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_default(),
+        })
     }
 
     /// `send` plus the caller's message id: a remote view ignores the echo of
     /// its own optimistic line by matching `clientId`. Local IPC sends pass an
-    /// empty id.
-    pub async fn send_with_client(&self, text: &str, images: Vec<InlineImage>, client_id: &str) {
-        let _guard = RunningGuard(self.running.clone());
+    /// empty id. Claims the turn itself; false when one is already running.
+    pub async fn send_with_client(
+        &self,
+        text: &str,
+        images: Vec<InlineImage>,
+        client_id: &str,
+    ) -> bool {
+        let Some(guard) = self.claim_turn() else {
+            return false;
+        };
+        self.send_claimed(text, images, client_id, guard).await;
+        true
+    }
+
+    /// The turn body for a caller that already owns the claim.
+    pub async fn send_claimed(
+        &self,
+        text: &str,
+        images: Vec<InlineImage>,
+        client_id: &str,
+        _guard: RunningGuard,
+    ) {
         // A new turn starts un-aborted. The flag is sticky inside a turn (a stop
         // that lands during the final stream must not be cleared by the loop),
         // so resetting it happens here and only here.
@@ -588,6 +755,11 @@ impl Session {
         });
         crate::remote::recorder::record_user(self, text);
         self.append_history(text);
+        // Every turn announces itself, including a wake turn: the panel needs
+        // the same busy state (and stop button) whatever started the turn.
+        self.emit(AgentEvent::TurnStart {
+            items: self.history().len(),
+        });
         self.finish_turn(self.run_loop(&ParentDispatch(self)).await)
             .await;
     }
@@ -739,7 +911,28 @@ impl Session {
     /// notice enters the history as a system-injected user message and the
     /// turn loop runs so the model can react to the result.
     pub async fn run_wakeup(&self, notice: String) {
-        let _guard = RunningGuard(self.running.clone());
+        // The caller already claimed the turn (`RunState::release` or
+        // `push_or_claim`); this guard hands it on when the turn ends.
+        self.run_wakeup_claimed(notice, self.held_guard()).await
+    }
+
+    /// The claim this session already holds (the state machine handed it
+    /// over). Dropping it releases the turn even when no body ever ran, so a
+    /// wake turn that finds no live session cannot wedge the busy state.
+    fn held_guard(&self) -> RunningGuard {
+        RunningGuard {
+            run: self.run.clone(),
+            session: self
+                .self_ref
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The wake turn for a caller that already owns the claim.
+    pub async fn run_wakeup_claimed(&self, notice: String, _guard: RunningGuard) {
         self.ctx.abort.reset();
         if let Ok(mut items) = self.items.lock() {
             items.push(ChatItem::user_text(&notice));
@@ -747,14 +940,16 @@ impl Session {
         self.emit(AgentEvent::Notice {
             text: "后台任务完成,继续处理".into(),
         });
+        self.emit(AgentEvent::TurnStart {
+            items: self.history().len(),
+        });
         self.finish_turn(self.run_loop(&ParentDispatch(self)).await)
             .await;
     }
 
     /// Manual compaction (the /compact entry): replaces the history with a
-    /// summary and ends the turn. Claiming `running` is the caller's job.
-    pub async fn run_compact(&self) {
-        let _guard = RunningGuard(self.running.clone());
+    /// summary and ends the turn. The caller owns the claim.
+    pub async fn run_compact_claimed(&self, _guard: RunningGuard) {
         self.finish_turn(self.compact().await.map(|()| TurnOutcome::new("end")))
             .await;
     }
@@ -797,6 +992,100 @@ impl Session {
             "event": event,
         });
         let _ = app.emit("agent-event", payload);
+    }
+
+    /// Forwards the job registry's signals to the panel. Installed once when
+    /// the session enters its `Arc`; the observer needs the session's own
+    /// emitter, so it cannot live in the registry's constructor.
+    pub fn observe_jobs(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let last_emit = Arc::new(Mutex::new(HashMap::<String, std::time::Instant>::new()));
+        self.ctx.jobs.observe(Arc::new(move |signal| {
+            let Some(session) = weak.upgrade() else {
+                return;
+            };
+            match signal {
+                jobs::JobSignal::Started { .. } | jobs::JobSignal::Changed { .. } => {
+                    session.emit(AgentEvent::Jobs {
+                        jobs: session.ctx.jobs.infos(512),
+                    });
+                }
+                jobs::JobSignal::Output { id, total } => {
+                    // At most four updates a second per job; each carries the
+                    // whole tail, so a skipped chunk is never a hole.
+                    let mut last = last_emit.lock().unwrap_or_else(|e| e.into_inner());
+                    let now = std::time::Instant::now();
+                    if last.get(&id).is_some_and(|prev| {
+                        now.duration_since(*prev) < std::time::Duration::from_millis(250)
+                    }) {
+                        return;
+                    }
+                    last.insert(id.clone(), now);
+                    drop(last);
+                    // The signal carries only "there is more": the tail is
+                    // read once, here, and only when one is actually sent.
+                    let tail = session
+                        .ctx
+                        .jobs
+                        .get(&id)
+                        .map(|job| job.tail())
+                        .unwrap_or_default();
+                    session.emit(AgentEvent::JobOutput {
+                        id,
+                        tail: tail_chars(&tail, 4096),
+                        total,
+                    });
+                }
+            }
+        }));
+    }
+
+    /// The panel's initial job table (the `jobs` event keeps it current). The
+    /// terminals this session owns are projected onto the same table, so the
+    /// panel lists a shell started through `Terminal` beside a background job.
+    pub fn jobs_snapshot(&self) -> Vec<super::jobs::JobInfo> {
+        let mut infos = self.ctx.jobs.infos(512);
+        if let Some(terminals) = &self.ctx.terminals {
+            for term in terminals.list() {
+                if term.owner.as_deref() != Some(self.id.as_str()) {
+                    continue;
+                }
+                let status = if term.running {
+                    JobStatus::Running
+                } else {
+                    // A terminal removed from the manager without an exit
+                    // status reads as a failure, never as success.
+                    let code = terminals.exit_code(term.id).map(|c| c as i32).unwrap_or(-1);
+                    JobStatus::Done {
+                        ok: code == 0,
+                        code,
+                    }
+                };
+                infos.push(super::jobs::JobInfo {
+                    id: format!("t{}", term.id),
+                    kind: JobKind::Terminal,
+                    label: term.title,
+                    status,
+                    started_at: term.started_at,
+                    total_bytes: term.total_bytes,
+                    // The live tail reaches the panel through `term-output`;
+                    // copying the buffer into every snapshot would be waste.
+                    tail: String::new(),
+                    output_file: None,
+                    owner: self.id.clone(),
+                });
+            }
+            infos.sort_by_key(|info| info.started_at);
+        }
+        infos
+    }
+
+    /// Re-emits the whole job table (terminal open/exit changes are outside the
+    /// registry's signals).
+    fn emit_jobs(&self) {
+        self.emit(AgentEvent::Jobs {
+            jobs: self.jobs_snapshot(),
+        });
     }
 
     pub fn origin(&self) -> Origin {
@@ -2021,11 +2310,7 @@ impl Session {
     /// Moves pending background-task notices into the history. Returns true
     /// when something was injected (the caller keeps the turn alive).
     fn inject_pending_wakeups(&self) -> bool {
-        let drained: Vec<String> = self
-            .pending_wakeups
-            .lock()
-            .map(|mut g| std::mem::take(&mut *g))
-            .unwrap_or_default();
+        let drained: Vec<String> = self.run.drain();
         if drained.is_empty() {
             return false;
         }
@@ -2038,7 +2323,13 @@ impl Session {
     }
 
     fn tool_defs(&self) -> Vec<ToolDef> {
-        tool_defs_for(&self.def, &self.mcp)
+        let mut defs = tool_defs_for(&self.def, &self.mcp);
+        // A session without the terminal manager (a subagent has no window to
+        // show one in) must not advertise a tool that can only fail.
+        if self.ctx.terminals.is_none() {
+            defs.retain(|def| def.name != "Terminal");
+        }
+        defs
     }
 
     async fn execute_tool_shared(&self, name: &str, input: &Value) -> ToolOutput {
@@ -2090,8 +2381,9 @@ impl Session {
             "Bash" => {
                 return self.run_bash(input).await;
             }
-            "TaskOutput" => return self.run_bg_control(input),
+            "TaskOutput" => return self.run_bg_control(input).await,
             "TaskStop" => return self.stop_task(input),
+            "Terminal" => return self.run_terminal(input).await,
             "EnterPlanMode" => return self.enter_plan_mode(),
             "ExitPlanMode" => return self.exit_plan_mode(input).await,
             "AskUserQuestion" => {
@@ -2142,33 +2434,32 @@ impl Session {
         }
     }
 
-    /// The bash tool: foreground commands through the persistent-cwd shell,
-    /// or a detached background task whose completion wakes the session.
+    /// The bash tool: every command is a job. A foreground call waits for it
+    /// with its timeout; a timeout detaches the job instead of killing it, and
+    /// a completion wakes the session through the registered callback.
     async fn run_bash(&self, input: &Value) -> ToolOutput {
         let command = input["command"].as_str().unwrap_or_default().to_string();
         if command.trim().is_empty() {
             return ToolOutput::text(false, tool_use_error("command must not be empty"));
         }
+        let on_done = self.job_wake_callback();
         if input["run_in_background"].as_bool().unwrap_or(false) {
             let cwd = self.bg_cwd();
-            let weak = self
-                .self_ref
-                .lock()
-                .ok()
-                .and_then(|g| g.clone())
-                .unwrap_or_default();
-            let on_done = Arc::new(move |id: u64, ok: bool, code: i32| {
-                if let Some(session) = weak.upgrade() {
-                    session.on_bg_done(id, ok, code);
+            return match shell::spawn_background(command, cwd, &self.ctx.jobs, &self.id, on_done) {
+                Ok(job) => {
+                    let file = job
+                        .output_file
+                        .as_ref()
+                        .map(|p| format!("\noutput file: {}", p.display()))
+                        .unwrap_or_default();
+                    ToolOutput::text(
+                        true,
+                        format!(
+                            "background task {} started{file}\nRead it with TaskOutput(task_id: \"{}\", block: true) to wait; this session is woken automatically when it finishes.",
+                            job.id, job.id
+                        ),
+                    )
                 }
-            });
-            return match self.ctx.bg.spawn(command, cwd, on_done) {
-                Ok(id) => ToolOutput::text(
-                    true,
-                    format!(
-                        "background task {id} started\nRead its output with TaskOutput(task_id: {id}); this session is woken automatically when the task finishes."
-                    ),
-                ),
                 Err(e) => ToolOutput::text(false, tool_use_error(e)),
             };
         }
@@ -2182,24 +2473,247 @@ impl Session {
             &self.ctx.shell,
             &self.default_dir(),
             &self.ctx.abort,
+            &self.ctx.jobs,
+            &self.id,
+            on_done,
         )
         .await;
-        ToolOutput::text(out.ok, out.text)
+        match out.background {
+            // The tool call succeeded in starting the work; it did not finish.
+            Some(id) => ToolOutput::text(
+                true,
+                format!(
+                    "{}\nThe job keeps running with its output on disk; wait with TaskOutput(task_id: \"{}\", block: true).",
+                    out.text, id
+                ),
+            ),
+            None => ToolOutput::text(out.ok, out.text),
+        }
     }
 
-    fn run_bg_control(&self, input: &Value) -> ToolOutput {
-        let id = background_task_id(input);
-        let Some(task) = self.ctx.bg.get(id) else {
+    /// TaskOutput: read a job (or every job when no id is given), optionally
+    /// blocking until it ends or until `wait_for` shows up in its output.
+    async fn run_bg_control(&self, input: &Value) -> ToolOutput {
+        let ids = job_ids(input);
+        if ids.is_empty() {
+            return ToolOutput::text(true, self.list_jobs());
+        }
+        let block = input["block"].as_bool().unwrap_or(false);
+        let timeout = std::time::Duration::from_secs(
+            input["timeout"]
+                .as_u64()
+                .or_else(|| input["timeout_secs"].as_u64())
+                .unwrap_or(30)
+                .clamp(1, 300),
+        );
+        let needle = input["wait_for"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let mut out = String::new();
+        for id in ids {
+            let since = input["since"].as_u64().unwrap_or(0);
+            if let Some(job) = self.ctx.jobs.get(&id) {
+                if block && job.is_running() {
+                    job.wait_until(since, needle, timeout).await;
+                }
+                let status = job.status();
+                if status.is_terminal() {
+                    // The model read the terminal state: the completion wake
+                    // would only repeat it.
+                    job.claim_notification();
+                }
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(&format_job(&job, since));
+            } else if let Some(text) = self.read_terminal(&id, since, block, needle, timeout).await
+            {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(&text);
+            } else {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(&format!("{}: unknown background task", id));
+            }
+        }
+        ToolOutput::text(true, out)
+    }
+
+    /// The terminal tool: open/list/read/write/close the integrated terminals.
+    /// Terminals the model opens are jobs (`t<id>`) and notify the session when
+    /// they exit; user terminals are readable but not writable here.
+    async fn run_terminal(&self, input: &Value) -> ToolOutput {
+        let Some(terminals) = &self.ctx.terminals else {
             return ToolOutput::text(
                 false,
-                tool_use_error(format!("unknown background task: {id}")),
+                tool_use_error("the integrated terminal is unavailable in this session"),
             );
         };
-        ToolOutput::text(true, shell::format_bg_status(&task))
+        let action = input["action"].as_str().unwrap_or("list");
+        match action {
+            "open" => {
+                let Some(app) = &self.ctx.app else {
+                    return ToolOutput::text(
+                        false,
+                        tool_use_error("the integrated terminal needs a window"),
+                    );
+                };
+                let root = input["cwd"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| self.default_dir());
+                let cols = input["cols"].as_u64().unwrap_or(120) as u16;
+                let rows = input["rows"].as_u64().unwrap_or(30) as u16;
+                let owner = self.id.clone();
+                match terminals.open(
+                    app,
+                    &root.to_string_lossy(),
+                    cols,
+                    rows,
+                    Some(owner.clone()),
+                ) {
+                    Ok(reply) => {
+                        let weak = self
+                            .self_ref
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.clone())
+                            .unwrap_or_default();
+                        let job_id = format!("t{}", reply.term_id);
+                        if let Err(e) = terminals.attach_wake(
+                            reply.term_id,
+                            Arc::new(move |term_id, exit_code| {
+                                if let Some(session) = weak.upgrade() {
+                                    session.on_terminal_exit(term_id, exit_code);
+                                }
+                            }),
+                        ) {
+                            // The shell exited (or was closed) between spawn and
+                            // attach: the tool still reports the open terminal,
+                            // and a reader sees it as exited.
+                            eprintln!("[agent] attach_wake t{}: {e}", reply.term_id);
+                        }
+                        // The UI opens a tab for the terminal the agent made,
+                        // so the user can watch and type into it.
+                        let payload = serde_json::json!({
+                            "termId": reply.term_id,
+                            "title": reply.title,
+                            "owner": owner,
+                        });
+                        let _ = app.emit("term-created", payload);
+                        self.emit_jobs();
+                        ToolOutput::text(
+                            true,
+                            format!(
+                                "terminal {} opened ({}) in {}\nRead it with TaskOutput(task_id: \"{}\"), send input with Terminal(action: \"write\", term_id: {}) and close it with TaskStop(task_id: \"{}\"). It wakes this session when the shell exits.",
+                                job_id,
+                                reply.title,
+                                root.display(),
+                                job_id,
+                                reply.term_id,
+                                job_id
+                            ),
+                        )
+                    }
+                    Err(e) => ToolOutput::text(false, tool_use_error(e)),
+                }
+            }
+            "list" => {
+                let mut out = String::new();
+                for info in terminals.list() {
+                    out.push_str(&format!(
+                        "t{} [{}] {}  {} bytes  {}\n",
+                        info.id,
+                        if info.running { "running" } else { "exited" },
+                        info.title,
+                        info.total_bytes,
+                        info.cwd
+                    ));
+                }
+                if out.is_empty() {
+                    out.push_str("(no terminals open)");
+                }
+                ToolOutput::text(true, out.trim_end().to_string())
+            }
+            "read" => {
+                let Some(term_id) = input["term_id"].as_u64() else {
+                    return ToolOutput::text(false, tool_use_error("term_id is required"));
+                };
+                let since = input["since"].as_u64().unwrap_or(0);
+                let block = input["block"].as_bool().unwrap_or(false);
+                let needle = input["wait_for"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let timeout = std::time::Duration::from_secs(
+                    input["timeout"].as_u64().unwrap_or(30).clamp(1, 300),
+                );
+                if block {
+                    terminals.wait_until(term_id, since, needle, timeout).await;
+                }
+                match terminals.read(term_id, since) {
+                    Ok((text, mark)) => ToolOutput::text(
+                        true,
+                        format!(
+                            "t{} [{}]\n{}\n(cursor: {})",
+                            term_id,
+                            if terminals.is_running(term_id) {
+                                "running"
+                            } else {
+                                "exited"
+                            },
+                            truncate_text(&text, 20_000),
+                            mark
+                        ),
+                    ),
+                    Err(e) => ToolOutput::text(false, tool_use_error(e)),
+                }
+            }
+            "write" => {
+                let Some(term_id) = input["term_id"].as_u64() else {
+                    return ToolOutput::text(false, tool_use_error("term_id is required"));
+                };
+                let Some(text) = input["input"].as_str() else {
+                    return ToolOutput::text(false, tool_use_error("input is required"));
+                };
+                if terminals.owner(term_id).as_deref() != Some(self.id.as_str()) {
+                    return ToolOutput::text(
+                        false,
+                        tool_use_error("that terminal was opened by the user; it is read-only"),
+                    );
+                }
+                let mut bytes = text.as_bytes().to_vec();
+                if input["newline"].as_bool().unwrap_or(true) {
+                    bytes.push(b'\n');
+                }
+                match terminals.write(term_id, &bytes) {
+                    Ok(()) => ToolOutput::text(true, format!("input sent to t{term_id}")),
+                    Err(e) => ToolOutput::text(false, tool_use_error(e)),
+                }
+            }
+            "close" => {
+                let Some(term_id) = input["term_id"].as_u64() else {
+                    return ToolOutput::text(false, tool_use_error("term_id is required"));
+                };
+                let closed = terminals.close_quiet(term_id);
+                self.emit_jobs();
+                ToolOutput::text(true, format!("terminal t{term_id} closed: {closed}"))
+            }
+            other => ToolOutput::text(
+                false,
+                tool_use_error(format!("unknown terminal action: {other}")),
+            ),
+        }
     }
 
-    /// TaskStop: `agent_id` stops that subagent's run, `task_id` kills a
-    /// background shell task.
+    /// TaskStop: `agent_id` stops that subagent's run, `task_id` stops one job
+    /// (a shell command, a subagent job or a terminal).
     ///
     /// Every child owns its abort token (a child of the parent's, so the
     /// parent's stop still cascades), and `send` resets the token at the start
@@ -2228,15 +2742,34 @@ impl Session {
                     ),
                 ),
             },
-            StopRequest::Background(id) => {
-                let Some(task) = self.ctx.bg.get(id) else {
+            StopRequest::Job(id) => {
+                if let Some(term_id) = terminal_id_of(&id) {
+                    let Some(terminals) = &self.ctx.terminals else {
+                        return ToolOutput::text(
+                            false,
+                            tool_use_error("the integrated terminal is unavailable"),
+                        );
+                    };
+                    let closed = terminals.close_quiet(term_id);
+                    self.emit_jobs();
+                    return ToolOutput::text(true, format!("terminal {id} closed: {closed}"));
+                }
+                let Some(job) = self.ctx.jobs.get(&id) else {
                     return ToolOutput::text(
                         false,
                         tool_use_error(format!("unknown background task: {id}")),
                     );
                 };
-                task.kill();
-                ToolOutput::text(true, format!("kill signal sent to background task {id}"))
+                let running = job.is_running();
+                job.kill();
+                ToolOutput::text(
+                    true,
+                    if running {
+                        format!("stop signal sent to background task {id}")
+                    } else {
+                        format!("background task {id} already finished")
+                    },
+                )
             }
         }
     }
@@ -2254,8 +2787,29 @@ impl Session {
             .lock()
             .ok()
             .and_then(|map| map.get(agent_id).cloned())?;
-        let running = child.running.load(Ordering::SeqCst);
+        let running = child.run.is_running();
         child.ctx.abort.abort();
+        Some(running)
+    }
+
+    /// Stops a job by id (the panel's stop button). Returns whether it was
+    /// running; `None` when the id is unknown.
+    pub fn stop_job(&self, id: &str) -> Option<bool> {
+        if let Some(term_id) = terminal_id_of(id) {
+            let running = self
+                .ctx
+                .terminals
+                .as_ref()
+                .map(|t| t.is_running(term_id))
+                .unwrap_or(false);
+            if let Some(terminals) = &self.ctx.terminals {
+                terminals.close(term_id);
+            }
+            return Some(running);
+        }
+        let job = self.ctx.jobs.get(id)?;
+        let running = job.is_running();
+        job.kill();
         Some(running)
     }
 
@@ -2277,58 +2831,156 @@ impl Session {
             .unwrap_or_else(|| self.ctx.data_dir.clone())
     }
 
-    /// Background completion callback: notify the panel, then either park the
-    /// notice for the running turn or wake the idle session.
-    fn on_bg_done(&self, id: u64, ok: bool, code: i32) {
-        let tail = self
-            .ctx
-            .bg
-            .get(id)
-            .map(|t| {
-                let out = t.output();
-                let tail = out.lines().rev().take(40).collect::<Vec<_>>();
-                tail.into_iter().rev().collect::<Vec<_>>().join("\n")
-            })
+    /// The completion callback every job of this session gets. The job already
+    /// claimed its one wakeup (`Job::fire_wake`); here the notice either joins
+    /// the running turn or starts a wake turn.
+    fn job_wake_callback(&self) -> Arc<dyn Fn(&Job) + Send + Sync> {
+        let weak = self
+            .self_ref
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
             .unwrap_or_default();
-        let status = if ok { "成功" } else { "失败" };
-        self.emit(AgentEvent::Notice {
-            text: format!("后台任务 {id} 已结束({status},exit {code})"),
-        });
-        let notice = format!(
-            "<system-reminder>后台任务 {id} 已结束({status},exit code {code})。以下是它的输出尾部:\n{tail}\n</system-reminder>"
-        );
-        self.requeue_or_wake(notice);
+        Arc::new(move |job: &Job| {
+            if let Some(session) = weak.upgrade() {
+                session.on_job_done(job);
+            }
+        })
     }
 
-    /// A background result arrives: queue it for the running turn, or claim the
-    /// session and start a wakeup turn.
-    fn requeue_or_wake(&self, notice: String) {
-        if self.running.load(Ordering::SeqCst) {
-            if let Ok(mut q) = self.pending_wakeups.lock() {
-                q.push(notice);
-                return;
+    /// Background completion: notify the panel, then either park the notice for
+    /// the running turn or wake the idle session through the state machine.
+    fn on_job_done(&self, job: &Job) {
+        let status = job_status_text(&job.status());
+        self.emit(AgentEvent::Notice {
+            text: format!("后台任务 {} 已结束({})", job.id, status),
+        });
+        // A subagent's report is the whole point of its wakeup; a command's
+        // tail is what the model needs to decide the next step.
+        let tail = if job.kind == JobKind::Agent {
+            truncate_text(&job.tail(), 20_000)
+        } else {
+            last_lines(&job.tail(), 40)
+        };
+        let file = job
+            .output_file
+            .as_ref()
+            .map(|p| format!("\n输出文件: {}", p.display()))
+            .unwrap_or_default();
+        let notice = format!(
+            "<system-reminder>后台任务 {} ({}) 已结束({})。{file}\n以下是它的输出尾部:\n{tail}\n用 TaskOutput 可读取增量；用 TaskStop 可停止仍在运行的任务。</system-reminder>",
+            job.id,
+            job.label,
+            status,
+        );
+        self.start_or_queue(notice);
+    }
+
+    /// A terminal the agent opened exited: same wake path as a job.
+    fn on_terminal_exit(&self, term_id: u64, exit_code: u32) {
+        let id = format!("t{term_id}");
+        self.emit(AgentEvent::Notice {
+            text: format!("终端 {id} 已退出(exit {exit_code})"),
+        });
+        self.emit_jobs();
+        let tail = self
+            .ctx
+            .terminals
+            .as_ref()
+            .and_then(|t| t.read(term_id, 0).ok())
+            .map(|(text, _)| last_lines(&text, 30))
+            .unwrap_or_default();
+        let notice = format!(
+            "<system-reminder>终端 {id} 已退出(exit code {exit_code})。以下是最后的输出:\n{tail}\n</system-reminder>"
+        );
+        self.start_or_queue(notice);
+    }
+
+    /// One writer for "a notice arrived": the state machine decides whether it
+    /// joins the running turn or starts one.
+    fn start_or_queue(&self, notice: String) {
+        let Some(notice) = self.run.push_or_claim(notice) else {
+            return;
+        };
+        // Take the claim as a guard before upgrading: when the session has no
+        // live Arc left, the guard's drop releases the turn instead of leaving
+        // it claimed with nobody to run it (the next send would be refused
+        // forever).
+        let guard = self.held_guard();
+        let Some(session) = self
+            .self_ref
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .and_then(|weak| weak.upgrade())
+        else {
+            return;
+        };
+        tauri::async_runtime::spawn(async move {
+            session.run_wakeup_claimed(notice, guard).await;
+        });
+    }
+
+    /// Every job of this conversation, one line each. Used when `TaskOutput`
+    /// has no id.
+    fn list_jobs(&self) -> String {
+        let mut out = String::new();
+        for info in self.ctx.jobs.infos(240) {
+            out.push_str(&format!(
+                "{:<4} {:<9} {}  {}\n",
+                info.id,
+                info.kind.label(),
+                job_status_text(&info.status),
+                info.label
+            ));
+        }
+        if let Some(terminals) = &self.ctx.terminals {
+            for info in terminals.list() {
+                out.push_str(&format!(
+                    "t{:<3} {:<9} {}  {}\n",
+                    info.id,
+                    "终端",
+                    if info.running {
+                        "运行中"
+                    } else {
+                        "已退出"
+                    },
+                    info.title
+                ));
             }
         }
-        if self
-            .running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-        {
-            let weak = self
-                .self_ref
-                .lock()
-                .ok()
-                .and_then(|g| g.clone())
-                .unwrap_or_default();
-            tauri::async_runtime::spawn(async move {
-                if let Some(session) = weak.upgrade() {
-                    session.run_wakeup(notice).await;
-                }
-            });
-        } else if let Ok(mut q) = self.pending_wakeups.lock() {
-            // Lost the race with a turn that just started: it will drain this.
-            q.push(notice);
+        if out.is_empty() {
+            out.push_str("(no background tasks)");
         }
+        out.trim_end().to_string()
+    }
+
+    /// Reads a terminal job (`t<id>`) for `TaskOutput`.
+    async fn read_terminal(
+        &self,
+        id: &str,
+        since: u64,
+        block: bool,
+        needle: Option<&str>,
+        timeout: std::time::Duration,
+    ) -> Option<String> {
+        let term_id = terminal_id_of(id)?;
+        let terminals = self.ctx.terminals.as_ref()?;
+        if block {
+            terminals.wait_until(term_id, since, needle, timeout).await;
+        }
+        let (text, mark) = terminals.read(term_id, since).ok()?;
+        Some(format!(
+            "{} [terminal {}]\n{}\n(cursor: {})",
+            id,
+            if terminals.is_running(term_id) {
+                "running"
+            } else {
+                "exited"
+            },
+            truncate_text(&text, 20_000),
+            mark
+        ))
     }
 
     /// Spawns a subagent and returns its report as the tool result.
@@ -2506,7 +3158,12 @@ impl Session {
             preview_seq: std::sync::atomic::AtomicU64::new(0),
             workdir: self.ctx.workdir.clone(),
             shell: Arc::new(ShellCwd::new()),
-            bg: Arc::new(BgRegistry::new()),
+            // A child shares the parent's registry: ids stay unique across a
+            // conversation, and the parent can list (and stop) the child's
+            // work. The child's own jobs are killed when its run ends.
+            jobs: self.ctx.jobs.clone(),
+            // A subagent has no window to show a terminal in.
+            terminals: None,
             read_paths: Mutex::new(Vec::new()),
             // A subagent starts with an empty read state on purpose: it does
             // not inherit the parent transcript, so it has not seen the files
@@ -2593,7 +3250,7 @@ impl Session {
             mcp: self.mcp.clone(),
             provider: RwLock::new(child_provider),
             selection: Mutex::new(child_selection),
-            running: Arc::new(AtomicBool::new(false)),
+            run: RunState::new(),
             seq: self.seq.clone(),
             events: self.events.clone(),
             origin: Mutex::new(self.origin()),
@@ -2605,7 +3262,6 @@ impl Session {
             todos_path: super::home::todo_file(&child_session_id),
             tasks: Mutex::new(TaskList::load(super::home::tasks_dir(&self.task_list_id))),
             task_list_id: self.task_list_id.clone(),
-            pending_wakeups: Mutex::new(Vec::new()),
             pending_permissions: Mutex::new(HashMap::new()),
             pending_questions: Mutex::new(HashMap::new()),
             results: ResultStore::new(match &project_root {
@@ -2697,13 +3353,40 @@ impl Session {
         // nothing).
         let parent_handle = self.self_ref.lock().ok().and_then(|g| g.clone());
         let call_id = tool_use_id.to_string();
-        // Claim the child's running flag exactly as a resumed turn does. It is
-        // what makes SendMessage queue during the first run instead of starting
-        // a second loop, and what lets TaskStop say "running" honestly; the
-        // guard inside the task clears it when the run ends.
-        child.running.store(true, Ordering::SeqCst);
+        // Claim the child's turn exactly as a resumed turn does. It is what
+        // makes SendMessage queue during the first run instead of starting a
+        // second loop, and what lets TaskStop say "running" honestly; the
+        // guard inside the task hands off to queued messages when it ends.
+        let Some(child_guard) = child.claim_turn() else {
+            return ToolOutput::text(false, tool_use_error("subagent already running"));
+        };
+        let child_job = self.ctx.jobs.new_job(
+            JobKind::Agent,
+            ui_label.clone(),
+            Some(prompt.clone()),
+            None,
+            &self.id,
+            background,
+        );
+        {
+            let weak = self
+                .self_ref
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_default();
+            let child_id = child.id.clone();
+            child_job.set_cancel(Box::new(move || {
+                if let Some(session) = weak.upgrade() {
+                    session.stop_child(&child_id);
+                }
+            }));
+        }
+        child_job.set_on_done(self.job_wake_callback());
+        let job_for_run = child_job.clone();
+        let jobs_for_run = self.ctx.jobs.clone();
         let runner = tauri::async_runtime::spawn(async move {
-            let _running = RunningGuard(runner_child.running.clone());
+            let _running = child_guard;
             // Queue here, not in the caller: a foreground call waiting for a
             // slot must not block the sibling calls of the same batch (they
             // run in parallel), and a background agent holds its own slot.
@@ -2768,50 +3451,29 @@ impl Session {
                 duration_ms: started.elapsed().as_millis() as u64,
                 tokens: usage.map(|u| u.input + u.output).unwrap_or(0),
             });
+            // The run is over: its shell jobs go with it, and the settled job
+            // carries the report so TaskOutput (or the wake notice) reads it.
+            job_for_run.push_text(&report);
+            runner_child.run.mute();
+            jobs_for_run.kill_owner(&runner_child.id);
+            let status = if stopped {
+                JobStatus::Stopped
+            } else if ok {
+                JobStatus::Done { ok: true, code: 0 }
+            } else {
+                JobStatus::Done { ok: false, code: 1 }
+            };
+            jobs_for_run.finish(&job_for_run, status);
             (report, usage, ok, stopped)
         });
         if background {
-            // Background subagent: answer immediately; the completion notice
-            // wakes the parent (the same channel background bash uses).
-            let parent = self
-                .self_ref
-                .lock()
-                .ok()
-                .and_then(|g| g.clone())
-                .unwrap_or_default();
-            let label_bg = ui_label.clone();
-            tauri::async_runtime::spawn(async move {
-                let (report, usage, ok, stopped) = match runner.await {
-                    Ok(v) => v,
-                    Err(e) => (format!("(子代理 join 失败: {e})"), None, false, false),
-                };
-                let totals = usage
-                    .map(|u| format!("\ntotal_tokens: {}", u.input + u.output))
-                    .unwrap_or_default();
-                // A stop the model asked for (TaskStop) or the user issued is
-                // not a completion: say so, and keep the partial report.
-                let headline = if stopped {
-                    "已停止"
-                } else if ok {
-                    "已完成"
-                } else {
-                    "已结束(出错)"
-                };
-                let notice = format!(
-                    "<system-reminder>后台子代理 {label_bg} {headline}。报告:\n{report}{totals}\n</system-reminder>"
-                );
-                if let Some(session) = parent.upgrade() {
-                    session.emit(AgentEvent::Notice {
-                        text: format!("后台子代理 {label_bg} {headline}"),
-                    });
-                    session.requeue_or_wake(notice);
-                }
-            });
+            // Background subagent: answer immediately; the job's completion
+            // wakes the parent through the same notice path as a shell task.
             return ToolOutput::text(
                 true,
                 format!(
-                    "Async agent launched successfully.\nagentId: {}\nThe agent is working in the background. You will be notified automatically when it completes; stop it with TaskStop (agent_id) if it is no longer needed.\nDo not duplicate this agent's work. Briefly tell the user what you launched and why.",
-                    child.id
+                    "Async agent launched successfully.\nagentId: {}\ntask_id: {}\nThe agent is working in the background. You will be notified automatically when it completes; read its report with TaskOutput(task_id: \"{}\", block: true) or stop it with TaskStop(task_id: \"{}\").\nDo not duplicate this agent's work. Briefly tell the user what you launched and why.",
+                    child.id, child_job.id, child_job.id, child_job.id
                 ),
             );
         }
@@ -2900,34 +3562,25 @@ impl Session {
                 )),
             );
         };
+        let queued = format!(
+            "Message queued for running agent {to}; it will be delivered at its next turn."
+        );
         // Running: queue it; the child drains the queue at its next turn
         // boundary (the same channel a background bash completion uses).
-        if child.running.load(Ordering::SeqCst) {
-            if let Ok(mut queue) = child.pending_wakeups.lock() {
-                queue.push(format!(
-                    "<system-reminder>Message from the parent session:\n{}</system-reminder>",
-                    message
-                ));
-            }
-            return ToolOutput::text(
-                true,
-                format!(
-                    "Message queued for running agent {to}; it will be delivered at its next turn."
-                ),
-            );
+        if child.run.is_running() {
+            child.run.push(format!(
+                "<system-reminder>Message from the parent session:\n{}</system-reminder>",
+                message
+            ));
+            return ToolOutput::text(true, queued);
         }
-        if child
-            .running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            return ToolOutput::text(
-                true,
-                format!(
-                    "Message queued for running agent {to}; it will be delivered at its next turn."
-                ),
-            );
-        }
+        let Some(guard) = child.claim_turn() else {
+            child.run.push(format!(
+                "<system-reminder>Message from the parent session:\n{}</system-reminder>",
+                message
+            ));
+            return ToolOutput::text(true, queued);
+        };
         if let Ok(mut items) = child.items.lock() {
             items.push(ChatItem::user_text(&message));
         }
@@ -2941,9 +3594,31 @@ impl Session {
         let child_for_task = child.clone();
         let gate = self.agent_gate.clone();
         let call_id = tool_use_id.to_string();
+        // A resumed agent gets a fresh job: it keeps the panel row and the
+        // TaskOutput id honest across runs.
+        let resume_job = self.ctx.jobs.new_job(
+            JobKind::Agent,
+            child.def.display_name(),
+            Some(message.clone()),
+            None,
+            &self.id,
+            true,
+        );
+        {
+            let weak = parent.clone();
+            let child_id = child.id.clone();
+            resume_job.set_cancel(Box::new(move || {
+                if let Some(session) = weak.upgrade() {
+                    session.stop_child(&child_id);
+                }
+            }));
+        }
+        resume_job.set_on_done(self.job_wake_callback());
+        let job_for_run = resume_job.clone();
+        let jobs_for_run = self.ctx.jobs.clone();
         tauri::async_runtime::spawn(async move {
+            let _guard = guard;
             let _slot = gate.acquire().await;
-            let _guard = RunningGuard(child_for_task.running.clone());
             child_for_task.persist_agent("running");
             // Same channel rule as a fresh spawn: the lifecycle events go to
             // the parent's conversation (the child id rides in the payload as
@@ -2980,31 +3655,29 @@ impl Session {
                     tokens: usage.map(|u| u.input + u.output).unwrap_or(0),
                 });
             }
-            let label = child_for_task.def.display_name().to_string();
-            if let Some(parent) = parent_session {
-                parent.emit(AgentEvent::Notice {
-                    text: format!("子代理 {label} 继续完成"),
-                });
-                let body = if report.trim().is_empty() {
-                    "(agent produced no new report)".to_string()
-                } else {
-                    report
-                };
-                let totals = usage
-                    .map(|u| format!("\ntotal_tokens: {}", u.input + u.output))
-                    .unwrap_or_default();
-                parent.requeue_or_wake(format!(
-                    "<system-reminder>Agent {} finished another turn ({} ms). Report:\n{}{}\n</system-reminder>",
-                    child_for_task.id,
-                    started.elapsed().as_millis(),
-                    body,
-                    totals
-                ));
-            }
+            let body = if report.trim().is_empty() {
+                "(agent produced no new report)".to_string()
+            } else {
+                report
+            };
+            job_for_run.push_text(&body);
+            child_for_task.run.mute();
+            jobs_for_run.kill_owner(&child_for_task.id);
+            let status = if matches!(&result, Ok(outcome) if outcome.reason == "aborted") {
+                JobStatus::Stopped
+            } else if result.is_ok() {
+                JobStatus::Done { ok: true, code: 0 }
+            } else {
+                JobStatus::Done { ok: false, code: 1 }
+            };
+            jobs_for_run.finish(&job_for_run, status);
         });
         ToolOutput::text(
             true,
-            format!("Agent {to} was resumed in the background with your message. You will be notified when it completes."),
+            format!(
+                "Agent {to} was resumed in the background with your message as task {}. You will be notified when it completes.",
+                resume_job.id
+            ),
         )
     }
 
@@ -3396,19 +4069,42 @@ fn plan_slug(plan: &str) -> String {
 /// analysis pass organizes the drafting, the sections pin what must survive.
 const COMPACTION_PROMPT: &str = "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions. This summary will be used to continue the work in a fresh context without losing important information.\n\nBefore providing your final summary, wrap your analysis in <analysis> tags to organize your thoughts. In your analysis process, chronologically analyze each message: the user's explicit requests and intents, your approach, key decisions, file names and code snippets, errors and how you fixed them, and any user feedback about doing something differently.\n\nYour summary should include the following sections:\n\n1. Primary Request and Intent: Capture all of the user's explicit requests and intents in detail.\n2. Key Technical Concepts: List all important technical concepts, technologies, and frameworks discussed.\n3. Files and Code Sections: Enumerate specific files and code sections examined, modified, or created, with short code snippets where applicable and why they matter.\n4. Errors and fixes: List errors you ran into and how you fixed them, especially user feedback about doing something differently.\n5. Problem Solving: Document problems solved and any ongoing troubleshooting.\n6. All user messages: List ALL user messages that are not tool results. These are critical for understanding the user's feedback and changing intent.\n7. Pending Tasks: Outline pending tasks you have been explicitly asked to work on.\n8. Current Work: Describe precisely what was being worked on immediately before this summary request.\n9. Optional Next Step: List the next step directly in line with the user's most recent request. If the last task was concluded, say so instead of inventing new work. Include verbatim quotes from the most recent conversation so the next step is unambiguous.\n\nAfter the <analysis> block, output the summary as plain text with the nine numbered sections.\n\nIf the conversation already contains a previous compaction summary (it begins with \"This session is being continued from a previous conversation\"), treat that summary as authoritative: carry forward everything still relevant to the work, especially pending tasks, files and code sections, errors and their fixes, and the current state. Do not summarize the summary alone — merge it with what has happened since.\n\nREMINDER: Do NOT call any tools. Respond with plain text only — an <analysis> block followed by a <summary> block. Tool calls will be rejected and you will fail the task.";
 
-/// The numeric id of a background shell task (`TaskOutput`/`TaskStop`).
-fn background_task_id(input: &Value) -> u64 {
-    input["task_id"]
-        .as_u64()
-        .or_else(|| input["id"].as_u64())
-        .unwrap_or(u64::MAX)
+/// The ids named by a `TaskOutput` / `TaskStop` call: `task_ids` (array),
+/// `task_id`, or the legacy `id`; a bare number is an old shell task id and
+/// maps to `b<n>` so restored transcripts keep working.
+fn job_ids(input: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |value: &Value| {
+        let id = match value {
+            Value::String(raw) => jobs::normalize_id(raw),
+            Value::Number(n) => n.as_u64().map(|n| format!("b{n}")),
+            _ => None,
+        };
+        if let Some(id) = id {
+            if !out.iter().any(|existing| existing == &id) {
+                out.push(id);
+            }
+        }
+    };
+    if let Some(list) = input["task_ids"].as_array() {
+        for value in list {
+            push(value);
+        }
+    }
+    push(&input["task_id"]);
+    push(&input["id"]);
+    out
 }
 
-/// What a TaskStop call names: a subagent or a background shell task.
+fn terminal_id_of(id: &str) -> Option<u64> {
+    id.strip_prefix('t')?.parse::<u64>().ok()
+}
+
+/// What a TaskStop call names: a subagent (by its session id) or a job.
 #[derive(Debug)]
 enum StopRequest {
     Agent(String),
-    Background(u64),
+    Job(String),
 }
 
 fn stop_request(input: &Value) -> Result<StopRequest, String> {
@@ -3419,11 +4115,76 @@ fn stop_request(input: &Value) -> Result<StopRequest, String> {
     {
         return Ok(StopRequest::Agent(agent.to_string()));
     }
-    let id = background_task_id(input);
-    if id == u64::MAX {
-        return Err("pass agent_id (a subagent) or task_id (a background shell task)".into());
+    let ids = job_ids(input);
+    let Some(id) = ids.into_iter().next() else {
+        return Err("pass agent_id (a subagent) or task_id (a job id: b1 / a2 / t3)".into());
+    };
+    Ok(StopRequest::Job(id))
+}
+
+fn job_status_text(status: &JobStatus) -> String {
+    match status {
+        JobStatus::Running => "运行中".to_string(),
+        JobStatus::Done { ok, code } => {
+            format!("完成,exit {code}{}", if *ok { "" } else { "(失败)" })
+        }
+        JobStatus::Stopped => "已停止".to_string(),
+        JobStatus::Interrupted => "已中断".to_string(),
     }
-    Ok(StopRequest::Background(id))
+}
+
+fn format_job(job: &Job, since: u64) -> String {
+    let status = job.status();
+    let head = match &status {
+        JobStatus::Running => format!("{} [running, {} bytes]", job.id, job.total_bytes()),
+        JobStatus::Done { ok, code } => format!(
+            "{} [finished, exit {} ({})]",
+            job.id,
+            code,
+            if *ok { "ok" } else { "failed" }
+        ),
+        JobStatus::Stopped => format!("{} [stopped]", job.id),
+        JobStatus::Interrupted => format!(
+            "{} [interrupted: the app exited before it finished]",
+            job.id
+        ),
+    };
+    let tail = truncate_text(&job.read_since(since), 20_000);
+    let file = job
+        .output_file
+        .as_ref()
+        .map(|p| format!("\noutput file: {}", p.display()))
+        .unwrap_or_default();
+    if tail.trim().is_empty() {
+        format!("{head} {}{file}", job.label)
+    } else {
+        format!("{head} {}{file}\n{tail}", job.label)
+    }
+}
+
+fn last_lines(text: &str, count: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(count);
+    lines[start..].join("\n")
+}
+
+fn truncate_text(text: &str, n: usize) -> String {
+    if text.chars().count() <= n {
+        text.to_string()
+    } else {
+        let mut out: String = text.chars().take(n).collect();
+        out.push_str("\n…[truncated]");
+        out
+    }
+}
+
+/// The last `n` characters (the panel's live tail).
+fn tail_chars(text: &str, n: usize) -> String {
+    let count = text.chars().count();
+    if count <= n {
+        return text.to_string();
+    }
+    text.chars().skip(count - n).collect()
 }
 
 pub struct SessionSeed {
@@ -3534,7 +4295,7 @@ pub fn create_session(seed: SessionSeed) -> Session {
         mcp: seed.mcp,
         provider: RwLock::new(seed.provider),
         selection: Mutex::new(seed.selection),
-        running: Arc::new(AtomicBool::new(false)),
+        run: RunState::new(),
         seq: Arc::new(AtomicU64::new(0)),
         events: Arc::new(SessionEventBus::new(seed.id.clone())),
         origin: Mutex::new(Origin::Local),
@@ -3546,7 +4307,6 @@ pub fn create_session(seed: SessionSeed) -> Session {
         todos_path,
         tasks: Mutex::new(tasks),
         task_list_id,
-        pending_wakeups: Mutex::new(Vec::new()),
         pending_permissions: Mutex::new(HashMap::new()),
         pending_questions: Mutex::new(HashMap::new()),
         results,
@@ -3769,22 +4529,34 @@ mod tests {
     }
 
     #[test]
-    fn a_background_task_id_reads_task_id_or_the_legacy_id() {
-        assert_eq!(background_task_id(&json!({"task_id": 3})), 3);
-        assert_eq!(background_task_id(&json!({"id": 4})), 4);
-        assert_eq!(background_task_id(&json!({})), u64::MAX);
+    fn a_task_id_accepts_the_kind_prefixes_an_array_and_the_legacy_number() {
+        // A bare number is a legacy shell id; a prefixed id passes through; a
+        // duplicate (in either spelling) is listed once.
+        assert_eq!(job_ids(&json!({"task_id": "b3"})), vec!["b3".to_string()]);
+        assert_eq!(job_ids(&json!({"task_id": 4})), vec!["b4".to_string()]);
+        assert_eq!(job_ids(&json!({"task_id": "t7"})), vec!["t7".to_string()]);
+        assert_eq!(
+            job_ids(&json!({"task_ids": ["a2", "b3", 3]})),
+            vec!["a2".to_string(), "b3".to_string()]
+        );
+        assert_eq!(
+            job_ids(&json!({"id": "a5"})),
+            vec!["a5".to_string()],
+            "the bare `id` spelling stays accepted"
+        );
+        assert!(job_ids(&json!({})).is_empty());
     }
 
     #[test]
-    fn task_stop_names_a_subagent_or_a_background_task() {
-        // agent_id wins; a blank one falls through to the shell task; no id at
-        // all is an actionable error rather than "unknown task 18446744073709551615".
+    fn task_stop_names_a_subagent_or_a_job() {
+        // agent_id wins; a blank one falls through to the job; no id at all is
+        // an actionable error rather than an unknown-task lookup.
         match stop_request(&json!({"agent_id": "s1-7-agent-1"})) {
             Ok(StopRequest::Agent(id)) => assert_eq!(id, "s1-7-agent-1"),
             _ => panic!("agent_id must select the subagent"),
         }
         match stop_request(&json!({"agent_id": "  ", "task_id": 5})) {
-            Ok(StopRequest::Background(id)) => assert_eq!(id, 5),
+            Ok(StopRequest::Job(id)) => assert_eq!(id, "b5"),
             _ => panic!("a blank agent_id must fall through"),
         }
         assert!(stop_request(&json!({}))
@@ -3827,26 +4599,62 @@ mod tests {
     }
 
     #[test]
-    fn running_guard_always_resets_on_scope_exit_including_a_panic_unwind() {
+    fn running_guard_releases_on_scope_exit_including_a_panic_unwind() {
         // Historical defect: running was only reset manually at the end of send,
         // so a panic or a dropped task (a hanging request) left it true forever →
         // every later agent_send was rejected.
-        let flag = Arc::new(AtomicBool::new(true));
+        let guard = |run: &Arc<RunState>| RunningGuard {
+            run: run.clone(),
+            session: std::sync::Weak::new(),
+        };
+        let run = RunState::new();
+        assert!(run.try_claim());
         {
-            let _g = RunningGuard(flag.clone());
+            let _g = guard(&run);
         }
-        assert!(!flag.load(Ordering::SeqCst));
+        assert!(!run.is_running());
 
-        flag.store(true, Ordering::SeqCst);
+        assert!(run.try_claim());
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _g = RunningGuard(flag.clone());
+            let _g = guard(&run);
             panic!("simulated panic inside the session");
         }));
         assert!(result.is_err());
         assert!(
-            !flag.load(Ordering::SeqCst),
-            "the guard must reset running while unwinding a panic"
+            !run.is_running(),
+            "the guard must release the claim while unwinding a panic"
         );
+    }
+
+    /// The release/handoff race the state machine exists to close: a
+    /// completion that lands while the turn is still running is queued and the
+    /// release hands it to the wake turn, so it can never be stranded.
+    #[test]
+    fn a_notice_queued_during_a_turn_is_handed_off_on_release() {
+        let run = RunState::new();
+        assert!(run.try_claim());
+        assert_eq!(run.push_or_claim("job b1 done".into()), None);
+        // Two notices: the first starts one wake turn, the second stays queued
+        // for the turn after it.
+        assert_eq!(run.push_or_claim("job b2 done".into()), None);
+        let first = run.release().expect("the queued notice starts a wake turn");
+        assert_eq!(first, "job b1 done");
+        assert!(run.is_running());
+        assert_eq!(run.release().as_deref(), Some("job b2 done"));
+        assert_eq!(run.release(), None);
+        assert!(!run.is_running());
+    }
+
+    #[test]
+    fn a_muted_run_drops_notices_and_claims_again_when_resumed() {
+        // A finished subagent must not start a wake turn for the jobs it left
+        // behind; SendMessage (try_claim) unmutes it.
+        let run = RunState::new();
+        run.mute();
+        assert_eq!(run.push_or_claim("leftover".into()), None);
+        assert!(!run.is_running());
+        assert!(run.try_claim());
+        assert!(run.is_running());
     }
 
     #[test]

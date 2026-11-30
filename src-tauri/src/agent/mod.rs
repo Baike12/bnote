@@ -10,6 +10,7 @@ pub mod file_state;
 pub mod home;
 pub mod hooks;
 pub mod instructions;
+pub mod jobs;
 pub mod mcp;
 pub mod models;
 pub mod output_style;

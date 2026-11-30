@@ -82,7 +82,7 @@ pub(crate) mod test_support {
             code_lsp: std::sync::Mutex::new(std::collections::HashMap::new()),
             code_trees: std::sync::Mutex::new(std::collections::HashMap::new()),
             code_watcher: std::sync::Mutex::new(None),
-            terminals: crate::term::TermManager::new(),
+            terminals: std::sync::Arc::new(crate::term::TermManager::new()),
             invest_db: std::sync::Arc::new(std::sync::Mutex::new(None)),
         });
         TestApp { app, dir }

@@ -11,6 +11,7 @@ import {
   type AgentChatItem,
   type AgentConfig,
   type AgentEvent,
+  type AgentJobInfo,
   type MaterialInfo,
   type ModelSelection,
   type SavedSessionMeta,
@@ -91,6 +92,8 @@ import { createTranscriptCache } from "@/components/agent/transcriptCache";
 import { parseBuiltinCommand, runBuiltinCommand } from "@/components/agent/builtinCommands";
 import { AgentTranscript, AgentWelcome } from "@/components/agent/Transcript";
 import { AgentTodos } from "@/components/agent/TodoPanel";
+import { AgentJobs } from "@/components/agent/JobsStrip";
+import { applyJobOutput } from "@/components/agent/jobs";
 import { AgentMeta, AgentPermissionMenu } from "@/components/agent/Composer";
 import { ModelPicker } from "@/components/agent/ModelPicker";
 import { AgentHistoryDrawer } from "@/components/agent/HistoryDrawer";
@@ -189,6 +192,12 @@ export function AgentPanel({
    * the same project was opened), so the flag is a set, never one id.
    */
   const [busySessions, setBusySessions] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * sessionId → the backend's background-job table. The `jobs` event is the
+   * only writer (each carries the whole table); the panel keeps the cache per
+   * session so a switched-away panel still shows its own strip.
+   */
+  const [jobsBySession, setJobsBySession] = useState<Record<string, AgentJobInfo[]>>({});
   /** The saved Agent catalog (providers, models, thinking levels); the picker and the footnote read it. */
   const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null);
   /** convKey → the catalog selection that session runs on (the picker's single source; a not-yet-started session keeps the choice its start will use). */
@@ -458,6 +467,50 @@ export function AgentPanel({
   const activeConv = convs.find((c) => c.key === activeKey) ?? null;
   /** The visible session's own parked card: a background session's card stays hidden until it is activated. */
   const activeInteraction = activeConv ? interactions[activeConv.key] : undefined;
+  /**
+   * The visible session's background jobs. Keyed by session id: two panels (or
+   * a switched-away session) each keep their own table, and the backend's
+   * `jobs` event is what writes it.
+   */
+  const activeSessionId = activeConv?.sessionId ?? null;
+  const activeJobs = activeSessionId ? (jobsBySession[activeSessionId] ?? []) : [];
+  /** One clock for the running rows (their elapsed labels re-render each second). */
+  const [jobsNow, setJobsNow] = useState(() => Date.now());
+  const anyJobRunning = activeJobs.some((job) => job.status.state === "running");
+  useEffect(() => {
+    if (!anyJobRunning) return;
+    const timer = setInterval(() => setJobsNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [anyJobRunning]);
+  // The initial table when a session becomes visible; `jobs` events keep it
+  // current afterwards, so this never has to poll.
+  useEffect(() => {
+    const sessionId = activeConv?.sessionId;
+    if (!sessionId) return;
+    let live = true;
+    void agentApi
+      .jobs(sessionId)
+      .then((list) => {
+        if (!live) return;
+        setJobsBySession((prev) => ({ ...prev, [sessionId]: list }));
+      })
+      .catch(() => {
+        // A session that is gone (the app restarted) has no table; the strip
+        // stays empty rather than showing a stale one.
+      });
+    return () => {
+      live = false;
+    };
+  }, [activeConv?.sessionId]);
+  /** The strip's stop button: the backend kills the process group / closes the terminal and emits `jobs`. */
+  const stopJob = useCallback(
+    (sessionId: string, id: string) => {
+      void agentApi.stopJob(sessionId, id).catch((e) => {
+        showToast(String(e).replace(/^[A-Z_]+:\s*/, ""));
+      });
+    },
+    [showToast],
+  );
   /**
    * The row the "edit and resend" handle sits on: the last user message of a
    * conversation that has a live session. A subagent's timeline and a session
@@ -1577,6 +1630,17 @@ export function AgentPanel({
         clearSessionInteractions(sessionId);
         markIdle(sessionId);
       },
+      // A wake turn (a background job finished) starts on the backend with no
+      // local send: the busy state must come from the event or the panel shows
+      // a stop button that never appears — and a send that gets refused.
+      markBusy,
+      onJobs: (sessionId, jobs) => setJobsBySession((prev) => ({ ...prev, [sessionId]: jobs })),
+      onJobOutput: (sessionId, id, tail, total) =>
+        setJobsBySession((prev) =>
+          prev[sessionId]
+            ? { ...prev, [sessionId]: applyJobOutput(prev[sessionId], id, tail, total) }
+            : prev,
+        ),
       setApproval: (approval: ApprovalRequest | null) => {
         if (approval) setInteraction(approval.sessionId, { kind: "approval", approval });
       },
@@ -1677,7 +1741,6 @@ export function AgentPanel({
   // Stream events; route by sessionId into the owning conversation.
   // The composer mode is a settings value (new sessions inherit it) mirrored
   // onto the live session, which is where the tool dispatch reads it.
-  const activeSessionId = activeConv?.sessionId ?? null;
   useEffect(() => {
     if (!activeSessionId) return;
     void agentApi
@@ -2605,6 +2668,16 @@ export function AgentPanel({
           )
         }
       />
+      {/* The session's background jobs, pinned above the composer: work that
+          continues after the turn that started it, with its own stop button. */}
+      {activeSessionId && activeJobs.length > 0 && (
+        <AgentJobs
+          key={`jobs:${activeSessionId}`}
+          jobs={activeJobs}
+          now={jobsNow}
+          onStop={(id) => stopJob(activeSessionId, id)}
+        />
+      )}
       {/* The session's plan, pinned above the composer; keyed by the session so
           the expand state never carries over to another conversation. */}
       {activeConv && <AgentTodos key={activeConv.key} todos={activeConv.todos} />}

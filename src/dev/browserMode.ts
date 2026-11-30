@@ -44,6 +44,7 @@ const EVENTS = [
   "code-tree-changed",
   "term-output",
   "term-exit",
+  "term-created",
   "creative-preview-updated",
   "daily-sync-status",
   "daily-sync-day",

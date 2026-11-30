@@ -38,6 +38,16 @@ export interface StreamContext {
   persistTurn(convKey: string, turn: Turn, pathOverride?: string, force?: boolean): void;
   /** The session stopped generating (turn_end / error). */
   clearBusy(sessionId: string): void;
+  /**
+   * A turn started on the backend — including a wake turn the user did not
+   * send (a background job finished and the session resumed itself). The panel
+   * must show the same busy state and stop button.
+   */
+  markBusy?(sessionId: string): void;
+  /** The session's whole background-job table after a start/finish/stop. */
+  onJobs?(sessionId: string, jobs: Extract<AgentEvent, { type: "jobs" }>["jobs"]): void;
+  /** One job's live output tail (replaces the old tail, never appends). */
+  onJobOutput?(sessionId: string, id: string, tail: string, total: number): void;
   setApproval(approval: ApprovalRequest | null): void;
   setPendingQuestion(question: PendingQuestion | null): void;
   /** The other view answered the card with this request id: retract it everywhere. */
@@ -190,9 +200,20 @@ export function createStreamHandler(
       }
       case "turn_start": {
         // The backend claimed the turn: clear the previous error and open the
-        // draft, so the first delta has somewhere to land.
+        // draft, so the first delta has somewhere to land. A wake turn (a
+        // background job finished) arrives this way too, and the panel has to
+        // show the busy state and the stop button exactly like a user send.
         ensureTurn(conv.key);
+        ctx.markBusy?.(sessionId);
         if (conv.error) ctx.updateConv(conv.key, (c) => ({ ...c, error: undefined }));
+        break;
+      }
+      case "jobs": {
+        ctx.onJobs?.(sessionId, event.jobs);
+        break;
+      }
+      case "job_output": {
+        ctx.onJobOutput?.(sessionId, event.id, event.tail, event.total);
         break;
       }
       case "user_message": {

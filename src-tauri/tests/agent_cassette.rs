@@ -80,6 +80,7 @@ fn options(thinking: bool) -> TurnOptions {
         log: None,
         session: "cassette-test".into(),
         purpose: "turn",
+        cache_write: true,
     }
 }
 
@@ -307,7 +308,7 @@ async fn the_harness_runs_recorded_thinking_tools_todo_and_a_subagent() {
     let child = children.values().next().expect("child");
     assert!(history_text(&child.history()).contains("Second note"));
     drop(children);
-    assert!(!session.running.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!session.run.is_running());
 
     let requests = server.requests();
     assert_eq!(requests.len(), 7, "one request per scripted model turn");

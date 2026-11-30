@@ -82,6 +82,7 @@ pub const DEFAULT_TOOLS: &[&str] = &[
     "Bash",
     "TaskOutput",
     "TaskStop",
+    "Terminal",
     "TodoWrite",
     "TodoRead",
     "TaskCreate",
@@ -106,7 +107,20 @@ impl AgentDefinition {
                 .collect(),
             None => DEFAULT_TOOLS.iter().map(|s| s.to_string()).collect(),
         };
-        base.into_iter()
+        let mut tools = base;
+        // A shell without a way to read, stop or drive long work is a dead
+        // end: the background family travels with Bash, for every definition
+        // (the built-ins and a user's settings-defined ones alike). A deny
+        // permission still wins below.
+        if tools.iter().any(|t| t == "Bash") {
+            for extra in ["TaskOutput", "TaskStop", "Terminal"] {
+                if !tools.iter().any(|t| t == extra) {
+                    tools.push(extra.to_string());
+                }
+            }
+        }
+        tools
+            .into_iter()
             .filter(|t| {
                 !self
                     .permissions
@@ -185,6 +199,7 @@ pub fn registry() -> Vec<AgentDefinition> {
                 "mcp",
                 "TaskOutput",
                 "TaskStop",
+                "Terminal",
                 "TaskCreate",
                 "TaskUpdate",
                 "TaskList",
@@ -439,6 +454,30 @@ mod tests {
         assert!(ids.contains(&"explore"));
         assert!(ids.contains(&"fork"));
         assert!(!ids.contains(&"coding"));
+    }
+
+    /// The background family travels with Bash: a definition that can start a
+    /// long command but cannot read, stop or watch it would strand the model
+    /// (creative mode used to have exactly that shape).
+    #[test]
+    fn bash_implies_the_background_family() {
+        for id in ["coding", "creative", "general-purpose"] {
+            let def = definition(id).unwrap();
+            let tools = def.effective_tools();
+            assert!(tools.iter().any(|t| t == "Bash"), "{id} has no Bash");
+            for name in ["TaskOutput", "TaskStop", "Terminal"] {
+                assert!(
+                    tools.iter().any(|t| t == name),
+                    "{id} lost {name} despite Bash"
+                );
+            }
+        }
+        // A shell-less definition does not inherit them.
+        assert!(definition("study")
+            .unwrap()
+            .effective_tools()
+            .iter()
+            .all(|t| t != "Terminal"));
     }
 
     #[test]

@@ -245,7 +245,7 @@ pub fn run() {
                 code_lsp: std::sync::Mutex::new(std::collections::HashMap::new()),
                 code_trees: std::sync::Mutex::new(std::collections::HashMap::new()),
                 code_watcher: std::sync::Mutex::new(None),
-                terminals: term::TermManager::new(),
+                terminals: std::sync::Arc::new(term::TermManager::new()),
                 invest_db: std::sync::Arc::new(std::sync::Mutex::new(None)),
             });
 
@@ -336,6 +336,8 @@ pub fn run() {
             commands::agent::agent_edit_user_message,
             commands::agent::agent_abort,
             commands::agent::agent_stop_subagent,
+            commands::agent::agent_jobs,
+            commands::agent::agent_stop_job,
             commands::agent::agent_get_history,
             commands::agent::agent_context_breakdown,
             commands::agent::agent_set_current_note,
