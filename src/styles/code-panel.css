@@ -185,6 +185,25 @@
   white-space: nowrap;
 }
 
+/* The session's tail status (ZCode's interaction badge): the turn is parked
+   on the user. One tone for both kinds — the text says whether it waits for
+   an answer or an approval, and a second color would read as a second state.
+   The hover action slot shifts left of it; the badge itself never hides. */
+.cp-attention {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 /* The collapse state of a project row is the folder icon itself (open folder
    = expanded, the reference's indicator); no chevron on project rows. */
 

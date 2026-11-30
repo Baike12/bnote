@@ -833,6 +833,9 @@ export interface LiveSession {
   transcriptId: string;
   projectId: string | null;
   running: boolean;
+  /** Requests the backend is parked on: a waiting `ask_user_question` / a tool approval. */
+  pendingPermission: number;
+  pendingQuestion: number;
   origin: "local" | "remote";
 }
 

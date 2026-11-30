@@ -157,18 +157,38 @@ pub fn remote_set_allowed_projects(
 }
 
 /// The desktop sidebar overlays running/origin by transcript id. The registry
-/// key is the live id, hence both.
+/// key is the live id, hence both. The pending counters are what the sidebar's
+/// "提问 / 授权" badge reads: the turn is parked on the user, which is true
+/// whether or not this window has a panel for the session.
 #[tauri::command]
 pub fn agent_live_sessions(state: State<'_, AppState>) -> Result<Value, String> {
-    let registry = state.sessions.lock().map_err(|e| e.to_string())?;
-    let sessions = registry
-        .values()
+    // Clone the registry handles and drop the registry guard: the pending
+    // counters below take their own locks, and no command should hold the
+    // registry mutex while doing more work.
+    let sessions = {
+        let registry = state.sessions.lock().map_err(|e| e.to_string())?;
+        registry.values().cloned().collect::<Vec<_>>()
+    };
+    let sessions = sessions
+        .iter()
         .map(|session| {
+            let pending_permission = session
+                .pending_permissions
+                .lock()
+                .map(|map| map.len())
+                .unwrap_or(0);
+            let pending_question = session
+                .pending_questions
+                .lock()
+                .map(|map| map.len())
+                .unwrap_or(0);
             json!({
                 "liveId": session.id,
                 "transcriptId": session.transcript_id(),
                 "projectId": session.ctx.workdir.as_deref().map(settings::project_id_for),
                 "running": session.running.load(std::sync::atomic::Ordering::SeqCst),
+                "pendingPermission": pending_permission,
+                "pendingQuestion": pending_question,
                 "origin": crate::remote::manager::origin_of(session),
             })
         })

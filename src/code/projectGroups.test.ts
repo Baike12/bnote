@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   checkoutsOf,
   foldLeavingGroup,
+  groupHasActivity,
   groupOpen,
   GROUP_SESSION_LIMIT,
   groupRecentProjects,
   isAuxiliarySession,
   isDirtyRefusal,
+  liveOverlayFor,
   mergeGroupSessions,
   orderPinnedGroups,
   parsePinned,
@@ -19,6 +21,7 @@ import {
   worktreePathFor,
   worktreesDirFor,
   type ProjectCheckout,
+  type ProjectSessionItem,
 } from "./projectGroups";
 import type { SavedSessionMeta } from "@/lib/tauri";
 import type { WorktreeInfo } from "./types";
@@ -151,6 +154,63 @@ describe("mergeGroupSessions", () => {
       id: "s0",
     });
     expect(items.map((i) => i.id)).toEqual(["s0", "s5"]);
+  });
+
+  it("carries the backend's pending interaction onto its row", () => {
+    const items = mergeGroupSessions(
+      checkouts,
+      [
+        {
+          workdir: "/repos/demo",
+          sessions: [session("idle", 100), session("asking", 200), session("approving", 300)],
+        },
+      ],
+      0,
+      null,
+      [
+        { transcriptId: "asking", running: true, attention: "question", origin: "local" },
+        { transcriptId: "approving", running: true, attention: "permission", origin: "local" },
+      ],
+    );
+    expect(items[0]).toMatchObject({ id: "asking", attention: "question", running: true });
+    expect(items[1]).toMatchObject({ id: "approving", attention: "permission" });
+    expect(items[2]).toMatchObject({ id: "idle", attention: null });
+  });
+
+  it("merges two live sessions of the same record instead of taking the first", () => {
+    // A restore opens a second executor for the same record while the old one
+    // is still registered: the busy one and its question must win.
+    const overlay = liveOverlayFor(
+      [
+        { transcriptId: "s", running: false, attention: null, origin: "local" },
+        { transcriptId: "s", running: true, attention: "permission", origin: "local" },
+        { transcriptId: "s", running: false, attention: "question", origin: "remote" },
+      ],
+      "s",
+    );
+    expect(overlay).toEqual({
+      transcriptId: "s",
+      running: true,
+      attention: "question",
+      origin: "remote",
+    });
+    expect(liveOverlayFor([], "s")).toBeUndefined();
+  });
+
+  it("sorts a parked answer above the streaming row and idle rows", () => {
+    const items = mergeGroupSessions(
+      checkouts,
+      [
+        {
+          workdir: "/repos/demo",
+          sessions: [session("idle-new", 900), session("asking", 100), session("running", 50)],
+        },
+      ],
+      0,
+      { workdir: "/repos/demo", id: "running" },
+      [{ transcriptId: "asking", running: true, attention: "permission", origin: "local" }],
+    );
+    expect(items.map((i) => i.id)).toEqual(["asking", "running", "idle-new"]);
   });
 });
 
@@ -330,6 +390,33 @@ describe("groupOpen", () => {
 
   it("a search opens every group with a match", () => {
     expect(groupOpen({ ...base, key: "/b", filtering: true })).toBe(true);
+  });
+
+  it("a project with a running turn or a parked answer stays open", () => {
+    expect(groupOpen({ ...base, key: "/b", active: true })).toBe(true);
+    expect(groupOpen({ ...base, expandedKey: null, key: "/b", active: true })).toBe(true);
+  });
+});
+
+describe("groupHasActivity", () => {
+  const item = (patch: Partial<ProjectSessionItem>): ProjectSessionItem => ({
+    id: "s",
+    title: "s",
+    updatedAt: 1,
+    workdir: "/a",
+    sourceName: "主仓库",
+    isWorktree: false,
+    running: false,
+    attention: null,
+    origin: "local",
+    ...patch,
+  });
+
+  it("is true while a session runs or waits for the user", () => {
+    expect(groupHasActivity({ sessions: [item({})] })).toBe(false);
+    expect(groupHasActivity({ sessions: [item({ running: true })] })).toBe(true);
+    expect(groupHasActivity({ sessions: [item({ attention: "question" })] })).toBe(true);
+    expect(groupHasActivity({ sessions: [item({ attention: "permission" })] })).toBe(true);
   });
 });
 

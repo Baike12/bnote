@@ -112,9 +112,19 @@ export interface ProjectSessionItem {
    * is not the one streaming, so the row needs its own spinner.
    */
   running: boolean;
+  /**
+   * The interaction the session is parked on: it asked the user a question or
+   * wants a tool approval. The backend's pending counters are the source, so
+   * the row can name it even when its panel is in the background (ZCode shows
+   * the same "提问 / 授权" badge from the task's pending interaction).
+   */
+  attention: SessionAttention | null;
   /** Who drives the session; a remote row opens through the attach channel. */
   origin: "local" | "remote";
 }
+
+/** What a live session is waiting for; questions win when both are pending. */
+export type SessionAttention = "question" | "permission";
 
 /** What clicking a project row does: fold the open project, or open another. */
 export type ProjectRowIntent = { kind: "fold" } | { kind: "open"; root: string };
@@ -185,9 +195,12 @@ export function groupOpen(input: {
   pinned: readonly string[];
   expandedKey: string | null;
   filtering: boolean;
+  /** The group holds a running turn or a parked answer (see `groupHasActivity`). */
+  active?: boolean;
 }): boolean {
   if (input.filtering) return true;
   if (input.pinned.includes(input.key)) return true;
+  if (input.active === true) return true;
   return input.key === input.expandedKey;
 }
 
@@ -312,21 +325,41 @@ export interface RunningSession {
 export interface LiveSessionOverlay {
   transcriptId: string;
   running: boolean;
+  attention: SessionAttention | null;
   origin: "local" | "remote";
 }
 
-function overlayFor(
+/**
+ * The live state of one record. A record can have more than one live session
+ * (a restore opens a second executor for the same history while the old one
+ * is still in the registry), so the overlay is merged: busy if any is busy,
+ * a question beats an approval, and one remote driver makes the row remote.
+ */
+export function liveOverlayFor(
   live: readonly LiveSessionOverlay[],
   transcriptId: string,
 ): LiveSessionOverlay | undefined {
-  return live.find((entry) => entry.transcriptId === transcriptId);
+  const matches = live.filter((entry) => entry.transcriptId === transcriptId);
+  if (matches.length === 0) return undefined;
+  const origin = matches.some((entry) => entry.origin === "remote") ? "remote" : "local";
+  const attention =
+    matches.find((entry) => entry.attention === "question")?.attention ??
+    matches.find((entry) => entry.attention === "permission")?.attention ??
+    null;
+  return {
+    transcriptId,
+    running: matches.some((entry) => entry.running),
+    attention,
+    origin,
+  };
 }
 
 /**
- * Order a group's rows: the streaming session first (ZCode's running-first
- * order — its `updatedAt` lags while it is being written), then newest first.
- * Stable for a list that is already newest-first, so a stop restores the time
- * order without another disk read.
+ * Order a group's rows: what waits on the user first (a question, then an
+ * approval), then the streaming session (ZCode's running-first order — its
+ * `updatedAt` lags while it is being written), then newest first. Stable for
+ * a list that is already newest-first, so a stop restores the time order
+ * without another disk read.
  */
 export function orderSessions(
   items: readonly ProjectSessionItem[],
@@ -335,12 +368,29 @@ export function orderSessions(
   const isRunning = (item: ProjectSessionItem) =>
     item.running ||
     (running !== null && running.workdir === item.workdir && running.id === item.id);
+  const rank = (item: ProjectSessionItem): number =>
+    item.attention === "question"
+      ? 0
+      : item.attention === "permission"
+        ? 1
+        : isRunning(item)
+          ? 2
+          : 3;
   return [...items].sort((a, b) => {
-    const ra = isRunning(a);
-    const rb = isRunning(b);
-    if (ra !== rb) return ra ? -1 : 1;
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra - rb;
     return b.updatedAt - a.updatedAt;
   });
+}
+
+/**
+ * Whether a project currently has something the user must see: a running
+ * turn or a parked answer. Its folder stays open in the sidebar (the running
+ * session must not disappear behind a fold) and it cannot be folded by hand.
+ */
+export function groupHasActivity(group: Pick<ProjectGroup, "sessions">): boolean {
+  return group.sessions.some((session) => session.running || session.attention !== null);
 }
 
 /**
@@ -363,6 +413,7 @@ export function mergeGroupSessions(
     const checkout = byPath.get(batch.workdir);
     if (!checkout) continue;
     for (const session of batch.sessions) {
+      const overlay = liveOverlayFor(live, session.id);
       items.push({
         id: session.id,
         title: session.title,
@@ -370,8 +421,9 @@ export function mergeGroupSessions(
         workdir: checkout.path,
         sourceName: checkout.isMain ? "主仓库" : checkout.name,
         isWorktree: !checkout.isMain,
-        running: overlayFor(live, session.id)?.running ?? false,
-        origin: overlayFor(live, session.id)?.origin ?? session.origin ?? "local",
+        running: overlay?.running ?? false,
+        attention: overlay?.attention ?? null,
+        origin: overlay?.origin ?? session.origin ?? "local",
       });
     }
   }

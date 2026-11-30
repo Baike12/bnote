@@ -19,7 +19,11 @@ vi.stubGlobal("localStorage", {
 });
 
 /** The disk the mocked home API exposes (the record directory of each project). */
-const disk = vi.hoisted(() => ({ sessions: new Map<string, unknown[]>(), reads: [] as string[] }));
+const disk = vi.hoisted(() => ({
+  sessions: new Map<string, unknown[]>(),
+  reads: [] as string[],
+  live: [] as unknown[],
+}));
 
 vi.mock("@/lib/tauri", () => ({
   homeApi: {
@@ -27,6 +31,9 @@ vi.mock("@/lib/tauri", () => ({
       disk.reads.push(workdir);
       return disk.sessions.get(workdir) ?? [];
     },
+  },
+  remoteApi: {
+    liveSessions: async () => ({ sessions: disk.live }),
   },
 }));
 
@@ -38,6 +45,7 @@ beforeEach(() => {
   storage.clear();
   disk.sessions.clear();
   disk.reads.length = 0;
+  disk.live.length = 0;
   useProjectSidebarStore.setState({
     expandedGroup: null,
     pinned: [],
@@ -65,6 +73,7 @@ const item = (id: string, updatedAt: number): ProjectSessionItem => ({
   sourceName: "主仓库",
   isWorktree: false,
   running: false,
+  attention: null,
   origin: "local",
 });
 
@@ -132,6 +141,20 @@ describe("togglePin", () => {
     useProjectSidebarStore.getState().toggleGroup("/a");
     expect(useProjectSidebarStore.getState().expandedGroup).toBeNull();
   });
+
+  it("a project whose agent is running (or waiting) cannot be folded", () => {
+    useProjectSidebarStore.setState({
+      groups: [
+        group("/a", [{ ...item("a1", 1), running: true }]),
+        group("/b", [{ ...item("b1", 1), attention: "question" }]),
+      ],
+    });
+    useProjectSidebarStore.getState().toggleGroup("/a");
+    useProjectSidebarStore.getState().toggleGroup("/b");
+    expect(useProjectSidebarStore.getState().expandedGroup).toBeNull();
+    useProjectSidebarStore.getState().toggleGroup("/c");
+    expect(useProjectSidebarStore.getState().expandedGroup).toBe("/c");
+  });
 });
 
 describe("requestSessionsFocus", () => {
@@ -180,6 +203,50 @@ describe("refreshGroup", () => {
     useProjectSidebarStore.setState({ groups: [group("/a", [])] });
     await useProjectSidebarStore.getState().refreshGroup("/elsewhere");
     expect(disk.reads).toEqual([]);
+  });
+
+  it("overlays the backend's pending interaction on the row", async () => {
+    useProjectSidebarStore.setState({
+      groups: [group("/a", [item("asking", 1), item("approving", 2), item("idle", 3)])],
+    });
+    disk.live = [
+      {
+        liveId: "l1",
+        transcriptId: "asking",
+        projectId: "a",
+        running: true,
+        pendingPermission: 0,
+        pendingQuestion: 1,
+        origin: "local",
+      },
+      {
+        liveId: "l2",
+        transcriptId: "approving",
+        projectId: "a",
+        running: true,
+        pendingPermission: 2,
+        pendingQuestion: 0,
+        origin: "local",
+      },
+    ];
+
+    await useProjectSidebarStore.getState().refreshLive();
+
+    const rows = useProjectSidebarStore.getState().groups[0].sessions;
+    expect(rows.find((row) => row.id === "asking")).toMatchObject({
+      running: true,
+      attention: "question",
+    });
+    expect(rows.find((row) => row.id === "approving")).toMatchObject({
+      running: true,
+      attention: "permission",
+    });
+    expect(rows.find((row) => row.id === "idle")).toMatchObject({
+      running: false,
+      attention: null,
+    });
+    // The parked rows lead the list (a question above an approval).
+    expect(rows.map((row) => row.id)).toEqual(["asking", "approving", "idle"]);
   });
 
   it("two queued reads of one group run in order", async () => {

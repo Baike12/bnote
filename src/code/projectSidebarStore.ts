@@ -14,8 +14,10 @@ import { homeApi, remoteApi, type LiveSession, type SavedSessionMeta } from "@/l
 import { codeApi } from "./api";
 import {
   checkoutsOf,
+  groupHasActivity,
   groupRecentProjects,
   isAuxiliarySession,
+  liveOverlayFor,
   mergeGroupSessions,
   orderSessions,
   parsePinned,
@@ -276,19 +278,30 @@ export const useProjectSidebarStore = create<ProjectSidebarState>((set, get) => 
     const overlay: LiveSessionOverlay[] = sessions.map((session) => ({
       transcriptId: session.transcriptId,
       running: session.running,
+      // A question is the stronger "come back" signal when both are queued
+      // (the turn cannot continue without it either way).
+      attention:
+        session.pendingQuestion > 0
+          ? "question"
+          : session.pendingPermission > 0
+            ? "permission"
+            : null,
       origin: session.origin,
     }));
     set((state) => ({
       liveSessions: overlay,
-      // Existing rows only: a status change never re-reads the disk.
+      // Existing rows only: a status change never re-reads the disk. The
+      // merge handles a record with two live sessions (a restore while the
+      // old executor is still registered).
       groups: state.groups.map((group) => ({
         ...group,
         sessions: orderSessions(
           group.sessions.map((item) => {
-            const live = overlay.find((entry) => entry.transcriptId === item.id);
+            const live = liveOverlayFor(overlay, item.id);
             return {
               ...item,
               running: live?.running ?? false,
+              attention: live?.attention ?? null,
               origin: live?.origin ?? item.origin,
             };
           }),
@@ -302,6 +315,10 @@ export const useProjectSidebarStore = create<ProjectSidebarState>((set, get) => 
     // A pinned project is always open (the pin is the user's shortcut into
     // its sessions); folding it is not a state the list can show.
     if (get().pinned.includes(key)) return;
+    // A project with a running turn or a parked answer stays open for the
+    // same reason: folding would hide the thing that needs the user.
+    const group = get().groups.find((entry) => entry.key === key);
+    if (group && groupHasActivity(group)) return;
     set({ expandedGroup: get().expandedGroup === key ? null : key });
   },
 

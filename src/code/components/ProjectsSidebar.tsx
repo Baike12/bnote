@@ -6,7 +6,8 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { homeApi } from "@/lib/tauri";
+import { listen } from "@tauri-apps/api/event";
+import { homeApi, type AgentEvent } from "@/lib/tauri";
 import { setActiveKeyRegion } from "@/commands/globalKeys";
 import { useAppStore } from "@/state/appStore";
 import { FolderTypeIcon } from "./FileIcon";
@@ -41,6 +42,7 @@ import { useCodeStore } from "../store";
 import { visibleSessions, useProjectSidebarStore } from "../projectSidebarStore";
 import {
   foldLeavingGroup,
+  groupHasActivity,
   groupOpen,
   orderPinnedGroups,
   projectRowIntent,
@@ -155,6 +157,49 @@ export function ProjectsSidebar() {
   // refreshes its task list from the same signal).
   useEffect(() => onSessionsChanged((workdir) => void refreshGroup(workdir)), [refreshGroup]);
 
+  /**
+   * The rows' statuses (running / 提问 / 授权) come from the backend's live
+   * session registry. A turn start, a parked request and its answer are the
+   * only moments that change them; each event schedules one cheap re-read
+   * (coalesced, since a permission round can emit several events at once).
+   * The panel's own busy flag is the immediate local mark; this overlay is
+   * what keeps background projects truthful.
+   */
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const refreshLive = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void useProjectSidebarStore.getState().refreshLive();
+      }, 60);
+    };
+    const STATUS_EVENTS = new Set<AgentEvent["type"]>([
+      "turn_start",
+      "turn_end",
+      "error",
+      "permission_request",
+      "permission_resolved",
+      "question",
+      "question_resolved",
+    ]);
+    let off: (() => void) | undefined;
+    void listen<{ sessionId: string; event: AgentEvent }>("agent-event", (event) => {
+      if (STATUS_EVENTS.has(event.payload.event.type)) refreshLive();
+    })
+      .then((unlisten) => {
+        off = unlisten;
+      })
+      .catch(() => {
+        // The harness / a window without the event bridge: the list still
+        // refreshes from disk and the panel's local busy mark.
+      });
+    return () => {
+      off?.();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
   // The search field mounts on demand; focus follows it once.
   useEffect(() => {
     if (searching) searchRef.current?.focus();
@@ -202,6 +247,9 @@ export function ProjectsSidebar() {
         pinned,
         expandedKey: expandedGroup,
         filtering,
+        // A project whose agent is running (or waiting for an answer) stays
+        // unfolded: the row with the spinner / badge must be reachable.
+        active: groupHasActivity(group),
       });
       out.push({ kind: "group", key: groupRowKey(group.key), groupKey: group.key, group, open });
       if (!open) continue;
@@ -540,6 +588,14 @@ export function ProjectsSidebar() {
             <IconPhone />
           </span>
         )}
+        {item.attention && (
+          <span
+            className={`cp-attention is-${item.attention}`}
+            title={item.attention === "question" ? "这个会话在等你回答" : "这个会话在等工具授权"}
+          >
+            {item.attention === "question" ? "提问" : "授权"}
+          </span>
+        )}
         <span className="cp-time">{relativeTime(item.updatedAt)}</span>
         <button
           type="button"
@@ -761,16 +817,18 @@ export function ProjectsSidebar() {
           />
         )}
 
-        {orderPinnedGroups(groups, pinned).map((group) => {
-          const all = filtering ? group.sessions.filter(matches) : group.sessions;
-          if (filtering && all.length === 0) return null;
-          const visible = filtering ? all : visibleSessions(group, shown);
-          const open = groupOpen({
-            key: group.key,
-            pinned,
-            expandedKey: expandedGroup,
-            filtering,
-          });
+        {rows.map((row, index) => {
+          if (row.kind !== "group") return null;
+          // The memo is the single source of truth for "open" and for which
+          // sessions are visible: computing either again here let the folder
+          // and its rows disagree (the keep-open rule lived only in the memo).
+          const group = row.group;
+          const open = row.open;
+          const visible: ProjectSessionItem[] = [];
+          for (let i = index + 1; i < rows.length && rows[i].kind === "session"; i += 1) {
+            const next = rows[i];
+            if (next.kind === "session") visible.push(next.item);
+          }
           const current = group.checkouts.some((checkout) => checkout.path === currentRoot);
           return (
             <div key={group.key} className="cp-project">
