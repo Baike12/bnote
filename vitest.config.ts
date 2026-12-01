@@ -70,6 +70,9 @@ export default defineConfig({
         // React views are wiring: the project keeps behavior in plain modules
         // (AGENTS.md rule 4). Their flows are covered by E2E; component `.ts`
         // helpers (toolSummary, agentCards, …) stay in the measurement.
+        // The exclusion is no longer a blanket claim: testLayerMap.gate.test.ts
+        // makes every module outside the measurement name the layer that owns
+        // it (`src/test/layerMap.ts`), with the spec or deployed row verified.
         "src/**/*.tsx",
         // The same wiring extracted out of a `.tsx` to keep the file cap: a
         // component's own hooks (effects, IPC, store subscriptions) live
@@ -85,36 +88,35 @@ export default defineConfig({
       // Filled from the measured baseline and ratcheted upward as the suite
       // grows. A threshold below the measured value is a ratchet, not a goal:
       // it fails when a change deletes tests or leaves a new module untested.
+      // Current values: measured (2026-12-01, after the coverage sweep) minus
+      // two points, raised wherever they were already above that.
       thresholds: {
-        lines: 87,
-        statements: 85,
-        functions: 86,
-        branches: 80,
+        lines: 95,
+        statements: 93,
+        functions: 94,
+        branches: 87,
         // Domains with a pure, fully testable core carry a stricter ratchet.
         "src/agent/**": { lines: 98, statements: 98, functions: 98, branches: 98 },
-        "src/code/**": { lines: 97, statements: 96, functions: 94, branches: 92 },
+        "src/code/**": { lines: 98, statements: 96, functions: 95, branches: 92 },
         "src/components/**": { lines: 98, statements: 97, functions: 98, branches: 96 },
-        "src/daily/**": { lines: 95, statements: 92, functions: 92, branches: 88 },
-        "src/editor/**": { lines: 78, statements: 76, functions: 71, branches: 71 },
-        "src/footprint/**": { lines: 94, statements: 91, functions: 91, branches: 83 },
-        // Measured baseline (layoutModel 100%, store 89.5% lines) minus a
-        // 2-point margin; the store's untested tail is the toast/IPC catch
-        // paths covered by E2E.
-        "src/invest/**": { lines: 87, statements: 84, functions: 86, branches: 65 },
-        "src/focus/**": { lines: 95, statements: 92, functions: 96, branches: 85 },
-        "src/lib/**": { lines: 97, statements: 96, functions: 95, branches: 87 },
-        "src/perf/**": { lines: 94, statements: 91, functions: 95, branches: 81 },
+        "src/daily/**": { lines: 97, statements: 94, functions: 95, branches: 88 },
+        "src/editor/**": { lines: 94, statements: 91, functions: 94, branches: 85 },
+        "src/footprint/**": { lines: 97, statements: 93, functions: 96, branches: 88 },
+        "src/invest/**": { lines: 98, statements: 95, functions: 98, branches: 84 },
+        "src/focus/**": { lines: 98, statements: 94, functions: 98, branches: 88 },
+        "src/lib/**": { lines: 98, statements: 96, functions: 97, branches: 86 },
+        "src/perf/**": { lines: 98, statements: 96, functions: 98, branches: 89 },
         "src/projects/**": { lines: 97, statements: 95, functions: 94, branches: 90 },
-        "src/python/**": { lines: 88, statements: 85, functions: 87, branches: 80 },
-        "src/state/**": { lines: 96, statements: 94, functions: 93, branches: 90 },
-        "src/study/**": { lines: 87, statements: 84, functions: 86, branches: 78 },
-        "src/templates/**": { lines: 98, statements: 98, functions: 98, branches: 76 },
+        "src/python/**": { lines: 97, statements: 94, functions: 96, branches: 89 },
+        "src/state/**": { lines: 98, statements: 96, functions: 96, branches: 92 },
+        "src/study/**": { lines: 94, statements: 90, functions: 93, branches: 85 },
+        "src/templates/**": { lines: 98, statements: 98, functions: 98, branches: 98 },
         "src/vault/**": { lines: 98, statements: 98, functions: 98, branches: 98 },
         // Remaining domains, measured baseline minus a 2-point margin. They
         // are lower than the pure cores above, but any new untested module in
         // one of them still drops the domain below the ratchet.
-        "src/app/**": { lines: 77, statements: 75, functions: 74, branches: 69 },
-        "src/commands/**": { lines: 82, statements: 81, functions: 77, branches: 79 },
+        "src/app/**": { lines: 92, statements: 89, functions: 83, branches: 82 },
+        "src/commands/**": { lines: 90, statements: 89, functions: 87, branches: 83 },
       },
     },
   },

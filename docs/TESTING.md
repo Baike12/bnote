@@ -57,6 +57,7 @@ the date the class was admitted.
 | **Parser robustness** — a hand-edited config/vendor body the examples never imagined. | unit — **deterministic property tests** | `quotes.rs`: a fixed-seed LCG generates 200 valid configs (`every_generated_valid_config_parses_and_routes`) and 120 single-byte corruptions (`corrupted_yaml_never_panics_and_reports_a_line`; every error is either line-numbered or `QUOTES_*`-coded). Example-based tests cover the cases we thought of; properties cover the ones we did not. |
 | **Date boundary / timezone** — a date computed off-by-one or in the wrong zone, shipping inside a directory name or a "today" stamp (ingest feeds landed on *tomorrow*). | unit — a pure civil-date function | `ingest.rs` `feed_day_for(unix_secs, utc_offset_minutes)` is the only converter; `a_day_boundary_rolls_over_exactly_once` locks the epoch anchor, the exact one-flip midnight boundary for east/west zones, and monotonicity across leap years. Zone offsets are a collector-level argument (the current collector is UTC-explicit); a "today"-stamp consumer must go through it, not hand-roll `now / 86400`. |
 | **Flake** — a test that passes alone and fails on a loaded/parallel run. | flake policy + structural alarm | No sleeps; wait on DOM state; fake timers for scheduling; a flaky test is a defect (find the race), never retried away. The policy has an alarm: the registry gate fails on any `browser.pause(` inside an E2E spec, so a timer-based wait cannot land silently. |
+| **Unlayered path** — a module, or a whole family, with no alarming layer: the coverage config excluded every `.tsx` and every component `use*.ts` "because E2E covers them" while `e2e/specs/` held two specs, so 129 views and hooks had no layer and nothing failed (2026-12-01). | structural gate | `src/test/testLayerMap.gate.test.ts` builds the real import graph from every test file and fails on a module it cannot reach unless `src/test/layerMap.ts` names the owning layer; the family's evidence is verified (the spec file exists, or the row exists in docs/DEPLOYED-CHECKS.md). A logic module (`.ts`, not a `use*.ts` hook) may only be declared `types` or `worker` — it can never hide behind a view family. |
 
 Adding a class: fix → answer "why silent" → append the row → land the lock in
 the same PR. The registry is reviewed whenever a row's lock alarms.
@@ -265,6 +266,10 @@ when the suite grows. A new module that lands untested fails the domain.
 - `.tsx` views are excluded: the architecture keeps behavior in plain modules
   (AGENTS.md rule 4); views are wiring covered by E2E flows. Component `.ts`
   helpers (`toolSummary`, `agentCards`, …) stay measured.
+- The exclusions are paired with a registry, not trusted on their own:
+  `testLayerMap.gate.test.ts` requires every module outside the measured set to
+  name its layer, with the evidence verified. Widening an exclusion without
+  naming a covering layer fails `pnpm gate`.
 - `.test.*`, `src/dev/**`, `src/test/**`, `src/main.tsx` are excluded.
 - When adding a domain, add a `src/<domain>/**` threshold at or below the
   measured value in the same PR.

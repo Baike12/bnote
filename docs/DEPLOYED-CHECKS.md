@@ -24,6 +24,13 @@ that 3,300+ green tests did not see.
 | Global shortcut → daily note | press the daily-note hotkey | the note is created/opened even when the app is not frontmost | — |
 | Window bounds restore across relaunch | move the window, quit, relaunch | geometry reopens as stored (resolved through the same data-dir) | — |
 | Invest divider double-click reset | double-click each divider | widths return to 280/680 defaults (the drag gesture itself is locked by the E2E spec; the embedded WebKitWebDriver never synthesizes `dblclick`, so this stays a real-gesture check) | — |
+| Settings dialog renders every tab and persists an edit | open settings, visit every tab, change a value, close and reopen | every tab renders; the change survives the reopen and the next launch | — |
+| Quick add and quick todo modals create the note | press the quick-add / quick-todo hotkey, enter text, confirm | the modal closes and the text lands in today's daily note | — |
+| Kanban project board renders and persists a card move | open a project, move a card between columns | the card moves, the project file records the new column, and a reopen shows it there | — |
+| Python run panel streams output and stops | run a script from the code pane's Python panel | output streams line by line; Stop ends the process and the panel keeps the log | — |
+| Quick switcher opens a note | press its hotkey, type a note name, confirm | the list filters by path and the selected note opens | — |
+| Context menu performs the note actions | right-click a file in the sidebar, rename and delete | rename applies inline and the file moves; delete removes it and the tree refreshes | — |
+| Config JSON pane opens and saves | open the config file in the JSON pane, edit and save | the pane validates, saves, and the next launch reads the change | — |
 
 Maintenance: add a row when a fix lands in native-only territory (window
 levels, event taps, IME/TIS, webview chrome); say in the PR which row it
