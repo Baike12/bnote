@@ -52,6 +52,15 @@ export function followTranscript(scroller: HTMLDivElement, cap: number | null): 
  * shoving every visible row down. Growth that starts above the scroller's top
  * edge is paid for in scrollTop instead: the rows the reader is looking at stay
  * put, and a reader parked at the end stays at the end.
+ *
+ * The transcript's virtualizer pays the growth of a **unit** that sat
+ * entirely above the viewport before it grew the same way (see Transcript's
+ * resize observer). A block inside such a unit must not pay it again: the two
+ * observers would scroll by the difference twice and the view would jump
+ * down. The unit's top is fixed, so "entirely above before" is its current
+ * bottom minus this growth compared with the scroller's top edge. Blocks in
+ * a straddling unit (or outside the virtualized transcript, e.g. a subagent
+ * card) are still paid here, since the unit observer leaves those alone.
  */
 export function holdViewOverBlock(scroller: HTMLElement, block: HTMLElement): () => void {
   if (typeof ResizeObserver === "undefined") return () => {};
@@ -61,9 +70,11 @@ export function holdViewOverBlock(scroller: HTMLElement, block: HTMLElement): ()
     const delta = next - height;
     height = next;
     if (delta === 0) return;
-    if (block.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
-      scroller.scrollTop += delta;
-    }
+    const scrollerTop = scroller.getBoundingClientRect().top;
+    if (block.getBoundingClientRect().top >= scrollerTop) return;
+    const unit = block.closest(".agent-unit");
+    if (unit !== null && unit.getBoundingClientRect().bottom - delta <= scrollerTop) return;
+    scroller.scrollTop += delta;
   });
   observer.observe(block);
   return () => observer.disconnect();

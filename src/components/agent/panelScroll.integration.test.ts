@@ -223,4 +223,65 @@ describe("holdViewOverBlock", () => {
     const stop = holdViewOverBlock(scroller.el, block.el);
     expect(() => stop()).not.toThrow();
   });
+
+  it("leaves a growth the transcript's unit observer already pays", () => {
+    // A unit entirely above the viewport is corrected by the virtualizer;
+    // paying the figure's growth here too would scroll twice and jump down.
+    vi.stubGlobal("ResizeObserver", FakeObserver);
+    const scroller = box(0, 800);
+    scroller.el.scrollTop = 1000;
+    const unit = document.createElement("div");
+    unit.className = "agent-unit";
+    setRect(unit, { top: -400, bottom: -100 });
+    const block = box(-300, 34);
+    unit.append(block.el);
+    document.body.append(unit);
+
+    holdViewOverBlock(scroller.el, block.el);
+    block.grow(200);
+    FakeObserver.all[0].trigger();
+
+    expect(scroller.el.scrollTop).toBe(1000);
+  });
+
+  it("skips a unit that sat entirely above before it grew, even if it now straddles", () => {
+    // The growth pushed the unit's bottom below the top edge; the unit
+    // observer judges by the OLD bottom (current bottom minus the growth) and
+    // pays there, so this observer must not pay again.
+    vi.stubGlobal("ResizeObserver", FakeObserver);
+    const scroller = box(0, 800);
+    scroller.el.scrollTop = 1000;
+    const unit = document.createElement("div");
+    unit.className = "agent-unit";
+    setRect(unit, { top: -300, bottom: 100 });
+    const block = box(-280, 34);
+    unit.append(block.el);
+    document.body.append(unit);
+
+    holdViewOverBlock(scroller.el, block.el);
+    block.grow(200);
+    FakeObserver.all[0].trigger();
+
+    expect(scroller.el.scrollTop).toBe(1000);
+  });
+
+  it("still pays a growth inside a unit the reader can see", () => {
+    // The unit observer only holds units entirely above the viewport; a unit
+    // that straddles the top edge is this observer's job.
+    vi.stubGlobal("ResizeObserver", FakeObserver);
+    const scroller = box(0, 800);
+    scroller.el.scrollTop = 1000;
+    const unit = document.createElement("div");
+    unit.className = "agent-unit";
+    setRect(unit, { top: -400, bottom: 300 });
+    const block = box(-300, 34);
+    unit.append(block.el);
+    document.body.append(unit);
+
+    holdViewOverBlock(scroller.el, block.el);
+    block.grow(200);
+    FakeObserver.all[0].trigger();
+
+    expect(scroller.el.scrollTop).toBe(1200);
+  });
 });

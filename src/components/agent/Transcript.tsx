@@ -172,34 +172,45 @@ export function AgentTranscript({
   const onResizeRef = useRef<(records: ResizeObserverEntry[]) => void>(() => {});
   onResizeRef.current = (records) => {
     const scroller = scrollerOf(scrollRef);
+    const viewportTop = scroller?.getBoundingClientRect().top ?? 0;
     let changed = false;
-    let anchor: UnitAnchor | null = null;
+    /** A unit mounted above the reader and still holds its estimate in the spacers. */
+    let remountAbove = false;
     for (const record of records) {
       const el = record.target as HTMLElement;
       const start = Number(el.dataset.unitStart);
       if (!Number.isFinite(start)) continue;
-      const height = el.getBoundingClientRect().height;
-      if (height <= 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0) continue;
       const previous = heights.get(start);
+      if (previous !== undefined && Math.abs(previous - rect.height) <= 0.5) continue;
+      changed = true;
       if (previous === undefined) {
-        // An overscan unit above the viewport is mounting for the first time:
-        // its estimate becomes a measured height and everything below moves.
-        // Hold the reader's place across that correction.
-        if (!atEnd.current && anchor === null && scroller !== null) {
-          const viewportTop = scroller.getBoundingClientRect().top;
-          if (el.getBoundingClientRect().top < viewportTop - 1) {
-            anchor = anchorFromDom(scroller);
-          }
-        }
-        heights.set(start, height);
-        changed = true;
-      } else if (Math.abs(previous - height) > 0.5) {
-        heights.set(start, height);
-        changed = true;
+        // First measurement: the unit is in the DOM at its real height while
+        // the spacer above still holds the estimate. The re-render that
+        // replaces it shifts every row; hold the reader's place across that
+        // commit (the anchor below).
+        if (!atEnd.current && rect.top < viewportTop - 1) remountAbove = true;
+      } else if (!atEnd.current && scroller !== null) {
+        // A mounted unit changed height after it was measured — a diagram, an
+        // image, KaTeX, a tool diff finishing its render. The layout already
+        // shoved the rows below it by the difference and WebKit has no CSS
+        // scroll anchoring, so the view pays the difference back here, before
+        // the frame paints (the callback runs after layout, before paint).
+        // Only when the unit sat ENTIRELY above the viewport before it grew:
+        // then the rows under the reader all moved. The unit's top is fixed
+        // by the content above it, so its old bottom is the new one minus the
+        // growth. Growth inside a unit that straddles the top edge may sit on
+        // either side and is left to the block-level observer (MermaidBlock).
+        const oldBottom = rect.bottom - (rect.height - previous);
+        if (oldBottom <= viewportTop) scroller.scrollTop += rect.height - previous;
       }
+      heights.set(start, rect.height);
     }
     if (!changed) return;
-    if (anchor !== null) pendingAnchor.current = anchor;
+    // Captured after the direct corrections above: the anchor describes the
+    // view as it stands, so the pending re-render only pays the spacer change.
+    if (remountAbove && scroller !== null) pendingAnchor.current = anchorFromDom(scroller);
     bump();
   };
 

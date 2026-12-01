@@ -136,6 +136,40 @@ describe("a send while the previous turn is still generating", () => {
 });
 
 /**
+ * The virtualizer holds the reader's place through late layout growth.
+ *
+ * Regression (2026-12-01): the anchor was captured only for a unit being
+ * measured for the first time. A mounted unit keeps growing after that (a
+ * diagram, images, KaTeX, a tool diff rendering), and WebKit has no CSS
+ * scroll anchoring — while scrolling up a long session the content under the
+ * eye jumped by the growth of each block above it. Any height change of a
+ * unit above the viewport now pays itself in scrollTop.
+ */
+describe("a unit growing above the viewport pays its height in scrollTop", () => {
+  it("a unit measured for the first time above the viewport anchors across the spacer re-render", () => {
+    expect(transcript).toMatch(
+      /if \(!atEnd\.current && rect\.top < viewportTop - 1\) remountAbove = true;/,
+    );
+    expect(transcript).toMatch(
+      /if \(remountAbove && scroller !== null\) pendingAnchor\.current = anchorFromDom\(scroller\);/,
+    );
+  });
+
+  it("a unit that grows after its first measurement pays its own difference", () => {
+    // The layout has already moved the rows below it; the callback runs after
+    // layout and before paint, so the correction never flashes. The unit's
+    // top is fixed, so its old bottom is the new one minus the growth: only a
+    // unit that sat entirely above the reader's viewport before the growth
+    // moved every row they see.
+    expect(transcript).toMatch(/const oldBottom = rect\.bottom - \(rect\.height - previous\);/);
+    expect(transcript).toMatch(
+      /if \(oldBottom <= viewportTop\) scroller\.scrollTop \+= rect\.height - previous;/,
+    );
+  });
+});
+
+/**
+/**
  * Gate for the prompt box as a vim surface.
  *
  * The composer used to be a `<textarea>`, which cannot run the notes area's vim

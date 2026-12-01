@@ -856,6 +856,11 @@
   padding: 16px 12px 10px;
   display: flex;
   flex-direction: column;
+  /* The virtualizer owns the reader's place: it pays every height change
+     above the viewport in scrollTop (see Transcript's resize observer).
+     WebKit has no scroll anchoring at all; opting out where it exists keeps
+     the two engines on the same contract instead of double-correcting. */
+  overflow-anchor: none;
 }
 
 /* One turn (or one notice). The virtualizer recreates the content height with
