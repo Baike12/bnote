@@ -142,10 +142,15 @@ export function CodeLayout() {
         projectsOpen ? " with-projects" : ""
       }`}
       ref={hostRef}
-      onPointerDownCapture={(event) => {
+      // The swap follows a COMPLETED click, not the press: reordering the
+      // columns on pointerdown moves the pressed row (the file tree's) out
+      // from under the pointer before mouseup, so the click never reaches it
+      // — "click a file while the assistant is in the middle" swapped the
+      // column and opened nothing. A click capture runs before the row's own
+      // handler and the DOM only moves after the event, so both happen.
+      onClickCapture={(event) => {
         const target = event.target as HTMLElement;
         if (target.closest(".content-pane")) setMainColumn("content");
-        else if (target.closest(".agent-panel")) setMainColumn("agent");
       }}
       style={
         {

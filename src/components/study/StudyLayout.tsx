@@ -224,12 +224,14 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
     <div
       className={`study-layout${swapped ? " agent-focused" : ""}${parked ? " parked" : ""}`}
       ref={hostRef}
-      onPointerDownCapture={(event) => {
-        // A click is the explicit "I work here" signal: the middle column
-        // follows it and stays there (the notes column never moves it).
+      onClickCapture={(event) => {
+        // A completed click is the explicit "I work here" signal: the middle
+        // column follows it and stays there (the notes column never moves it).
+        // Captured at click, not press: swapping on pointerdown reorders the
+        // columns under the held pointer, and the click then lands on the
+        // wrong element (a pressed row/button never sees its own click).
         const target = event.target as HTMLElement;
         if (target.closest(".content-pane")) setMainColumn("content");
-        else if (target.closest(".agent-panel")) setMainColumn("agent");
       }}
       style={
         {

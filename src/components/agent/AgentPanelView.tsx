@@ -202,13 +202,15 @@ export function AgentPanelView(props: AgentPanelViewProps) {
 
   return (
     // The panel is portalled into the layout's column, so the layout's own
-    // pointer capture never sees this click: the explicit "I work here" signal
-    // (the assistant takes the middle column) is written here.
+    // capture never sees this click: the explicit "I work here" signal (the
+    // assistant takes the middle column) is written here. Click, not press:
+    // swapping the columns on pointerdown moves the pressed control out from
+    // under the pointer, and the click never reaches it.
     <aside
       className="agent-panel"
       ref={panelRef}
       data-key-region="agent"
-      onPointerDownCapture={() => {
+      onClickCapture={() => {
         if (active) useAppStore.getState().setMainColumn("agent");
       }}
       style={{ "--agent-fs": String(agentFontScale) } as CSSProperties}

@@ -37,6 +37,26 @@ describe("traffic-light clearance follows the leftmost column", () => {
 });
 
 /**
+ * The swap follows the click, not the press.
+ *
+ * Regression (2026-12-01): the swap ran on pointerdown. Reordering the panes
+ * at press time moved the pressed element (a file-tree row, a panel button)
+ * out from under the pointer before mouseup, so no click was dispatched to
+ * it: clicking a file while the assistant was in the middle swapped the
+ * column and opened nothing. The click capture runs before the target's own
+ * handler and the DOM only moves after the event.
+ */
+describe("the focused swap follows a completed click", () => {
+  const panelView = readFileSync("src/components/agent/AgentPanelView.tsx", "utf8");
+  it("every swap site listens to click, never pointerdown", () => {
+    for (const source of [studyLayout, codeLayout, panelView]) {
+      expect(source).not.toMatch(/onPointerDownCapture/);
+      expect(source).toMatch(/onClickCapture/);
+    }
+  });
+});
+
+/**
  * The focused swap moves the two panes between columns; the **column** widths
  * must not move with them. Each column keeps its width and the pane that lands
  * in it is resized to it, so the three columns (and the notes column) stay
