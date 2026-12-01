@@ -9,7 +9,7 @@ import { ThinkingBlock } from "./ThinkingBlock";
 import { EditDiff } from "./EditDiff";
 import { lineDiff } from "./fileDiff";
 import { fileIconSrc } from "@/code/fileIcon";
-import { canonicalToolName, stripAgentTrailer, toolSummary } from "./toolSummary";
+import { canonicalToolName, stripAgentTrailer, toolCanExpand, toolSummary } from "./toolSummary";
 import { useDisclosure } from "./transcriptDisclosure";
 import { type ToolRecord, type Turn, type TurnStep } from "./model";
 import { TodoRowView } from "./TodoPanel";
@@ -157,9 +157,9 @@ export const ToolCard = memo(function ToolCard({
   const isChange = canonical === "Edit" || canonical === "Write" || canonical === "NotebookEdit";
   const isTodo = canonical === "TodoWrite";
   const isCommand = canonical === "Bash";
-  // A read says everything in its row; only a result that carries images (a
-  // rendered preview) has anything left to open.
-  const expandable = isChange || isTodo || isCommand || (tool.images?.length ?? 0) > 0;
+  // A read says everything in its row; the shapes with a payload (a diff, a
+  // command, an MCP call's arguments and result, a rendered image) open.
+  const expandable = toolCanExpand(tool.name, tool.images);
   // A todo write is a plan, not a payload: the card shows the list the call
   // wrote (the same rows as the panel) instead of a wall of JSON.
   const todos = open && isTodo ? todoFromInput(tool.input) : null;

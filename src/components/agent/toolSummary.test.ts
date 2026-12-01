@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   canonicalToolName,
+  mcpToolName,
   stripAgentTrailer,
+  toolCanExpand,
   toolSummary,
   workDurationLabel,
 } from "./toolSummary";
@@ -285,5 +287,44 @@ describe("stripAgentTrailer", () => {
     );
     expect(shown).not.toContain("agentId");
     expect(shown).toContain("Async agent launched successfully.");
+  });
+});
+
+describe("MCP tool calls", () => {
+  it("splits the qualified name into server and tool", () => {
+    expect(mcpToolName("mcp__browseros-neo__tabs")).toEqual({
+      server: "browseros-neo",
+      tool: "tabs",
+    });
+    // Only `__` separates: a server may hold single underscores, a tool may
+    // hold the separator itself.
+    expect(mcpToolName("mcp__my_server__do__thing")).toEqual({
+      server: "my_server",
+      tool: "do__thing",
+    });
+    expect(mcpToolName("Read")).toBeNull();
+    expect(mcpToolName("mcp__")).toBeNull();
+    expect(mcpToolName("mcp____tool")).toBeNull();
+    expect(mcpToolName("mcp__server__")).toBeNull();
+  });
+
+  it("reads server · tool instead of the raw qualified name", () => {
+    expect(toolSummary("mcp__browseros-neo__tabs", { action: "list" }, false)).toEqual({
+      kind: "已调用 MCP",
+      primary: "browseros-neo · tabs",
+      file: null,
+      diff: null,
+    });
+    expect(toolSummary("mcp__browseros-neo__tabs", {}, true).kind).toBe("正在调用 MCP");
+  });
+
+  it("opens like a normal call so its arguments and result are visible", () => {
+    expect(toolCanExpand("mcp__browseros-neo__tabs", undefined)).toBe(true);
+    expect(toolCanExpand("Read", undefined)).toBe(false);
+    expect(toolCanExpand("Grep", undefined)).toBe(false);
+    expect(toolCanExpand("Bash", undefined)).toBe(true);
+    expect(toolCanExpand("Write", undefined)).toBe(true);
+    // An image result gives any row something to open.
+    expect(toolCanExpand("Read", [{}])).toBe(true);
   });
 });

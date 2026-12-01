@@ -81,6 +81,39 @@ export function canonicalToolName(name: string): string {
 }
 
 /**
+ * An MCP call's `mcp__<server>__<tool>` split into its halves (null for a
+ * built-in tool). The server name may contain a single underscore; only `__`
+ * separates (the backend's `mcp::split_name` does the same).
+ */
+export function mcpToolName(name: string): { server: string; tool: string } | null {
+  const rest = name.startsWith("mcp__") ? name.slice(5) : "";
+  const cut = rest.indexOf("__");
+  if (cut <= 0 || cut >= rest.length - 2) return null;
+  return { server: rest.slice(0, cut), tool: rest.slice(cut + 2) };
+}
+
+/**
+ * Whether the row has anything to open. A built-in's one-line summary often
+ * says everything (a read's file, a search's pattern), so only the shapes with
+ * a payload open — but an MCP call's summary is just "server · tool", and its
+ * arguments and result are the only way to see what it did.
+ */
+export function toolCanExpand(name: string, images: readonly unknown[] | undefined): boolean {
+  const canonical = canonicalToolName(name);
+  if (
+    canonical === "Edit" ||
+    canonical === "Write" ||
+    canonical === "NotebookEdit" ||
+    canonical === "TodoWrite" ||
+    canonical === "Bash"
+  ) {
+    return true;
+  }
+  if (mcpToolName(name)) return true;
+  return (images?.length ?? 0) > 0;
+}
+
+/**
  * An Agent tool's result is addressed to the *model*: it carries the agent id
  * so a later SendMessage can continue that agent. The card is read by the
  * user, who needs the report and nothing else, so the id line is dropped
@@ -106,6 +139,17 @@ export function toolSummary(name: string, input: unknown, running: boolean): Too
     file: fileNameOf(path),
     diff: null,
   });
+  // An MCP call is named `mcp__server__tool`; the row reads "server · tool"
+  // instead of the raw qualified name, which repeats the prefix on every row.
+  const mcp = mcpToolName(name);
+  if (mcp) {
+    return {
+      kind: kind("正在调用 MCP", "已调用 MCP"),
+      primary: `${mcp.server} · ${mcp.tool}`,
+      file: null,
+      diff: null,
+    };
+  }
   switch (canonical) {
     case "Read":
       return fileRow("正在读取", "已读取", pathOf(inp));
