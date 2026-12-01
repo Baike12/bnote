@@ -1,6 +1,6 @@
 //! Study-mode commands: agent sessions, config, and PDF→markdown conversion.
 
-use super::pen_cursor;
+use super::cursor;
 use super::CmdResult;
 use crate::agent::defs;
 use crate::agent::mcp::McpManager;

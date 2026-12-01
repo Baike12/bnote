@@ -118,7 +118,7 @@ pub async fn show_study_preview(
         }
         // Pen cursor: the same webview may be reused, so attach it again
         // (idempotent).
-        let _ = existing.with_webview(|platform| pen_cursor::attach(platform.inner()));
+        let _ = existing.with_webview(|platform| cursor::attach(platform.inner()));
         return Ok(());
     }
 
@@ -293,7 +293,7 @@ pub async fn show_study_preview(
         .map_err(|e| format!("WEBVIEW_FAILED: {}", e))?;
     // The pen cursor lives on the native view: the page CSS only keeps the
     // native cursor keyword, the real pen is swapped in here.
-    let _ = webview.with_webview(|platform| pen_cursor::attach(platform.inner()));
+    let _ = webview.with_webview(|platform| cursor::attach(platform.inner()));
     Ok(())
 }
 
@@ -319,7 +319,7 @@ pub fn set_study_preview_annotation_mode(
             .map_err(|e| format!("WEBVIEW_FAILED: {}", e))?;
         // The native pen follows the tool (highlight = yellow pen, text note =
         // blue pen); leaving annotation mode still uses the yellow pen.
-        pen_cursor::set_mode(mode.as_deref() == Some("note"));
+        cursor::set_mode(mode.as_deref() == Some("note"));
     }
     Ok(())
 }
@@ -505,7 +505,7 @@ pub fn set_study_preview_bounds(app: tauri::AppHandle, bounds: PreviewBounds) ->
             .map_err(|e| format!("WEBVIEW_FAILED: {}", e))?;
         // The native view moved: the pen cursor's cached screen rectangle
         // has to be recomputed.
-        pen_cursor::refresh();
+        cursor::refresh();
     }
     Ok(())
 }
@@ -525,7 +525,7 @@ pub fn set_study_preview_visible(app: tauri::AppHandle, visible: bool) -> CmdRes
         // Right after showing it again the mouse may not be moving, so draw
         // the pen once immediately instead of waiting for the next move.
         if visible {
-            pen_cursor::refresh();
+            cursor::refresh();
         }
     }
     Ok(())
@@ -548,7 +548,7 @@ pub fn close_study_preview(app: tauri::AppHandle) -> CmdResult<()> {
     }
     // With the view gone: drop the pen takeover, so the main window's own
     // cursor rules take effect immediately.
-    pen_cursor::detach();
+    cursor::detach();
     Ok(())
 }
 

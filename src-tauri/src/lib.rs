@@ -282,6 +282,12 @@ pub fn run() {
             // back (it does nothing while focus mode is not locked).
             commands::focus::install_focus_guard(app.handle());
 
+            // Stable cursors: the `-[NSCursor set]` interceptor has to exist
+            // before the first page asks for a cursor WebKit builds per move
+            // (zoom-in cards, the PDF pen). See commands/cursor.rs.
+            #[cfg(target_os = "macos")]
+            commands::cursor::install();
+
             // Debug builds also answer on a loopback port so the same UI can be
             // driven from a browser tab (see `devbridge`).
             #[cfg(debug_assertions)]

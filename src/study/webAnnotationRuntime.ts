@@ -1273,7 +1273,7 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
    * keyword returns the AppKit singleton, always identical; a `url(...)` image
    * cursor creates a new NSCursor through `createCustomCursor` every time,
    * never identical -> the cursor is reset on every mouse move and the pointer
-   * flickers (see the note in src-tauri/src/commands/pen_cursor.rs).
+   * flickers (see the note in src-tauri/src/commands/cursor.rs).
    *
    * So only a native keyword is written here, which makes WebKit always get
    * the same system cursor; the real pen is substituted by the native layer
