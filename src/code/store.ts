@@ -21,6 +21,7 @@ import { disposeAllTerminals, disposeTerminal, ensureTerminalOutputListener } fr
 import { closeTab as closeTermTab, nextTitle } from "./term/tabs";
 import { useAppStore } from "@/state/appStore";
 import { isMarkdownPath } from "@/lib/path";
+import { tabsToEvict } from "./tabLimit";
 import { activeCodeEditor } from "./editor/registry";
 import { cmToLspPosition } from "./editor/positions";
 import { popNavBack, pushNavBack, sameLocation, type CodeLocation } from "./navHistory";
@@ -309,12 +310,21 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   async openFile(path, options) {
     const root = get().project?.root;
     if (!root) return;
+    // The tab strip keeps at most the setting's number of files: opening one
+    // more evicts the oldest through the same close path as its × (a dirty
+    // buffer is written first, never dropped). Already-open paths evict
+    // nothing — switching between open files must not close one of them.
+    const limitTabs = () => {
+      const limit = useAppStore.getState().settings.codeTabLimit;
+      for (const old of tabsToEvict(get().tabs, path, limit)) void get().closeTab(old);
+    };
     // Choosing a file is a request to see that file: the diff pane is left
     // first, whichever way the file was chosen (tree, quick open, jump).
     const existing = get().files[path];
     if (existing) {
       // Already open: just switch to it, do not re-read from disk (that would
       // wipe the unsaved changes).
+      limitTabs();
       set((s) => ({
         tabs: s.tabs.includes(path) ? s.tabs : [...s.tabs, path],
         activePath: path,
@@ -335,6 +345,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       return;
     }
     if (seq !== openSeq) return;
+    limitTabs();
     const indentUnit = detectIndent(file.content);
     // A markdown file starts in the mode the setting names; the toggle then
     // belongs to this tab and survives switching away and back.

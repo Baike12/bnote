@@ -136,6 +136,22 @@ export function EditorTab() {
           checked={settings.codeWrap}
           onChange={(v) => patch({ codeWrap: v })}
         />
+        <Row
+          label="代码标签数量"
+          desc="顶部文件标签最多保留几个：再打开新文件时最旧的一个关闭（未保存的改动仍会先写入磁盘）。标签是用来看最近打开的文件的，不是完整的历史记录；改小后在下次打开文件时生效。"
+          control={
+            <SettingsSelect<string>
+              value={String(settings.codeTabLimit)}
+              onChange={(v) => patch({ codeTabLimit: Number(v) })}
+            >
+              {[3, 5, 8, 10, 15, 20].map((n) => (
+                <option key={n} value={String(n)}>
+                  {n}
+                </option>
+              ))}
+            </SettingsSelect>
+          }
+        />
         <Toggle
           label="Markdown 默认渲染"
           desc="代码模式打开 Markdown 文件时直接显示渲染结果（与 VSCode 的预览一致）；关掉则显示源码。打开后仍可在代码区按 ⌘⇧V 或点工具栏「渲染」逐个文件切换，设置只决定新打开文件的状态。"

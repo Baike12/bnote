@@ -82,6 +82,13 @@ export interface Settings {
    */
   codeMarkdownPreview: boolean;
   /**
+   * How many file tabs the code pane keeps open. Opening one more evicts the
+   * oldest tab through the same close path as its × (a dirty buffer is
+   * written, never dropped); the tab strip is a place to return to, not an
+   * unbounded history.
+   */
+  codeTabLimit: number;
+  /**
    * The width of the file tree (px). The editor takes the remaining width;
    * when the middle column narrows, the CSS clamp shrinks the display
    * without changing this preference. Drag the right edge of the file tree
@@ -222,6 +229,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codeVim: DEFAULT_CODE_VIM,
   codeWrap: true,
   codeMarkdownPreview: false,
+  codeTabLimit: 5,
   codeTreeWidth: TREE_DEFAULT_WIDTH,
   codeTermHeight: TERM_DEFAULT_HEIGHT,
   codeLspServers: {},

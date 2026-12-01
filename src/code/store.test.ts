@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   settings: {
     codeLspServers: {} as Record<string, { command: string; args?: string[] }>,
     codeMarkdownPreview: false,
+    codeTabLimit: 5,
   },
   listeners: new Map<string, (event: { payload: unknown }) => void>(),
 }));
@@ -191,6 +192,7 @@ beforeEach(async () => {
   // the map is what lets a later test see it again after the reset.
   mocks.settings.codeLspServers = {};
   mocks.settings.codeMarkdownPreview = false;
+  mocks.settings.codeTabLimit = 5;
   mocks.openProject.mockImplementation(async (root: string) => info(root));
   mocks.rescan.mockImplementation(async (root: string) => info(root).tree);
   mocks.listDir.mockResolvedValue([]);
@@ -400,6 +402,40 @@ describe("opening a file", () => {
     expect(mocks.readFile).not.toHaveBeenCalled();
     expect(useCodeStore.getState().activePath).toBe("src/a.ts");
     expect(useCodeStore.getState().tabs).toEqual(["src/a.ts", "src/b.ts"]);
+  });
+
+  it("keeps at most the setting's number of tabs, closing the oldest", async () => {
+    mocks.settings.codeTabLimit = 3;
+    await useCodeStore.getState().openProject("/repo-a");
+    for (const name of ["a", "b", "c", "d"]) {
+      await useCodeStore.getState().openFile(`src/${name}.ts`);
+    }
+    const state = useCodeStore.getState();
+    // The oldest tab leaves (with its buffer); the new one is active.
+    expect(state.tabs).toEqual(["src/b.ts", "src/c.ts", "src/d.ts"]);
+    expect(state.files["src/a.ts"]).toBeUndefined();
+    expect(state.activePath).toBe("src/d.ts");
+  });
+
+  it("a dirty tab evicted by the limit is written, not dropped", async () => {
+    mocks.settings.codeTabLimit = 2;
+    await useCodeStore.getState().openProject("/repo-a");
+    await useCodeStore.getState().openFile("src/a.ts");
+    await useCodeStore.getState().openFile("src/b.ts");
+    useCodeStore.getState().updateContent("src/a.ts", "edited\n");
+    await useCodeStore.getState().openFile("src/c.ts");
+    expect(mocks.writeFile).toHaveBeenCalledWith("/repo-a", "src/a.ts", "edited\n");
+    expect(useCodeStore.getState().tabs).toEqual(["src/b.ts", "src/c.ts"]);
+  });
+
+  it("switching to an already open tab evicts nothing, even at the limit", async () => {
+    mocks.settings.codeTabLimit = 2;
+    await useCodeStore.getState().openProject("/repo-a");
+    await useCodeStore.getState().openFile("src/a.ts");
+    await useCodeStore.getState().openFile("src/b.ts");
+    await useCodeStore.getState().openFile("src/a.ts");
+    expect(useCodeStore.getState().tabs).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(useCodeStore.getState().files["src/b.ts"]).toBeDefined();
   });
 
   it("a failed read is reported and leaves no tab behind", async () => {
