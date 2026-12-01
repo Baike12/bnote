@@ -426,3 +426,120 @@ fn the_escalation_never_lowers_the_configured_output_ceiling() {
     assert_eq!(escalated_ceiling(64_000), 64_000);
     assert_eq!(escalated_ceiling(128_000), 128_000);
 }
+
+/// A minimal live session for the dispatch tests: no window, no provider
+/// request, a throwaway task id so no real todo/task file is read.
+fn dispatch_session(id: &str) -> Session {
+    let resolved = crate::agent::models::ResolvedModel {
+        provider_id: "test".into(),
+        provider_name: "test".into(),
+        model_id: "test".into(),
+        model_name: "test".into(),
+        protocol: "anthropic".into(),
+        base_url: "http://127.0.0.1:9".into(),
+        api_key: String::new(),
+        model: "test".into(),
+        max_tokens: 1,
+        context_window: 1_000,
+        vision: false,
+        thinking_level: "off".into(),
+        patch: json!({}),
+        off_patch: json!({}),
+    };
+    let def = crate::agent::defs::definition("coding").expect("coding definition");
+    create_session(SessionSeed {
+        id: id.into(),
+        mode: SessionMode::Coding,
+        def: Arc::new(def),
+        vault_name: "test".into(),
+        current_note: None,
+        mcp_names: Vec::new(),
+        skills: Arc::new(crate::agent::skills::SkillRegistry { skills: Vec::new() }),
+        mcp: Arc::new(super::McpManager::empty()),
+        provider: Arc::new(Provider::from_resolved(&resolved)),
+        selection: crate::agent::models::ModelSelection {
+            provider_id: "test".into(),
+            model_id: "test".into(),
+            thinking: String::new(),
+        },
+        ctx: Arc::new(ToolContext {
+            vault: None,
+            data_dir: std::env::temp_dir().join(format!("bnote-session-{id}")),
+            study_content: Arc::new(std::sync::RwLock::new(None)),
+            abort: crate::agent::cancel::Abort::new(),
+            app: None,
+            preview_seq: std::sync::atomic::AtomicU64::new(0),
+            workdir: None,
+            shell: Arc::new(crate::agent::shell::ShellCwd::new()),
+            jobs: crate::agent::jobs::JobRegistry::memory(),
+            terminals: None,
+            read_paths: std::sync::Mutex::new(Vec::new()),
+            files: Arc::new(crate::agent::file_state::FileStateCache::new()),
+            vision: std::sync::atomic::AtomicBool::new(false),
+            extra_roots: Vec::new(),
+            invest_scope: None,
+        }),
+        app: None,
+        context_window: 1_000,
+        permission_mode: None,
+        task_list_id: Some(id.into()),
+        log_requests: false,
+        mode_root: None,
+        subagent_concurrency: 1,
+    })
+}
+
+/// Answering a parked question must publish `QuestionResolved` on the
+/// session's bus. The desktop command answered the wait but emitted nothing,
+/// so the sidebar's live overlay (which refreshes on that event) kept showing
+/// "提问" after the user had answered.
+#[test]
+fn answering_a_question_publishes_the_resolved_event() {
+    let session = dispatch_session("s-resolve-question");
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    session
+        .pending_questions
+        .lock()
+        .expect("map")
+        .insert("q-1".into(), tx);
+    let mut events = session.events.subscribe();
+    session
+        .resolve_question("q-1", "yes".into())
+        .expect("resolve");
+    let record = events.try_recv().expect("the resolved event");
+    assert!(
+        matches!(&record.event, AgentEvent::QuestionResolved { id } if id == "q-1"),
+        "{:?}",
+        record.event
+    );
+    assert!(session.pending_questions.lock().expect("map").is_empty());
+}
+
+/// The same contract for tool approvals ("授权" badge), including the answer
+/// the card carries so the other view draws the right outcome.
+#[test]
+fn answering_a_permission_publishes_the_resolved_event() {
+    let session = dispatch_session("s-resolve-permission");
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    session
+        .pending_permissions
+        .lock()
+        .expect("map")
+        .insert("p-1".into(), tx);
+    let mut events = session.events.subscribe();
+    session
+        .resolve_permission(
+            "p-1",
+            PermissionAnswer {
+                allow: false,
+                feedback: None,
+            },
+        )
+        .expect("resolve");
+    let record = events.try_recv().expect("the resolved event");
+    assert!(
+        matches!(&record.event, AgentEvent::PermissionResolved { id, allow } if id == "p-1" && !allow),
+        "{:?}",
+        record.event
+    );
+}

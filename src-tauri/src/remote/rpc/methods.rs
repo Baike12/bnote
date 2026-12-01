@@ -269,10 +269,6 @@ pub async fn dispatch(
                     crate::agent::session::PermissionAnswer { allow, feedback },
                 )
                 .map_err(from_cmd)?;
-            session.emit(AgentEvent::PermissionResolved {
-                id: request_id.to_string(),
-                allow,
-            });
             audit::append(
                 &data_dir,
                 device,
@@ -293,9 +289,6 @@ pub async fn dispatch(
             session
                 .resolve_question(request_id, answer.to_string())
                 .map_err(from_cmd)?;
-            session.emit(AgentEvent::QuestionResolved {
-                id: request_id.to_string(),
-            });
             Ok(json!({}))
         }
         "resume" => {

@@ -94,11 +94,18 @@ impl Session {
     }
 
     /// Delivers the panel's answer to a waiting `ask_permission`.
+    ///
+    /// The resolved event lives here, with the map removal: every view that
+    /// answers (the desktop panel, the phone, a test) goes through this call,
+    /// and the sidebar's live overlay only learns a card is gone from it. The
+    /// command layer used to answer without emitting, which left the "授权"
+    /// badge on every row the desktop answered.
     pub fn resolve_permission(
         &self,
         request_id: &str,
         answer: PermissionAnswer,
     ) -> Result<(), String> {
+        let allow = answer.allow;
         let sender = self
             .pending_permissions
             .lock()
@@ -107,7 +114,12 @@ impl Session {
             .ok_or_else(|| format!("PERMISSION_NOT_PENDING: {request_id}"))?;
         sender
             .send(answer)
-            .map_err(|_| "PERMISSION_CLOSED: 等待方已结束".to_string())
+            .map_err(|_| "PERMISSION_CLOSED: 等待方已结束".to_string())?;
+        self.emit(AgentEvent::PermissionResolved {
+            id: request_id.to_string(),
+            allow,
+        });
+        Ok(())
     }
 
     /// Delivers the panel's answer to a waiting `ask_user_question`.
@@ -120,7 +132,11 @@ impl Session {
             .ok_or_else(|| format!("QUESTION_NOT_PENDING: {request_id}"))?;
         sender
             .send(answer)
-            .map_err(|_| "QUESTION_CLOSED: 等待方已结束".to_string())
+            .map_err(|_| "QUESTION_CLOSED: 等待方已结束".to_string())?;
+        self.emit(AgentEvent::QuestionResolved {
+            id: request_id.to_string(),
+        });
+        Ok(())
     }
 }
 
