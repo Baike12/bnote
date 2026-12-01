@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { thinkingSummaryLine } from "./model";
+import { useDisclosure } from "./transcriptDisclosure";
 
 /** The distance within which the thinking summary counts as pinned to the bottom (the same value as ZCode: within 2 px of the bottom). */
 const THINKING_BOTTOM_LOCK_PX = 2;
@@ -19,16 +20,18 @@ export function ThinkingBlock({
   thinking,
   streaming,
   seconds,
+  disclosureKey,
 }: {
   thinking: string;
   streaming: boolean;
   seconds: number | null;
+  /** The row's stable identity; the open state survives a virtualized remount. */
+  disclosureKey: string;
 }) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const tailRef = useRef<HTMLSpanElement | null>(null);
   const stickBottomRef = useRef(true);
-  const interactedRef = useRef(false);
-  const [open, setOpen] = useState(false);
+  const { open, touched, update } = useDisclosure(disclosureKey, false);
 
   // Streaming append: it sticks to the bottom while open; while collapsed the viewport of the single summary line is pushed to the end (the old content moves left).
   useEffect(() => {
@@ -44,10 +47,10 @@ export function ThinkingBlock({
     }
   }, [thinking, open, streaming]);
 
-  // Collapse at the end of the output (ZCode autoCollapseKey): when the turn ends and the user has not opened the block manually, it returns to the collapsed state. Once the user has opened it (interacted) their choice is respected.
+  // Collapse at the end of the output (ZCode autoCollapseKey): when the turn ends and the user has not opened the block manually, it returns to the collapsed state. Once the user has opened it (touched) their choice is respected.
   useEffect(() => {
-    if (!streaming && !interactedRef.current) setOpen(false);
-  }, [streaming]);
+    if (!streaming && !touched && open) update(false);
+  }, [streaming, touched, open, update]);
 
   if (!thinking) return null;
   const tail = streaming && !open ? thinkingSummaryLine(thinking) : "";
@@ -57,8 +60,7 @@ export function ThinkingBlock({
       open={open}
       onToggle={(e) => {
         const next = (e.target as HTMLDetailsElement).open;
-        if (next) interactedRef.current = true;
-        setOpen(next);
+        update(next, next ? true : touched);
       }}
     >
       <summary>

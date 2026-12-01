@@ -1,0 +1,149 @@
+/**
+ * The geometry of the virtualized transcript.
+ *
+ * The scroller holds a top spacer, the mounted units, and a bottom spacer;
+ * this module computes the offsets the spacers must reproduce. Heights come
+ * from measurements (a unit that was ever mounted keeps its measured height),
+ * and unseen units use one estimate. The estimate is only a placeholder: the
+ * same measurement pass that corrects it also keeps the reader's anchor.
+ *
+ * Pure functions on purpose: the virtualizer in `Transcript.tsx` owns the DOM,
+ * these own the arithmetic.
+ */
+import type { TranscriptUnit } from "./transcriptUnits";
+
+/** The vertical gap between units (kept in sync with `.agent-unit`'s margin). */
+export const UNIT_GAP = 12;
+/** The height used for a unit that has not been measured yet. */
+export const UNIT_ESTIMATE = 220;
+/** How many units beyond the viewport stay mounted on each side. */
+export const UNIT_OVERSCAN = 2;
+
+export interface UnitGeometry {
+  /** Content offset of each unit (the first is 0). */
+  starts: number[];
+  heights: number[];
+  /** Full content height, including the trailing gap. */
+  total: number;
+}
+
+export function unitGeometry(
+  units: readonly TranscriptUnit[],
+  heights: ReadonlyMap<number, number>,
+  estimate = UNIT_ESTIMATE,
+  gap = UNIT_GAP,
+): UnitGeometry {
+  const starts: number[] = [];
+  const sizes: number[] = [];
+  let at = 0;
+  for (const unit of units) {
+    starts.push(at);
+    const height = heights.get(unit.start) ?? estimate;
+    sizes.push(height);
+    at += height + gap;
+  }
+  return { starts, heights: sizes, total: units.length === 0 ? 0 : at };
+}
+
+/**
+ * The unit range to mount for a viewport whose content-space top is
+ * `viewportTop`. `first`/`last` are inclusive; an empty list yields
+ * `{ first: 0, last: -1 }`.
+ */
+export function visibleUnitRange(
+  geometry: UnitGeometry,
+  viewportTop: number,
+  viewportHeight: number,
+  overscan = UNIT_OVERSCAN,
+): { first: number; last: number } {
+  const count = geometry.starts.length;
+  if (count === 0) return { first: 0, last: -1 };
+  const top = Math.max(0, viewportTop);
+  const bottom = top + Math.max(0, viewportHeight);
+  let first = firstEndingAfter(geometry, top);
+  let last = lastStartingBefore(geometry, bottom);
+  if (last < first) last = first;
+  first = Math.max(0, first - overscan);
+  last = Math.min(count - 1, last + overscan);
+  return { first, last };
+}
+
+function firstEndingAfter(geometry: UnitGeometry, offset: number): number {
+  let low = 0;
+  let high = geometry.starts.length - 1;
+  let answer = geometry.starts.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (geometry.starts[mid] + geometry.heights[mid] > offset) {
+      answer = mid;
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return answer;
+}
+
+function lastStartingBefore(geometry: UnitGeometry, offset: number): number {
+  let low = 0;
+  let high = geometry.starts.length - 1;
+  let answer = 0;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (geometry.starts[mid] < offset) {
+      answer = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return answer;
+}
+
+/** The reader's place: the unit under the viewport top and the distance into it. */
+export interface UnitAnchor {
+  /** Absolute start index of the unit. */
+  start: number;
+  /**
+   * The unit top relative to the viewport top, in DOM terms: negative when the
+   * unit starts above the viewport, positive when the viewport shows the
+   * scroller's padding above it.
+   */
+  delta: number;
+}
+
+/** The anchor for a content-space offset (0 = top of the unit list). */
+export function anchorAt(
+  units: readonly TranscriptUnit[],
+  geometry: UnitGeometry,
+  contentOffset: number,
+): UnitAnchor | null {
+  if (units.length === 0) return null;
+  const offset = Math.max(0, contentOffset);
+  let index = lastStartingBefore(geometry, offset + 1);
+  if (index < 0) index = 0;
+  if (index >= units.length) index = units.length - 1;
+  return { start: units[index].start, delta: geometry.starts[index] - offset };
+}
+
+/** The scrollTop that puts `anchor` back where it was, or null when its unit is gone. */
+export function scrollTopForAnchor(
+  units: readonly TranscriptUnit[],
+  geometry: UnitGeometry,
+  anchor: UnitAnchor,
+  padTop: number,
+): number | null {
+  if (units.length === 0) return null;
+  let low = 0;
+  let high = units.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const start = units[mid].start;
+    if (start === anchor.start) {
+      return Math.max(0, padTop + geometry.starts[mid] - anchor.delta);
+    }
+    if (start < anchor.start) low = mid + 1;
+    else high = mid - 1;
+  }
+  return null;
+}

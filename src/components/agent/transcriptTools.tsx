@@ -5,6 +5,7 @@ import { createAgentCards, type AgentCardData, type AgentCards } from "./agentCa
 import { elapsedMs, statusLabel, tokenLabel, type SubagentRun } from "./subagents";
 import { ToolCard } from "./transcriptCards";
 import { EntryRow } from "./transcriptTurn";
+import { useDisclosure } from "./transcriptDisclosure";
 
 /** A noop fork handler for nested rows: nothing inside a card is forkable. */
 export const NO_FORK = () => {};
@@ -30,28 +31,41 @@ export const SUBAGENT_PREVIEW_ENTRIES = 8;
  */
 export function ToolRow({
   tool,
+  disclosureKey,
   agents,
   onOpenAgent,
   onStopAgent,
 }: {
   tool: ToolRecord;
+  /** The row's stable identity; keeps the open card open across a remount. */
+  disclosureKey: string;
   agents: AgentCards;
   onOpenAgent: (convKey: string) => void;
   onStopAgent: (run: SubagentRun) => void;
 }) {
-  if (canonicalToolName(tool.name) !== "Agent") return <ToolCard tool={tool} />;
+  if (canonicalToolName(tool.name) !== "Agent") {
+    return <ToolCard tool={tool} disclosureKey={disclosureKey} />;
+  }
   return (
-    <AgentToolRow tool={tool} agents={agents} onOpenAgent={onOpenAgent} onStopAgent={onStopAgent} />
+    <AgentToolRow
+      tool={tool}
+      disclosureKey={disclosureKey}
+      agents={agents}
+      onOpenAgent={onOpenAgent}
+      onStopAgent={onStopAgent}
+    />
   );
 }
 
 export function AgentToolRow({
   tool,
+  disclosureKey,
   agents,
   onOpenAgent,
   onStopAgent,
 }: {
   tool: ToolRecord;
+  disclosureKey: string;
   agents: AgentCards;
   onOpenAgent: (convKey: string) => void;
   onStopAgent: (run: SubagentRun) => void;
@@ -63,11 +77,12 @@ export function AgentToolRow({
   );
   // A call with no run (queued behind the concurrency limit, or a run restored
   // from disk without its live session) keeps the plain tool row.
-  if (!card) return <ToolCard tool={tool} />;
+  if (!card) return <ToolCard tool={tool} disclosureKey={disclosureKey} />;
   return (
     <SubagentCard
       tool={tool}
       card={card}
+      disclosureKey={disclosureKey}
       onOpen={() => onOpenAgent(card.run.convKey)}
       onStop={() => onStopAgent(card.run)}
     />
@@ -85,17 +100,19 @@ export function AgentToolRow({
 export function SubagentCard({
   tool,
   card,
+  disclosureKey,
   onOpen,
   onStop,
 }: {
   tool: ToolRecord;
   card: AgentCardData;
+  disclosureKey: string;
   onOpen: () => void;
   onStop: () => void;
 }) {
   const { run, entries } = card;
   const running = run.status === "running";
-  const [open, setOpen] = useState(false);
+  const { open, update } = useDisclosure(disclosureKey, false);
   const [now, setNow] = useState(() => Date.now());
   // One interval for the whole card, and only while it runs: a finished run's
   // duration is frozen.
@@ -138,7 +155,7 @@ export function SubagentCard({
           title={run.report ?? run.label}
           onClick={() => {
             followRef.current = true;
-            setOpen((value) => !value);
+            update(!open);
           }}
         >
           <span className={`agent-run-dot is-${run.status}`} aria-hidden="true" />
@@ -191,6 +208,7 @@ export function SubagentCard({
                   key={entries.length - preview.length + i}
                   entry={entry}
                   index={i}
+                  rowKey={`${disclosureKey}:preview:${entries.length - preview.length + i}`}
                   streaming={running && i === preview.length - 1 && entry.role === "assistant"}
                   forkable={false}
                   actions={false}

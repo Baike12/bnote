@@ -1,27 +1,70 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  type UIEvent,
+} from "react";
 import { type ChatEntry } from "./model";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
-import {
-  EARLIER_STEP,
-  alignWindowStart,
-  earlierWindowStart,
-  transcriptWindowStart,
-} from "./transcriptWindow";
 import { EntryRow } from "./transcriptTurn";
 import { NO_EDIT } from "./transcriptTools";
+import { buildTranscriptUnits } from "./transcriptUnits";
+import {
+  UNIT_GAP,
+  scrollTopForAnchor,
+  unitGeometry,
+  visibleUnitRange,
+  type UnitAnchor,
+} from "./transcriptVirtual";
+import { createDisclosureStore, DisclosureContext } from "./transcriptDisclosure";
+import { createTranscriptViewMemory, type TranscriptViewMemory } from "./transcriptView";
 
 export { AgentWelcome } from "./transcriptCards";
 
+function scrollerOf(ref: Ref<HTMLDivElement>): HTMLDivElement | null {
+  return typeof ref === "object" && ref !== null ? ref.current : null;
+}
+
+/**
+ * The unit under the viewport top: the reader's place as (unit, delta), which
+ * survives the conversation's rows unmounting.
+ */
+function anchorFromDom(scroller: HTMLElement): UnitAnchor | null {
+  const units = scroller.querySelectorAll<HTMLElement>(":scope > .agent-unit");
+  if (units.length === 0) return null;
+  const top = scroller.getBoundingClientRect().top;
+  let best: HTMLElement | null = null;
+  for (const el of units) {
+    if (el.getBoundingClientRect().top <= top + 1) best = el;
+    else break;
+  }
+  const unit = best ?? units[0];
+  const start = Number(unit.dataset.unitStart);
+  if (!Number.isFinite(start)) return null;
+  return { start, delta: unit.getBoundingClientRect().top - top };
+}
+
 /**
  * The scrolling conversation body: the welcome state when there is nothing
- * yet, otherwise the entries. Only the last assistant entry can be the live
- * one (the panel's `busy` session and this entry being last).
+ * yet, otherwise the entries.
  *
- * A restored history opens on its newest entries and older ones load on
- * demand: mounting hundreds of rows for messages the viewport never shows is
- * the measured cost of opening a long session (67-row real history: ~140 ms
- * to first row, scaling ~2 ms per row), and the reader's place is the tail.
+ * Only the turns around the viewport are mounted (ZCode's timeline model):
+ * a restored long history no longer walks every row on mount, and a switch
+ * between sessions no longer pays for rows the reader cannot see. Measured
+ * unit heights are kept per conversation, so returning to a conversation is
+ * the same render with the same scroll position — no re-landing, no cover.
+ *
+ * The scroller is the only scroll owner: the top/bottom spacers reproduce the
+ * exact content height, the live tail stays in the window, and following the
+ * newest row pins the bottom whenever a measured unit grows.
  */
 export function AgentTranscript({
   conversationKey = "default",
@@ -29,7 +72,6 @@ export function AgentTranscript({
   entries,
   busy,
   reading = false,
-  settling = false,
   welcome,
   onFork,
   editTarget = null,
@@ -40,21 +82,16 @@ export function AgentTranscript({
   agents,
   onOpenAgent,
   onStopAgent,
+  viewMemory,
+  atEndRef,
 }: {
-  /** Which conversation the window state belongs to (one entry per key). */
+  /** Which conversation the view state belongs to (one entry per conversation). */
   conversationKey?: string;
   scrollRef: Ref<HTMLDivElement>;
   entries: ChatEntry[];
   busy: boolean;
   /** The record is being read from disk: an empty list means "loading", not "new session". */
   reading?: boolean;
-  /**
-   * The rows are mounted but their heights are not final yet (a restored
-   * transcript whose diagrams are still rendering). They are drawn hidden
-   * behind the loading line: showing them means following a bottom that keeps
-   * moving, which reads as the panel scrolling by itself.
-   */
-  settling?: boolean;
   welcome: ReactNode;
   onFork: (index: number) => void;
   /**
@@ -74,89 +111,278 @@ export function AgentTranscript({
   agents: AgentCards;
   onOpenAgent: (convKey: string) => void;
   onStopAgent: (run: SubagentRun) => void;
+  /** Per-conversation reading positions; the panel owns the one instance. */
+  viewMemory?: TranscriptViewMemory;
+  /** The shared follow flag (the streaming follow and the resize observer read it). */
+  atEndRef?: RefObject<boolean>;
 }) {
-  // `null` means "not scrolled back by hand": the window follows the tail, so
-  // a streamed reply grows in place without a first full mount. The map keeps
-  // one entry per conversation, so switching away and back restores the window
-  // the reader had — without remounting the component (a keyed remount here
-  // leaked the previous subtree's DOM in development).
-  const [windows, setWindows] = useState<Record<string, number | null>>({});
-  // The scrollHeight captured before "load earlier" prepends rows: the layout
-  // effect below raises scrollTop by the height they added, so the row the
-  // reader was looking at does not jump when older messages mount above it.
-  const anchorRef = useRef<number | null>(null);
-  const scrollerOf = (ref: Ref<HTMLDivElement>): HTMLDivElement | null =>
-    typeof ref === "object" && ref !== null ? ref.current : null;
-  // A window opens on a turn boundary: the first row is the user message the
-  // visible reply answers, never a lone assistant half-turn.
-  const from = alignWindowStart(
-    entries,
-    transcriptWindowStart(entries.length, windows[conversationKey] ?? null),
+  const ownMemory = useMemo(() => createTranscriptViewMemory(), []);
+  const memory = viewMemory ?? ownMemory;
+  const ownAtEndRef = useRef(true);
+  const atEnd = atEndRef ?? ownAtEndRef;
+
+  const disclosureStore = useMemo(() => createDisclosureStore(), []);
+  const disclosureScope = useMemo(
+    () => ({ store: disclosureStore, prefix: conversationKey }),
+    [disclosureStore, conversationKey],
   );
+
+  const units = useMemo(() => buildTranscriptUnits(entries), [entries]);
+  // Measured unit heights per conversation (start index → px).
+  const heightsByConv = useRef(new Map<string, Map<number, number>>());
+  const knownHeights = heightsByConv.current.get(conversationKey);
+  const heights = knownHeights ?? new Map<number, number>();
+  if (knownHeights === undefined) heightsByConv.current.set(conversationKey, heights);
+  // A measurement changes the map in place; this version makes the geometry
+  // useMemo see it and re-render the spacers.
+  const [version, bump] = useReducer((n: number) => n + 1, 0);
+  const geometry = useMemo(
+    () => unitGeometry(units, heights),
+    // `heights` is mutated by the observer; `version` is what signals it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [units, heights, version],
+  );
+
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewport, setViewport] = useState(0);
+  const [padTop, setPadTop] = useState(0);
+
+  const pendingAnchor = useRef<UnitAnchor | null>(null);
+
+  // Viewport geometry: the scroller's height and its top padding (the content
+  // offsets start after it). Both feed the window calculation.
   useLayoutEffect(() => {
     const scroller = scrollerOf(scrollRef);
-    const before = anchorRef.current;
-    if (!scroller || before === null) return;
-    anchorRef.current = null;
-    scroller.scrollTop += scroller.scrollHeight - before;
-  }, [scrollRef, from]);
-  const shown = from > 0 ? entries.slice(from) : entries;
-  // The shade lives in a sibling overlay, not inside the scroller: an absolute
-  // child of a scroll container would scroll away with the content. It is the
-  // same "already read" veil as the PDF pane (.pdf-read-shade), fixed to the
-  // top half of the visible column.
+    if (!scroller) return;
+    const read = () => {
+      setViewport(scroller.clientHeight);
+      const style = getComputedStyle(scroller);
+      setPadTop(Number.parseFloat(style.paddingTop) || 0);
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [scrollRef]);
+
+  // Unit measurement. The observer is recreated per conversation so its
+  // callback always reads that conversation's height map.
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const onResizeRef = useRef<(records: ResizeObserverEntry[]) => void>(() => {});
+  onResizeRef.current = (records) => {
+    const scroller = scrollerOf(scrollRef);
+    let changed = false;
+    let anchor: UnitAnchor | null = null;
+    for (const record of records) {
+      const el = record.target as HTMLElement;
+      const start = Number(el.dataset.unitStart);
+      if (!Number.isFinite(start)) continue;
+      const height = el.getBoundingClientRect().height;
+      if (height <= 0) continue;
+      const previous = heights.get(start);
+      if (previous === undefined) {
+        // An overscan unit above the viewport is mounting for the first time:
+        // its estimate becomes a measured height and everything below moves.
+        // Hold the reader's place across that correction.
+        if (!atEnd.current && anchor === null && scroller !== null) {
+          const viewportTop = scroller.getBoundingClientRect().top;
+          if (el.getBoundingClientRect().top < viewportTop - 1) {
+            anchor = anchorFromDom(scroller);
+          }
+        }
+        heights.set(start, height);
+        changed = true;
+      } else if (Math.abs(previous - height) > 0.5) {
+        heights.set(start, height);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    if (anchor !== null) pendingAnchor.current = anchor;
+    bump();
+  };
+
+  const observeUnit = useCallback((el: HTMLDivElement | null) => {
+    if (el !== null) observerRef.current?.observe(el);
+  }, []);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((records) => onResizeRef.current(records));
+    observerRef.current = observer;
+    const scroller = scrollerOf(scrollRef);
+    if (scroller) {
+      for (const el of scroller.querySelectorAll<HTMLElement>(":scope > .agent-unit")) {
+        observer.observe(el);
+      }
+    }
+    return () => {
+      observerRef.current = null;
+      observer.disconnect();
+    };
+    // A conversation switch remounts every unit; the new observer sees them.
+  }, [conversationKey, scrollRef]);
+
+  const applyAnchor = useCallback(
+    (scroller: HTMLElement, anchor: UnitAnchor) => {
+      const el = scroller.querySelector<HTMLElement>(
+        `.agent-unit[data-unit-start="${anchor.start}"]`,
+      );
+      if (el !== null) {
+        const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+        const next = scroller.scrollTop + (delta - anchor.delta);
+        scroller.scrollTop = next;
+        setScrollTop(next);
+        return;
+      }
+      const target = scrollTopForAnchor(units, geometry, anchor, padTop);
+      if (target !== null) {
+        scroller.scrollTop = target;
+        setScrollTop(target);
+      }
+    },
+    [units, geometry, padTop],
+  );
+
+  // Following the tail: whenever a measured unit grows (or the window shifts),
+  // pin the bottom. A reader who scrolled up has `atEnd` false and is left
+  // alone; a first measurement above them is corrected instead.
+  //
+  // Runs after every commit on purpose: a measurement or a window change can
+  // move the bottom/anchor without changing any prop. The writes are guarded
+  // (bottom reached / anchor consumed), so they settle on the next commit.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const scroller = scrollerOf(scrollRef);
+    if (!scroller) return;
+    if (atEnd.current) {
+      const bottom = scroller.scrollHeight - scroller.clientHeight;
+      if (Math.abs(scroller.scrollTop - bottom) > 0.5) {
+        scroller.scrollTop = bottom;
+        setScrollTop(scroller.scrollTop);
+      }
+      return;
+    }
+    const anchor = pendingAnchor.current;
+    if (anchor === null) return;
+    pendingAnchor.current = null;
+    applyAnchor(scroller, anchor);
+  });
+
+  // The reader's place: restored on a conversation switch (or when a restored
+  // record fills an empty conversation). A conversation that was following its
+  // tail opens at the tail again.
+  const landed = useRef<{ key: string | null; count: number }>({ key: null, count: 0 });
+  useLayoutEffect(() => {
+    const scroller = scrollerOf(scrollRef);
+    const previous = landed.current;
+    landed.current = { key: conversationKey, count: entries.length };
+    if (!scroller || entries.length === 0) return;
+    const switched = previous.key !== conversationKey;
+    const filled = previous.count === 0;
+    if (!switched && !filled) return;
+    const saved = memory.get(conversationKey);
+    const target =
+      saved && !saved.atEnd ? scrollTopForAnchor(units, geometry, saved, padTop) : null;
+    if (saved && !saved.atEnd && target !== null) {
+      atEnd.current = false;
+      scroller.scrollTop = target;
+      setScrollTop(scroller.scrollTop);
+      pendingAnchor.current = saved;
+      return;
+    }
+    atEnd.current = true;
+    pendingAnchor.current = null;
+    scroller.scrollTop = scroller.scrollHeight;
+    setScrollTop(scroller.scrollTop);
+  }, [conversationKey, entries.length, units, geometry, padTop, memory, atEnd, scrollRef]);
+
+  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+    const scroller = event.currentTarget;
+    const next = scroller.scrollTop;
+    setScrollTop(next);
+    atEnd.current = scroller.scrollHeight - next - scroller.clientHeight <= 2;
+    const anchor = anchorFromDom(scroller);
+    if (anchor !== null) {
+      memory.set(conversationKey, { ...anchor, atEnd: atEnd.current });
+    }
+  };
+
+  const contentTop = Math.max(0, scrollTop - padTop);
+  const range = visibleUnitRange(geometry, contentTop, viewport);
+  const first = entries.length === 0 ? 0 : Math.min(range.first, units.length - 1);
+  const last = entries.length === 0 ? -1 : Math.min(range.last, units.length - 1);
+  const topSpacer = first > 0 ? geometry.starts[first] : 0;
+  const lastEnd =
+    last >= 0 ? geometry.starts[last] + geometry.heights[last] + UNIT_GAP : geometry.total;
+  const bottomSpacer = Math.max(0, geometry.total - lastEnd);
+
   return (
-    <div className="agent-transcript-wrap" data-settling={settling ? "" : undefined}>
-      <div className="agent-scroll" ref={scrollRef}>
-        {entries.length === 0 ? (
-          reading ? (
-            <p className="agent-reading">正在读取会话…</p>
+    <DisclosureContext.Provider value={disclosureScope}>
+      <div className="agent-transcript-wrap">
+        <div className="agent-scroll" ref={scrollRef} onScroll={handleScroll}>
+          {entries.length === 0 ? (
+            reading ? (
+              <p className="agent-reading">正在读取会话…</p>
+            ) : (
+              welcome
+            )
           ) : (
-            welcome
-          )
-        ) : (
-          from > 0 && (
-            <button
-              type="button"
-              className="agent-earlier"
-              onClick={() => {
-                anchorRef.current = scrollerOf(scrollRef)?.scrollHeight ?? null;
-                setWindows((current) => ({
-                  ...current,
-                  [conversationKey]: earlierWindowStart(from),
-                }));
-              }}
-            >
-              加载更早的 {Math.min(from, EARLIER_STEP)} 条消息
-            </button>
-          )
-        )}
-        {entries.length > 0 &&
-          shown.map((entry, i) => {
-            const index = from + i;
-            return (
-              <EntryRow
-                key={index}
-                entry={entry}
-                index={index}
-                streaming={index === entries.length - 1 && busy && entry.role === "assistant"}
-                forkable={allowFork && !busy}
-                actions={actions}
-                onFork={onFork}
-                editable={editTarget === index}
-                editing={editingIndex === index}
-                onEdit={onEdit ?? NO_EDIT}
-                agents={agents}
-                onOpenAgent={onOpenAgent}
-                onStopAgent={onStopAgent}
-              />
-            );
-          })}
+            <>
+              {topSpacer > 0 && (
+                <div
+                  className="agent-unit-spacer"
+                  style={{ height: topSpacer }}
+                  aria-hidden="true"
+                />
+              )}
+              {units.slice(first, last + 1).map((unit) => (
+                <div
+                  className="agent-unit"
+                  key={`${conversationKey}:${unit.start}`}
+                  data-unit-start={unit.start}
+                  ref={observeUnit}
+                >
+                  {entries.slice(unit.start, unit.end).map((entry, i) => {
+                    const index = unit.start + i;
+                    return (
+                      <EntryRow
+                        key={index}
+                        entry={entry}
+                        index={index}
+                        rowKey={`${conversationKey}:${index}`}
+                        streaming={
+                          index === entries.length - 1 && busy && entry.role === "assistant"
+                        }
+                        forkable={allowFork && !busy}
+                        actions={actions}
+                        onFork={onFork}
+                        editable={editTarget === index}
+                        editing={editingIndex === index}
+                        onEdit={onEdit ?? NO_EDIT}
+                        agents={agents}
+                        onOpenAgent={onOpenAgent}
+                        onStopAgent={onStopAgent}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+              {bottomSpacer > 0 && (
+                <div
+                  className="agent-unit-spacer"
+                  style={{ height: bottomSpacer }}
+                  aria-hidden="true"
+                />
+              )}
+            </>
+          )}
+        </div>
+        <div className="agent-read-guide" aria-hidden="true">
+          <div className="agent-read-shade" />
+        </div>
       </div>
-      {settling && <p className="agent-reading agent-settling">正在读取会话…</p>}
-      <div className="agent-read-guide" aria-hidden="true">
-        <div className="agent-read-shade" />
-      </div>
-    </div>
+    </DisclosureContext.Provider>
   );
 }

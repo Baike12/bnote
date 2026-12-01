@@ -26,6 +26,7 @@ import { useSessionFlow } from "@/components/agent/useSessionFlow";
 import { useSessionBootstrap } from "@/components/agent/useSessionBootstrap";
 import { usePromptHistory } from "@/components/agent/usePromptHistory";
 import { useTranscriptScroll } from "@/components/agent/useTranscriptScroll";
+import { createTranscriptViewMemory } from "@/components/agent/transcriptView";
 import { usePanelStream } from "@/components/agent/usePanelStream";
 import { useComposerHandlers } from "@/components/agent/useComposerHandlers";
 import { useSendPath, type PanelEditing } from "@/components/agent/useSendPath";
@@ -286,6 +287,13 @@ export function AgentPanel({
    * end; this is what tells the resize handler to go back there.
    */
   const atEndRef = useRef(true);
+  /**
+   * Each conversation's reading position (unit + delta + whether it followed
+   * the tail). The transcript restores it before paint on a switch; this is
+   * also what tells the streaming follow whether the new conversation's
+   * reader was at its end.
+   */
+  const viewMemory = useMemo(() => createTranscriptViewMemory(), []);
 
   useEffect(() => {
     convsRef.current = convs;
@@ -492,15 +500,14 @@ export function AgentPanel({
     return () => el.removeEventListener("focusin", onFocusIn);
   }, []);
 
-  const { settling } = useTranscriptScroll({
+  useTranscriptScroll({
     scrollRef,
     active,
-    activeBusy,
     activeConv,
     followRef,
-    turnCapRef,
     lastFollowPosRef,
     atEndRef,
+    viewMemory,
   });
 
   const prompt = usePromptHistory({
@@ -728,7 +735,8 @@ export function AgentPanel({
       scrollRef={scrollRef}
       activeBusy={activeBusy}
       reading={readingKey !== null && readingKey === activeConv?.key}
-      settling={settling}
+      viewMemory={viewMemory}
+      atEndRef={atEndRef}
       forkFrom={editPath.forkFrom}
       editTargetIndex={editTargetIndex}
       editing={editing}

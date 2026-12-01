@@ -1,7 +1,6 @@
 import {
   memo,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,7 +8,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { MermaidConfig } from "mermaid";
-import { beginPendingContent } from "./pendingContent";
 import { holdViewOverBlock } from "./panelScroll";
 import {
   ZOOM_STEP,
@@ -384,14 +382,6 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
     if (panel) observer.observe(panel, { attributes: true, attributeFilter: ["style"] });
     return () => observer.disconnect();
   }, []);
-
-  // A diagram is a placeholder line until Mermaid answers: the panel must not
-  // unveil a restored transcript on a layout this block is about to grow.
-  // Registered in a layout effect so it holds before the panel's landing runs.
-  useLayoutEffect(() => {
-    if (!near || !loading) return;
-    return beginPendingContent();
-  }, [near, loading]);
 
   useEffect(() => {
     if (!near) return;

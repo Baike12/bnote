@@ -33,6 +33,7 @@ import { AgentQuestionCard } from "./QuestionCard";
 import { AgentComposer, type ComposerController } from "./AgentComposer";
 import type { AgentCards } from "./agentCards";
 import type { Conv } from "./model";
+import { transcriptViewKey, type TranscriptViewMemory } from "./transcriptView";
 import type { SubagentRun } from "./subagents";
 import type { PanelEditing } from "./useSendPath";
 import type { PanelInteraction } from "./useSessionPresence";
@@ -69,7 +70,8 @@ export type AgentPanelViewProps = {
   scrollRef: RefObject<HTMLDivElement | null>;
   activeBusy: boolean;
   reading: boolean;
-  settling: boolean;
+  viewMemory: TranscriptViewMemory;
+  atEndRef: RefObject<boolean>;
   forkFrom: (index: number) => void;
   editTargetIndex: number | null;
   editing: PanelEditing | null;
@@ -144,7 +146,8 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     scrollRef,
     activeBusy,
     reading,
-    settling,
+    viewMemory,
+    atEndRef,
     forkFrom,
     editTargetIndex,
     editing,
@@ -295,12 +298,13 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         </div>
       )}
       <AgentTranscript
-        conversationKey={activeConv?.key ?? "welcome"}
+        conversationKey={transcriptViewKey(activeConv)}
         scrollRef={scrollRef}
         entries={activeConv?.entries ?? []}
         busy={activeBusy}
         reading={reading}
-        settling={settling}
+        viewMemory={viewMemory}
+        atEndRef={atEndRef}
         allowFork={!activeConv?.agent}
         onFork={forkFrom}
         editTarget={editTargetIndex}

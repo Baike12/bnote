@@ -1,27 +1,29 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { useAppStore } from "@/state/appStore";
 import { setAgentPageTurn } from "@/study/pageTurn";
-import { landAtEnd, measureTurnCap } from "./panelScroll";
-import { contentPending } from "./pendingContent";
 import type { Conv } from "./model";
+import { transcriptViewKey, type TranscriptViewMemory } from "./transcriptView";
 
 /**
  * The transcript's scroll ownership: the user's take-over, the page-turn key,
- * and landing at the newest row when a conversation comes into view.
+ * and the follow flag the streaming path reads.
+ *
+ * Where the reader is (and whether they follow the tail) lives in the
+ * transcript's own view memory: the virtualizer restores it per conversation
+ * before paint and keeps it current while scrolling. This hook only wires
+ * gestures and the commands to those values — it never positions the view on
+ * a conversation switch (that would race the virtualizer's measurement).
  */
 export function useTranscriptScroll(args: {
   scrollRef: RefObject<HTMLDivElement | null>;
   active: boolean;
-  activeBusy: boolean;
   activeConv: Conv | null;
   followRef: RefObject<boolean>;
-  turnCapRef: RefObject<number | null>;
   lastFollowPosRef: RefObject<number | null>;
   atEndRef: RefObject<boolean>;
+  viewMemory: TranscriptViewMemory;
 }) {
-  const { scrollRef, active, activeBusy, activeConv, followRef, turnCapRef, lastFollowPosRef } =
-    args;
-  const atEndRef = args.atEndRef;
+  const { scrollRef, active, activeConv, followRef, lastFollowPosRef, atEndRef, viewMemory } = args;
 
   // An upward scroll while a reply streams is the user taking over the view:
   // stop following for the rest of the turn. The follow only ever moves the
@@ -97,69 +99,16 @@ export function useTranscriptScroll(args: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  // Landing on the newest row: one owner for every way the end of the
-  // transcript comes into view — a mode entry mounts this panel fresh and a
-  // session switch swaps the rows, and both must open at the newest message.
-  //
-  // The jump is a layout effect, so the first painted frame of the restored
-  // transcript is already at the end (an effect or a rAF paints the top first
-  // and then scrolls, which reads as the content sliding). `landAtEnd` keeps
-  // it there while the rows settle and lets go when they are quiet or the
-  // reader takes the view.
-  //
-  // Growing rows are not drawn while this runs. A restored transcript mounts
-  // blocks whose height is not final (Mermaid diagrams, pasted images); pinning
-  // the view to a bottom that moves thirty-odd times is the visible slide, and
-  // no scroll position can hide it — the rows are unveiled at their end
-  // instead, as one frame.
-  const landedRef = useRef<{ key: string; filled: boolean } | null>(null);
-  const landingStopRef = useRef<(() => void) | null>(null);
-  const [settling, setSettling] = useState(false);
-  useEffect(() => () => landingStopRef.current?.(), []);
-  // A turn that starts streaming is content the reader must see grow: the
-  // cover lifts at the first byte and the follow takes over the scroll (it
-  // stops at the turn cap, which the landing's pin to the very bottom would
-  // override).
+  // A conversation switch adopts that conversation's own place: a reader who
+  // was at its tail follows a streaming reply again, one who had scrolled up
+  // stays where the transcript restores them.
+  const lastConvRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!activeBusy) return;
-    setSettling(false);
-    landingStopRef.current?.();
-  }, [activeBusy]);
-  useLayoutEffect(() => {
-    const conv = activeConv;
-    if (!conv) return;
-    const filled = conv.entries.length > 0;
-    const landed = landedRef.current;
-    // Once per conversation, and once more when its rows finally land: a
-    // restore fills an empty conversation asynchronously, so the first run
-    // has nothing to scroll.
-    if (landed?.key === conv.key && (landed.filled || !filled)) return;
-    landedRef.current = { key: conv.key, filled };
-    // Nothing to land on: an empty conversation shows its welcome, never the
-    // loading line (a switch away from a settling transcript must lift it).
-    if (!filled) {
-      setSettling(false);
-      return;
-    }
-    const scroller = scrollRef.current;
-    if (!scroller) return;
-    landingStopRef.current?.();
-    followRef.current = true;
+    if (activeConv === null) return;
+    const key = transcriptViewKey(activeConv);
+    if (key === lastConvRef.current) return;
+    lastConvRef.current = key;
+    followRef.current = viewMemory.get(key)?.atEnd ?? true;
     lastFollowPosRef.current = null;
-    // Adopt the cap of a turn that may already be streaming: measured from
-    // the newest user row, so a switched-to session freezes at the same shade
-    // line a fresh send would have.
-    turnCapRef.current = measureTurnCap(scroller);
-    setSettling(true);
-    landingStopRef.current = landAtEnd(scroller, {
-      ready: () => !contentPending(),
-      onStop: () => {
-        landingStopRef.current = null;
-        setSettling(false);
-      },
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeConv]);
-
-  return { settling };
+  }, [activeConv, followRef, lastFollowPosRef, viewMemory]);
 }

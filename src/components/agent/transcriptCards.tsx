@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useMemo } from "react";
 import { CodeProjectRef } from "@/state/appStore";
 import { useInvestStore } from "@/invest/store";
 import { HtmlPreview } from "@/components/agent/HtmlPreview";
@@ -9,8 +9,8 @@ import { ThinkingBlock } from "./ThinkingBlock";
 import { EditDiff } from "./EditDiff";
 import { lineDiff } from "./fileDiff";
 import { fileIconSrc } from "@/code/fileIcon";
-import { beginPendingContent } from "./pendingContent";
 import { canonicalToolName, stripAgentTrailer, toolSummary } from "./toolSummary";
+import { useDisclosure } from "./transcriptDisclosure";
 import { type ToolRecord, type Turn, type TurnStep } from "./model";
 import { TodoRowView } from "./TodoPanel";
 import { todoFromInput } from "./todos";
@@ -77,30 +77,12 @@ export function AgentWelcome({
 }
 
 /**
- * An image whose height exists only once it decodes. While it decodes it counts
- * as pending content, so a restored transcript is not unveiled on a layout the
- * image is about to grow (see `pendingContent`).
+ * An image in the transcript. Its height exists only once it decodes; the
+ * virtualizer measures the unit it sits in and keeps the reader's place, so
+ * no separate "still settling" bookkeeping is needed here.
  */
 export function SettlingImage({ src, alt }: { src: string; alt: string }) {
-  const [loaded, setLoaded] = useState(false);
-  const ref = useRef<HTMLImageElement>(null);
-  useLayoutEffect(() => {
-    if (loaded) return;
-    const release = beginPendingContent();
-    // A data URI already decoded before this effect ran never fires onLoad.
-    if (ref.current?.complete) setLoaded(true);
-    return release;
-  }, [loaded]);
-  return (
-    <img
-      ref={ref}
-      className="agent-msg-image"
-      src={src}
-      alt={alt}
-      onLoad={() => setLoaded(true)}
-      onError={() => setLoaded(true)}
-    />
-  );
+  return <img className="agent-msg-image" src={src} alt={alt} />;
 }
 
 /** A file's own icon, colored by the Material Icon Theme (see `code/fileIcon`). */
@@ -160,11 +142,18 @@ export function RowIcon({ kind }: { kind: "terminal" | "search" }) {
  * and `JSON.stringify`-ing every input — is what made opening a long history
  * stutter; the summary line is the only part the user can see.
  */
-export const ToolCard = memo(function ToolCard({ tool }: { tool: ToolRecord }) {
+export const ToolCard = memo(function ToolCard({
+  tool,
+  disclosureKey,
+}: {
+  tool: ToolRecord;
+  /** The row's stable identity; keeps the open card open across a virtualized remount. */
+  disclosureKey: string;
+}) {
   const running = tool.ok === undefined;
   const summary = toolSummary(tool.name, tool.input, running);
   const canonical = canonicalToolName(tool.name);
-  const [open, setOpen] = useState(false);
+  const { open, update } = useDisclosure(disclosureKey, false);
   const isChange = canonical === "Edit" || canonical === "Write" || canonical === "NotebookEdit";
   const isTodo = canonical === "TodoWrite";
   const isCommand = canonical === "Bash";
@@ -204,7 +193,7 @@ export const ToolCard = memo(function ToolCard({ tool }: { tool: ToolRecord }) {
       onToggle={(event) => {
         if (event.target !== event.currentTarget) return;
         if (!expandable) return;
-        setOpen((event.target as HTMLDetailsElement).open);
+        update((event.target as HTMLDetailsElement).open);
       }}
     >
       <summary>
@@ -298,6 +287,7 @@ export function TurnSteps({
   turn,
   steps,
   streaming,
+  rowKey,
   agents,
   onOpenAgent,
   onStopAgent,
@@ -305,6 +295,8 @@ export function TurnSteps({
   turn: Turn;
   steps: TurnStep[];
   streaming: boolean;
+  /** The entry row's stable identity; scopes the rows' disclosure state. */
+  rowKey: string;
   agents: AgentCards;
   onOpenAgent: (convKey: string) => void;
   onStopAgent: (run: SubagentRun) => void;
@@ -317,6 +309,7 @@ export function TurnSteps({
           return (
             <ThinkingBlock
               key={i}
+              disclosureKey={`${rowKey}:think:${i}`}
               thinking={turn.thinking.slice(step.start, step.end)}
               streaming={streaming && step.seconds === null}
               seconds={step.seconds}
@@ -330,6 +323,7 @@ export function TurnSteps({
         return tool ? (
           <ToolRow
             key={i}
+            disclosureKey={`${rowKey}:tool:${tool.id}`}
             tool={tool}
             agents={agents}
             onOpenAgent={onOpenAgent}

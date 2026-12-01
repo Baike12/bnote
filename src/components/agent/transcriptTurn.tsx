@@ -1,11 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { workIcon, workStats, workStatsLabel } from "./turnStats";
-import {
-  applySectionToggle,
-  openWhenSettled,
-  openWhileStreaming,
-  type WorkSection,
-} from "./turnWork";
+import { applySectionToggle, openWhenSettled, openWhileStreaming } from "./turnWork";
+import { useDisclosure } from "./transcriptDisclosure";
 import { workDurationLabel } from "./toolSummary";
 import { answerStepIndex, finalText, formatSessionTime, type ChatEntry } from "./model";
 import { writeClipboardText } from "@/lib/clipboard";
@@ -28,24 +24,24 @@ export function TurnWork({
   entry,
   streaming,
   answer,
+  disclosureKey,
   children,
 }: {
   entry: ChatEntry;
   streaming: boolean;
   /** Whether the turn ends on an answer drawn outside this section (nothing is lost when it collapses). */
   answer: boolean;
+  /** The row's stable identity inside the transcript (see transcriptDisclosure). */
+  disclosureKey: string;
   children: ReactNode;
 }) {
   const turn = entry.turn;
   const hasWork = Boolean(turn && (turn.tools.length > 0 || turn.thinking));
-  const [section, setSection] = useState<WorkSection>(() => ({
-    open: streaming,
-    inspected: false,
-  }));
+  const { open, touched, update } = useDisclosure(disclosureKey, streaming);
   // The state the DOM was last rendered with. A `toggle` that reproduces it is
   // the echo of our own write, not the user's click (see applySectionToggle).
-  const renderedOpen = useRef(section.open);
-  renderedOpen.current = section.open;
+  const renderedOpen = useRef(open);
+  renderedOpen.current = open;
   const [now, setNow] = useState(() => Date.now());
 
   // The tick only runs while a live turn is collapsed-irrelevant (streaming):
@@ -64,21 +60,17 @@ export function TurnWork({
   // the section reopens. Rules: `./turnWork.ts`.
   useEffect(() => {
     if (!streaming) return;
-    setSection((current) => {
-      const open = openWhileStreaming(current, answer);
-      return open === current.open ? current : { ...current, open };
-    });
-  }, [streaming, answer]);
+    const next = openWhileStreaming({ open, inspected: touched }, answer);
+    if (next !== open) update(next, touched);
+  }, [streaming, answer, open, touched, update]);
 
   // Streaming → done edge: collapse once (ZCode's assistantHistoryDefaultOpen
   // flip), except where openWhenSettled keeps the work on screen.
   useEffect(() => {
     if (streaming || !turn) return;
-    setSection((current) => {
-      const open = openWhenSettled(current, turn, answer);
-      return open === current.open ? current : { ...current, open };
-    });
-  }, [streaming, turn, answer]);
+    const next = openWhenSettled({ open, inspected: touched }, turn, answer);
+    if (next !== open) update(next, touched);
+  }, [streaming, turn, answer, open, touched, update]);
 
   if (!turn || !hasWork) return <>{children}</>;
   const liveMs = streaming && turn.startedAt != null ? now - turn.startedAt : (turn.turnMs ?? null);
@@ -90,16 +82,20 @@ export function TurnWork({
   return (
     <details
       className={`agent-turn-work${streaming ? " is-streaming" : ""}`}
-      open={section.open}
+      open={open}
       onToggle={(e) => {
         const next = (e.target as HTMLDetailsElement).open;
-        setSection((current) =>
-          applySectionToggle(current, {
+        const applied = applySectionToggle(
+          { open, inspected: touched },
+          {
             own: e.target === e.currentTarget,
             next,
             rendered: renderedOpen.current,
-          }),
+          },
         );
+        if (applied.open !== open || applied.inspected !== touched) {
+          update(applied.open, applied.inspected);
+        }
       }}
     >
       <summary>
@@ -317,6 +313,7 @@ export function EntryFooter({
 export const EntryRow = memo(function EntryRow({
   entry,
   index,
+  rowKey,
   streaming,
   forkable,
   actions,
@@ -330,6 +327,8 @@ export const EntryRow = memo(function EntryRow({
 }: {
   entry: ChatEntry;
   index: number;
+  /** The row's stable identity (conversation + absolute index), for disclosure state. */
+  rowKey: string;
   streaming: boolean;
   forkable: boolean;
   /** Draw the end-of-reply footer (the main transcript; a subagent preview stays compact). */
@@ -373,12 +372,18 @@ export const EntryRow = memo(function EntryRow({
         </div>
       ) : (
         <div className="agent-msg agent-msg-assistant">
-          <TurnWork entry={entry} streaming={streaming} answer={answerText !== ""}>
+          <TurnWork
+            entry={entry}
+            streaming={streaming}
+            answer={answerText !== ""}
+            disclosureKey={`${rowKey}:work`}
+          >
             {turn && (
               <TurnSteps
                 turn={turn}
                 steps={processSteps}
                 streaming={streaming}
+                rowKey={rowKey}
                 agents={agents}
                 onOpenAgent={onOpenAgent}
                 onStopAgent={onStopAgent}

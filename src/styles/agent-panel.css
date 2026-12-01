@@ -856,26 +856,19 @@
   padding: 16px 12px 10px;
   display: flex;
   flex-direction: column;
+}
+
+/* One turn (or one notice). The virtualizer recreates the content height with
+   spacers, so the gap lives on the unit and the spacers must not shrink. */
+.agent-unit {
+  flex: none;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+  margin-bottom: 12px;
 }
-
-/* The top of a restored history: older messages load one window at a time
-   instead of mounting the whole transcript up front. */
-.agent-earlier {
-  align-self: center;
-  height: 26px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: none;
-  color: var(--text-dim);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.agent-earlier:hover {
-  background: var(--bg3);
-  color: var(--text);
+.agent-unit-spacer {
+  flex: none;
 }
 
 /* The restore placeholder: the record is being read, so the welcome state
@@ -885,20 +878,6 @@
   padding: 28px 16px;
   color: var(--text-faint);
   font-size: 12.5px;
-}
-
-/* A restored transcript is laid out but not drawn until its rows reach their
-   final heights (see `settling`): pinning a visible view to a bottom that
-   async blocks keep growing is the slide the reader sees as a scroll. The
-   loading line takes its place, so the reveal is one frame at the end. */
-.agent-transcript-wrap[data-settling] .agent-scroll {
-  visibility: hidden;
-}
-.agent-settling {
-  position: absolute;
-  top: 16px;
-  left: 0;
-  right: 0;
 }
 
 /* Half-screen read shade of the assistant column: the same veil as the PDF
