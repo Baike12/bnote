@@ -150,3 +150,15 @@ describe("chord repeats while the switcher is open", () => {
     expect(switcherRepeatDir(event("o"), null)).toBeNull();
   });
 });
+
+describe("equal name hits", () => {
+  it("keeps the index order when two folders hold the same file name", () => {
+    // Same basename, same match score, no recency: the tiebreak comparator
+    // runs and must report equality instead of an arbitrary order.
+    const FILES = ["a/note.md", "b/note.md"];
+    expect(buildSwitcherResults(FILES, [], "/v", "note").map((r) => r.item)).toEqual([
+      "a/note.md",
+      "b/note.md",
+    ]);
+  });
+});

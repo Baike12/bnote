@@ -133,6 +133,14 @@ describe("saving a selection", () => {
     expect(result.rest).toBe(0);
     expect(result.schedule).toBe(base);
   });
+
+  it("a selection saves only the visible days and keeps the rest of the plan intact", () => {
+    // The plan reaches past the two-day window: saving the window must not
+    // silently delete the rest hours of the later days.
+    const base = schedule({ [DAY]: [9], "2026-11-20": [5] });
+    const result = applyRestSelection(base, [DAY, "2026-11-08"], [{ day: DAY, hour: 10 }]);
+    expect(result.schedule).toEqual({ rest: { [DAY]: [10], "2026-11-20": [5] } });
+  });
 });
 
 describe("block geometry", () => {

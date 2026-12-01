@@ -7,6 +7,8 @@ import {
   contentWidthForRenderedPage,
   dragLeftEdge,
   dragMiddleEdge,
+  leftDividerWidths,
+  middleDividerWidth,
   minColumnWidth,
   normalizeAgentWidth,
   normalizeContentWidth,
@@ -139,6 +141,52 @@ describe("dragMiddleEdge (middle | notes: only the two adjacent columns move)", 
   it("the left column is unaffected (only the middle and notes columns are visible)", () => {
     const widths = dragMiddleEdge(middleLeft + RESIZER_WIDTH + 400, host, middleLeft);
     expect(widths.middle + widths.right + middleLeft + RESIZER_WIDTH).toBe(host);
+  });
+});
+
+describe("the divider seams (component -> model call shape)", () => {
+  // docs/TESTING.md "seam drift": the component hands measurements in one
+  // object and only the pointer offset separately, so an argument-order change
+  // cannot compile silently. These lock the pointer semantics, not internals.
+  const host = 1400;
+  const min = minColumnWidth(host);
+
+  it("a left|middle pointer delta of +10px adds exactly 10px to the left column", () => {
+    const m = { leftWidth: 320, middleWidth: 620, hostWidth: host };
+    const before = leftDividerWidths(m, 0);
+    expect(before).toEqual({
+      left: 320,
+      middle: 620,
+      right: host - RESIZER_WIDTH * 2 - 940,
+    });
+
+    const after = leftDividerWidths(m, 10);
+    expect(after.left).toBe(330);
+    expect(after.middle).toBe(610);
+    // The adjacent pair conserves its sum, so the notes column does not move.
+    expect(after.left + after.middle).toBe(before.left + before.middle);
+    expect(after.right).toBe(before.right);
+  });
+
+  it("the left|middle seam stops at the 10% floor of either column", () => {
+    const m = { leftWidth: 320, middleWidth: 620, hostWidth: host };
+    expect(leftDividerWidths(m, -10000).left).toBe(min);
+    expect(leftDividerWidths(m, 10000).middle).toBe(min);
+  });
+
+  it("a middle|notes pointer delta of +10px adds exactly 10px to the middle column", () => {
+    const m = { middleLeft: 321, middleWidth: 620, hostWidth: host };
+    expect(middleDividerWidth(m, 0)).toBe(620);
+    expect(middleDividerWidth(m, 10)).toBe(630);
+    // Pushing past the right end stops with the notes column at its floor.
+    expect(middleDividerWidth(m, 10000)).toBe(host - min - m.middleLeft - RESIZER_WIDTH);
+  });
+});
+
+describe("normalizeContentWidth with an unusable viewport", () => {
+  it("a ratio value cannot be converted without a layout width, so the default is used", () => {
+    expect(normalizeContentWidth(0.44, 0)).toBe(DEFAULT_CONTENT_WIDTH);
+    expect(normalizeContentWidth(0.44, NaN)).toBe(DEFAULT_CONTENT_WIDTH);
   });
 });
 

@@ -131,6 +131,16 @@ describe("parsing", () => {
     expect(parseDrawingFile(written, "a.excalidraw.md").scene.elements).toEqual(scene.elements);
   });
 
+  it("a brand-new md drawing gets the plugin's default wrapper, still readable back", () => {
+    const written = serializeDrawingFile(scene, "new.excalidraw.md", null);
+    expect(written.startsWith("---\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n---")).toBe(
+      true,
+    );
+    // The default wrapper is what makes the file open as an Excalidraw drawing
+    // in Obsidian; a name-only .md would fall through to the plain JSON path.
+    expect(parseDrawingFile(written, "new.excalidraw.md").scene.elements).toEqual(scene.elements);
+  });
+
   it("rejects malformed input with a useful message", () => {
     expect(() => parseDrawingFile("not json", "a.excalidraw")).toThrow("场景数据不是合法 JSON");
     expect(() => parseDrawingFile("{}", "a.excalidraw")).toThrow("缺少 excalidraw 元素");

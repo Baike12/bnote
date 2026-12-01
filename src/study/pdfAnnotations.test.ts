@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   annotationAt,
   lineRectsAtPoint,
   mergeLineRects,
+  newPdfAnnotationId,
   normalizeRects,
   parsePdfAnnotationFile,
   legacyPdfAnnotationPath,
@@ -112,8 +113,34 @@ describe("a single click takes a line", () => {
     expect(rects[0].y).toBeCloseTo(0.2, 5);
   });
 
+  it("a click on the seam between two spans of one line measures the vertical distance inside both", () => {
+    // x = 401 is within the ±2 hit tolerance of both adjacent spans, so the
+    // nearest-line choice runs against rectangles the click lies inside.
+    const rects = lineRectsAtPoint(boxes, pageRect, 401, 110, 0.02);
+    expect(rects).toEqual([rect(0.1, 0.2, 0.36, 0.04)]);
+  });
+
   it("a click on blank space produces no highlight", () => {
     expect(lineRectsAtPoint(boxes, pageRect, 500, 300, 0.02)).toEqual([]);
+  });
+});
+
+describe("annotation ids", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("every id is unique and carries the pdf- prefix the storage layer distinguishes", () => {
+    const a = newPdfAnnotationId();
+    const b = newPdfAnnotationId();
+    expect(a).toMatch(/^pdf-/);
+    expect(b).toMatch(/^pdf-/);
+    expect(a).not.toBe(b);
+  });
+
+  it("without crypto.randomUUID an id is still produced from the clock and randomness", () => {
+    vi.stubGlobal("crypto", {});
+    expect(newPdfAnnotationId()).toMatch(/^pdf-[0-9a-z]+-[0-9a-z]+$/);
   });
 });
 
@@ -134,6 +161,19 @@ describe("PDF annotation storage", () => {
     );
     // Out-of-bounds segments are dropped and never escape .bnote.
     expect(legacyPdfAnnotationRelPath("../../etc/passwd")).toBe("pdf-annotations/etc/passwd.json");
+  });
+
+  it("an over-long document name is replaced by a stable hash, still one file per PDF", () => {
+    const longKey = `papers/${"a".repeat(300)}.pdf`;
+    const rel = legacyPdfAnnotationRelPath(longKey);
+    const name = rel.slice(rel.lastIndexOf("/") + 1);
+    // APFS file names cap at 255 bytes; the shortened stem plus the hash fits.
+    expect(name.length).toBeLessThanOrEqual(200);
+    expect(name).toMatch(/-[0-9a-z]+\.json$/);
+    // Stable: the migration reads back the same path it wrote.
+    expect(legacyPdfAnnotationRelPath(longKey)).toBe(rel);
+    // Two keys that share their first 120 characters cannot collide.
+    expect(legacyPdfAnnotationRelPath(`papers/${"a".repeat(300)}x.pdf`)).not.toBe(rel);
   });
 
   it("a bad file falls back to an empty library; old data (without kind) is read as a highlight", () => {

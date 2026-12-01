@@ -525,3 +525,61 @@ describe("FootprintCore: persistence contract", () => {
     expect(core.entriesFor("2026-09-30")).toEqual(core.todayEntries());
   });
 });
+
+describe("FootprintCore: v2 metadata, unchanged refreshes and failed writes", () => {
+  it("a persisted v2 archive is loaded and answers historical days read-only", async () => {
+    const files = new Map<string, string>();
+    const stored: StoredFootprints = {
+      version: 2,
+      day: "2026-09-30",
+      baselines: { [NOTE]: "旧内容" },
+      history: { "2026-09-29": { [NOTE]: [{ text: "昨天写的段", start: 3, end: 3 }] } },
+    };
+    files.set(footprintsFilePath(VAULT), JSON.stringify(stored));
+
+    const core = coreOf(files, "2026-09-30");
+    await core.init();
+
+    expect(core.baselineDay).toBe("2026-09-30");
+    expect(core.todayEntries()).toEqual([]);
+    expect(core.entriesFor("2026-09-29")).toEqual([
+      { path: NOTE, blocks: [{ text: "昨天写的段", start: 3, end: 3 }] },
+    ]);
+  });
+
+  it("a dirty refresh whose blocks did not change does not broadcast", async () => {
+    const { footprintRevision } = await import("./store");
+    const files = new Map<string, string>([[NOTE, "基线"]]);
+    const core = coreOf(files, "2026-09-30");
+    await core.init();
+
+    files.set(NOTE, "基线\n\n新段");
+    core.noteDirty([NOTE]);
+    await vi.advanceTimersByTimeAsync(1100);
+    const afterFirst = footprintRevision();
+    expect(core.footprintsFor(NOTE)).toEqual([{ text: "新段", start: 3, end: 3 }]);
+
+    // The watcher fires again on an unchanged file: same text/start/end, no bump.
+    core.noteDirty([NOTE]);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(footprintRevision()).toBe(afterFirst);
+  });
+
+  it("a failed persist logs and never crashes the rotation", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const files = new Map<string, string>([[NOTE, "基线"]]);
+    const io: FootprintIO = {
+      ...fakeIO(files),
+      writeFile: async () => {
+        throw new Error("disk full");
+      },
+    };
+    const core = new FootprintCore({ io, today: () => "2026-09-30" }, VAULT);
+    await core.init();
+
+    expect(() => core.flushPersist()).not.toThrow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledWith("footprint persist failed", expect.any(Error));
+    warn.mockRestore();
+  });
+});

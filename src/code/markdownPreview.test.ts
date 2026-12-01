@@ -28,6 +28,12 @@ describe("markdownImageHtml", () => {
     );
   });
 
+  it("a malformed percent escape is used literally instead of throwing inside the render", () => {
+    expect(markdownImageHtml("/proj", "a.md", "img/a%zz.png", "x")).toBe(
+      '<img src="asset:///proj/img/a%zz.png" alt="x">',
+    );
+  });
+
   it("keeps remote and data URLs as they are", () => {
     expect(markdownImageHtml("/proj", "a.md", "https://x/y.png", "r")).toBe(
       '<img src="https://x/y.png" alt="r">',

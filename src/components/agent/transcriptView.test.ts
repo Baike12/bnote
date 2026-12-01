@@ -44,6 +44,15 @@ describe("transcript view memory", () => {
     expect(memory.get("a")).toBeUndefined();
     expect(TRANSCRIPT_VIEW_LIMIT).toBeGreaterThan(0);
   });
+
+  it("clears every conversation's place at once", () => {
+    const memory = createTranscriptViewMemory();
+    memory.set("a", { start: 0, delta: 0, atEnd: true });
+    memory.set("b", { start: 1, delta: 0, atEnd: true });
+    memory.clear();
+    expect(memory.get("a")).toBeUndefined();
+    expect(memory.get("b")).toBeUndefined();
+  });
 });
 
 describe("the view key", () => {

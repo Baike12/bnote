@@ -19,6 +19,7 @@ import {
   rememberCursorPosition,
   setConfigSnapshot,
   toggleCodeMode,
+  toggleInvestMode,
   toggleProjectsMode,
   toggleStudyMode,
   useAppStore,
@@ -516,6 +517,28 @@ describe("small one-shot writers", () => {
     expect(useAppStore.getState().toast).toBeNull();
   });
 
+  it("the link-suggestion anchor is opened and cleared, and clearing again is a no-op", () => {
+    useAppStore.setState({ linkSuggest: null });
+    useAppStore.getState().openLinkSuggest({ left: 10, top: 20, bottom: 30 });
+    expect(useAppStore.getState().linkSuggest).toEqual({ left: 10, top: 20, bottom: 30 });
+
+    useAppStore.getState().closeLinkSuggest();
+    expect(useAppStore.getState().linkSuggest).toBeNull();
+    const cleared = useAppStore.getState();
+    useAppStore.getState().closeLinkSuggest();
+    expect(useAppStore.getState()).toBe(cleared);
+  });
+
+  it("the study history is replaced as one owned value", () => {
+    const history = {
+      pdfs: [],
+      urls: [{ url: "https://example.com/a", title: "a", at: 1 }],
+      weread: [],
+    };
+    useAppStore.getState().setStudyHistory(history);
+    expect(useAppStore.getState().studyHistory).toBe(history);
+  });
+
   it("the recent code-project list is persisted with the config", async () => {
     vi.useFakeTimers();
     useAppStore.getState().setRecentCodeProjects(["/repo/a"]);
@@ -538,5 +561,7 @@ describe("small one-shot writers", () => {
     expect(useAppStore.getState().mode).toBe("code");
     toggleProjectsMode();
     expect(useAppStore.getState().mode).toBe("projects");
+    toggleInvestMode();
+    expect(useAppStore.getState().mode).toBe("invest");
   });
 });

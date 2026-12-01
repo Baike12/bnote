@@ -59,6 +59,8 @@ function makeHarness() {
   const jobTables: string[] = [];
   const jobOutputs: string[] = [];
   const edits: { name: string; input: unknown }[] = [];
+  /** Interaction ids retracted because the other view answered them. */
+  const resolved: string[] = [];
   /** The convs whose in-flight turn is being edited away. */
   const discarding = new Set<string>();
 
@@ -86,6 +88,7 @@ function makeHarness() {
     onJobs: (_sessionId, jobs) => jobTables.push(jobs.map((j) => j.id).join(",")),
     onJobOutput: (_sessionId, id, tail, total) => jobOutputs.push(`${id}:${total}:${tail}`),
     onToolEdited: (_convKey, tool) => edits.push({ name: tool.name, input: tool.input }),
+    resolveInteraction: (id) => resolved.push(id),
     afterEvent: (convKey) => scrolled.push(convKey),
     discarding: (convKey) => discarding.has(convKey),
   });
@@ -112,6 +115,7 @@ function makeHarness() {
     jobTables,
     jobOutputs,
     edits,
+    resolved,
     discarding,
   };
 }
@@ -654,5 +658,72 @@ describe("the code pane learns which file the agent changed", () => {
     h.send({ type: "tool_start", id: "t1", name: "Write", input: { file_path: "src/a.ts" } });
     h.send({ type: "tool_end", id: "t1", ok: false, output: "denied" });
     expect(h.edits).toEqual([]);
+  });
+});
+
+/**
+ * The session-level events that are not part of the streamed turn: a message
+ * from another view, a takeover by the phone, and the other view answering a
+ * docked card. Each is a small mutation, but each has a rule the panel relies
+ * on (no echo, no second writer, no stale card).
+ */
+describe("stream events: session-level events", () => {
+  it("appends the other view's message but ignores this view's own echo", () => {
+    const h = makeHarness();
+    // The sending view already drew its own message optimistically; its echo
+    // carries an empty clientId and must not draw it twice.
+    h.send({ type: "user_message", text: "本机发送", clientId: "" });
+    expect(h.convs()[0]?.entries).toHaveLength(0);
+    // The phone's message has a real client id and belongs in this transcript.
+    h.send({ type: "user_message", text: "手机发送", clientId: "phone-1" });
+    expect(h.convs()[0]?.entries).toEqual([
+      { role: "user", text: "手机发送", at: expect.any(Number), items: null },
+    ]);
+  });
+
+  it("a remote takeover marks the conversation as recorded by the backend", () => {
+    const h = makeHarness();
+    h.send({ type: "origin_changed", origin: "remote" });
+    expect(h.convs()[0]?.origin).toBe("remote");
+    // The takeover itself draws nothing.
+    expect(h.convs()[0]?.entries).toHaveLength(0);
+  });
+
+  it("a card answered in another view is retracted by its id", () => {
+    const h = makeHarness();
+    h.send({ type: "permission_resolved", id: "p1", allow: true });
+    h.send({ type: "question_resolved", id: "q1" });
+    expect(h.resolved).toEqual(["p1", "q1"]);
+  });
+
+  it("a turn start clears the previous turn's error banner", () => {
+    const h = makeHarness();
+    // The previous failure is still on screen when the user retries.
+    h.convs()[0].error = "上一轮失败";
+    h.send({ type: "turn_start", items: 1 });
+    expect(h.convs()[0]?.error).toBeUndefined();
+    // The retry opens a fresh draft and marks the session busy.
+    expect(h.turns.has("c1")).toBe(true);
+    expect(h.busyMarked).toEqual(["s1"]);
+  });
+
+  it("a discarded switched-away turn is frozen but not written to its record", () => {
+    // The conv left the list, its record is indexed, and the user is rewinding
+    // that branch. The terminating event must consume the index and release
+    // busy, but the dying turn must not land in the record.
+    const h = makeHarness();
+    const turn = newTurn(1_000);
+    turn.text = "half an answer";
+    h.turns.set("c1", turn);
+    h.sessionIndex.set("s1", { convKey: "c1", path: "/v/old.jsonl", home: false });
+    h.convs()[0].sessionId = "other";
+    h.discarding.add("c1");
+
+    h.send({ type: "turn_end", reason: "aborted", items: 1 });
+
+    expect(h.persisted).toHaveLength(0);
+    expect(h.turns.has("c1")).toBe(false);
+    expect(h.cleared).toEqual(["s1"]);
+    expect(h.sessionIndex.has("s1")).toBe(false);
   });
 });

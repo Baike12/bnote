@@ -62,4 +62,11 @@ describe("buildSnapshotMarkdown", () => {
     expect(md).not.toContain("undefined");
     expect(md).toContain("—");
   });
+
+  it("a snapshot without a pricing currency prints no suffix and an explicit em dash", () => {
+    const md = buildSnapshotMarkdown("测试", "000001", { ...snapshot, currency: null }, []);
+    expect(md).toContain("| 现价 | 1,453.9 |");
+    expect(md).toContain("| 计价货币 | — |");
+    expect(md).not.toContain("null");
+  });
 });

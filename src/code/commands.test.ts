@@ -130,6 +130,7 @@ function resetState(over: Record<string, unknown> = {}): void {
     spawnTerminal: vi.fn(async () => {}),
     setLspState: vi.fn(),
     ensureLsp: vi.fn(async () => true),
+    toggleMarkdownPreview: vi.fn(),
     ...over,
   };
 }
@@ -664,5 +665,49 @@ describe("focusing the session list", () => {
     run("code.focus-sessions");
     expect(mocks.patchSettings).not.toHaveBeenCalled();
     expect(mocks.sidebar.requestSessionsFocus).toHaveBeenCalled();
+  });
+});
+
+describe("the sidebar and worktree commands", () => {
+  it("the projects-sidebar toggle flips the stored flag both ways", () => {
+    mocks.settings.codeProjectsOpen = true;
+    run("code.toggle-projects-sidebar");
+    expect(mocks.patchSettings).toHaveBeenLastCalledWith({ codeProjectsOpen: false });
+
+    mocks.settings.codeProjectsOpen = false;
+    run("code.toggle-projects-sidebar");
+    expect(mocks.patchSettings).toHaveBeenLastCalledWith({ codeProjectsOpen: true });
+  });
+
+  it("creating a worktree reveals a collapsed sidebar before opening the dialog", () => {
+    mocks.settings.codeProjectsOpen = false;
+    run("code.create-worktree");
+    expect(mocks.patchSettings).toHaveBeenCalledWith({ codeProjectsOpen: true });
+    expect(mocks.sidebar.openWorktreeModal).toHaveBeenCalledTimes(1);
+  });
+
+  it("an open sidebar is left alone when the dialog opens", () => {
+    mocks.settings.codeProjectsOpen = true;
+    run("code.create-worktree");
+    expect(mocks.patchSettings).not.toHaveBeenCalled();
+    expect(mocks.sidebar.openWorktreeModal).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the markdown preview toggle", () => {
+  it("delegates to the store's single-writer action", () => {
+    run("code.toggle-markdown-preview");
+    expect(mocks.state.toggleMarkdownPreview).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a restart that cannot stop the servers", () => {
+  it("reports the failure instead of leaving the pane silent", async () => {
+    mocks.lspStop.mockRejectedValueOnce("boom");
+    run("code.lsp-restart");
+    await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledWith("语言服务器重启失败: boom"));
+    // The failed stop short-circuits: no document is handed to a server that
+    // was never restarted.
+    expect(mocks.state.ensureLsp).not.toHaveBeenCalled();
   });
 });

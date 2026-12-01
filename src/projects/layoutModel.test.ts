@@ -6,9 +6,11 @@ import {
   RESIZER_WIDTH,
   dragDailyEdge,
   dragSideEdge,
+  dailyDividerWidth,
   minColumnWidth,
   normalizeDailyWidth,
   normalizeSideWidth,
+  sideDividerWidth,
 } from "./layoutModel";
 
 const HOST = 1400;
@@ -79,5 +81,41 @@ describe("normalizing persisted widths", () => {
   it("valid pixel values are kept as is (rounded to integers)", () => {
     expect(normalizeSideWidth(301.6)).toBe(302);
     expect(normalizeDailyWidth(480)).toBe(480);
+  });
+});
+
+describe("the component seam (docs/TESTING.md 'seam drift')", () => {
+  // Measurements are taken once at pointerdown; `dx` is the pointer offset.
+  const side = { sideWidth: DEFAULT_SIDE_WIDTH, dailyWidth: DEFAULT_DAILY_WIDTH, hostWidth: HOST };
+  const daily = {
+    dailyLeft: HOST - DEFAULT_DAILY_WIDTH,
+    hostWidth: HOST,
+    sideWidth: DEFAULT_SIDE_WIDTH,
+  };
+
+  it("a pointer offset moves the navigation width 1:1", () => {
+    expect(sideDividerWidth(side, 0)).toBe(DEFAULT_SIDE_WIDTH);
+    expect(sideDividerWidth(side, 10)).toBe(DEFAULT_SIDE_WIDTH + 10);
+    expect(sideDividerWidth(side, -10)).toBe(DEFAULT_SIDE_WIDTH - 10);
+    // The daily note is not adjacent: its width is unchanged by this divider.
+    expect(dailyDividerWidth({ ...daily, dailyLeft: HOST - DEFAULT_DAILY_WIDTH }, 0)).toBe(
+      DEFAULT_DAILY_WIDTH,
+    );
+  });
+
+  it("a pointer offset moves the daily note width 1:1 in the opposite direction", () => {
+    expect(dailyDividerWidth(daily, 0)).toBe(DEFAULT_DAILY_WIDTH);
+    expect(dailyDividerWidth(daily, 10)).toBe(DEFAULT_DAILY_WIDTH - 10);
+    expect(dailyDividerWidth(daily, -10)).toBe(DEFAULT_DAILY_WIDTH + 10);
+  });
+
+  it("offsets are clamped exactly like the model, never jumping to a bound", () => {
+    expect(sideDividerWidth(side, 10_000)).toBe(HOST - DEFAULT_DAILY_WIDTH - MIN_CENTER_WIDTH - 2);
+    // Dragging the daily divider right shrinks the daily note to the 10% floor;
+    // dragging it left grows it until the kanban reaches its usable minimum.
+    expect(dailyDividerWidth(daily, 10_000)).toBe(minColumnWidth(HOST));
+    expect(dailyDividerWidth(daily, -10_000)).toBe(
+      HOST - DEFAULT_SIDE_WIDTH - RESIZER_WIDTH * 2 - MIN_CENTER_WIDTH,
+    );
   });
 });

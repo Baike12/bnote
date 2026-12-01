@@ -201,4 +201,35 @@ describe("captureTodoToToday: the app wiring", () => {
     expect(appState.toast).toHaveBeenCalledWith("没有打开仓库");
     appState.vaultPath = "/v";
   });
+
+  it("when it creates the daily note it refreshes the tree; an open editor needs no refresh", async () => {
+    appState.view = null;
+    appState.currentFile = null;
+    appState.refreshTree.mockClear();
+    appState.toast.mockClear();
+    await expect(captureTodoToToday("新任务")).resolves.toBe(DAILY);
+    expect(appState.refreshTree).toHaveBeenCalledTimes(1);
+    expect(appState.toast).toHaveBeenCalledWith("已创建今日日记并加入临时待办");
+
+    let state = EditorState.create({ doc: "# d\n", extensions: [docPathField] });
+    state = state.update({ effects: setDocPath.of(DAILY) }).state;
+    appState.view = {
+      get state() {
+        return state;
+      },
+      dom: { isConnected: true },
+      dispatch(spec: Parameters<EditorState["update"]>[0]) {
+        state = state.update(spec).state;
+      },
+    } as unknown as EditorView;
+    appState.currentFile = DAILY;
+    appState.refreshTree.mockClear();
+    appState.toast.mockClear();
+    await expect(captureTodoToToday("第二件")).resolves.toBe(DAILY);
+    expect(state.doc.toString()).toContain("- [ ] 第二件");
+    expect(appState.refreshTree).not.toHaveBeenCalled();
+    expect(appState.toast).toHaveBeenCalledWith("已加入今日日记的临时待办");
+    appState.view = null;
+    appState.currentFile = null;
+  });
 });

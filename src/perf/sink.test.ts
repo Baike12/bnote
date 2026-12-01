@@ -138,6 +138,15 @@ describe("what is persisted", () => {
     expect(names).toEqual(["a", "task", "slow-frame"]);
   });
 
+  it("an unknown record kind is dropped instead of written", async () => {
+    // The boundary types the kind, but the record may come from an older or a
+    // newer tracer: an unknown kind is not evidence and must not reach disk.
+    trace.recordPerfEvent("bogus" as never, "mystery", 999);
+    await sink.flushPerf();
+
+    expect(written()).toEqual([]);
+  });
+
   it("writes one JSON object per line", async () => {
     trace.recordSpanMs(30, "a");
     trace.recordSpanMs(30, "b");

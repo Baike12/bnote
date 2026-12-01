@@ -101,6 +101,16 @@ describe("importTargetScope", () => {
     });
   });
 
+  it("prefers the payload's own sector name over the library", () => {
+    expect(
+      importTargetScope(
+        { code: "801120", bar_kind: "sector", sectors: [{ code: "801120", name: "新板块名" }] },
+        inst,
+        sec,
+      ),
+    ).toEqual({ scope: "sector:801120", title: "新板块名" });
+  });
+
   it("has no target when the payload carries no code", () => {
     expect(importTargetScope({}, inst, sec)).toBeNull();
     expect(importTargetScope({ instruments: inst }, inst, sec)).toBeNull();

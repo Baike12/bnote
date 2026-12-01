@@ -128,4 +128,31 @@ describe("createStreamBatcher", () => {
     h.frames.fire();
     expect(h.dispatched).toEqual([]);
   });
+
+  it("dispose cancels through the default frame clock and is a no-op without a pending frame", () => {
+    // A caller that supplies a scheduler but no cancel is the production
+    // wiring; dispose must still cancel, and a second dispose (nothing
+    // pending) must not touch the clock.
+    const original = globalThis.cancelAnimationFrame;
+    const cancelled: number[] = [];
+    globalThis.cancelAnimationFrame = (handle: number) => {
+      cancelled.push(handle);
+    };
+    try {
+      const batcher = createStreamBatcher(
+        () => {},
+        () => 7,
+      );
+      batcher.accept("s1", { type: "text_delta", text: "x" });
+      batcher.dispose();
+      expect(cancelled).toEqual([7]);
+      expect(() => batcher.dispose()).not.toThrow();
+      expect(cancelled).toEqual([7]);
+    } finally {
+      if (original) globalThis.cancelAnimationFrame = original;
+      else
+        delete (globalThis as { cancelAnimationFrame?: (handle: number) => void })
+          .cancelAnimationFrame;
+    }
+  });
 });

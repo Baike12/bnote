@@ -70,8 +70,12 @@ vi.mock("@/state/appStore", () => ({
   },
 }));
 
+const editors = vi.hoisted(() => ({
+  view: null as unknown,
+}));
+
 vi.mock("@/editor/api", () => ({
-  findEditorFor: vi.fn(() => null),
+  findEditorFor: () => editors.view,
 }));
 
 import { api, syncApi } from "@/lib/tauri";
@@ -82,7 +86,10 @@ import {
   forcePullAll,
   forcePushAll,
   handleSyncDayEvent,
+  handleSyncStatusEvent,
   noteDailySyncPaths,
+  onSyncChanged,
+  syncRuntime,
 } from "./sync";
 
 function seedVaultFiles(day: string, content: string | null): void {
@@ -483,5 +490,180 @@ describe("state persistence", () => {
     await configureSync();
     const second = JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!).deviceId;
     expect(second).toBe(first);
+  });
+});
+
+describe("status frames", () => {
+  it("move connected/detail and default the detail per connection state", () => {
+    handleSyncStatusEvent({ connected: false, detail: "重连中" });
+    expect(syncRuntime()).toMatchObject({ connected: false, detail: "重连中" });
+    handleSyncStatusEvent({ connected: true });
+    expect(syncRuntime()).toMatchObject({ connected: true, detail: "已连接" });
+    handleSyncStatusEvent({ connected: false });
+    expect(syncRuntime()).toMatchObject({ connected: false, detail: "已断开" });
+  });
+
+  it("ignore malformed frames", () => {
+    handleSyncStatusEvent({ connected: false, detail: "重连中" });
+    for (const payload of [null, "status", 1, {}, { connected: "yes" }]) {
+      handleSyncStatusEvent(payload);
+      expect(syncRuntime()).toMatchObject({ connected: false, detail: "重连中" });
+    }
+  });
+
+  it("onSyncChanged subscribers hear each broadcast and stop after unsubscribe", async () => {
+    const heard = vi.fn();
+    const off = onSyncChanged(heard);
+    await configureSync();
+    expect(heard).toHaveBeenCalled();
+    heard.mockClear();
+    off();
+    await forcePullAll();
+    expect(heard).not.toHaveBeenCalled();
+  });
+});
+
+describe("malformed day events", () => {
+  it("are ignored before and after the channel is configured", async () => {
+    await expect(handleSyncDayEvent({ date: "2026-11-19" })).resolves.toBeUndefined();
+    seedVaultFiles("2026-11-19", "# 2026-11-19\n\n- [ ] 甲\n");
+    await configureSync();
+    for (const payload of [
+      null,
+      {},
+      { date: 1, rev: 1, content: "x" },
+      { date: "2026-11-19", rev: "1", content: "x" },
+      { date: "2026-11-19", rev: 1, device: "d" },
+    ]) {
+      await handleSyncDayEvent(payload);
+    }
+    expect(files.get(`${vaultPath}/Daily/2026-11-19.md`)).toBe("# 2026-11-19\n\n- [ ] 甲\n");
+  });
+});
+
+describe("force alignment failures", () => {
+  it("force push without a connection is a no-op", async () => {
+    await forcePushAll();
+    expect(syncApi.pushDays).not.toHaveBeenCalled();
+  });
+
+  it("force push with no readable Daily directory ends quietly", async () => {
+    await configureSync();
+    vi.mocked(api.readDir).mockRejectedValueOnce(new Error("ENOENT"));
+    await expect(forcePushAll()).resolves.toBeUndefined();
+    expect(pushes).toHaveLength(0);
+  });
+
+  it("force push with no daily notes reports it instead of claiming success", async () => {
+    await configureSync();
+    await forcePushAll();
+    expect(syncRuntime().detail).toBe("本地没有可推送的日记");
+  });
+
+  it("force pull reports a failed pull", async () => {
+    await configureSync();
+    vi.mocked(syncApi.pullDays).mockRejectedValueOnce("NETWORK: 断开");
+    await forcePullAll();
+    expect(syncRuntime().detail).toBe("断开");
+  });
+});
+
+describe("state across sessions", () => {
+  it("keeps the persisted device id and day revisions", async () => {
+    files.set(
+      `${vaultPath}/.bnote/b-todo/sync-state.json`,
+      JSON.stringify({ version: 1, deviceId: "dev-1", days: { "2026-11-19": { rev: 4 } } }),
+    );
+    pullResults = [];
+
+    await configureSync();
+    flushDailySyncPersist();
+
+    expect(syncApi.connect).toHaveBeenCalledWith("http://sync.local", "k", "dev-1");
+    const state = JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!);
+    expect(state.deviceId).toBe("dev-1");
+    expect(state.days["2026-11-19"]).toEqual({ rev: 4 });
+  });
+
+  it("a failed state write never fails the sync flow", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    seedVaultFiles("2026-11-19", "# 2026-11-19\n\n- [ ] 甲\n");
+    pullResults = [
+      {
+        date: "2026-11-19",
+        rev: 3,
+        updatedBy: "x",
+        updatedAt: 1,
+        content: "# 2026-11-19\n\n- [ ] 甲\n",
+      },
+    ];
+    await configureSync();
+    vi.mocked(api.writeFile).mockRejectedValueOnce(new Error("disk full"));
+
+    expect(() => flushDailySyncPersist()).not.toThrow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledWith("daily sync state persist failed", expect.any(Error));
+    warn.mockRestore();
+  });
+
+  it("a vault swap drops the previous vault's pending pushes", async () => {
+    await configureSync();
+    files.set(`${vaultPath}/Daily/2026-11-19.md`, "# A\n\n- [ ] 甲\n");
+    noteDailySyncPaths([`${vaultPath}/Daily/2026-11-19.md`]);
+
+    const nextVault = `${vaultPath}-next`;
+    // The new vault happens to carry the same day; if the old timer survived
+    // it would push this file under the old revision.
+    files.set(`${nextVault}/Daily/2026-11-19.md`, "# B\n\n- [ ] 乙\n");
+    vaultPath = nextVault;
+    await configureSync();
+    await vi.advanceTimersByTimeAsync(700);
+
+    expect(pushes).toHaveLength(0);
+  });
+});
+
+describe("a remote edit when the daily note is open", () => {
+  it("patches the editor instead of writing the file (the engine write discipline)", async () => {
+    const base = "# 2026-11-19\n\n- [ ] 甲\n";
+    seedVaultFiles("2026-11-19", base);
+    pullResults = [{ date: "2026-11-19", rev: 3, updatedBy: "x", updatedAt: 1, content: base }];
+    await configureSync();
+
+    let text = base;
+    const view = {
+      get state() {
+        return {
+          doc: {
+            get length() {
+              return text.length;
+            },
+            toString: () => text,
+          },
+        };
+      },
+      dispatch(spec: { changes: { from: number; to: number; insert: string } }) {
+        text = text.slice(0, spec.changes.from) + spec.changes.insert + text.slice(spec.changes.to);
+      },
+    };
+    editors.view = view;
+    const fileWrites = () => writes.filter((w) => w.path.endsWith("2026-11-19.md")).length;
+    const before = fileWrites();
+
+    try {
+      await handleSyncDayEvent({
+        date: "2026-11-19",
+        rev: 4,
+        device: "phone-1",
+        content: "# 2026-11-19\n\n- [ ] 甲\n- [ ] 手机新加\n",
+      });
+    } finally {
+      editors.view = null;
+    }
+
+    expect(text).toContain("- [ ] 手机新加");
+    // The open editor is the newest baseline: no disk write, autosave flushes it.
+    expect(fileWrites()).toBe(before);
+    expect(files.get(`${vaultPath}/Daily/2026-11-19.md`)).toBe(base);
   });
 });

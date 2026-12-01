@@ -187,6 +187,22 @@ describe("listing the projects", () => {
     expect(store.projectEntries()).toEqual([]);
   });
 
+  it("an unreadable directory is an empty list, not a crash", async () => {
+    const api = (await import("@/lib/tauri")).api as unknown as {
+      readDir: (rel: string) => Promise<unknown>;
+    };
+    const original = api.readDir;
+    api.readDir = async () => {
+      throw new Error("EACCES");
+    };
+    try {
+      await store.loadProjects(VAULT);
+    } finally {
+      api.readDir = original;
+    }
+    expect(store.projectEntries()).toEqual([]);
+  });
+
   it("a trailing slash on the vault root does not double the separator", async () => {
     await store.loadProjects(`${VAULT}/`);
     expect(store.projectEntries()[0]?.path).toBe(PROJECT);

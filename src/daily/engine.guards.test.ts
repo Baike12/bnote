@@ -1,4 +1,13 @@
-import { dailyText, deps, makeDocView, makeLink, memIO, sync, DAILY } from "@/test/engineHarness";
+import {
+  dailyText,
+  deps,
+  makeDocView,
+  makeLink,
+  memIO,
+  sync,
+  DAILY,
+  VAULT,
+} from "@/test/engineHarness";
 import "@/test/engineHarness";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,8 +15,17 @@ import { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { toggleTodo } from "@/editor/ops";
 import { registerEditorView, unregisterEditorView } from "@/editor/api";
-import { applyIntents, dedupeIntents, intentsForRange, sendTodoToDaily } from "./engine";
+import {
+  applyIntents,
+  dailyScaffoldWithRollover,
+  dedupeIntents,
+  intentsForRange,
+  sendTodoToDaily,
+  withFileLock,
+  type DailyIO,
+} from "./engine";
 import { LinkStore } from "./links";
+import { dailyScaffold } from "./model";
 
 /** Where the metadata lands: the real API has no IPC in the test environment, so only the written bytes are intercepted. */
 
@@ -259,5 +277,40 @@ describe("intent extraction and merging", () => {
       { type: "mirror", linkId: "L", rootHint: 3, renamedTo: null },
       { type: "send", rootHint: 5, text: "甲" },
     ]);
+  });
+});
+
+describe("failure isolation", () => {
+  it("a failed file operation does not poison later operations on the same path", async () => {
+    const first = withFileLock("/vault/x.md", async () => {
+      throw new Error("disk");
+    });
+    await expect(first).rejects.toThrow("disk");
+    // The chain must settle to a resolved state even after a rejection.
+    await expect(withFileLock("/vault/x.md", async () => "ok")).resolves.toBe("ok");
+  });
+
+  it("an unreadable Daily directory still yields today's bare scaffold, never a throw", async () => {
+    const io: DailyIO = {
+      readFile: async () => null,
+      writeFile: async () => {},
+      readDir: async () => {
+        throw new Error("EACCES");
+      },
+    };
+    await expect(dailyScaffoldWithRollover(io, VAULT, "2026-09-23")).resolves.toBe(
+      dailyScaffold("2026-09-23"),
+    );
+  });
+
+  it("a Daily directory that cannot be listed (null) also falls back to the bare scaffold", async () => {
+    const io: DailyIO = {
+      readFile: async () => null,
+      writeFile: async () => {},
+      readDir: async () => null,
+    };
+    await expect(dailyScaffoldWithRollover(io, VAULT, "2026-09-23")).resolves.toBe(
+      dailyScaffold("2026-09-23"),
+    );
   });
 });

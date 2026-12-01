@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { activateHover, EditorView } from "@codemirror/view";
 import { completionStatus, startCompletion } from "@codemirror/autocomplete";
 import { docPathField, setDocPath } from "@/editor/docPath";
 
@@ -258,5 +258,89 @@ describe("resetting a path", () => {
   it("closing a path that never had an LSP session is harmless", () => {
     apiMock.pythonLspClose.mockRejectedValue("nothing to close");
     expect(() => resetLspStateForPath("/vault/never.md")).not.toThrow();
+  });
+});
+
+/** The offset of the caret inside the `pri` token of the fence. */
+function insidePri(view: EditorView): number {
+  return view.state.doc.toString().indexOf("pri") + 1;
+}
+
+describe("hover inside a python fence", () => {
+  it("maps the pointer to the LSP position and renders the returned text", async () => {
+    apiMock.pythonLspRequest.mockResolvedValue({
+      contents: { kind: "plaintext", value: "int\nbuiltin int" },
+    });
+    const path = newPath();
+    const view = mount(DOC, path);
+
+    activateHover(view, insidePri(view), 1);
+
+    await vi.waitFor(() =>
+      expect(apiMock.pythonLspRequest).toHaveBeenCalledWith(path, "textDocument/hover", {
+        position: { line: 3, character: 1 },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(document.querySelector(".cm-python-hover")?.textContent).toBe("int\nbuiltin int"),
+    );
+  });
+
+  it("a pointer on the left edge of a character looks up the character before it", async () => {
+    apiMock.pythonLspRequest.mockResolvedValue({ contents: "x" });
+    const view = mount(DOC);
+
+    activateHover(view, insidePri(view), -1);
+
+    await vi.waitFor(() =>
+      expect(apiMock.pythonLspRequest).toHaveBeenCalledWith(
+        expect.any(String),
+        "textDocument/hover",
+        { position: { line: 3, character: 0 } },
+      ),
+    );
+  });
+
+  it("prose and a failed request open no tooltip", async () => {
+    const prose = mount("# note\n\njust prose here\n");
+    activateHover(prose, 5, 1);
+    await turn(30);
+    expect(apiMock.pythonLspRequest).not.toHaveBeenCalled();
+
+    const failing = mount(DOC);
+    apiMock.pythonLspRequest.mockRejectedValue("server down");
+    activateHover(failing, insidePri(failing), 1);
+    await turn(30);
+    expect(document.querySelector(".cm-python-hover")).toBeNull();
+  });
+
+  it("an empty or malformed hover answer opens no tooltip", async () => {
+    apiMock.pythonLspRequest.mockResolvedValue({ contents: "   " });
+    const view = mount(DOC);
+
+    activateHover(view, insidePri(view), 1);
+    await turn(30);
+
+    expect(apiMock.pythonLspRequest).toHaveBeenCalled();
+    expect(document.querySelector(".cm-python-hover")).toBeNull();
+  });
+});
+
+describe("the sync debounce", () => {
+  it("a document edit is synced 500ms later, once", async () => {
+    vi.useFakeTimers();
+    try {
+      const view = mount(DOC);
+      view.dispatch({ changes: { from: 1, insert: "x" } });
+
+      // Typing schedules the debounce; nothing reaches the backend before it.
+      await vi.advanceTimersByTimeAsync(499);
+      expect(apiMock.pythonLspSync).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(apiMock.pythonLspSync).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });

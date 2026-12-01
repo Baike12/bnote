@@ -14,6 +14,10 @@ import { blockId, dayKey, emptySchedule } from "./schedule";
  * reason; a failed start leaves no half state where the timer runs but the lock
  * is not on. The real window behaviour can only be verified in the real app.
  */
+const openerMock = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: openerMock.openUrl }));
+
 const focusMock = vi.hoisted(() => ({
   status: vi.fn(async () => ({
     locked: false,
@@ -68,7 +72,7 @@ vi.mock("@/lib/tauri", async (importOriginal) => {
   };
 });
 
-const { useFocusStore } = await import("./store");
+const { ACCESSIBILITY_PANEL, openAccessibilitySettings, useFocusStore } = await import("./store");
 
 const T0 = 1_700_000_000_000;
 
@@ -78,6 +82,8 @@ function resetMocks() {
   focusMock.unlock.mockReset();
   focusMock.setHardLock.mockReset();
   focusMock.setHardLockActive.mockReset();
+  openerMock.openUrl.mockReset();
+  openerMock.openUrl.mockResolvedValue(undefined);
 
   focusMock.status.mockResolvedValue({
     locked: false,
@@ -579,5 +585,70 @@ describe("unlocking follows the native side, the front-end flag does not block i
 
     expect(focusMock.lock.mock.calls.length).toBe(lockCalls);
     expect(useFocusStore.getState().locked).toBe(true);
+  });
+});
+
+describe("failure paths that must not trap or lie", () => {
+  const VALID_REASON = "今天身体不舒服需要去医院检查一下顺便开点药";
+
+  it("the native unlock failing keeps the stretch recoverable and names the reason", async () => {
+    focusMock.setHardLockActive.mockRejectedValueOnce(new Error("TAP_FAILED"));
+    await useFocusStore.getState().start();
+
+    // The tap could not come up: the stretch is taken back instead of running
+    // with a lock that does not intercept.
+    expect(useFocusStore.getState().timer.phase).toBe("idle");
+    expect(useFocusStore.getState().error).toBe("Error: TAP_FAILED");
+    expect(useFocusStore.getState().hardActive).toBe(false);
+    expect(useAppStore.getState().toast).toContain("本次专注没有开始");
+  });
+
+  it("a status read failure treats the window as unlocked instead of throwing", async () => {
+    focusMock.status.mockRejectedValueOnce(new Error("MAIN_THREAD_TIMEOUT: busy"));
+    await expect(useFocusStore.getState().refreshStatus()).resolves.toBeUndefined();
+    expect(useFocusStore.getState().locked).toBe(false);
+  });
+
+  it("a restoring stretch without the accessibility permission keeps the screen lock and says so", async () => {
+    focusMock.setHardLock.mockRejectedValueOnce(
+      new Error("NEEDS_ACCESSIBILITY: 硬锁需要辅助功能权限"),
+    );
+    const saved = { ...createTimerState(), phase: "focus" as const, endsAt: T0 + 10 * 60_000 };
+
+    await useFocusStore.getState().restore(saved);
+
+    expect(useFocusStore.getState().timer.phase).toBe("focus");
+    expect(focusMock.lock).toHaveBeenCalledTimes(1);
+    expect(useFocusStore.getState().hardLock).toBe(false);
+    expect(useAppStore.getState().toast).toBe("硬锁未授权:本次专注只剩独占屏幕");
+  });
+
+  it("an exit whose log write fails still releases the locks and tells the user", async () => {
+    useAppStore.setState({ vaultPath: "/vault", toast: null });
+    vi.mocked(api.appendFile).mockRejectedValueOnce(new Error("EACCES"));
+    await useFocusStore.getState().start();
+
+    const result = await useFocusStore.getState().exitCurrent(VALID_REASON);
+
+    // A disk error must not trap the user inside the lock...
+    expect(result.ok).toBe(true);
+    expect(useFocusStore.getState().timer.phase).toBe("idle");
+    expect(focusMock.unlock).toHaveBeenCalledTimes(1);
+    // ...but it still reaches them.
+    expect(useAppStore.getState().toast).toContain("退出理由没有写入日志");
+  });
+
+  it("opening the accessibility settings deep-links into the system panel", async () => {
+    await openAccessibilitySettings();
+    expect(openerMock.openUrl).toHaveBeenCalledWith(ACCESSIBILITY_PANEL);
+  });
+
+  it("a settings link that cannot open still points the user at the panel", async () => {
+    useAppStore.setState({ toast: null });
+    openerMock.openUrl.mockRejectedValueOnce(new Error("no handler"));
+
+    await openAccessibilitySettings();
+
+    expect(useAppStore.getState().toast).toContain("辅助功能");
   });
 });

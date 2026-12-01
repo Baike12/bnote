@@ -276,3 +276,20 @@ describe("stopRun and uv env", () => {
     expect(app.toast).toHaveBeenLastCalledWith("uv 环境创建失败,详见运行面板");
   });
 });
+
+describe("closing the panel", () => {
+  it("hides the panel without discarding the log, so reopening shows the last run", () => {
+    const store = usePythonRun.getState();
+    store.beginRun(
+      { runId: 3, command: "python3 note.py", envKind: "system", program: "python3", cwd: "/v" },
+      "C:/vault/note.md",
+    );
+    store.append("stdout", "hello\n");
+
+    usePythonRun.getState().close();
+
+    expect(usePythonRun.getState().open).toBe(false);
+    expect(usePythonRun.getState().lines).toEqual([{ stream: "stdout", text: "hello\n" }]);
+    expect(usePythonRun.getState().runId).toBe(3);
+  });
+});

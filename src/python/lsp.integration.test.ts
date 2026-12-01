@@ -173,6 +173,17 @@ describe("virtual text sync", () => {
     expect(apiMock.pythonLspClose).not.toHaveBeenCalled();
   });
 
+  it("a fence of another language is cleared instead of synced", async () => {
+    // The hint sees any fence, but only python blocks are extracted: a
+    // javascript block must leave the virtual file closed.
+    const view = installView("```js\nconst x = 1;\n```\n", "/vault/js-only.md");
+    syncNow(view as unknown as EditorView);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(apiMock.pythonLspSync).not.toHaveBeenCalled();
+    expect(apiMock.pythonLspClose).not.toHaveBeenCalled();
+  });
+
   it("a rejected close does not escape (the LSP may never have started)", async () => {
     const path = "/vault/close-fails.md";
     apiMock.pythonLspClose.mockRejectedValue("no session");
@@ -263,5 +274,17 @@ describe("diagnostics paste", () => {
     // One dispatch clears the pasted diagnostics, and the backend session is closed.
     expect(view.dispatches).toHaveLength(2);
     expect(apiMock.pythonLspClose).toHaveBeenCalledWith(path);
+  });
+});
+
+describe("the backend status push", () => {
+  it("is logged so the settings page can diagnose a dead server", () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      listeners.get("python-lsp-status")?.({ payload: { project: "/repo", state: "running" } });
+      expect(info).toHaveBeenCalledWith("[python-lsp]", "/repo", "running");
+    } finally {
+      info.mockRestore();
+    }
   });
 });

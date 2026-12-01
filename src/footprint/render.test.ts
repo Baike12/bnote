@@ -268,3 +268,53 @@ describe("footprint block rendering: atomics inside markup render exactly once",
     expect(html.indexOf("md-wikilink")).toBeLessThan(html.lastIndexOf("<strong"));
   });
 });
+
+describe("footprint block rendering: reference links and overlapping atomics", () => {
+  it("a reference link shows its label and no bracket characters", () => {
+    const html = renderBlockHtml("[标签][引用]\n");
+    expect(html).toContain('<span class="md-link">标签</span>');
+    expect(html).not.toContain("[");
+    expect(html).not.toContain("]");
+  });
+
+  it("a wikilink that contains a formula is emitted whole (the inner math never splits it)", () => {
+    const html = renderBlockHtml("[[$E=mc^2$]]\n");
+    expect(html).toContain('<span class="md-wikilink">$E=mc^2$</span>');
+    // The overlap is resolved to one atomic; the formula is not rendered a second time.
+    expect(html).not.toContain("cw-math");
+    expect(html.match(/md-wikilink/g)!.length).toBe(1);
+  });
+
+  it("a formula that contains a wikilink is rendered as math, not as a link", () => {
+    const html = renderBlockHtml("$a [[页]] b$\n");
+    expect(html).toContain("cw-math-inline");
+    expect(html).not.toContain("md-wikilink");
+    expect(html).toContain("页");
+  });
+
+  it("an alias with a formula inside a wikilink stays verbatim", () => {
+    const html = renderBlockHtml("文字 [[页|别名 $x$]] 结束\n");
+    expect(html).toContain('<span class="md-wikilink">别名 $x$</span>');
+    expect(html).not.toContain("cw-math");
+    expect(html).toContain("文字");
+    expect(html).toContain("结束");
+  });
+});
+
+describe("footprint block rendering: overlapping and boundary-crossing atomics", () => {
+  it("a wikilink that starts inside a formula on the same line keeps the remainder verbatim", () => {
+    // The formula region [0,7) and the wikilink [3,11) overlap. The walk must
+    // keep the formula once and the leftover characters, never a second span.
+    const html = renderBlockHtml("$a [[x$ y]]\n");
+    expect(html.match(/cw-math-inline/g)!.length).toBe(1);
+    expect(html).not.toContain("md-wikilink");
+    expect(html).toContain(" y]]");
+  });
+
+  it("a formula crossing a strong-emphasis boundary is not split; the source prefix stays verbatim", () => {
+    const html = renderBlockHtml("**a $x** y$\n");
+    expect(html).toContain("**a ");
+    expect(html.match(/cw-math-inline/g)!.length).toBe(1);
+    expect(html).not.toContain("md-strong");
+  });
+});

@@ -70,6 +70,13 @@ describe("the project commands", () => {
       args: { root: "/repo", query: "store" },
     });
   });
+
+  it("listDir asks for one lazy level of the tree", async () => {
+    expect(await record(() => codeApi.listDir("/repo", "node_modules"))).toEqual({
+      command: "code_list_dir",
+      args: { root: "/repo", path: "node_modules" },
+    });
+  });
 });
 
 describe("the git commands", () => {
@@ -89,6 +96,43 @@ describe("the git commands", () => {
     expect(await record(() => codeApi.gitUnstage("/repo", "src/a.ts"))).toEqual({
       command: "code_git_unstage",
       args: { root: "/repo", path: "src/a.ts" },
+    });
+  });
+});
+
+describe("the worktree commands", () => {
+  it("list / branches / main repository carry the root", async () => {
+    expect(await record(() => codeApi.worktreeList("/repo"))).toEqual({
+      command: "code_worktree_list",
+      args: { root: "/repo" },
+    });
+    expect(await record(() => codeApi.gitBranches("/repo"))).toEqual({
+      command: "code_git_branches",
+      args: { root: "/repo" },
+    });
+    expect(await record(() => codeApi.gitMainRepo("/repo"))).toEqual({
+      command: "code_git_main_repo",
+      args: { root: "/repo" },
+    });
+  });
+
+  it("create sends an explicit null base when none was chosen", async () => {
+    expect(await record(() => codeApi.worktreeCreate("/repo", "feat-x", true, "", null))).toEqual({
+      command: "code_worktree_create",
+      args: { root: "/repo", name: "feat-x", newBranch: true, branch: "", base: null },
+    });
+    // An omitted base must still reach the backend as null, not undefined: the
+    // Rust side reads `base: Option<String>` and the UI's "HEAD" is null.
+    expect(await record(() => codeApi.worktreeCreate("/repo", "feat-y", false, "main"))).toEqual({
+      command: "code_worktree_create",
+      args: { root: "/repo", name: "feat-y", newBranch: false, branch: "main", base: null },
+    });
+  });
+
+  it("remove carries the force flag so a dirty checkout is discarded deliberately", async () => {
+    expect(await record(() => codeApi.worktreeRemove("/repo", "/wt/x", true))).toEqual({
+      command: "code_worktree_remove",
+      args: { root: "/repo", path: "/wt/x", force: true },
     });
   });
 });

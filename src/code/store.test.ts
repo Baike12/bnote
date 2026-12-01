@@ -1243,3 +1243,76 @@ describe("the remaining one-line setters", () => {
     expect(useCodeStore.getState().gitRev).toBe(0);
   });
 });
+
+describe("failed teardown paths", () => {
+  it("a buffer that cannot be flushed during a switch is reported and the new project still lands", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    await useCodeStore.getState().openFile("src/a.ts");
+    useCodeStore.getState().updateContent("src/a.ts", "dirty\n");
+    mocks.writeFile.mockRejectedValueOnce(new Error("EACCES"));
+
+    await useCodeStore.getState().openProject("/repo-b");
+
+    // The write failure must reach the user; the switch itself is not held
+    // hostage by one unflushed buffer.
+    expect(mocks.toast).toHaveBeenCalledWith("保存 src/a.ts 失败: Error: EACCES");
+    expect(useCodeStore.getState().project?.root).toBe("/repo-b");
+    expect(useCodeStore.getState().files).toEqual({});
+  });
+
+  it("a failed stop of the old language servers does not block the new project", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await useCodeStore.getState().openProject("/repo-a");
+      mocks.lspStop.mockRejectedValueOnce(new Error("server gone"));
+
+      await useCodeStore.getState().openProject("/repo-b");
+      await flush();
+
+      expect(warn).toHaveBeenCalledWith(
+        "[code] stopping the previous project's LSP failed",
+        expect.any(Error),
+      );
+      expect(useCodeStore.getState().project?.root).toBe("/repo-b");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("a terminal the agent opens", () => {
+  it("becomes the active tab and opens the drawer; a repeated id adds no second tab", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+
+    useCodeStore.getState().attachTerminal(7, "zsh");
+    expect(useCodeStore.getState().terminals).toEqual([{ id: 7, title: "zsh", exited: false }]);
+    expect(useCodeStore.getState().activeTermId).toBe(7);
+    expect(useCodeStore.getState().termOpen).toBe(true);
+
+    useCodeStore.getState().attachTerminal(7, "zsh again");
+    expect(useCodeStore.getState().terminals).toHaveLength(1);
+  });
+
+  it("without a project there is nowhere to show it, so no tab is created", () => {
+    useCodeStore.getState().attachTerminal(3, "zsh");
+    expect(useCodeStore.getState().terminals).toEqual([]);
+    expect(useCodeStore.getState().termOpen).toBe(false);
+  });
+});
+
+describe("the agent's term-created event", () => {
+  it("adopts the shell as a tab after its output listener is ready", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    const handler = mocks.listeners.get("term-created");
+    expect(handler).toBeDefined();
+
+    handler?.({ payload: { termId: 5, title: "bash", owner: "session-1" } });
+    await flush();
+
+    // The output subscription is awaited first (the prompt prints at once;
+    // adopting the tab a frame later must not lose those bytes).
+    expect(mocks.ensureTerminalOutputListener).toHaveBeenCalledTimes(1);
+    expect(useCodeStore.getState().terminals).toEqual([{ id: 5, title: "bash", exited: false }]);
+    expect(useCodeStore.getState().termOpen).toBe(true);
+  });
+});

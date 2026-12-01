@@ -180,3 +180,15 @@ describe("mergeDocs — a note written before the fixed template", () => {
     expect(mergeDocs(upgraded, upgraded, legacy)).toBe(upgraded);
   });
 });
+
+describe("mergeDocs — a hand-edited list region", () => {
+  it("keeps an indented line before any top-level entry instead of dropping it", () => {
+    // listBlocks stops at an indented line with no parent entry; the line and
+    // the rest of the region must survive in the tail, never be deleted.
+    const weird =
+      "# 2026-11-19\n\n# 待办\n\n## 今日待办\n\n  - [ ] 孤立子项\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
+    const merged = mergeDocs(weird, weird, weird);
+    expect(merged).toContain("- [ ] 孤立子项");
+    expect(merged).toContain("- [ ] 甲");
+  });
+});

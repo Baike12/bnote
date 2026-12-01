@@ -31,7 +31,7 @@ function makeIO(seed: Record<string, string> = {}): FakeIO {
 
 const emptyDoc = (): Doc => ({ version: 1, values: {} });
 
-function makeStore(io: FakeIO) {
+function makeStore(io: JsonIO) {
   return createVaultJsonStore<Doc>({
     pathFor: (vault, key) => vaultDotPath(vault, `${key}.json`),
     empty: emptyDoc,
@@ -148,5 +148,62 @@ describe("vault JSON stored per file", () => {
     await Promise.all([store.load("/a", "x"), store.load("/b", "x")]);
     expect(store.peek("/a", "x")?.values.vault).toBe("a");
     expect(store.peek("/b", "x")?.values.vault).toBe("b");
+  });
+
+  it("flush after an update queued behind an in-flight read still writes that change", async () => {
+    const files = new Map<string, string>();
+    const writes: string[] = [];
+    let release: (raw: string) => void = () => {};
+    const io: JsonIO = {
+      read: () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+        }),
+      write: async (path, text) => {
+        writes.push(path);
+        files.set(path, text);
+      },
+    };
+    const store = makeStore(io);
+
+    const pending = store.load("/vault", "a");
+    store.update("/vault", "a", (d) => ({ ...d, values: { ...d.values, add: "x" } }));
+    release('{"version":1,"values":{"keep":"yes"}}');
+    await pending;
+    // The file exists in the cache now, but the queued mutation has not landed yet.
+    store.flush();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+
+    expect(writes).toEqual(["/vault/.bnote/a.json"]);
+    expect(JSON.parse(files.get("/vault/.bnote/a.json")!).values).toEqual({
+      keep: "yes",
+      add: "x",
+    });
+  });
+
+  it("a parse failure during a queued update is reported, not thrown out of update", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const io = makeIO({ "/vault/.bnote/a.json": "broken" });
+      const store = createVaultJsonStore<Doc>({
+        pathFor: (vault, key) => vaultDotPath(vault, `${key}.json`),
+        empty: emptyDoc,
+        parse: () => {
+          throw new Error("bad data");
+        },
+        serialize: (data) => JSON.stringify(data),
+        io,
+        debounceMs: 20,
+      });
+
+      store.update("/vault", "a", (d) => ({ ...d, values: { ...d.values, add: "x" } }));
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+
+      expect(warn).toHaveBeenCalledWith("[annotations] update a failed", expect.any(Error));
+      expect(store.peek("/vault", "a")).toBeNull();
+      expect(io.writes).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

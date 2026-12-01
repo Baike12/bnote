@@ -199,6 +199,16 @@ describe("the fixed daily template", () => {
     expect(parseDailyDoc(doc(upgraded)).sections.today.entries).toEqual([{ start: 7, end: 7 }]);
   });
 
+  it("dailyShellChanges fills only the missing sections below the existing list", () => {
+    const text = "# 2026-11-27\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n";
+    const upgraded = textAfterChanges(text, dailyShellChanges(doc(text), "2026-11-27"));
+    expect(upgraded).toBe(
+      "# 2026-11-27\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+    );
+    // The existing list stays where it was: the repair never moves an entry.
+    expect(parseDailyDoc(doc(upgraded)).sections.today.entries).toEqual([{ start: 7, end: 7 }]);
+  });
+
   it("dailyShellChanges on an empty file writes the whole scaffold", () => {
     expect(textAfterChanges("", dailyShellChanges(doc(""), "2026-10-03"))).toBe(SCAFFOLD);
   });

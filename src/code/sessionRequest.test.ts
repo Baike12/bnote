@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   notifySessionsChanged,
+  onNewSessionRequest,
   onRemoteAttachRequest,
+  onSessionRestore,
   onSessionsChanged,
+  requestNewSession,
   requestRemoteAttach,
+  requestSessionRestore,
   setPendingCodeNewSession,
   setPendingCodeSession,
   setPendingRemoteAttach,
@@ -71,5 +75,49 @@ describe("remote attach requests", () => {
     off();
     requestRemoteAttach("t2");
     expect(seen).toEqual(["t1"]);
+  });
+});
+
+describe("restore and new-session requests", () => {
+  it("a restore request reaches every subscribed panel and stops after unsubscribe", () => {
+    const first: string[] = [];
+    const second: string[] = [];
+    const offFirst = onSessionRestore((id) => first.push(id));
+    const offSecond = onSessionRestore((id) => second.push(id));
+
+    requestSessionRestore("s1");
+    offFirst();
+    requestSessionRestore("s2");
+
+    expect(second).toEqual(["s1", "s2"]);
+    expect(first).toEqual(["s1"]);
+    offSecond();
+  });
+
+  it("a new-session request reaches the mounted panel and stops after unsubscribe", () => {
+    let calls = 0;
+    const off = onNewSessionRequest(() => {
+      calls += 1;
+    });
+    requestNewSession();
+    off();
+    requestNewSession();
+    expect(calls).toBe(1);
+  });
+
+  it("a listener that unsubscribes while being notified does not stop the next one", () => {
+    // The channel iterates a copy: a panel unmounting inside its own callback
+    // must not skip a sibling panel that still needs the request.
+    const seen: string[] = [];
+    const offFirst = onSessionRestore((id) => {
+      seen.push(`first:${id}`);
+      offFirst();
+    });
+    const offSecond = onSessionRestore((id) => seen.push(`second:${id}`));
+
+    requestSessionRestore("s1");
+
+    expect(seen).toEqual(["first:s1", "second:s1"]);
+    offSecond();
   });
 });

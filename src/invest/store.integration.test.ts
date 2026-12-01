@@ -8,12 +8,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const openFile = vi.hoisted(() => vi.fn());
+const findEditorFor = vi.hoisted(() => vi.fn());
 
 vi.mock("@/state/appStore", () => ({
   // The store only reads vaultPath and delegates file opening through the
   // app store (the editor owns currentFile).
   useAppStore: { getState: () => ({ vaultPath: "/vault", openFile }) },
 }));
+
+vi.mock("@/editor/api", () => ({ findEditorFor }));
 
 const investApi = vi.hoisted(() => ({
   listInstruments: vi.fn(),
@@ -32,6 +35,8 @@ const investApi = vi.hoisted(() => ({
   ingestRun: vi.fn(),
   forecastReplay: vi.fn(),
   backtestRun: vi.fn(),
+  snapshotRefresh: vi.fn(),
+  quoteOverview: vi.fn(),
 }));
 
 vi.mock("@/lib/tauri", async (importOriginal) => {
@@ -109,6 +114,10 @@ beforeEach(() => {
   investApi.ensureScopeDocs.mockImplementation(async (scope: string) => [
     doc(scope, scope.split(":")[1] ?? ""),
   ]);
+  investApi.snapshotRefresh.mockResolvedValue(undefined);
+  investApi.quoteOverview.mockResolvedValue([]);
+  findEditorFor.mockReset();
+  findEditorFor.mockReturnValue(null);
   // Reset the shared store to its initial shape (the module instance is
   // process-wide; each test must start from the same baseline).
   useInvestStore.setState({
@@ -133,6 +142,13 @@ beforeEach(() => {
     skill: null,
     busy: null,
     toast: null,
+    backtestTick: 0,
+    importOpen: false,
+    leftPane: "list",
+    detailTabByScope: {},
+    docByScope: {},
+    knowledgeFocusTick: 0,
+    quoteByCode: {},
   });
 });
 
@@ -374,6 +390,14 @@ describe("toggleWatch", () => {
     expect(useInvestStore.getState().instruments[0].watch).toBe(true);
   });
 
+  it("adopts the server's answer when it disagrees with the optimistic flip", async () => {
+    useInvestStore.setState({ instruments: [a] });
+    investApi.setWatch.mockResolvedValue(false);
+    await useInvestStore.getState().toggleWatch("600519");
+    expect(useInvestStore.getState().instruments[0].watch).toBe(false);
+    expect(useInvestStore.getState().toast).toBeNull();
+  });
+
   it("surfaces a failed toggle", async () => {
     useInvestStore.setState({ instruments: [a] });
     investApi.setWatch.mockRejectedValue("unknown code");
@@ -483,3 +507,5 @@ describe("load failure", () => {
     expect(useInvestStore.getState().toast).toContain("详情加载失败");
   });
 });
+
+/** A snapshot row with every optional number unset; tests override the fields they care about. */

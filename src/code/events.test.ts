@@ -280,6 +280,32 @@ describe("the git status pushed after the scan", () => {
     emit("code-git-status", { root: "/repo-a", status: { files: "nope" } });
     expect(useCodeStore.getState().git).toBeNull();
   });
+
+  it("drops a file entry that is missing a field the row renders", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    await installCodeEvents();
+    emit("code-git-status", {
+      root: "/repo-a",
+      status: {
+        isRepo: true,
+        files: [
+          {
+            path: "ok.ts",
+            origPath: null,
+            index: "M",
+            worktree: "",
+            added: 1,
+            removed: 0,
+            stagedAdded: 0,
+            stagedRemoved: 0,
+          },
+          // The staged counts are missing: the row would render NaN.
+          { path: "bad.ts", index: "M", worktree: "", added: 1, removed: 0 },
+        ],
+      },
+    });
+    expect(useCodeStore.getState().git?.files.map((f) => f.path)).toEqual(["ok.ts"]);
+  });
 });
 
 describe("a diagnostics push", () => {
@@ -414,5 +440,63 @@ describe("a subscription that cannot be installed", () => {
     expect(() => off()).not.toThrow();
     vi.doUnmock("@tauri-apps/api/event");
     vi.resetModules();
+  });
+});
+
+describe("turn boundaries refresh the sidebar's live overlay", () => {
+  /** The events module uses `window.setTimeout`; the unit project has no window. */
+  function stubWindowTimers(): void {
+    vi.stubGlobal("window", {
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      clearTimeout: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    });
+  }
+
+  it("coalesces turn events into one debounced live read, ignoring other event types", async () => {
+    vi.useFakeTimers();
+    stubWindowTimers();
+    try {
+      await installCodeEvents();
+      mocks.refreshLive.mockClear();
+
+      emit("agent-event", { type: "turn_start" });
+      emit("agent-event", { type: "turn_end" });
+      emit("agent-event", { type: "origin_changed" });
+      emit("agent-event", { type: "message" });
+      emit("remote-event", { type: "status", status: "online" });
+      emit("remote-event", { type: "status", status: "offline" });
+      emit("remote-event", { type: "log" });
+
+      expect(mocks.refreshLive).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(299);
+      expect(mocks.refreshLive).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      // One read for the whole burst: the registry flip is read once after the
+      // turn settles, not once per event.
+      expect(mocks.refreshLive).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a later turn boundary starts a new read after the first one ran", async () => {
+    vi.useFakeTimers();
+    stubWindowTimers();
+    try {
+      await installCodeEvents();
+      mocks.refreshLive.mockClear();
+
+      emit("remote-event", { type: "status", status: "online" });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mocks.refreshLive).toHaveBeenCalledTimes(1);
+
+      emit("agent-event", { type: "turn_end" });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mocks.refreshLive).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

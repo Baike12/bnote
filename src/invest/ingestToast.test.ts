@@ -23,6 +23,13 @@ describe("ingestToast", () => {
     expect(ingestFailureLabel({ source_id: "c", error: "SOMETHING_ELSE" })).toBe("c 抓取失败");
   });
 
+  it("names a blank source and omits a missing status code", () => {
+    expect(ingestFailureLabel({ source_id: "  ", error: "HTTP_STATUS: 503" })).toBe(
+      "未知源 暂不可用（HTTP 503）",
+    );
+    expect(ingestFailureLabel({ source_id: "x", error: "HTTP_STATUS" })).toBe("x 暂不可用");
+  });
+
   it("summarizes several failures and caps the listing at two", () => {
     const toast = ingestToast(0, [
       { source_id: "s1", error: "HTTP_STATUS: u: 403 Forbidden" },

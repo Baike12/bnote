@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+
+/**
+ * Gate for the two three-column layouts' composition.
+ *
+ * The DOM order of a layout is its visual order (flex row): agent column,
+ * resizer, content column, resizer, notes column. Every column and every
+ * resizer is a separate element with its own CSS and its own drag seam; a
+ * reorder, a dropped column, or a panel mounted with the other mode's kind
+ * still compiles, and the only layer that would notice is a browser run. The
+ * E2E specs assert the rendered result; this gate makes the intended shape
+ * auditable in `pnpm gate` and names the pieces the E2E selectors rely on.
+ *
+ * Study parks rather than unmounts: while another shape owns the window the
+ * content column (PDF reader / live web page) must keep its fiber, so its
+ * slot is not wrapped in the `parked ? null :` guard while the three other
+ * pieces are.
+ */
+
+const study = readFileSync("src/components/study/StudyLayout.tsx", "utf8");
+const code = readFileSync("src/components/code/CodeLayout.tsx", "utf8");
+
+function expectInOrder(source: string, fragments: string[]): void {
+  let at = -1;
+  for (const fragment of fragments) {
+    const next = source.indexOf(fragment);
+    expect(next, `${fragment} is missing from the layout`).toBeGreaterThan(-1);
+    expect(next, `${fragment} is out of order`).toBeGreaterThan(at);
+    at = next;
+  }
+}
+
+describe("study layout: agent | content | notes", () => {
+  it("renders the three columns in order, with a divider on each edge of the content", () => {
+    expectInOrder(study, [
+      '<div className="study-left">',
+      '<AgentSlot kind="study" />',
+      'className="study-resizer resizer-agent"',
+      "{creativeMode ? <CreativePreview /> : <ContentPane />}",
+      'className="study-resizer resizer-content"',
+      "<StudyNotesColumn />",
+    ]);
+    // The notes column holds the real editor (and the JSON pane for a .json file).
+    expect(study).toContain("<EditorPane />");
+    expect(study).toContain("<JsonFilePane />");
+  });
+
+  it("parks the assistant and notes but keeps the content column mounted", () => {
+    // Exactly the four side pieces are guarded; the content column is not.
+    expect(study.split("parked ? null :").length - 1).toBe(4);
+    expect(study).toContain("{creativeMode ? <CreativePreview /> : <ContentPane />}");
+  });
+
+  it("each divider commits the columns it separates", () => {
+    // The agent|content divider transfers width between both adjacent columns;
+    // the content|notes divider moves only the middle one.
+    expect(study).toContain('"--agent-src": widths.left');
+    expect(study).toContain('"--content-src": widths.middle');
+    expect(study).toContain('studyAgentWidth: values["--agent-src"]');
+    expect(study).toContain('studyContentWidth: values["--content-src"]');
+    // Double-click restores the default of the column each divider owns.
+    expect(study).toContain("patchSettings({ studyAgentWidth: DEFAULT_SETTINGS.studyAgentWidth })");
+    expect(study).toContain(
+      "patchSettings({ studyContentWidth: DEFAULT_SETTINGS.studyContentWidth })",
+    );
+  });
+
+  it("never mounts the code mode's panel kind", () => {
+    expect(study).toContain('<AgentSlot kind="study" />');
+    expect(study).not.toContain('<AgentSlot kind="code" />');
+  });
+});
+
+describe("code layout: projects | agent | code | notes", () => {
+  it("renders the four columns in order when the projects sidebar is open", () => {
+    expectInOrder(code, [
+      "{projectsOpen && (",
+      "<ProjectsSidebar />",
+      'className="study-resizer resizer-projects"',
+      '<AgentSlot kind="code" />',
+      'className="study-resizer resizer-agent"',
+      '<div className="content-pane code-mode-content">',
+      "<CodeProjectPane />",
+      'className="study-resizer resizer-content"',
+      '<div className="study-right">',
+      "<EditorPane />",
+      "<WorktreeModal />",
+    ]);
+  });
+
+  it("each divider commits its own mode's widths", () => {
+    // Entering code mode must never reshape the study columns: the settings
+    // keys are the code ones throughout.
+    expect(code).toContain('codeProjectsWidth: values["--projects-src"]');
+    expect(code).toContain('codeAgentWidth: values["--agent-src"]');
+    expect(code).toContain('codeContentWidth: values["--content-src"]');
+    expect(code).toContain("codeProjectsWidth: DEFAULT_SETTINGS.codeProjectsWidth");
+    expect(code).toContain("codeAgentWidth: DEFAULT_SETTINGS.codeAgentWidth");
+    expect(code).toContain("codeContentWidth: DEFAULT_SETTINGS.codeContentWidth");
+    // The study keys appear nowhere in the code layout.
+    expect(code).not.toContain("studyAgentWidth");
+    expect(code).not.toContain("studyContentWidth");
+  });
+
+  it("shares the divider seam with study but keeps the projects column its own", () => {
+    for (const source of [study, code]) {
+      expect(source).toContain("leftDividerWidths(");
+      expect(source).toContain("middleDividerWidth(");
+      // The seam is the only entry to the model; a raw width computation here
+      // is the argument-order drift dividerSeam.gate.test.ts forbids.
+      expect(source).not.toMatch(/drag(Left|Middle)Edge\(/);
+    }
+    expect(code).toContain("projectsDividerWidth(");
+    expect(study).not.toContain("projectsDividerWidth(");
+  });
+
+  it("never mounts the study mode's panel kind", () => {
+    expect(code).toContain('<AgentSlot kind="code" />');
+    expect(code).not.toContain('<AgentSlot kind="study" />');
+  });
+});

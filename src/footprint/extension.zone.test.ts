@@ -259,6 +259,31 @@ describe("the source side pip", () => {
     view.destroy();
   });
 
+  it("recomputes when the document path changes on a live view", async () => {
+    setFootprintIndexForTest(
+      vault,
+      new Map([[note, [...blocks("甲", 1), { text: "乙", start: 3, end: 3 }]]]),
+    );
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    let state = EditorState.create({
+      doc: "甲\n\n乙\n",
+      extensions: [docPathField, footprintMarksExtension()],
+    });
+    state = state.update({ effects: setDocPath.of(note) }).state;
+    const view = new EditorView({ state, parent });
+    await vi.waitFor(() => {
+      expect(view.dom.querySelectorAll(".md-footprint")).toHaveLength(2);
+    });
+    // The pip set is path-scoped: after switching to a note without a
+    // footprint the old pips must disappear.
+    view.dispatch({ effects: setDocPath.of(`${vault}/clean.md`) });
+    await vi.waitFor(() => {
+      expect(view.dom.querySelectorAll(".md-footprint")).toHaveLength(0);
+    });
+    view.destroy();
+  });
+
   it("a note without a footprint carries no pip", () => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);
