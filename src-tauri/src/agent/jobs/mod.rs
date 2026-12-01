@@ -161,6 +161,10 @@ pub struct JobRecord {
     pub status: JobStatus,
     #[serde(default)]
     pub output_file: Option<String>,
+    /// Whether this job is a background task (started detached or promoted on
+    /// timeout). Older records have no field and read as foreground commands.
+    #[serde(default)]
+    pub background: bool,
 }
 
 /// The snapshot the panel and `TaskOutput` list.
@@ -177,6 +181,9 @@ pub struct JobInfo {
     pub tail: String,
     pub output_file: Option<String>,
     pub owner: String,
+    /// A background task; a foreground command is a supervision job only and
+    /// must never be listed as one (see `JobRegistry::background_infos`).
+    pub background: bool,
 }
 
 pub fn now_ms() -> u64 {

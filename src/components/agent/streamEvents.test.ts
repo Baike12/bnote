@@ -628,6 +628,7 @@ describe("stream events: a turn that is being edited away", () => {
           tail: "",
           outputFile: null,
           owner: "s1",
+          background: true,
         },
       ],
     });

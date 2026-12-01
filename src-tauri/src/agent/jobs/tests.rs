@@ -83,3 +83,88 @@ fn normalize_accepts_legacy_numeric_ids() {
     assert_eq!(normalize_id("a-1"), Some("a-1".into()));
     assert_eq!(normalize_id("  "), None);
 }
+
+#[test]
+fn the_start_signal_describes_a_registered_job() {
+    // The session's observer reads the job back (it emits only background
+    // tasks), so the job must already be in the table when `Started` fires.
+    let registry = JobRegistry::memory();
+    let lookup = registry.clone();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None::<Option<bool>>));
+    let recorded = seen.clone();
+    registry.observe(std::sync::Arc::new(move |signal| {
+        if let JobSignal::Started { id } = signal {
+            *recorded.lock().unwrap() = Some(lookup.get(&id).map(|job| job.background()));
+        }
+    }));
+    let job = registry.new_job(JobKind::Shell, "build", None, None, "s1", true);
+    assert_eq!(job.id, "b1");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        Some(Some(true)),
+        "Started must fire after registration, carrying the background flag"
+    );
+}
+
+#[test]
+fn background_infos_lists_only_background_tasks() {
+    let registry = JobRegistry::memory();
+    let foreground = registry.new_job(JobKind::Shell, "mkdir -p vendor", None, None, "s1", false);
+    let detached = registry.new_job(JobKind::Shell, "npm run build", None, None, "s1", true);
+    let ids = || -> Vec<String> {
+        registry
+            .background_infos(64)
+            .into_iter()
+            .map(|info| info.id)
+            .collect()
+    };
+    // A foreground command is a supervision job: the panel and TaskOutput must
+    // not see it as a background task.
+    assert_eq!(ids(), vec![detached.id.clone()]);
+    assert!(
+        registry.get(&foreground.id).is_some(),
+        "the registry still supervises the foreground command"
+    );
+    // A timeout promoted it: from now on it is a background task.
+    assert!(registry.detach_job(&foreground));
+    assert_eq!(ids(), vec![foreground.id.clone(), detached.id.clone()]);
+    assert!(registry
+        .background_infos(64)
+        .iter()
+        .all(|info| info.background));
+}
+
+#[test]
+fn a_detach_is_persisted_immediately() {
+    let dir = temp_dir("detach-persist");
+    let id = {
+        let registry = JobRegistry::persisted(dir.clone());
+        let job = registry.new_job(JobKind::Shell, "build", None, None, "s1", false);
+        assert!(registry.detach_job(&job));
+        job.id.clone()
+    };
+    let raw = std::fs::read_to_string(dir.join(format!("{id}.json"))).unwrap();
+    let record: JobRecord = serde_json::from_str(&raw).unwrap();
+    assert!(
+        record.background,
+        "a task that outlives its foreground waiter survives a restart as a background task"
+    );
+    let registry = JobRegistry::persisted(dir.clone());
+    let restored = registry.get(&id).expect("the record reloads");
+    assert!(restored.background());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_record_without_the_flag_reads_as_a_foreground_command() {
+    // Records written before the field existed carry no `background`; they
+    // must read as foreground commands, not resurrect as background tasks.
+    let record: JobRecord = serde_json::from_str(
+        r#"{"id":"b9","kind":"shell","label":"cat x","startedAt":1,"status":{"state":"done","ok":true,"code":0}}"#,
+    )
+    .unwrap();
+    assert!(!record.background);
+    let job = Job::from_record(&record);
+    assert!(!job.background());
+    assert!(!job.info(16).background);
+}

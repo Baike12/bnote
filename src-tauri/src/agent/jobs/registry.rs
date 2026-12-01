@@ -117,16 +117,20 @@ impl JobRegistry {
             wake,
             output_file,
         );
-        let observers = self.observers.lock().map(|g| g.clone()).unwrap_or_default();
-        for observer in &observers {
-            job.attach_observer(observer.clone());
-            observer(JobSignal::Started { id: job.id.clone() });
-        }
+        // Register before announcing: an observer's `Started` handler reads the
+        // job back from the registry (the session filters foreground commands
+        // by its `background` flag), so a signal must describe a job that is
+        // already in the table.
         if let Ok(mut map) = self.jobs.lock() {
             map.insert(job.id.clone(), job.clone());
         }
         self.persist(&job);
         self.write_highwater();
+        let observers = self.observers.lock().map(|g| g.clone()).unwrap_or_default();
+        for observer in &observers {
+            job.attach_observer(observer.clone());
+            observer(JobSignal::Started { id: job.id.clone() });
+        }
         job
     }
 
@@ -152,8 +156,28 @@ impl JobRegistry {
             .collect()
     }
 
-    pub fn infos(&self, tail_chars: usize) -> Vec<JobInfo> {
-        self.list().iter().map(|j| j.info(tail_chars)).collect()
+    /// The jobs that are background tasks, in start order: what the panel and
+    /// `TaskOutput`'s no-id listing may show. A foreground command stays out —
+    /// it is a supervision job (timeout promotion, process-group kill, cwd
+    /// tracking) and its result belongs to the tool card that ran it.
+    pub fn background_infos(&self, tail_chars: usize) -> Vec<JobInfo> {
+        self.list()
+            .iter()
+            .filter(|j| j.background())
+            .map(|j| j.info(tail_chars))
+            .collect()
+    }
+
+    /// Detaches a job from its foreground waiter and persists the new state
+    /// immediately. The record written at start says foreground; if the app
+    /// dies before the job finishes, a restored session would otherwise hide a
+    /// task that is still running.
+    pub fn detach_job(&self, job: &Job) -> bool {
+        if !job.detach() {
+            return false;
+        }
+        self.persist(job);
+        true
     }
 
     /// Reports a terminal state exactly once and persists it. Returns whether

@@ -381,7 +381,7 @@ pub async fn run_command(
         };
     }
     if !done {
-        if job.detach() {
+        if jobs.detach_job(&job) {
             return ShellRun {
                 ok: false,
                 text: format!(
@@ -541,6 +541,35 @@ mod tests {
         job.kill();
         let _ = job.wait_done(Duration::from_secs(3)).await;
         assert_eq!(job.status(), JobStatus::Stopped);
+    }
+
+    #[tokio::test]
+    async fn a_foreground_command_is_not_a_background_task() {
+        let dir = temp_dir("foreground");
+        let cwd = Arc::new(ShellCwd::new());
+        let jobs = JobRegistry::memory();
+        let out = run_command(
+            "echo hi",
+            10,
+            &cwd,
+            &dir,
+            &Abort::new(),
+            &jobs,
+            "test",
+            noop_done(),
+        )
+        .await;
+        assert!(out.ok, "{}", out.text);
+        assert!(out.background.is_none());
+        assert!(
+            jobs.background_infos(64).is_empty(),
+            "a foreground command belongs to its tool card, not the background table"
+        );
+        assert_eq!(
+            jobs.list().len(),
+            1,
+            "the registry still supervises every command"
+        );
     }
 
     #[tokio::test]

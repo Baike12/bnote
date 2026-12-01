@@ -1,39 +1,29 @@
 /**
- * The session's background jobs, as the panel shows them.
+ * The session's background tasks, as the panel shows them.
  *
  * The backend is the single owner of the table: a `jobs` event carries the
  * whole thing after any start/finish/stop, and `job_output` replaces one row's
- * live tail (never appends — a dropped chunk must not leave a hole). The rules
- * here decide what a row says and how many finished rows stay on screen; they
- * are pure so the panel does not carry them.
+ * live tail (never appends — a dropped chunk must not leave a hole). The table
+ * holds background tasks only: a foreground command is a supervision job on the
+ * Rust side (timeout promotion, process-group kill, cwd tracking), and its
+ * result belongs to the tool card that ran it. The rules here decide what a row
+ * says; they are pure so the panel does not carry them.
  */
 
 import type { AgentJobInfo } from "@/lib/tauri";
-
-export type AgentJobStatus = AgentJobInfo["status"];
-
-/** How many finished rows the strip keeps; running rows are always shown. */
-const KEPT_FINISHED = 4;
 
 export function isRunning(job: AgentJobInfo): boolean {
   return job.status.state === "running";
 }
 
 /**
- * The rows to draw, in start order: every running job, plus the most recent
- * finished ones. An interrupted job (the app died under it) counts as finished
- * — it is history, not work.
+ * The rows to draw, in start order: only the jobs that are still running.
+ * A finished job is history — the strip is a window into work that continues
+ * after the turn, and the transcript already recorded its output when it
+ * finished, so keeping finished rows there would bury the live ones.
  */
-export function visibleJobs(jobs: AgentJobInfo[]): AgentJobInfo[] {
-  let budget = KEPT_FINISHED;
-  const keep = new Set<string>();
-  for (let i = jobs.length - 1; i >= 0; i -= 1) {
-    if (isRunning(jobs[i])) continue;
-    if (budget === 0) break;
-    keep.add(jobs[i].id);
-    budget -= 1;
-  }
-  return jobs.filter((job) => isRunning(job) || keep.has(job.id));
+export function runningJobs(jobs: AgentJobInfo[]): AgentJobInfo[] {
+  return jobs.filter(isRunning);
 }
 
 /** One live-output event: replace the row's tail (the event carries the whole tail). */
@@ -50,20 +40,6 @@ export function applyJobOutput(
     return { ...job, tail, totalBytes: total };
   });
   return hit ? next : jobs;
-}
-
-/** 运行中 / 完成 · exit 0 / 失败 · exit 2 / 已停止 / 已中断. */
-export function jobStatusLabel(status: AgentJobStatus): string {
-  switch (status.state) {
-    case "running":
-      return "运行中";
-    case "done":
-      return status.ok ? `完成 · exit ${status.code}` : `失败 · exit ${status.code}`;
-    case "stopped":
-      return "已停止";
-    case "interrupted":
-      return "已中断";
-  }
 }
 
 /** 命令 / 子代理 / 终端. */
@@ -100,11 +76,4 @@ export function lastLine(tail: string): string {
     if (line) return line;
   }
   return "";
-}
-
-/** `1.4 KB`, capped at one decimal. */
-export function bytesLabel(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

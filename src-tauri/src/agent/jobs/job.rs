@@ -43,7 +43,7 @@ impl Job {
             record.command.clone(),
             record.cwd.clone(),
             record.owner.clone(),
-            false,
+            record.background,
             record.output_file.as_ref().map(PathBuf::from),
         );
         if let Ok(mut inner) = job.inner.lock() {
@@ -61,6 +61,13 @@ impl Job {
 
     pub fn is_running(&self) -> bool {
         self.status().is_running()
+    }
+
+    /// Whether the job is a background task: started detached, or promoted out
+    /// of a foreground wait. Only these are listed to the panel and the model;
+    /// a foreground command is a supervision job and shows on its tool card.
+    pub fn background(&self) -> bool {
+        self.inner.lock().map(|g| g.wake).unwrap_or(false)
     }
 
     pub fn tail(&self) -> String {
@@ -351,6 +358,7 @@ impl Job {
                 .as_ref()
                 .map(|p| p.to_string_lossy().to_string()),
             owner: self.owner.clone(),
+            background: self.background(),
         }
     }
 
@@ -368,6 +376,7 @@ impl Job {
                 .output_file
                 .as_ref()
                 .map(|p| p.to_string_lossy().to_string()),
+            background: self.background(),
         }
     }
 }

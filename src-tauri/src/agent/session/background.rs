@@ -14,12 +14,21 @@ impl Session {
                 return;
             };
             match signal {
-                jobs::JobSignal::Started { .. } | jobs::JobSignal::Changed { .. } => {
+                jobs::JobSignal::Started { id } | jobs::JobSignal::Changed { id } => {
+                    // A foreground command is a supervision job: its start and
+                    // finish reach the panel through the tool card that ran it,
+                    // and re-sending the table for it would redraw the strip.
+                    if !session.job_is_background(&id) {
+                        return;
+                    }
                     session.emit(AgentEvent::Jobs {
-                        jobs: session.ctx.jobs.infos(512),
+                        jobs: session.ctx.jobs.background_infos(512),
                     });
                 }
                 jobs::JobSignal::Output { id, total } => {
+                    if !session.job_is_background(&id) {
+                        return;
+                    }
                     // At most four updates a second per job; each carries the
                     // whole tail, so a skipped chunk is never a hole.
                     let mut last = last_emit.lock().unwrap_or_else(|e| e.into_inner());
@@ -49,11 +58,12 @@ impl Session {
         }));
     }
 
-    /// The panel's initial job table (the `jobs` event keeps it current). The
-    /// terminals this session owns are projected onto the same table, so the
-    /// panel lists a shell started through `Terminal` beside a background job.
+    /// The panel's initial job table (the `jobs` event keeps it current). Only
+    /// background tasks are listed. The terminals this session owns are
+    /// projected onto the same table, so the panel lists a shell started
+    /// through `Terminal` beside a background job.
     pub fn jobs_snapshot(&self) -> Vec<crate::agent::jobs::JobInfo> {
-        let mut infos = self.ctx.jobs.infos(512);
+        let mut infos = self.ctx.jobs.background_infos(512);
         if let Some(terminals) = &self.ctx.terminals {
             for term in terminals.list() {
                 if term.owner.as_deref() != Some(self.id.as_str()) {
@@ -82,6 +92,7 @@ impl Session {
                     tail: String::new(),
                     output_file: None,
                     owner: self.id.clone(),
+                    background: true,
                 });
             }
             infos.sort_by_key(|info| info.started_at);
@@ -95,6 +106,13 @@ impl Session {
         self.emit(AgentEvent::Jobs {
             jobs: self.jobs_snapshot(),
         });
+    }
+
+    /// Whether `id` is a background task of this session. The panel and the
+    /// model only see background tasks; a foreground command is a supervision
+    /// job whose result belongs to its tool card.
+    fn job_is_background(&self, id: &str) -> bool {
+        self.ctx.jobs.get(id).is_some_and(|job| job.background())
     }
 }
 
@@ -529,11 +547,12 @@ impl Session {
         });
     }
 
-    /// Every job of this conversation, one line each. Used when `TaskOutput`
-    /// has no id.
+    /// Every background task of this conversation, one line each. Used when
+    /// `TaskOutput` has no id. A foreground command is not a background task,
+    /// so it is never listed here.
     fn list_jobs(&self) -> String {
         let mut out = String::new();
-        for info in self.ctx.jobs.infos(240) {
+        for info in self.ctx.jobs.background_infos(240) {
             out.push_str(&format!(
                 "{:<4} {:<9} {}  {}\n",
                 info.id,

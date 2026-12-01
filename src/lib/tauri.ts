@@ -349,6 +349,13 @@ export interface AgentJobInfo {
   tail: string;
   outputFile: string | null;
   owner: string;
+  /**
+   * Whether this row is a background task. The backend only sends those (a
+   * foreground command is a supervision job on its tool card), so rows are
+   * already filtered; the field documents the wire and guards against a
+   * regression that re-lists foreground commands.
+   */
+  background: boolean;
 }
 
 /** One task of the v2 task list (CC's TaskCreate shape). */
