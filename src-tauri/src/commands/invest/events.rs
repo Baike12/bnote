@@ -41,7 +41,7 @@ pub async fn invest_event_add(
     if title.is_empty() {
         return Err("INVALID_EVENT: title is required".to_string());
     }
-    if date.len() != 10 || date.matches('-').count() != 2 {
+    if !invest::ingest::is_iso_day(&date) {
         return Err(format!(
             "INVALID_EVENT: date must be YYYY-MM-DD (got {date})"
         ));

@@ -125,6 +125,34 @@ fn tagging_extract_and_date_pick() {
 }
 
 #[test]
+fn an_iso_day_is_exact_ascii_shape_only() {
+    assert!(is_iso_day("2026-11-16"));
+    // The event list sorts on this text, so a date-shaped impostor must never
+    // pass: the old length+dash-count check let "2025-0a-19" reach SQLite.
+    for bad in [
+        "2025-0a-19",
+        "abcdef-gh-i",
+        "2025-1-2",
+        "2025/01/02",
+        "20250102",
+    ] {
+        assert!(!is_iso_day(bad), "{bad}");
+    }
+    assert!(!is_iso_day("2026-11-16 "), "trailing space");
+    let (kind, _) = tag_text("公告", "");
+    assert_eq!(kind, "announcement");
+    // Multi-byte text at the 10-byte mark must not panic or yield a date.
+    assert_eq!(
+        pick_date("中文中文中文中文", "", "2026-01-01"),
+        "2026-01-01"
+    );
+    assert_eq!(
+        pick_date("新闻2026-11-16附注", "", "2026-01-01"),
+        "2026-01-01"
+    );
+}
+
+#[test]
 fn events_dedup_and_list() {
     let conn = Connection::open_in_memory().unwrap();
     db::migrate(&conn).unwrap();

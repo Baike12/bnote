@@ -419,19 +419,31 @@ pub fn truncate_summary(body: &str, max_chars: usize) -> String {
     out
 }
 
+/// Whether `s` has the exact `YYYY-MM-DD` shape.
+///
+/// Byte-wise on purpose: the string is stored and sorted as text, so the
+/// shape is the contract. A multi-byte string can never match, and no slice
+/// is taken on a character boundary that might not exist.
+pub fn is_iso_day(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+}
+
 /// Date extraction: an ISO date in the title/body wins; the run date otherwise.
 pub fn pick_date(title: &str, body: &str, fallback: &str) -> String {
     let text = format!("{title} {body}");
     for line in text.split(|c: char| c == ' ' || c == '，' || c == '。') {
         let t = line.trim();
-        // YYYY-MM-DD (optionally followed by a time part).
-        if t.len() >= 10
-            && t.as_bytes()[4] == b'-'
-            && t[..4].chars().all(|c| c.is_ascii_digit())
-            && t[5..7].chars().all(|c| c.is_ascii_digit())
-            && t[8..10].chars().all(|c| c.is_ascii_digit())
-        {
-            return t[..10].to_string();
+        // YYYY-MM-DD (optionally followed by a time part). `get` never slices
+        // through a multi-byte character, so arbitrary text cannot panic here.
+        if let Some(day) = t.get(..10).filter(|day| is_iso_day(day)) {
+            return day.to_string();
         }
     }
     fallback.to_string()
