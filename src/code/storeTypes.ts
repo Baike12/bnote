@@ -104,11 +104,18 @@ export interface CodeState {
    */
   markdownPreview: Record<string, boolean>;
   /**
-   * The file whose patch the diff pane has open (null = every row collapsed).
-   * Shared with the tree's change view: a row there opens exactly that file's
-   * patch, and the row keeps showing as the selected one.
+   * The file the tree's change view shows as selected (null = none). The tree
+   * row and the diff pane's rows are two windows on the same change set; the
+   * selection is what the tree highlights, while `diffCollapsed` decides which
+   * rows are folded (every changed file is open by default).
    */
   diffFile: string | null;
+  /**
+   * The changed files the user folded in the diff pane. Rows are open unless
+   * listed here, so a file the agent just touched shows its patch without a
+   * click — the one-at-a-time accordion hid the rest of a change set.
+   */
+  diffCollapsed: ReadonlySet<string>;
   /**
    * Bumped whenever the git status is re-read. The diff pane's per-file cache
    * is keyed on it, so a save (or a stage) refreshes the diffs on screen
@@ -208,8 +215,16 @@ export interface CodeState {
   setProblemsOpen: (open: boolean) => void;
   /** Show or hide the diff pane; `staged` also picks the side. */
   setDiff: (open: boolean, staged?: boolean) => void;
-  /** Open one file's patch in the diff pane (null collapses every row). */
+  /** Select a changed file in the tree's change view, unfolding its patch. */
   setDiffFile: (path: string | null) => void;
+  /** Fold or unfold one patch row, leaving the other rows as they are. */
+  toggleDiffFile: (path: string) => void;
+  /**
+   * Show the diff pane with these files unfolded. The coding agent's edits
+   * call this (Zed opens the change view when the agent edits; bnote shows the
+   * whole change set instead of following one hunk).
+   */
+  revealDiffFiles: (paths: string[]) => void;
   toggleDiffStaged: () => void;
   /**
    * The single entry point of a jump: record where the caret is now, open the

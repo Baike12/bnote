@@ -153,6 +153,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   diffOpen: false,
   diffStaged: false,
   diffFile: null,
+  diffCollapsed: new Set<string>(),
   markdownPreview: {},
   gitRev: 0,
   jump: null,
@@ -220,6 +221,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       diffOpen: false,
       diffStaged: false,
       diffFile: null,
+      diffCollapsed: new Set<string>(),
       markdownPreview: {},
       gitRev: 0,
       jump: null,
@@ -273,6 +275,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       problemsOpen: false,
       diffOpen: false,
       diffFile: null,
+      diffCollapsed: new Set<string>(),
       markdownPreview: {},
       jump: null,
       references: null,
@@ -571,7 +574,36 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   },
 
   setDiffFile(path) {
-    set({ diffFile: path });
+    // The tree's change view: point at the file and make sure its patch is
+    // unfolded — a row the user folded earlier must not stay closed when the
+    // tree names it.
+    if (path === null) {
+      set({ diffFile: null });
+      return;
+    }
+    const next = new Set(get().diffCollapsed);
+    next.delete(path);
+    set({ diffFile: path, diffCollapsed: next });
+  },
+
+  toggleDiffFile(path) {
+    set((s) => {
+      const next = new Set(s.diffCollapsed);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return { diffCollapsed: next };
+    });
+  },
+
+  revealDiffFiles(paths) {
+    if (paths.length === 0) return;
+    set((s) => {
+      const next = new Set(s.diffCollapsed);
+      for (const path of paths) next.delete(path);
+      // The agent writes the working tree: its edit is invisible on the staged
+      // side, so the reveal always lands on the side that has the change.
+      return { diffOpen: true, treeOpen: true, diffStaged: false, diffCollapsed: next };
+    });
   },
 
   toggleDiffStaged() {

@@ -145,11 +145,12 @@ describe("the change list of one side", () => {
 });
 
 /**
- * The open row's patch is read by an effect. Its inputs must be read-only
- * values only (which file, which side, which revision): when the state the
- * effect writes was itself a dependency, every progress write cancelled the
- * request it had just started, and the row stayed on “读取改动…” forever
- * (observed on a 318-line untracked file — the backend answered in 28ms).
+ * The open rows' patches are read by one effect. Its inputs must be read-only
+ * values only (the root, the side, the revision, which paths are open): when
+ * the state the effect writes was itself a dependency, every progress write
+ * cancelled the request it had just started, and the row stayed on
+ * “读取改动…” forever (observed on a 318-line untracked file — the backend
+ * answered in 28ms).
  */
 describe("the patch request depends on its inputs, never on its own result", () => {
   const view = readFileSync("src/code/components/DiffView.tsx", "utf8");
@@ -162,7 +163,7 @@ describe("the patch request depends on its inputs, never on its own result", () 
   });
 
   it("the request is re-issued when the revision moves, so a save shows its new diff", () => {
-    expect(dependencyArrays).toContain("expanded, root, staged, gitRev");
+    expect(dependencyArrays).toContain("root, staged, gitRev, pathsKey");
   });
 });
 

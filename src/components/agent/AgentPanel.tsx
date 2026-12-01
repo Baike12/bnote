@@ -10,6 +10,8 @@ import { useAppStore } from "@/state/appStore";
 import { imeBeginSkillSearch, imeEndSkillSearch } from "@/editor/imeSwitch";
 import type { CodeSessionScope } from "@/code/sessionScope";
 import { useProjectSidebarStore } from "@/code/projectSidebarStore";
+import { agentEditedPath } from "@/code/agentEdits";
+import { useCodeStore } from "@/code/store";
 import type { SuggestTrigger } from "@/agent/suggest";
 import type { AgentImage } from "@/study/agentImages";
 import { type Conv, type Turn } from "@/components/agent/model";
@@ -542,6 +544,17 @@ export function AgentPanel({
     setInteraction,
     resolveInteraction,
     setPlanActive,
+    onToolEdited: (_convKey, tool) => {
+      // The change view belongs to the code project on screen; its scope is the
+      // workdir the coding session writes into. A background coding session
+      // that edits files is exactly when the user wants to see the change set.
+      // A project without git has no change view to show — leave the editor be.
+      const workdir = codeScopeRef.current?.workdir;
+      if (!workdir) return;
+      if (useCodeStore.getState().git?.isRepo !== true) return;
+      const path = agentEditedPath(workdir, tool.name, tool.input);
+      if (path) useCodeStore.getState().revealDiffFiles([path]);
+    },
     titleSeedRef,
     generateTitle: flow.generateTitle,
     activeKeyRef,

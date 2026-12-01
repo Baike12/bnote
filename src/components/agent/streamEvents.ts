@@ -22,6 +22,7 @@ import {
   pushToolStep,
   type ChatEntry,
   type Conv,
+  type ToolRecord,
   type Turn,
 } from "@/components/agent/model";
 
@@ -52,6 +53,12 @@ export interface StreamContext {
   setPendingQuestion(question: PendingQuestion | null): void;
   /** The other view answered the card with this request id: retract it everywhere. */
   resolveInteraction?(id: string): void;
+  /**
+   * A tool call finished successfully. The code pane reacts to the file-writing
+   * ones (`Write` / `Edit`): it switches to its change view so the user sees
+   * what the agent changed.
+   */
+  onToolEdited?(convKey: string, tool: ToolRecord): void;
   setPlanActive(active: boolean): void;
   /** A whole turn finished successfully: the caller may name the session now. */
   onTurnClosed?(convKey: string): void;
@@ -285,11 +292,15 @@ export function createStreamHandler(
       case "tool_end": {
         const turn = ctx.turns.get(conv.key);
         if (!turn) break;
+        const tool = turn.tools.find((t) => t.id === event.id);
         turn.tools = turn.tools.map((t) =>
           t.id === event.id
             ? { ...t, output: event.output, ok: event.ok, images: event.images }
             : t,
         );
+        // Only a success reaches the code pane: a failed write left the file
+        // as it was, and the pane must not claim an edit that did not happen.
+        if (event.ok && tool) ctx.onToolEdited?.(conv.key, tool);
         writeEntries(conv.key, turn, null);
         break;
       }

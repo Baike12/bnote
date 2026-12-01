@@ -1,13 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { codeApi } from "../api";
-import {
-  changeDir,
-  changeName,
-  changeTotals,
-  changesForSource,
-  patchKey,
-  type FileChange,
-} from "../changes";
+import { changeDir, changeName, changeTotals, changesForSource, type FileChange } from "../changes";
 import { alignHunk, diffStats, parseUnifiedDiff, type DiffHunk, type ParsedDiff } from "../diff";
 import { useCodeStore } from "../store";
 
@@ -15,15 +8,18 @@ import { useCodeStore } from "../store";
  * The diff pane: the changed files of the project, each expandable into its
  * own patch (the shape the ZCode git pane uses).
  *
+ * Rows are **open by default** and fold independently: a change set is meant
+ * to be read as a whole (and the coding agent opens this pane when it edits),
+ * not through a one-file accordion. The patches load lazily per row — a
+ * folded row costs nothing, and only an open one reads its patch (a large
+ * repository must not read every patch just to open the pane). `gitRev` is one
+ * of the request's inputs, so a save, a stage or a refresh re-reads every
+ * open row — no patch on screen is from before the edit.
+ *
  * The backend hands over raw unified diff text per file (`git diff
  * --no-color`); parsing, colours and the side-by-side alignment are frontend
  * concerns (`src/code/diff.ts`). The list comes from the git status every save
  * refreshes, so the counts on the rows are the counts of the tree on screen.
- *
- * Loading is lazy: only the open row is read (a large repository must not read
- * every patch just to open the pane), and `gitRev` is one of the request's
- * inputs, so a save, a stage or a refresh re-reads it — the patch on screen is
- * never the one from before the edit.
  */
 export function DiffView() {
   const root = useCodeStore((s) => s.project?.root ?? "");
@@ -33,58 +29,22 @@ export function DiffView() {
   const toggleStaged = useCodeStore((s) => s.toggleDiffStaged);
   const setDiff = useCodeStore((s) => s.setDiff);
   const refreshGit = useCodeStore((s) => s.refreshGit);
+  const collapsed = useCodeStore((s) => s.diffCollapsed);
 
   const changes = useMemo(
     () => changesForSource(git, staged ? "staged" : "worktree"),
     [git, staged],
   );
   const totals = useMemo(() => changeTotals(changes), [changes]);
-  // Which row is open lives in the store: the tree's change view opens the same
-  // row when a changed file is clicked there (one writer, one selected file).
-  const expanded = useCodeStore((s) => s.diffFile);
-  const setExpanded = useCodeStore((s) => s.setDiffFile);
   const [sideBySide, setSideBySide] = useState(false);
-  const [patch, setPatch] = useState<PatchState | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-
-  // One row is open at a time; the key says which side of which file it shows.
-  // A patch loaded for another key (or for the other side) is not displayed.
-  const key = expanded ? patchKey(expanded, staged) : "";
-
-  // The file may be gone from the list (reverted, committed): close the row.
-  useEffect(() => {
-    if (expanded && !changes.some((c) => c.path === expanded)) setExpanded(null);
-  }, [changes, expanded, setExpanded]);
-
-  // Read the patch of the open row. Every input here is read-only (which file,
-  // which side, which revision); the state this effect writes is deliberately
-  // not a dependency. Keying the request on its own write meant each progress
-  // update cancelled the request it had just started, and the row stayed on
-  // “读取改动…” forever (observed).
-  useEffect(() => {
-    if (!expanded || !root) return;
-    const requestKey = patchKey(expanded, staged);
-    let cancelled = false;
-    // Keep the text already on screen while the new revision loads.
-    setPatch((prev) =>
-      prev?.key === requestKey
-        ? { ...prev, loading: true, error: null }
-        : { key: requestKey, loading: true, text: null, error: null },
-    );
-    codeApi.gitDiff(root, expanded, staged).then(
-      (text) => {
-        if (!cancelled) setPatch({ key: requestKey, loading: false, text, error: null });
-      },
-      (e: unknown) => {
-        if (!cancelled) setPatch({ key: requestKey, loading: false, text: null, error: String(e) });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [expanded, root, staged, gitRev]);
-
-  const shown = patch?.key === key ? patch : null;
+  // Every changed file is unfolded unless the user folded it: a change set is
+  // read as a whole, so the open rows are the complement of `diffCollapsed`.
+  const openPaths = useMemo(
+    () => changes.filter((c) => !collapsed.has(c.path)).map((c) => c.path),
+    [changes, collapsed],
+  );
+  const patches = usePatches(root, staged, gitRev, openPaths);
 
   return (
     <div className="code-diff">
@@ -143,10 +103,9 @@ export function DiffView() {
           <ChangeRow
             key={change.path}
             change={change}
-            open={expanded === change.path}
-            patch={shown}
+            open={!collapsed.has(change.path)}
+            patch={patches.get(patchEntryKey(root, staged, change.path)) ?? null}
             sideBySide={sideBySide}
-            onToggle={() => setExpanded(expanded === change.path ? null : change.path)}
           />
         ))}
       </div>
@@ -154,28 +113,95 @@ export function DiffView() {
   );
 }
 
+/** How many patches are read at once: every row is open, so an unscaled burst
+ * would start one git process per changed file in the same tick. */
+const PATCH_CONCURRENCY = 4;
+
 interface PatchState {
-  /** `patchKey` of the row this text belongs to. */
-  key: string;
+  /** The git revision this text was read at (`gitRev`). */
+  rev: number;
   loading: boolean;
   text: string | null;
   error: string | null;
 }
 
+/** The patch cache key: the same relative path means different text per root and side. */
+function patchEntryKey(root: string, staged: boolean, path: string): string {
+  return `${root}\n${staged ? "staged" : "worktree"}\n${path}`;
+}
+
+/**
+ * The patches of the open rows, read `PATCH_CONCURRENCY` at a time.
+ *
+ * The cache is the single owner of what is on screen: an entry remembers the
+ * revision it was read at, so unfolding a row later only reads that row, while
+ * a save (a new `gitRev`) re-reads every open row. The previous text stays
+ * while the new revision loads — a row must not blank on every save.
+ */
+function usePatches(root: string, staged: boolean, gitRev: number, paths: string[]) {
+  const cache = useRef(new Map<string, PatchState>());
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  // The list's identity changes every render; the joined key is the dependency.
+  const pathsKey = paths.join("\n");
+  useEffect(() => {
+    if (!root || pathsKey === "") return;
+    let cancelled = false;
+    const pending = paths.filter((path) => {
+      const entry = cache.current.get(patchEntryKey(root, staged, path));
+      return !entry || entry.rev !== gitRev;
+    });
+    let next = 0;
+    const run = () => {
+      if (cancelled || next >= pending.length) return;
+      const path = pending[next];
+      next += 1;
+      const key = patchEntryKey(root, staged, path);
+      const previous = cache.current.get(key);
+      cache.current.set(key, {
+        rev: gitRev,
+        loading: true,
+        text: previous?.text ?? null,
+        error: null,
+      });
+      bump();
+      codeApi.gitDiff(root, path, staged).then(
+        (text) => {
+          if (cancelled) return;
+          cache.current.set(key, { rev: gitRev, loading: false, text, error: null });
+          bump();
+          run();
+        },
+        (e: unknown) => {
+          if (cancelled) return;
+          cache.current.set(key, { rev: gitRev, loading: false, text: null, error: String(e) });
+          bump();
+          run();
+        },
+      );
+    };
+    for (let i = 0; i < PATCH_CONCURRENCY; i += 1) run();
+    return () => {
+      cancelled = true;
+    };
+    // `paths` is read through `pathsKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root, staged, gitRev, pathsKey]);
+  return cache.current;
+}
+
 /** One changed file: a header row (name, path, counts) and its patch when open. */
-function ChangeRow({
+const ChangeRow = memo(function ChangeRow({
   change,
   open,
   patch,
   sideBySide,
-  onToggle,
 }: {
   change: FileChange;
   open: boolean;
   patch: PatchState | null;
   sideBySide: boolean;
-  onToggle: () => void;
 }) {
+  const toggleFile = useCodeStore((s) => s.toggleDiffFile);
   const parsed = useMemo<ParsedDiff | null>(
     () => (patch?.text != null ? parseUnifiedDiff(patch.text) : null),
     [patch?.text],
@@ -191,7 +217,7 @@ function ChangeRow({
         className="code-change-head"
         aria-expanded={open}
         title={change.origPath ? `${change.origPath} → ${change.path}` : change.path}
-        onClick={onToggle}
+        onClick={() => toggleFile(change.path)}
       >
         <span className={`code-change-kind is-${change.kind}`} aria-hidden="true" />
         <span className="code-change-name">{changeName(change.path)}</span>
@@ -210,7 +236,7 @@ function ChangeRow({
       </button>
       {open && (
         <div className="code-change-body">
-          {patch?.loading && <div className="code-diff-empty">读取改动…</div>}
+          {!parsed && !patch?.error && <div className="code-diff-empty">读取改动…</div>}
           {patch?.error && <div className="code-diff-error">{patch.error}</div>}
           {parsed && hunks.length === 0 && stats && (
             <div className="code-diff-empty">
@@ -230,7 +256,7 @@ function ChangeRow({
       )}
     </div>
   );
-}
+});
 
 function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
   return (

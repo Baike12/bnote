@@ -149,6 +149,7 @@ function resetStore(): void {
     diffOpen: false,
     diffStaged: false,
     diffFile: null,
+    diffCollapsed: new Set<string>(),
     markdownPreview: {},
     gitRev: 0,
     jump: null,
@@ -828,10 +829,51 @@ describe("the file tree drawer state", () => {
     expect(useCodeStore.getState().treeOpen).toBe(true);
   });
 
-  it("the file whose patch is open is shared state: a click in the change view sets it", () => {
+  it("the change view's selection is shared state: a click in the tree sets it and unfolds the row", () => {
+    useCodeStore.setState({ diffCollapsed: new Set(["src/a.ts"]) });
     useCodeStore.getState().setDiffFile("src/a.ts");
     expect(useCodeStore.getState().diffFile).toBe("src/a.ts");
+    expect(useCodeStore.getState().diffCollapsed.has("src/a.ts")).toBe(false);
     useCodeStore.getState().setDiffFile(null);
+    expect(useCodeStore.getState().diffFile).toBeNull();
+  });
+
+  it("a row folds on its own: the other rows stay unfolded", () => {
+    useCodeStore.setState({ diffCollapsed: new Set<string>() });
+    useCodeStore.getState().toggleDiffFile("src/a.ts");
+    expect(useCodeStore.getState().diffCollapsed).toEqual(new Set(["src/a.ts"]));
+    useCodeStore.getState().toggleDiffFile("src/b.ts");
+    expect(useCodeStore.getState().diffCollapsed).toEqual(new Set(["src/a.ts", "src/b.ts"]));
+    useCodeStore.getState().toggleDiffFile("src/a.ts");
+    expect(useCodeStore.getState().diffCollapsed).toEqual(new Set(["src/b.ts"]));
+  });
+
+  it("an agent edit opens the change view on the worktree side with every touched file unfolded", () => {
+    useCodeStore.setState({
+      diffOpen: false,
+      treeOpen: false,
+      diffStaged: true,
+      diffCollapsed: new Set(["src/a.ts", "src/b.ts"]),
+    });
+    useCodeStore.getState().revealDiffFiles(["src/a.ts"]);
+    expect(useCodeStore.getState()).toMatchObject({
+      diffOpen: true,
+      treeOpen: true,
+      diffStaged: false,
+    });
+    expect(useCodeStore.getState().diffCollapsed).toEqual(new Set(["src/b.ts"]));
+  });
+
+  it("an edit with no path changes nothing", () => {
+    useCodeStore.setState({ diffOpen: false, diffCollapsed: new Set<string>() });
+    useCodeStore.getState().revealDiffFiles([]);
+    expect(useCodeStore.getState().diffOpen).toBe(false);
+  });
+
+  it("a new project starts with every row unfolded and the selection gone", async () => {
+    useCodeStore.setState({ diffCollapsed: new Set(["a.ts"]), diffFile: "a.ts" });
+    await useCodeStore.getState().openProject("/repo-a");
+    expect(useCodeStore.getState().diffCollapsed.size).toBe(0);
     expect(useCodeStore.getState().diffFile).toBeNull();
   });
 });

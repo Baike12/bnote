@@ -58,6 +58,7 @@ function makeHarness() {
   const busyMarked: string[] = [];
   const jobTables: string[] = [];
   const jobOutputs: string[] = [];
+  const edits: { name: string; input: unknown }[] = [];
   /** The convs whose in-flight turn is being edited away. */
   const discarding = new Set<string>();
 
@@ -84,6 +85,7 @@ function makeHarness() {
     markBusy: (sessionId) => busyMarked.push(sessionId),
     onJobs: (_sessionId, jobs) => jobTables.push(jobs.map((j) => j.id).join(",")),
     onJobOutput: (_sessionId, id, tail, total) => jobOutputs.push(`${id}:${total}:${tail}`),
+    onToolEdited: (_convKey, tool) => edits.push({ name: tool.name, input: tool.input }),
     afterEvent: (convKey) => scrolled.push(convKey),
     discarding: (convKey) => discarding.has(convKey),
   });
@@ -109,6 +111,7 @@ function makeHarness() {
     busyMarked,
     jobTables,
     jobOutputs,
+    edits,
     discarding,
   };
 }
@@ -635,5 +638,21 @@ describe("stream events: a turn that is being edited away", () => {
     h.send({ type: "job_output", id: "b1", tail: "vite build\n", total: 11 });
     expect(h.jobTables).toEqual(["b1"]);
     expect(h.jobOutputs).toEqual(["b1:11:vite build\n"]);
+  });
+});
+
+describe("the code pane learns which file the agent changed", () => {
+  it("reports the tool record of a successful call", () => {
+    const h = makeHarness();
+    h.send({ type: "tool_start", id: "t1", name: "Edit", input: { file_path: "src/a.ts" } });
+    h.send({ type: "tool_end", id: "t1", ok: true, output: "ok" });
+    expect(h.edits).toEqual([{ name: "Edit", input: { file_path: "src/a.ts" } }]);
+  });
+
+  it("stays silent on a failed call: the file was not written", () => {
+    const h = makeHarness();
+    h.send({ type: "tool_start", id: "t1", name: "Write", input: { file_path: "src/a.ts" } });
+    h.send({ type: "tool_end", id: "t1", ok: false, output: "denied" });
+    expect(h.edits).toEqual([]);
   });
 });

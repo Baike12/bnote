@@ -31,6 +31,7 @@ export function usePanelStream(args: {
   setInteraction: (sessionId: string, entry: PanelInteraction) => void;
   resolveInteraction: (id: string) => void;
   setPlanActive: Dispatch<SetStateAction<boolean>>;
+  onToolEdited: NonNullable<StreamContext["onToolEdited"]>;
   titleSeedRef: RefObject<Map<string, string>>;
   generateTitle: (convKey: string, seed: string) => void;
   activeKeyRef: RefObject<string | null>;
@@ -55,6 +56,7 @@ export function usePanelStream(args: {
     setInteraction,
     resolveInteraction,
     setPlanActive,
+    onToolEdited,
     titleSeedRef,
     generateTitle,
     activeKeyRef,
@@ -92,6 +94,7 @@ export function usePanelStream(args: {
     },
     resolveInteraction,
     setPlanActive,
+    onToolEdited,
     onTurnClosed: (convKey) => {
       // The first round succeeded: name the session after its own first
       // message (the local fallback title holds the line until then).
