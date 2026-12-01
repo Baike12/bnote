@@ -361,6 +361,25 @@ mod mac {
         ORIGINAL_SET.store(original as usize, Ordering::SeqCst);
     }
 
+    /// Whether `-[NSCursor set]` currently points at this module (the swizzle
+    /// is the whole fix: a silent failure restores the per-move re-set). Only
+    /// the test layer can observe it — the app itself has no way to ask.
+    #[cfg(test)]
+    pub(crate) fn interceptor_installed_for_test() -> bool {
+        let Some(cls) = AnyClass::get(c"NSCursor") else {
+            return false;
+        };
+        let Some(method) = cls.instance_method(sel!(set)) else {
+            return false;
+        };
+        method.implementation() as usize == bnote_cursor_set as *const () as usize
+    }
+
+    #[cfg(test)]
+    pub(crate) fn original_for_test() -> usize {
+        ORIGINAL_SET.load(Ordering::SeqCst)
+    }
+
     /// Immediately paints the current cursor with the pen it should show (the
     /// mouse may be sitting still). Every call site is a low-frequency event
     /// (activation, tool switch, view shown/moved), so the rect cache is
@@ -490,3 +509,43 @@ pub fn set_mode(_note: bool) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn refresh() {}
+
+/// The interceptor has no UI to look at and no JS caller: it lives entirely in
+/// the UI process's `-[NSCursor set]`, and its only observable effect is drawn
+/// by the window server. These are the checks that can run outside the app —
+/// they pin the one condition every other branch depends on.
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    /// A silent swizzle failure (the class or the method is not found, or the
+    /// `set` selector moved) would leave `ORIGINAL_SET` at 0: every `set` from
+    /// then on is a no-op for the pen and re-sets the zoom cursor on every
+    /// mouse move again — the exact regression this module exists to prevent,
+    /// invisible to every other test layer.
+    #[test]
+    fn nscursor_set_points_at_the_interceptor() {
+        install();
+        assert!(
+            mac::interceptor_installed_for_test(),
+            "-[NSCursor set] was not replaced"
+        );
+        assert_ne!(
+            mac::original_for_test(),
+            0,
+            "the original implementation was not captured"
+        );
+    }
+
+    /// Installing again (launch + every webview attach) must not swizzle our
+    /// own implementation into a loop.
+    #[test]
+    fn installing_twice_keeps_the_original_implementation() {
+        install();
+        let original = mac::original_for_test();
+        install();
+        install();
+        assert_eq!(mac::original_for_test(), original);
+        assert!(mac::interceptor_installed_for_test());
+    }
+}
