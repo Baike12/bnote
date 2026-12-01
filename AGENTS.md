@@ -1,5 +1,7 @@
 # AGENTS.md — bnote agent conventions
 
+The debugging and verification protocol lives in [DEBUG.md](./DEBUG.md); read both before changing code.
+
 ## Project Overview
 
 bnote is a local-first Markdown notebook for macOS: a vault is a folder of plain `.md` files, and the app is the editor over it.
@@ -94,6 +96,8 @@ scripts/                    dev signing, dictionary data, perf report, related t
 ## Code Quality
 
 Architecture and code must read like poetry — simple, clear, elegant — and be fast, lean, and secure by design.
+
+**A hand-written source file stays under 800 lines.** A file that outgrows it splits along its concerns (a directory module, or hooks beside the component); exempt: test tables, command/registry tables, `lib/tauri.ts`, per-domain styles and `devbridge.rs`, plus code injected as a string (`study/webAnnotationRuntime.ts`). `src/repoFileLength.gate.test.ts` enforces this list.
 
 ### TypeScript — five rules
 

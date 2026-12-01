@@ -1,0 +1,362 @@
+//! The saved session records: list, summarize and retitle.
+
+use super::*;
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMeta {
+    pub id: String,
+    /// Session title: the `title` of the metadata line (newer records); without
+    /// it the first user message, then the assistant's first sentence, then
+    /// "(empty session)".
+    pub title: String,
+    /// File id of the session this one was forked from (absent for a root
+    /// session). Restart recovery uses it to reattach auxiliary sessions to
+    /// their root session - otherwise only "the most recently updated one" is
+    /// restored and the root session has no entry point.
+    pub parent: Option<String>,
+    /// Summary of the message an auxiliary session was forked from.
+    pub based_on: Option<String>,
+    /// Number of prefix messages copied at fork time (the session's own
+    /// messages count from that one on).
+    pub fork_at: Option<u32>,
+    /// `"remote"` when the backend recorded this session for a phone; absent
+    /// for desktop sessions. The sidebar keeps the remote badge after the
+    /// session ends, when no live overlay exists.
+    pub origin: Option<String>,
+    pub created_at: u64,
+    pub updated_at: u64,
+    pub bytes: u64,
+}
+
+fn line_type_title(line: &str) -> Option<(String, u64, String)> {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
+        let at = v.get("at").and_then(|x| x.as_u64()).unwrap_or(0);
+        let ty = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        let text = v
+            .get("text")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        return Some((ty.to_string(), at, text));
+    }
+    // The head window is only 16KB: when the first user message carries a few
+    // MB of base64 screenshot, this line is always cut. Records are serialized
+    // by the frontend in the order type -> at -> text -> images, so truncation
+    // only breaks the image data that follows; the first three fields are
+    // intact and can be read from the prefix.
+    let ty = prefix_string_field(line, "type")?;
+    let at = prefix_u64_field(line, "at").unwrap_or(0);
+    let text = prefix_string_field(line, "text").unwrap_or_default();
+    Some((ty, at, text))
+}
+
+/// Start of the value after `"key"` (skipping the colon and whitespace).
+fn prefix_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let needle = format!("\"{}\"", key);
+    let start = line.find(&needle)? + needle.len();
+    line[start..]
+        .trim_start()
+        .strip_prefix(':')
+        .map(|r| r.trim_start())
+}
+
+/** Reads the value of `"key":"..."`; None when truncated (no closing quote). */
+fn prefix_string_field(line: &str, key: &str) -> Option<String> {
+    let rest = prefix_field(line, key)?.strip_prefix('"')?;
+    let mut escaped = false;
+    for (i, c) in rest.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' => escaped = true,
+            '"' => return serde_json::from_str(&format!("\"{}\"", &rest[..i])).ok(),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn prefix_u64_field(line: &str, key: &str) -> Option<u64> {
+    let rest = prefix_field(line, key)?;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
+/// The fields the session list needs from the metadata line
+/// (`{"type":"meta","title":...}`).
+#[derive(Default, Clone)]
+struct MetaLine {
+    title: String,
+    parent: Option<String>,
+    based_on: Option<String>,
+    fork_at: Option<u32>,
+    origin: Option<String>,
+}
+
+fn meta_line(line: &str) -> Option<MetaLine> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    if v.get("type").and_then(|x| x.as_str()) != Some("meta") {
+        return None;
+    }
+    let text = |key: &str| {
+        v.get(key)
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    Some(MetaLine {
+        title: text("title").unwrap_or_default(),
+        parent: text("parent"),
+        based_on: text("basedOn"),
+        fork_at: v
+            .get("forkAt")
+            .and_then(|x| x.as_u64())
+            .map(|n| n.min(u32::MAX as u64) as u32),
+        origin: text("origin"),
+    })
+}
+
+/// Read a slice of the head and one of the tail (sessions reach tens of MB and
+/// are never read whole): the title and creation time live in the head, the
+/// last timestamp in the tail. Middle lines never take part in the list.
+fn read_head_tail(path: &Path, head_len: usize, tail_len: usize) -> Option<(String, String)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let head_n = head_len.min(len as usize);
+    let mut head = vec![0u8; head_n];
+    file.read_exact(&mut head).ok()?;
+    if len == 0 {
+        return Some((String::new(), String::new()));
+    }
+    let tail_n = tail_len.min(len as usize);
+    file.seek(SeekFrom::Start(len.saturating_sub(tail_n as u64)))
+        .ok()?;
+    let mut tail = vec![0u8; tail_n];
+    file.read_exact(&mut tail).ok()?;
+    Some((
+        String::from_utf8_lossy(&head).to_string(),
+        String::from_utf8_lossy(&tail).to_string(),
+    ))
+}
+
+pub(crate) fn summarize_session(path: &Path) -> Option<SessionMeta> {
+    let bytes = std::fs::metadata(path).ok()?.len();
+    if bytes == 0 {
+        return None;
+    }
+    let (head, tail) = read_head_tail(path, 16 * 1024, 8 * 1024)?;
+    let mut first_at = 0u64;
+    let mut meta = MetaLine::default();
+    let mut title = String::new();
+    let mut first_assistant = String::new();
+    for line in head.lines() {
+        if meta.title.is_empty() {
+            if let Some(m) = meta_line(line) {
+                // Keep scanning the next line while the title is empty (a
+                // broken record); the parent/child fields are still kept.
+                if meta.parent.is_none() {
+                    meta.parent = m.parent.clone();
+                }
+                if meta.based_on.is_none() {
+                    meta.based_on = m.based_on.clone();
+                }
+                if meta.fork_at.is_none() {
+                    meta.fork_at = m.fork_at;
+                }
+                if !m.title.is_empty() {
+                    meta.title = m.title;
+                }
+                continue;
+            }
+        }
+        let Some((ty, at, text)) = line_type_title(line) else {
+            continue;
+        };
+        if first_at == 0 {
+            first_at = at;
+        }
+        if title.is_empty() && ty == "user" && !text.is_empty() {
+            title = text.clone();
+        }
+        if first_assistant.is_empty() && ty == "assistant" && !text.is_empty() {
+            first_assistant = text;
+        }
+        if !title.is_empty() && !first_assistant.is_empty() && first_at > 0 {
+            // The head only needs scanning until the title; the timestamp
+            // comes from the tail.
+            break;
+        }
+    }
+    // The tail may start mid-line: parse line by line and take the last one
+    // that yields a timestamp.
+    let mut last_at = 0u64;
+    for line in tail.lines().skip(1) {
+        if let Some((_, at, _)) = line_type_title(line) {
+            last_at = last_at.max(at);
+        }
+    }
+    // The title prefers the metadata line (the first user message, written when
+    // the session was created), then the user's first sentence, then the
+    // assistant's first sentence. The metadata line is tiny and always at the
+    // very front of the file, so it is unaffected by the head window cutting
+    // into a first message that carries a large image.
+    let title = if !meta.title.is_empty() {
+        meta.title.clone()
+    } else if title.is_empty() {
+        first_assistant
+    } else {
+        title
+    };
+    let title: String = title.replace(['\r', '\n'], " ").chars().take(80).collect();
+    let updated = std::fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(last_at);
+    Some(SessionMeta {
+        id: path.file_stem()?.to_string_lossy().to_string(),
+        title: if title.is_empty() {
+            "(空会话)".to_string()
+        } else {
+            title
+        },
+        parent: meta.parent,
+        based_on: meta.based_on,
+        fork_at: meta.fork_at,
+        origin: meta.origin,
+        created_at: first_at,
+        updated_at: updated.max(last_at),
+        bytes,
+    })
+}
+
+/// List the sessions saved under one material (newest first). The directory
+/// comes from `study_material_ensure`; only `.bnote/materials/...` is accepted.
+#[tauri::command]
+pub async fn study_sessions_list(
+    state: State<'_, AppState>,
+    rel_dir: String,
+) -> CmdResult<Vec<SessionMeta>> {
+    let vault = require_vault(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let parts: Vec<&str> = rel_dir.split('/').filter(|p| !p.is_empty()).collect();
+        // Study materials live under `materials/`; invest sessions under
+        // `invest/` (the scope document directories, see invest::docs).
+        let allowed_root =
+            parts.first() == Some(&MATERIALS_DIR) || parts.first() == Some(&"invest");
+        if !allowed_root || parts.iter().any(|p| *p == ".." || *p == ".") {
+            return Err(format!("INVALID_DIR: {}", rel_dir));
+        }
+        let dir = vault.join(".bnote").join(&rel_dir).join("sessions");
+        ensure_within(&vault, &dir)?;
+        let mut out = Vec::new();
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Ok(out);
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            if let Some(meta) = summarize_session(&path) {
+                out.push(meta);
+            }
+        }
+        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        Ok(out)
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// Replace the metadata title on the first line of a transcript (after the
+/// model generated a title).
+///
+/// The metadata line must stay on the first line: the list only reads the first
+/// 16KB of the file, so a title moved further down would be invisible. For
+/// legacy records whose first line is not a meta line (no metadata line at
+/// all), one is prepended.
+pub(crate) fn retitle_transcript(raw: &str, title: &str) -> String {
+    let (first, rest) = match raw.split_once('\n') {
+        Some((head, tail)) => (head, tail),
+        None => (raw, ""),
+    };
+    let existing = serde_json::from_str::<serde_json::Value>(first.trim())
+        .ok()
+        .filter(|v| v.get("type").and_then(|x| x.as_str()) == Some("meta"));
+    let (line, body) = match existing {
+        Some(mut v) => {
+            v["title"] = serde_json::Value::String(title.to_string());
+            v["titleSource"] = serde_json::Value::String("llm".to_string());
+            (v, rest)
+        }
+        // Legacy record without a metadata line: the new meta goes first, the
+        // original text follows unchanged.
+        None => (
+            serde_json::json!({"type": "meta", "at": 0, "title": title, "titleSource": "llm"}),
+            raw,
+        ),
+    };
+    let mut out = String::new();
+    out.push_str(&line.to_string());
+    out.push('\n');
+    out.push_str(body);
+    out
+}
+
+/// Write a session title back into the transcript file (called after the model
+/// generated a title).
+///
+/// Only the first-line metadata changes, every other byte is kept as is; the
+/// new content goes to a temp file and is renamed, so a crash mid-write never
+/// leaves a truncated record behind.
+#[tauri::command]
+pub async fn study_session_set_title(
+    state: State<'_, AppState>,
+    rel_dir: String,
+    id: String,
+    title: String,
+) -> CmdResult<()> {
+    let vault = require_vault(&state)?;
+    let title = title.trim().to_string();
+    if title.is_empty() {
+        return Err("BAD_ARGS: title".into());
+    }
+    if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+        return Err(format!("INVALID_ID: {}", id));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let parts: Vec<&str> = rel_dir.split('/').filter(|p| !p.is_empty()).collect();
+        // Study materials and sessions live under .bnote; creative sessions
+        // never show up in the list, but the title is still written back to the
+        // file so the data is correct once that is supported. Invest sessions
+        // (the scope document directories) take the same title-write path.
+        let allowed_root = parts.first() == Some(&MATERIALS_DIR)
+            || parts.first() == Some(&"creative")
+            || parts.first() == Some(&"invest");
+        if !allowed_root || parts.iter().any(|p| *p == ".." || *p == ".") {
+            return Err(format!("INVALID_DIR: {}", rel_dir));
+        }
+        let dir = vault.join(".bnote").join(&rel_dir).join("sessions");
+        ensure_within(&vault, &dir)?;
+        let path = dir.join(format!("{}.jsonl", id));
+        ensure_within(&vault, &path)?;
+        let raw = std::fs::read_to_string(&path).map_err(|e| format!("IO: {}", e))?;
+        let next = retitle_transcript(&raw, &title);
+        if next == raw {
+            return Ok(());
+        }
+        let tmp = dir.join(format!(".{}.jsonl.tmp", id));
+        std::fs::write(&tmp, next).map_err(|e| format!("IO: {}", e))?;
+        std::fs::rename(&tmp, &path).map_err(|e| format!("IO: {}", e))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}

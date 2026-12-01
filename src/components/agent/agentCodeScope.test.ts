@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { panelSource } from "@/test/panelSource";
+import { sidebarSource } from "@/test/sidebarSource";
 
 /**
  * Gate for the coding session scope of the agent panel.
@@ -13,7 +14,7 @@ import { readFileSync } from "node:fs";
  * - the session list, the transcript path and the title write go to the agent
  *   home (`~/.bnote`), never into the vault.
  */
-const raw = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
+const raw = panelSource;
 const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
 
 describe("which definition a session runs with", () => {
@@ -92,9 +93,7 @@ describe("a record write reaches the project sidebar", () => {
   });
 
   it("the sidebar re-reads exactly the announced group", () => {
-    const sidebar = readFileSync("src/code/components/ProjectsSidebar.tsx", "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^[ \t]*\/\/.*$/gm, "");
+    const sidebar = sidebarSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
     expect(sidebar).toMatch(/onSessionsChanged\(\(workdir\) => void refreshGroup\(workdir\)\)/);
   });
 });

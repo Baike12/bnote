@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { transcriptSource } from "@/test/transcriptSource";
+import { panelSource } from "@/test/panelSource";
 import {
   agentConvKey,
   applyEnd,
@@ -174,7 +175,7 @@ describe("the label never leaks an internal id", () => {
  * source: the strip and the tool card never interpolate an agent id.
  */
 describe("no agent id on screen", () => {
-  const transcript = readFileSync("src/components/agent/Transcript.tsx", "utf8");
+  const transcript = transcriptSource;
 
   it("the subagent card renders the label, never the id", () => {
     // `agentId`/`toolUseId` are routing keys: any interpolation of them into a
@@ -192,7 +193,7 @@ describe("no agent id on screen", () => {
   it("the panel feeds the cards from its own convs and pins no strip", () => {
     // One display model: the card lives in the transcript at the Agent call.
     // A second, sticky list would be a second writer of the same thing.
-    const panel = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
+    const panel = panelSource;
     expect(panel).toContain("collectAgentCards(convs)");
     expect(panel).toContain("agents={agentCards}");
     expect(panel).not.toContain("AgentRuns");

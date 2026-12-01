@@ -103,7 +103,7 @@ const REGISTRY: RegistryEntry[] = [
     locks: {
       "src/invest/format.ts": "export function yi(",
       "src/invest/format.test.ts": "sharesToLots converts shares to whole lots",
-      "src-tauri/src/commands/invest.rs": "fn import_rejects_ohlc_inconsistent_bars",
+      "src-tauri/src/commands/invest/tests.rs": "fn import_rejects_ohlc_inconsistent_bars",
     },
   },
   {
@@ -127,7 +127,7 @@ const REGISTRY: RegistryEntry[] = [
   {
     row: "**Ingested-data shape drift**",
     locks: {
-      "src-tauri/src/invest/quotes.rs": [
+      "src-tauri/src/invest/quotes/tests.rs": [
         "const US_BODY",
         "fn cn_quote_uses_lot_and_wan_conversion",
       ],
@@ -136,7 +136,7 @@ const REGISTRY: RegistryEntry[] = [
   {
     row: "**Parser robustness**",
     locks: {
-      "src-tauri/src/invest/quotes.rs": [
+      "src-tauri/src/invest/quotes/tests.rs": [
         "fn every_generated_valid_config_parses_and_routes",
         "fn corrupted_yaml_never_panics_and_reports_a_line",
       ],
@@ -145,10 +145,8 @@ const REGISTRY: RegistryEntry[] = [
   {
     row: "**Date boundary / timezone**",
     locks: {
-      "src-tauri/src/invest/ingest.rs": [
-        "fn feed_day_for",
-        "fn a_day_boundary_rolls_over_exactly_once",
-      ],
+      "src-tauri/src/invest/ingest/run.rs": "fn feed_day_for",
+      "src-tauri/src/invest/ingest/tests.rs": "fn a_day_boundary_rolls_over_exactly_once",
     },
   },
   {

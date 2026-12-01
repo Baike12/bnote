@@ -1,23 +1,29 @@
 import { create } from "zustand";
+import type { CodeState } from "./storeTypes";
+import {
+  clearLspDocs,
+  clearLspDocsOf,
+  deleteLspDoc,
+  detectIndent,
+  isDirty,
+  lspDocText,
+  reloadLazyDirs,
+  setLspDoc,
+  syncProjectRef,
+} from "./storeRuntime";
+export { detectIndent, isDirty } from "./storeRuntime";
+export type { CodeState, OpenFile } from "./storeTypes";
 import { listen } from "@tauri-apps/api/event";
 import { codeApi, termApi, type TermCreatedEvent, type TermExitEvent } from "./api";
 import { ancestorDirs, applyEntries } from "./tree";
 import { disposeAllTerminals, disposeTerminal, ensureTerminalOutputListener } from "./term/session";
-import { closeTab as closeTermTab, nextTitle, type TermTab } from "./term/tabs";
+import { closeTab as closeTermTab, nextTitle } from "./term/tabs";
 import { useAppStore } from "@/state/appStore";
 import { isMarkdownPath } from "@/lib/path";
 import { activeCodeEditor } from "./editor/registry";
 import { cmToLspPosition } from "./editor/positions";
 import { popNavBack, pushNavBack, sameLocation, type CodeLocation } from "./navHistory";
-import type {
-  CodeEntry,
-  CodeFile,
-  CodeProjectInfo,
-  GitStatus,
-  LspDiagnostic,
-  LspPosition,
-  ServerConfig,
-} from "./types";
+import type { CodeEntry, CodeFile } from "./types";
 
 /**
  * State of the code project.
@@ -40,10 +46,6 @@ import type {
  * two disagreeing (the bug class this closes: the agent panel saw no project
  * and stayed empty while the pane clearly had one).
  */
-function syncProjectRef(info: CodeProjectInfo | null): void {
-  useAppStore.getState().setCodeProject(info ? { path: info.root, title: info.name } : null);
-}
-
 /**
  * What each language server already holds: `root\0path` → the text the server
  * acknowledged. It exists because the code editor's didChange is **debounced**
@@ -60,253 +62,6 @@ function syncProjectRef(info: CodeProjectInfo | null): void {
  * didChange twice costs one message; trusting a stale entry shows the user a
  * wrong completion list.
  */
-const lspDocs = new Map<string, { language: string; text: string }>();
-
-function lspDocKey(root: string, path: string): string {
-  return `${root}\u0000${path}`;
-}
-
-/** Drop the records of one language (its server was started, stopped or died). */
-function clearLspDocsOf(language: string): void {
-  for (const [key, record] of [...lspDocs]) {
-    if (record.language === language) lspDocs.delete(key);
-  }
-}
-
-export interface OpenFile {
-  path: string;
-  /** Content as opened (used to compute "is it modified"). */
-  saved: string;
-  /** Current content (differs from `saved` while there are unsaved changes). */
-  content: string;
-  languageId: string;
-  binary: boolean;
-  size: number;
-  /**
-   * Indentation unit (guessed once from the content on open, then fixed):
-   * `"  "` / `"\t"` and the like.
-   *
-   * Guessing again after opening would chain "content changes → indent
-   * changes → editor rebuilt → undo stack gone"; guessing once and pinning it
-   * is more stable.
-   */
-  indentUnit: string;
-  /** Display width of a tab (the indent width for space indentation, tabs count as 4). */
-  tabSize: number;
-  /**
-   * Outside the project root, therefore **read-only**: a jump lands in a
-   * declaration file bnote may read but must not write (the backend's write
-   * path stays inside the root). Derived from the backend's answer on open and
-   * never recomputed — the path itself already says where the file lives.
-   */
-  external: boolean;
-}
-
-export interface CodeState {
-  /** The currently open project (null = no project open). */
-  project: CodeProjectInfo | null;
-  /**
-   * Open tabs. The key is the path handed back by the backend: project-relative
-   * inside the project, absolute for a file outside it (opened by a jump and
-   * read-only, see `OpenFile.external`).
-   */
-  tabs: string[];
-  /** The current tab. */
-  activePath: string | null;
-  /** Path → open file. */
-  files: Record<string, OpenFile>;
-  /** Path → diagnostics. */
-  diagnostics: Record<string, LspDiagnostic[]>;
-  /** Git status. */
-  git: GitStatus | null;
-  /** Language → "running". */
-  lspStates: Record<string, string>;
-  /** Language server log (the most recent entries). */
-  lspLog: { language: string; level: number; message: string }[];
-  /** Whether the file tree drawer is open. */
-  treeOpen: boolean;
-  /**
-   * The set of expanded directory paths in the file tree. **An empty set
-   * means top level only** (no folder is expanded by default); it survives
-   * closing and reopening the drawer and a rescan, and is only cleared when
-   * the project changes.
-   */
-  expandedDirs: Set<string>;
-  /**
-   * A "hand the focus to the file tree" request (a null path means the first
-   * row).
-   *
-   * A request instead of the command layer touching the DOM directly: the
-   * drawer may not be mounted yet, and the file tree is virtual-scrolled — the
-   * target row has to be expanded and scrolled into the window before there is
-   * an element to focus. FileTree clears it after consuming it once, so
-   * closing and reopening the drawer does not steal focus again.
-   */
-  treeFocus: { path: string | null; seq: number } | null;
-  /**
-   * Bumped by an **explicit open** gesture (Enter in the tree, double-click,
-   * quick open): the editor must take the keyboard once the file is in place.
-   *
-   * A request instead of the caller focusing the view itself: the new file's
-   * `EditorState` is swapped in by an effect after the state update, and an
-   * image tab has no editor at all — only the editor knows when there is a
-   * view to focus. 0 = nothing asked for.
-   */
-  editorFocus: number;
-  /** Whether the problems panel is open. */
-  problemsOpen: boolean;
-  /** Whether the diff pane (the change list) is open instead of the editor. */
-  diffOpen: boolean;
-  /** Whether the diff pane shows the staged side. */
-  diffStaged: boolean;
-  /**
-   * Whether a markdown tab shows the **rendered** document instead of its
-   * source (path → rendered). Only markdown paths have entries, seeded on open
-   * from `settings.codeMarkdownPreview`; the per-tab toggle writes here and the
-   * entry dies with the tab.
-   */
-  markdownPreview: Record<string, boolean>;
-  /**
-   * The file whose patch the diff pane has open (null = every row collapsed).
-   * Shared with the tree's change view: a row there opens exactly that file's
-   * patch, and the row keeps showing as the selected one.
-   */
-  diffFile: string | null;
-  /**
-   * Bumped whenever the git status is re-read. The diff pane's per-file cache
-   * is keyed on it, so a save (or a stage) refreshes the diffs on screen
-   * instead of leaving a stale patch from before the edit.
-   */
-  gitRev: number;
-  /**
-   * A pending jump request: target file + target position (LSP coordinates).
-   *
-   * LSP coordinates rather than a document offset: the target file may not be
-   * open yet, so its document offset does not exist at this point. The editor
-   * converts the coordinates into an offset before placing the caret.
-   */
-  jump: { path: string; position: LspPosition } | null;
-  /** The reference list (the result of a "jump to references" query). */
-  references:
-    | {
-        path: string;
-        position: LspPosition;
-        external: boolean;
-      }[]
-    | null;
-  /**
-   * Where the recent jumps started (the most recent last). "Go back" pops it,
-   * so it is the only writer — a jump that bypassed `navigateTo` would leave a
-   * hole in the history.
-   */
-  navBack: CodeLocation[];
-  /** Whether the terminal drawer (bottom of the code pane) is open. */
-  termOpen: boolean;
-  /** One tab per live shell; the PTY itself lives in Rust. */
-  terminals: TermTab[];
-  /** The tab whose emulator is mounted in the drawer body. */
-  activeTermId: number | null;
-
-  openProject: (root: string) => Promise<void>;
-  closeProject: () => Promise<void>;
-  rescan: () => Promise<void>;
-  /**
-   * Applies a delta the project watcher reported (a file created, edited or
-   * deleted outside the app — the agent, a shell, `git checkout`).
-   */
-  applyTreeDelta: (delta: { added: CodeEntry[]; removed: string[] }) => void;
-  /**
-   * Loads one level of a lazy tree row (an ignore-hidden directory, see
-   * `CodeEntry.lazy`). Called when the row is expanded; a merge that finds
-   * nothing new leaves the entry array alone, so the tree is not refolded.
-   */
-  loadTreeDir: (path: string) => Promise<void>;
-  /**
-   * Re-reads the git status after a short quiet period: one agent turn writes
-   * several files, and `git status` after each of them would be the same
-   * answer paid several times.
-   */
-  scheduleGitRefresh: () => void;
-  /**
-   * Opens a file in the editor. `focus` marks an explicit open gesture: the
-   * editor takes the keyboard as soon as the file is in place (browsing the
-   * tree with the arrows only previews the file and keeps the keys in the tree).
-   */
-  openFile: (path: string, options?: { focus?: boolean }) => Promise<void>;
-  closeTab: (path: string) => void;
-  setActiveTab: (path: string) => void;
-  /** Flip the active markdown file between source and rendered. */
-  toggleMarkdownPreview: () => void;
-  updateContent: (path: string, content: string) => void;
-  saveFile: (path: string) => Promise<void>;
-  refreshGit: () => Promise<void>;
-  setDiagnostics: (path: string, diagnostics: LspDiagnostic[]) => void;
-  setLspState: (language: string, state: string) => void;
-  appendLspLog: (language: string, level: number, message: string) => void;
-  ensureLsp: (language: string, path: string, overrides?: ServerConfig) => Promise<boolean>;
-  /**
-   * Push a document to its language server unless the server already holds
-   * that text. The one owner of "what the server knows": the debounced
-   * diagnostics push, the file open and the completion source all go through
-   * here, so a request can never be answered from older text.
-   */
-  syncLspDocument: (root: string, path: string, text: string) => Promise<void>;
-  setTreeOpen: (open: boolean) => void;
-  /** Toggle the expanded state of a directory. */
-  toggleDir: (path: string) => void;
-  /** Ask for the focus to move to the file tree (null = the first row). */
-  requestTreeFocus: (path: string | null) => void;
-  /** Consume the focus request (exactly once). */
-  clearTreeFocus: () => void;
-  /** Expand to a file: open every one of its ancestor directories. */
-  expandTo: (path: string) => void;
-  setProblemsOpen: (open: boolean) => void;
-  /** Show or hide the diff pane; `staged` also picks the side. */
-  setDiff: (open: boolean, staged?: boolean) => void;
-  /** Open one file's patch in the diff pane (null collapses every row). */
-  setDiffFile: (path: string | null) => void;
-  toggleDiffStaged: () => void;
-  /**
-   * The single entry point of a jump: record where the caret is now, open the
-   * target, then place the caret there. Every jump goes through it so "go back"
-   * can always return to the origin.
-   */
-  navigateTo: (path: string, position: LspPosition) => Promise<void>;
-  /** Jump back to the origin of the last jump (false when the history is empty or the target cannot be opened). */
-  goBack: () => Promise<boolean>;
-  /** Consume the jump request (exactly once). */
-  clearJump: () => void;
-  /** Set the reference list. */
-  setReferences: (
-    refs: { path: string; position: LspPosition; external: boolean }[] | null,
-  ) => void;
-  /** Replace the file content directly (re-read from disk after a rename). */
-  replaceContent: (path: string, content: string) => void;
-  /**
-   * Open the drawer, spawning a shell when it has no live tab left.
-   *
-   * One action for the shortcut and the toolbar button: "show the terminal"
-   * and "give me a shell" are the same request from the user's side.
-   */
-  openTerminal: () => Promise<void>;
-  /** Spawn an additional shell and make it the active tab (the `+`). */
-  spawnTerminal: () => Promise<void>;
-  /** Kill one shell and drop its tab (the panel closes when the last one goes). */
-  closeTerminal: (id: number) => Promise<void>;
-  setActiveTerminal: (id: number) => void;
-  setTermOpen: (open: boolean) => void;
-  /** The shell process ended on its own (`term-exit`). */
-  markTermExited: (id: number) => void;
-  /**
-   * The agent opened a terminal through its `Terminal` tool (`term-created`):
-   * adopt it as a tab so the shell it drives is visible and typeable.
-   */
-  attachTerminal: (id: number, title: string) => void;
-  /** Replace the active shell with a fresh one at the project root. */
-  restartTerminal: () => Promise<void>;
-}
-
-/** How many language server log entries to keep (so a long session cannot eat all the memory). */
 const LOG_LIMIT = 200;
 
 /** How many columns a tab occupies (the tabSize when the indent unit is "\t"). */
@@ -351,19 +106,6 @@ let gitRefreshTimer: ReturnType<typeof setTimeout> | null = null;
  * same chevron must not read the directory twice.
  */
 const treeDirLoads = new Set<string>();
-
-/**
- * Re-reads every expanded lazy row after the tree was replaced by a fresh
- * scan: the fold state survives, but the loaded levels do not, and an expanded
- * `node_modules` would render as an empty folder until it is toggled twice.
- */
-function reloadLazyDirs(get: () => CodeState): void {
-  const state = get();
-  for (const dir of state.expandedDirs) {
-    const entry = state.project?.tree.entries.find((e) => e.path === dir);
-    if (entry?.isDir && entry.lazy) void state.loadTreeDir(dir);
-  }
-}
 
 function ensureTermExitListener(): void {
   if (termExitListening) return;
@@ -410,29 +152,6 @@ async function closeAllTerminals(): Promise<void> {
   await termApi.closeAll().catch((e) => console.warn("[term] close_all failed", e));
 }
 
-/**
- * Guess the indent unit from the content (the first indented line among the
- * first few lines).
- *
- * Returns **what actually gets written into the text**: a tab-indented file
- * returns `"\t"`, a space-indented file returns the matching number of
- * spaces. It feeds two places: `indentUnit` (what Enter / Tab really insert)
- * and `tabSize` (how wide one tab draws). A width without a unit would make
- * Enter insert 2 spaces in a 4-space project, mixing two indent styles in one
- * file.
- */
-export function detectIndent(content: string): string {
-  const lines = content.split("\n").slice(0, 200);
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    const indent = /^[ \t]*/.exec(line)?.[0] ?? "";
-    if (indent.length === 0) continue;
-    if (indent.includes("\t")) return "\t"; // Tab indentation: one tab per level
-    return " ".repeat(Math.min(indent.length, 8));
-  }
-  return "  ";
-}
-
 export const useCodeStore = create<CodeState>((set, get) => ({
   project: null,
   tabs: [],
@@ -466,7 +185,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
     const info = await codeApi.openProject(root);
     // Opening is where servers are (re)started per root, and a fresh process
     // holds no documents: the cache of "what the server knows" starts empty.
-    lspDocs.clear();
+    clearLspDocs();
     const previous = get().project;
     // Reopening the same project (picked the current project from the history
     // menu): swap in a fresh file tree and **leave the tabs and buffers
@@ -526,7 +245,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
 
   async closeProject() {
     // The servers stop with the project: nothing is known to be held anymore.
-    lspDocs.clear();
+    clearLspDocs();
     // Flush every modified file to disk before closing the project (the
     // buffers are cleared together with the project).
     for (const path of Object.keys(get().files)) {
@@ -712,7 +431,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
     // pushing diagnostics for the closed file (a "ghost file" hanging in the
     // problems panel) and keeps holding that text.
     if (root) {
-      lspDocs.delete(lspDocKey(root, path));
+      deleteLspDoc(root, path);
       void codeApi.lspClose(root, path).catch(() => {});
     }
   },
@@ -835,13 +554,12 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   },
 
   async syncLspDocument(root, path, text) {
-    const key = lspDocKey(root, path);
-    if (lspDocs.get(key)?.text === text) return;
+    if (lspDocText(root, path) === text) return;
     const language = get().files[path]?.languageId ?? "";
     // `false` means the document's workspace has no live server: nothing was
     // sent, so nothing may be recorded and the next call has to try again.
     const sent = await codeApi.lspSync(root, path, text).catch(() => false);
-    if (sent) lspDocs.set(key, { language, text });
+    if (sent) setLspDoc(root, path, language, text);
   },
 
   setTreeOpen(open) {
@@ -1073,9 +791,3 @@ export const useCodeStore = create<CodeState>((set, get) => ({
     await get().spawnTerminal();
   },
 }));
-
-/** Whether this file has unsaved changes. */
-export function isDirty(state: CodeState, path: string): boolean {
-  const file = state.files[path];
-  return !!file && file.content !== file.saved;
-}

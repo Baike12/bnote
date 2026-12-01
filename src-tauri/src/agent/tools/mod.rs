@@ -1,0 +1,330 @@
+//! Built-in tools: file access, URL reading, skills, glob/grep.
+//!
+//! Session-owned tools (bash, todo, task) live on the session; everything that
+//! only needs the shared context runs here. `bash` moved to `shell.rs` for the
+//! persistent-cwd execution model; the session's `execute_tool_shared` routes to it.
+
+use crate::commands::normalize;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use super::file_state::{FileState, FileStateCache};
+use super::shell::ShellCwd;
+use super::types::InlineImage;
+
+/// Files above this size must be read with `offset`/`limit`: reading one into
+/// memory only to truncate the result at [`MAX_RESULT_BYTES`] wastes both. 256
+/// KB is Claude Code's default read cap.
+const MAX_READ_BYTES: u64 = 256 * 1024;
+
+/// The Read tool's output cap, in bytes of formatted text (~40k ASCII
+/// characters). Long files are Read in ranges.
+const MAX_RESULT_BYTES: usize = 40_000;
+
+/// WebFetch reads at most this much of a response body. Docs pages are well
+/// under it; a binary or an endless stream stops here instead of filling
+/// memory.
+const MAX_FETCH_BYTES: usize = 2 * 1024 * 1024;
+
+/// One image attachment limit. Anthropic rejects a request whose image exceeds
+/// 5 MB, so refusing here beats a provider error after the turn has spent its
+/// tokens.
+const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Tool execution result. Text tools only carry `text`; a rich-output tool may
+/// attach images, which the session writes into ToolResult.images: a rendered
+/// preview screenshot (preview_html) or a file the agent looked at (Read).
+pub struct ToolOutput {
+    pub ok: bool,
+    pub text: String,
+    pub images: Vec<InlineImage>,
+}
+
+impl ToolOutput {
+    pub fn text(ok: bool, text: impl Into<String>) -> Self {
+        Self {
+            ok,
+            text: text.into(),
+            images: Vec::new(),
+        }
+    }
+}
+
+pub struct ToolContext {
+    pub vault: Option<PathBuf>,
+    pub data_dir: PathBuf,
+    /// The study-mode content the session was opened with.
+    pub study_content: Arc<std::sync::RwLock<Option<StudyContent>>>,
+    pub abort: Arc<super::cancel::Abort>,
+    /// In creation mode preview_html has to push a "preview updated" event to the
+    /// front end; the test environment has no AppHandle, and with None the
+    /// preview degrades to writing the file only.
+    pub app: Option<tauri::AppHandle>,
+    /// Version counter of the preview_html snapshot on disk (the file name carries
+    /// the version, so the child webview swaps the URL and bypasses the browser
+    /// cache for a same-named file://).
+    pub preview_seq: std::sync::atomic::AtomicU64,
+    /// Working directory of a coding session (the code project root). Relative
+    /// tool paths anchor here first; writes are confined to it as well.
+    pub workdir: Option<PathBuf>,
+    /// The bash tool's persistent working directory (one per session).
+    pub shell: Arc<ShellCwd>,
+    /// Every background execution of this conversation (shell commands,
+    /// subagents, terminals). A subagent shares its parent's registry.
+    pub jobs: Arc<super::jobs::JobRegistry>,
+    /// The integrated terminal of the code pane. `None` in headless sessions
+    /// (a subagent has no window to show a terminal in).
+    pub terminals: Option<Arc<crate::term::TermManager>>,
+    /// Files this session read since the last request. The session uses them to
+    /// load nested instruction files (`nested_memory`), the way CC does.
+    pub read_paths: std::sync::Mutex<Vec<PathBuf>>,
+    /// What the model has read in this session: path → (mtime, range). Write
+    /// and Edit gate on it; Read records into it. Session-owned, never shared
+    /// between a parent and its subagents — a child that was spawned without
+    /// the parent's transcript has not seen those tool results either.
+    pub files: Arc<FileStateCache>,
+    /// The current model accepts images (the catalog's per-model flag). Read
+    /// refuses to attach an image to a model that cannot see it; the session
+    /// updates this on a model switch.
+    pub vision: AtomicBool,
+    /// Extra writable roots from `settings.permissions.additionalDirectories`.
+    pub extra_roots: Vec<PathBuf>,
+    /// The invest session's scope (`stock:600519` / `sector:801010`). The
+    /// `read_skill` tool reads ONLY this scope's skill through
+    /// `invest::skill::read` — scope isolation lives in the model, not in the
+    /// prompt: the tool has no path parameter to misuse.
+    pub invest_scope: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StudyContent {
+    Pdf { path: String, title: String },
+    Url { url: String, title: String },
+}
+
+impl ToolContext {
+    /// Records a successful read; the session turns these into nested
+    /// instruction-file attachments on the next request.
+    pub fn note_read(&self, path: &Path) {
+        if let Ok(mut paths) = self.read_paths.lock() {
+            if !paths.iter().any(|p| p == path) {
+                paths.push(path.to_path_buf());
+            }
+        }
+    }
+
+    /// Drains the read paths recorded since the last call.
+    pub fn take_read_paths(&self) -> Vec<PathBuf> {
+        self.read_paths
+            .lock()
+            .map(|mut paths| std::mem::take(&mut *paths))
+            .unwrap_or_default()
+    }
+
+    /// Cache key for a file: symlinked spellings of the same file share one
+    /// entry. A path that does not exist yet keeps its lexical form; Write
+    /// records it only after the file exists.
+    fn cache_key(path: &Path) -> PathBuf {
+        path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    /// The write gate shared by Write and Edit: an existing file must have been
+    /// Read in this session and must not have changed on disk since. `Ok(None)`
+    /// means the file does not exist; creating it needs no prior Read.
+    ///
+    /// Bash writes are covered without a hook: the next Write/Edit compares the
+    /// disk mtime against the recorded one and refuses.
+    async fn writable_mtime(&self, path: &Path) -> Result<Option<SystemTime>, String> {
+        let meta = match tokio::fs::metadata(path).await {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("cannot stat {}: {e}", path.display())),
+        };
+        let mtime = meta
+            .modified()
+            .map_err(|e| format!("cannot read the mtime of {}: {e}", path.display()))?;
+        let Some(state) = self.files.get(&Self::cache_key(path)) else {
+            return Err(format!(
+                "{} has not been read in this session: Read it before writing",
+                path.display()
+            ));
+        };
+        if mtime > state.mtime {
+            return Err(format!(
+                "{} changed on disk after it was read (by the user, a formatter, or a shell command): Read it again before writing",
+                path.display()
+            ));
+        }
+        Ok(Some(mtime))
+    }
+
+    /// Records a file the tool just wrote, so the next Write/Edit needs no new
+    /// Read and a following Read re-sends the new content instead of a stub.
+    ///
+    /// A failed stat is ignored on purpose: the write already succeeded, and
+    /// dropping the record only forces the model to Read again (the safe
+    /// direction). Returning an error here would report a false write failure.
+    async fn note_written(&self, path: &Path) {
+        if let Ok(meta) = tokio::fs::metadata(path).await {
+            if let Ok(mtime) = meta.modified() {
+                self.files.record(
+                    &Self::cache_key(path),
+                    FileState {
+                        mtime,
+                        offset: None,
+                        limit: None,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Resolves a tool-supplied path: absolute paths pass through; relative
+    /// paths anchor at the working directory (coding sessions: the project
+    /// root) and fall back to the vault. Writing is confined to both roots
+    /// (see ensure_confined).
+    fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+        let p = Path::new(path);
+        if p.is_absolute() {
+            return Ok(normalize(p));
+        }
+        if let Some(workdir) = &self.workdir {
+            return Ok(normalize(&workdir.join(path)));
+        }
+        let vault = self
+            .vault
+            .as_ref()
+            .ok_or_else(|| "NO_VAULT: no vault is open".to_string())?;
+        Ok(normalize(&vault.join(path)))
+    }
+
+    /// The directory relative paths and `list_files`/`glob`/`grep` anchor at.
+    fn root(&self) -> Result<PathBuf, String> {
+        if let Some(workdir) = &self.workdir {
+            return Ok(workdir.clone());
+        }
+        self.vault
+            .clone()
+            .ok_or_else(|| "NO_VAULT: no vault is open".to_string())
+    }
+
+    /// Writes are confined to the working directory (the code project for a
+    /// coding session) or the vault, plus the agent home (memory,
+    /// skills, plans) and the system temp directories. The vault is *not*
+    /// writable from a coding session: the repository and the notebook are
+    /// unrelated stores.
+    ///
+    /// `mode` is the session's permission mode, and it is the outer gate:
+    /// `full` ("完全访问") means no path boundary at all — a boundary here would
+    /// veto a write the user already granted, which is how every `/tmp` write
+    /// failed in full mode.
+    fn ensure_confined(&self, path: &Path, mode: super::permissions::Mode) -> Result<(), String> {
+        if mode == super::permissions::Mode::Full {
+            return Ok(());
+        }
+        // A path that does not exist yet (a new file) resolves through its
+        // deepest existing ancestor: comparing the raw lexical form against
+        // the canonicalized roots fails on symlinked parents (/var →
+        // /private/var on macOS) and would forbid every legitimate new file.
+        let checked = match path.canonicalize() {
+            Ok(p) => p,
+            Err(_) => {
+                let name = path.file_name().ok_or_else(|| {
+                    format!(
+                        "FORBIDDEN: path is outside the writable roots: {}",
+                        path.display()
+                    )
+                })?;
+                let mut dir = path.parent();
+                loop {
+                    match dir {
+                        Some(d) => match d.canonicalize() {
+                            Ok(base) => break base.join(name),
+                            Err(_) => dir = d.parent(),
+                        },
+                        None => {
+                            return Err(format!(
+                                "FORBIDDEN: path is outside the writable roots: {}",
+                                path.display()
+                            ));
+                        }
+                    }
+                }
+            }
+        };
+        let mut roots: Vec<PathBuf> = Vec::new();
+        match &self.workdir {
+            Some(workdir) => roots.push(workdir.clone()),
+            None => {
+                if let Some(vault) = &self.vault {
+                    roots.push(vault.clone());
+                }
+            }
+        }
+        roots.push(super::home::home_dir());
+        // Scratch space is always writable: a temporary artifact is not a
+        // file the user has to approve, and the tools' own caches land here
+        // too. `/tmp` is added next to `temp_dir()` because on macOS they are
+        // different trees (`$TMPDIR` is `/var/folders/…`, `/tmp` is
+        // `/private/tmp`), and the model writes the one it knows.
+        roots.push(std::env::temp_dir());
+        roots.push(PathBuf::from("/tmp"));
+        roots.extend(self.extra_roots.iter().cloned());
+        let roots = roots
+            .iter()
+            .map(|r| r.canonicalize().unwrap_or_else(|_| r.clone()));
+        for root in roots {
+            if checked.starts_with(root) {
+                return Ok(());
+            }
+        }
+        Err(format!(
+            "FORBIDDEN: path is outside the writable roots: {}",
+            path.display()
+        ))
+    }
+}
+
+/// Legacy snake_case names map onto their Claude Code names so restored
+/// transcripts and hand-written settings keep dispatching after the rename.
+/// Unknown names (MCP) pass through unchanged.
+pub fn canonical(name: &str) -> &str {
+    match name {
+        "read_file" => "Read",
+        "write_file" => "Write",
+        "edit_file" => "Edit",
+        "list_files" => "LS",
+        "glob" => "Glob",
+        "grep" => "Grep",
+        "bash" => "Bash",
+        "bash_output" => "TaskOutput",
+        "bash_kill" => "TaskStop",
+        "terminal" => "Terminal",
+        "todo" => "TodoWrite",
+        "todo_read" => "TodoRead",
+        "task" => "Agent",
+        "task_create" => "TaskCreate",
+        "task_update" => "TaskUpdate",
+        "task_list" => "TaskList",
+        "task_get" => "TaskGet",
+        "send_message" => "SendMessage",
+        "ask_user_question" => "AskUserQuestion",
+        "read_url" => "WebFetch",
+        "skill" => "Skill",
+        _ => name,
+    }
+}
+
+mod execute;
+mod read;
+mod schemas;
+#[cfg(test)]
+mod tests;
+mod web;
+
+pub use execute::execute;
+pub use schemas::{is_concurrency_safe, tool_schemas};

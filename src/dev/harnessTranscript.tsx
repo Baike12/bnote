@@ -1,0 +1,255 @@
+import { createElement, createRef } from "react";
+import { createRoot } from "react-dom/client";
+import { renderAgentMarkdown } from "@/study/agentMarkdown";
+import { HtmlPreview } from "@/components/agent/HtmlPreview";
+import { AgentTranscript } from "@/components/agent/Transcript";
+import { createAgentCards } from "@/components/agent/agentCards";
+import { AgentTodos } from "@/components/agent/TodoPanel";
+import { SubagentRun } from "@/components/agent/subagents";
+import {
+  appendText,
+  appendThinking,
+  closeThinking,
+  entriesFromLines,
+  newTurn,
+  pushToolStep,
+  type ChatEntry,
+} from "@/components/agent/model";
+
+window.__renderAgentMd = renderAgentMarkdown;
+
+/**
+ * One real HtmlPreview (the live render of an agent `html` code block). The
+ * browser has no packaged CSP and no custom scheme, so this exercises the
+ * blob: fallback plus the height channel and the preview/code toggle; the
+ * agent-preview protocol path is native-only.
+ */
+window.__mountHtmlPreview = (code: string) => {
+  for (const stale of document.querySelectorAll("#html-preview-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "html-preview-host";
+  host.style.cssText =
+    "position:fixed;left:0;top:0;width:420px;height:100vh;z-index:9999;background:var(--bg1)";
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  root.render(createElement(HtmlPreview, { code }));
+  return () => {
+    root.unmount();
+    host.remove();
+  };
+};
+
+/**
+ * The real assistant transcript. Two shapes:
+ *
+ * - record lines: one line is one provider round, rendered thinking → the
+ *   prose written before the round's calls → the calls;
+ * - `rows`: one live turn built through the model helpers, the way a coding
+ *   session streams it (and what the row order bug was about).
+ *
+ * Either way the turn's trailing text is drawn outside the collapsible work
+ * section, and prose followed by more work stays inside at its position.
+ */
+window.__mountTranscript = (lines = [], opts = {}) => {
+  for (const stale of document.querySelectorAll("#transcript-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "transcript-host";
+  host.style.cssText =
+    "position:fixed;left:0;top:0;width:520px;height:100vh;z-index:9999;background:var(--bg1);overflow:auto";
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const cards = createAgentCards();
+  const agent = opts.agent;
+  const toolUseId = agent ? (agent.toolUseId ?? "call-1") : null;
+  if (agent && toolUseId) {
+    // The real registry the transcript rows subscribe to, holding the run and
+    // its own entries.
+    const run: SubagentRun = {
+      agentId: agent.agentId ?? "agent-1",
+      toolUseId,
+      label: agent.label,
+      kind: "general-purpose",
+      model: agent.model ?? "test-model",
+      status: agent.status ?? "running",
+      startedAt: agent.startedAt ?? Date.now() - 12_000,
+      endedAt: agent.status && agent.status !== "running" ? Date.now() : null,
+      tokens: agent.tokens ?? null,
+      report: agent.report ?? null,
+      background: false,
+      convKey: `harness::agent::${agent.agentId ?? "agent-1"}`,
+    };
+    const childEntries = (agent.entries ?? []).map((entry, i) => ({
+      role: entry.role,
+      text: entry.text,
+      at: 1_000 + i * 1_000,
+      items: null,
+    }));
+    cards.replace(new Map([[toolUseId, { run, entries: childEntries }]]));
+  }
+  // The Agent call itself: the card stands in for its tool row, so the turn
+  // needs that call.
+  const rows = [...(opts.rows ?? [])];
+  if (agent && toolUseId && !rows.some((row) => row.kind === "tool" && row.id === toolUseId)) {
+    rows.push({ kind: "tool", id: toolUseId, name: "Agent", output: agent.output });
+  }
+  let entries = entriesFromLines(lines);
+  if (rows.length > 0) {
+    const turn = newTurn(1_000);
+    let at = 1_000;
+    for (const row of rows) {
+      at += 1_000;
+      if (row.kind === "think") {
+        appendThinking(turn, row.text, at);
+        closeThinking(turn, at + 400);
+      } else if (row.kind === "text") {
+        appendText(turn, row.text);
+      } else {
+        turn.tools.push({
+          id: row.id,
+          name: row.name,
+          input: row.input,
+          output: row.output,
+          ok: row.output === undefined ? undefined : true,
+        });
+        pushToolStep(turn, row.id, at);
+      }
+    }
+    entries = [{ role: "assistant", text: turn.text, at, items: null, turn }];
+  }
+  root.render(
+    createElement(AgentTranscript, {
+      scrollRef: createRef<HTMLDivElement>(),
+      entries,
+      busy: Boolean(opts.streaming),
+      welcome: null,
+      onFork: () => {},
+      editTarget: opts.editTarget ?? null,
+      editingIndex: opts.editingIndex ?? null,
+      onEdit: (index: number) => {
+        host.dataset.lastAction = `edit:${index}`;
+      },
+      agents: cards,
+      onOpenAgent: (key: string) => {
+        host.dataset.lastAction = `open:${key}`;
+      },
+      onStopAgent: (run: SubagentRun) => {
+        host.dataset.lastAction = `stop:${run.agentId}`;
+      },
+    }),
+  );
+  return () => {
+    root.unmount();
+    host.remove();
+  };
+};
+
+/**
+ * The real agent transcript with one synthetic assistant turn built through
+ * the real model helpers; returns the unmount function. Verifies the work
+ * rows' stream order (thinking / narration / tool calls) in the real DOM
+ * without a backend.
+ */
+window.__mountAgentTranscript = (spec) => {
+  for (const stale of document.querySelectorAll("#agent-transcript-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "agent-transcript-host";
+  host.style.cssText = `position:fixed;left:0;top:0;width:${spec.width ?? 520}px;height:100vh;z-index:9999;display:flex;background:var(--bg1)`;
+  document.body.appendChild(host);
+
+  const turn = newTurn(Date.now() - 90_000);
+  turn.turnMs = 90_000;
+  for (const row of spec.rows) {
+    if (row.kind === "thinking") {
+      appendThinking(turn, row.text, Date.now() - 80_000);
+      closeThinking(turn, Date.now() - 70_000);
+    } else if (row.kind === "text") {
+      appendText(turn, row.text);
+    } else {
+      turn.tools.push({
+        id: row.id,
+        name: row.name,
+        input: row.input,
+        output: row.output,
+        ok: row.ok ?? true,
+      });
+      pushToolStep(turn, row.id, Date.now());
+    }
+  }
+  const entry: ChatEntry = {
+    role: "assistant",
+    text: turn.text,
+    at: Date.now(),
+    turn,
+    items: null,
+  };
+
+  const root = createRoot(host);
+  root.render(
+    createElement(AgentTranscript, {
+      scrollRef: createRef<HTMLDivElement>(),
+      entries: [entry],
+      busy: spec.busy ?? false,
+      welcome: null,
+      onFork: () => {},
+      agents: createAgentCards(),
+      onOpenAgent: () => {},
+      onStopAgent: () => {},
+    }),
+  );
+  return () => {
+    root.unmount();
+    host.remove();
+  };
+};
+
+/**
+ * The todo panel above the composer: the real AgentTodos with a fake list, to
+ * verify the collapsed header (done/total, the running item, the bar) and the
+ * rows behind one click.
+ */
+window.__mountAgentTodos = (spec) => {
+  for (const stale of document.querySelectorAll("#agent-todos-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "agent-todos-host";
+  host.style.cssText = `position:fixed;left:0;top:0;width:${spec.width ?? 360}px;z-index:9999;display:flex;flex-direction:column;justify-content:flex-end;background:var(--bg1);padding:8px`;
+  document.body.appendChild(host);
+  const panel = document.createElement("aside");
+  panel.className = "agent-panel";
+  panel.style.setProperty("--agent-fs", "1");
+  panel.style.display = "flex";
+  panel.style.flexDirection = "column";
+  host.appendChild(panel);
+  const root = createRoot(panel);
+  const todos = spec.todos.map((todo) => ({
+    content: todo.content,
+    status: todo.status,
+    active_form: todo.active_form ?? todo.content,
+  }));
+  root.render(
+    createElement(AgentTodos, {
+      todos,
+      // The real panel keys the component by the conversation: remounting on a
+      // toggle shows the state the user sees next time they switch sessions.
+    }),
+  );
+  // Report the disclosure state as it changes (a MutationObserver on the
+  // aria-expanded attribute keeps the component itself untouched).
+  const watch = new MutationObserver(() => {
+    const head = host.querySelector(".agent-todos-head");
+    if (head) {
+      host.dataset.lastAction =
+        head.getAttribute("aria-expanded") === "true" ? "toggle:open" : "toggle:closed";
+    }
+  });
+  watch.observe(host, { attributes: true, subtree: true, attributeFilter: ["aria-expanded"] });
+  return () => {
+    watch.disconnect();
+    root.unmount();
+    host.remove();
+  };
+};
+
+/**
+ * Study mode PDF: put a PDF's bytes into the fake vault and open the reader.
+ * __mountStudyLayout() must be called first; the annotation persistence goes through the same fake readFile/writeFile.
+ */

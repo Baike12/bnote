@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { CommandDef } from "@/commands/registry";
+import { contentPaneSource } from "@/test/contentPaneSource";
 import { needsMainWebviewFocus } from "./previewFocus";
 
 function cmd(patch: Partial<CommandDef> = {}): CommandDef {
@@ -43,7 +44,7 @@ describe("the forwarded-key hand-off is granted", () => {
   const root = fileURLToPath(new URL("../..", import.meta.url));
 
   it("grants set_webview_focus because the reader pulls the keyboard back", () => {
-    const pane = readFileSync(`${root}/src/components/study/ContentPane.tsx`, "utf8");
+    const pane = contentPaneSource;
     expect(pane).toMatch(/getCurrentWebview\(\)\s*\.\s*setFocus\(\)/);
 
     const capability = readFileSync(`${root}/src-tauri/capabilities/default.json`, "utf8");
@@ -52,7 +53,7 @@ describe("the forwarded-key hand-off is granted", () => {
   });
 
   it("does not hide the rejection behind a silent fallback", () => {
-    const pane = readFileSync(`${root}/src/components/study/ContentPane.tsx`, "utf8");
+    const pane = contentPaneSource;
     // A bare `.catch(() => runBoundKey(...))` turned the missing capability
     // into an invisible dead key; every failed hand-off has to leave a trace.
     expect(pane).not.toMatch(/\.catch\(\(\)\s*=>\s*runBoundKey/);

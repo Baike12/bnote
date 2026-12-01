@@ -1,0 +1,510 @@
+import type {
+  CSSProperties,
+  ClipboardEvent as ReactClipboardEvent,
+  Dispatch,
+  KeyboardEvent as ReactKeyboardEvent,
+  RefObject,
+  SetStateAction,
+} from "react";
+import {
+  agentApi,
+  type AgentConfig,
+  type AgentJobInfo,
+  type ModelSelection,
+  type SavedSessionMeta,
+  type StudyContent,
+} from "@/lib/tauri";
+import type { CodeProjectRef, Settings } from "@/state/appStore";
+import { useAppStore } from "@/state/appStore";
+import { DEFAULT_AGENT_FONT, stepAgentFont } from "@/study/agentFont";
+import type { SuggestTrigger } from "@/agent/suggest";
+import type { AgentImage } from "@/study/agentImages";
+import type { AgentBinding } from "./agentBinding";
+import { AgentHeader } from "./AgentHeader";
+import { AgentSuggest, type SuggestItem } from "./AgentSuggest";
+import { AgentTranscript, AgentWelcome } from "./Transcript";
+import { AgentTodos } from "./TodoPanel";
+import { AgentJobs } from "./JobsStrip";
+import { AgentMeta, AgentPermissionMenu } from "./Composer";
+import { ModelPicker } from "./ModelPicker";
+import { AgentHistoryDrawer } from "./HistoryDrawer";
+import { AgentApprovalCard } from "./ApprovalCard";
+import { AgentQuestionCard } from "./QuestionCard";
+import { AgentComposer, type ComposerController } from "./AgentComposer";
+import type { AgentCards } from "./agentCards";
+import type { Conv } from "./model";
+import type { SubagentRun } from "./subagents";
+import type { PanelEditing } from "./useSendPath";
+import type { PanelInteraction } from "./useSessionPresence";
+
+export type AgentPanelViewProps = {
+  panelRef: RefObject<HTMLElement | null>;
+  active: boolean;
+  mode: AgentBinding["kind"];
+  creativeMode: boolean;
+  codeProject: CodeProjectRef | null;
+  materialContent: StudyContent | null;
+  agentFontScale: number;
+  patchSettings: (patch: Partial<Settings>) => void;
+  convs: Conv[];
+  activeKey: string | null;
+  activateConv: (key: string) => void;
+  historyOpen: boolean;
+  setHistoryOpen: Dispatch<SetStateAction<boolean>>;
+  setRestartNonce: Dispatch<SetStateAction<number>>;
+  parentConv: Conv | null;
+  activeConv: Conv | null;
+  starting: boolean;
+  send: () => Promise<void>;
+  startSession: (
+    convKey: string,
+    content: StudyContent | null,
+    opts?: {
+      transcriptPath?: string | null;
+      model?: NonNullable<Conv["model"]> | undefined;
+      selection?: ModelSelection | null;
+    },
+  ) => Promise<void>;
+  updateConv: (key: string, patch: (c: Conv) => Conv) => void;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  activeBusy: boolean;
+  reading: boolean;
+  settling: boolean;
+  forkFrom: (index: number) => void;
+  editTargetIndex: number | null;
+  editing: PanelEditing | null;
+  beginEdit: (index: number) => void;
+  agentCards: AgentCards;
+  stopAgent: (run: SubagentRun) => void;
+  activeSessionId: string | null;
+  activeJobs: AgentJobInfo[];
+  jobsNow: number;
+  stopJob: (sessionId: string, id: string) => void;
+  activeInteraction: PanelInteraction | undefined;
+  resolveInteraction: (id: string) => void;
+  showToast: (msg: string) => void;
+  suggestTrigger: SuggestTrigger | null;
+  suggestItems: SuggestItem[];
+  suggestIndex: number;
+  setSuggestIndex: Dispatch<SetStateAction<number>>;
+  pickSuggestion: (item: SuggestItem) => void;
+  pendingImages: AgentImage[];
+  setPendingImages: Dispatch<SetStateAction<AgentImage[]>>;
+  composerRef: RefObject<ComposerController | null>;
+  composingRef: RefObject<boolean>;
+  input: string;
+  cancelEdit: () => void;
+  onComposerChange: (text: string, caret: number, docChanged: boolean) => void;
+  onComposerBlur: () => void;
+  onComposerKeyDownCapture: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
+  onComposerPasteCapture: (e: ReactClipboardEvent<HTMLDivElement>) => void;
+  addImages: (files: File[]) => Promise<void>;
+  permissionMode: Settings["agentPermissionMode"];
+  planActive: boolean;
+  agentConfig: AgentConfig | null;
+  activeSelection: ModelSelection | null;
+  activeUsage: Conv["usage"];
+  contextLimit: number;
+  changeModel: (selection: ModelSelection) => void;
+  historyRef: RefObject<HTMLDivElement | null>;
+  scopeLabel: { title: string; detail: string } | null;
+  savedSessions: SavedSessionMeta[];
+  restoreFamily: (
+    anchorId: string,
+    sessions: SavedSessionMeta[],
+    activate: "root" | "anchor",
+  ) => Promise<void>;
+  abort: () => void;
+  fileInputRef: RefObject<HTMLInputElement | null>;
+};
+
+/** The assistant column's markup: header, transcript, dock and composer. */
+export function AgentPanelView(props: AgentPanelViewProps) {
+  const {
+    panelRef,
+    active,
+    mode,
+    creativeMode,
+    codeProject,
+    materialContent,
+    agentFontScale,
+    patchSettings,
+    convs,
+    activeKey,
+    activateConv,
+    historyOpen,
+    setHistoryOpen,
+    setRestartNonce,
+    parentConv,
+    activeConv,
+    starting,
+    send,
+    startSession,
+    updateConv,
+    scrollRef,
+    activeBusy,
+    reading,
+    settling,
+    forkFrom,
+    editTargetIndex,
+    editing,
+    beginEdit,
+    agentCards,
+    stopAgent,
+    activeSessionId,
+    activeJobs,
+    jobsNow,
+    stopJob,
+    activeInteraction,
+    resolveInteraction,
+    showToast,
+    suggestTrigger,
+    suggestItems,
+    suggestIndex,
+    setSuggestIndex,
+    pickSuggestion,
+    pendingImages,
+    setPendingImages,
+    composerRef,
+    composingRef,
+    input,
+    cancelEdit,
+    onComposerChange,
+    onComposerBlur,
+    onComposerKeyDownCapture,
+    onComposerPasteCapture,
+    addImages,
+    permissionMode,
+    planActive,
+    agentConfig,
+    activeSelection,
+    activeUsage,
+    contextLimit,
+    changeModel,
+    historyRef,
+    scopeLabel,
+    savedSessions,
+    restoreFamily,
+    abort,
+    fileInputRef,
+  } = props;
+
+  return (
+    // The panel is portalled into the layout's column, so the layout's own
+    // pointer capture never sees this click: the explicit "I work here" signal
+    // (the assistant takes the middle column) is written here.
+    <aside
+      className="agent-panel"
+      ref={panelRef}
+      data-key-region="agent"
+      onPointerDownCapture={() => {
+        if (active) useAppStore.getState().setMainColumn("agent");
+      }}
+      style={{ "--agent-fs": String(agentFontScale) } as CSSProperties}
+    >
+      {/* Study mode has no title bar, the header is the drag area of the window; deep lets the text be dragged too,
+          the buttons inside the header are let through by the drag.js of Tauri itself (see AgentHeader). */}
+      <AgentHeader
+        convs={convs
+          // An agent's transcript is reachable from the strip, never from the
+          // session switcher: the switcher lists the user's own sessions.
+          .filter((c) => !c.agent)
+          .map((c) => ({
+            key: c.key,
+            label: c.label,
+            parent: c.parent,
+            basedOn: c.basedOn,
+          }))}
+        activeKey={activeKey}
+        onSelect={activateConv}
+        historyOpen={historyOpen}
+        onToggleHistory={() => setHistoryOpen((v) => !v)}
+        onNewSession={() => {
+          setHistoryOpen(false);
+          setRestartNonce((n) => n + 1);
+        }}
+        parent={
+          parentConv
+            ? {
+                key: parentConv.key,
+                label: parentConv.label,
+                parent: parentConv.parent,
+                basedOn: parentConv.basedOn,
+              }
+            : null
+        }
+        parentKind={activeConv?.agent ? "agent" : "fork"}
+        onBack={() => parentConv && activateConv(parentConv.key)}
+        fontScale={agentFontScale}
+        onFontStep={(direction) =>
+          patchSettings({ agentFontScale: stepAgentFont(agentFontScale, direction) })
+        }
+        onFontReset={() => patchSettings({ agentFontScale: DEFAULT_AGENT_FONT })}
+      />
+      {activeConv && activeConv.mcpErrors.length > 0 && (
+        // The reason stays visible: a bare "connection failed" left the user
+        // re-checking a URL that was right (the transport dropped the session
+        // id, so the server rejected every call after initialize).
+        <div className="agent-mcp-warn" title={activeConv.mcpErrors.join("\n")}>
+          MCP 部分服务器连接失败:{activeConv.mcpErrors[0]}
+        </div>
+      )}
+      {starting && <div className="agent-status">正在连接模型…</div>}
+      {!starting && activeConv?.error && (
+        <div className="agent-status fail" role="alert">
+          <span className="agent-status-text" title={activeConv.error}>
+            {activeConv.errorKind === "send" ? "发送失败:" : "会话未就绪:"}
+            {activeConv.error}
+          </span>
+          {activeConv.errorKind === "send" ? (
+            <button
+              className="btn btn-ghost agent-status-retry"
+              title="用刚才的内容重新发送"
+              onClick={() => void send()}
+            >
+              重试
+            </button>
+          ) : (
+            <button
+              className="btn btn-ghost agent-status-retry"
+              onClick={() =>
+                void startSession(activeConv.key, materialContent, {
+                  transcriptPath: activeConv.transcriptPath,
+                  model: activeConv.model ?? undefined,
+                  selection: activeConv.selection ?? null,
+                })
+              }
+            >
+              重试
+            </button>
+          )}
+          <button
+            className="agent-status-dismiss"
+            title="关闭提示"
+            aria-label="关闭提示"
+            onClick={() =>
+              updateConv(activeConv.key, (c) => ({
+                ...c,
+                error: undefined,
+                errorKind: undefined,
+              }))
+            }
+          >
+            ×
+          </button>
+        </div>
+      )}
+      <AgentTranscript
+        conversationKey={activeConv?.key ?? "welcome"}
+        scrollRef={scrollRef}
+        entries={activeConv?.entries ?? []}
+        busy={activeBusy}
+        reading={reading}
+        settling={settling}
+        allowFork={!activeConv?.agent}
+        onFork={forkFrom}
+        editTarget={editTargetIndex}
+        editingIndex={editing && editing.convKey === activeConv?.key ? editing.index : null}
+        onEdit={beginEdit}
+        agents={agentCards}
+        onOpenAgent={activateConv}
+        onStopAgent={stopAgent}
+        welcome={
+          activeConv?.agent ? (
+            <div className="agent-welcome">
+              <p className="agent-welcome-title">{activeConv.agent.label}</p>
+              <p className="agent-hint">
+                这是子代理自己的执行过程,完成后报告会回到主会话;按上方的「返回」回到主会话。
+              </p>
+            </div>
+          ) : (
+            <AgentWelcome mode={mode} creativeMode={creativeMode} codeProject={codeProject} />
+          )
+        }
+      />
+      {/* The session's background jobs, pinned above the composer: work that
+          continues after the turn that started it, with its own stop button. */}
+      {activeSessionId && activeJobs.length > 0 && (
+        <AgentJobs
+          key={`jobs:${activeSessionId}`}
+          jobs={activeJobs}
+          now={jobsNow}
+          onStop={(id) => stopJob(activeSessionId, id)}
+        />
+      )}
+      {/* The session's plan, pinned above the composer; keyed by the session so
+          the expand state never carries over to another conversation. */}
+      {activeConv && <AgentTodos key={activeConv.key} todos={activeConv.todos} />}
+
+      {/* Tool approval / model question (ZCode's bottom dock): a card stacked
+          directly above the composer, not a centered modal. The backend turn
+          is parked on the answer and the composer shows stop while busy, so
+          the conversation stays readable and scrollable behind the card. */}
+      {activeInteraction?.kind === "approval" && (
+        <AgentApprovalCard
+          key={activeInteraction.approval.id}
+          approval={activeInteraction.approval}
+          onReply={(allow, feedback) => {
+            const pending = activeInteraction.approval;
+            resolveInteraction(pending.id);
+            void agentApi
+              .permissionReply(pending.sessionId, pending.id, allow, feedback)
+              .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
+          }}
+        />
+      )}
+      {activeInteraction?.kind === "question" && (
+        <AgentQuestionCard
+          key={activeInteraction.question.id}
+          pending={activeInteraction.question}
+          onSubmit={(answer) => {
+            const pending = activeInteraction.question;
+            resolveInteraction(pending.id);
+            void agentApi
+              .questionReply(pending.sessionId, pending.id, answer)
+              .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
+          }}
+        />
+      )}
+
+      <div className="agent-composer">
+        {editing && editing.convKey === activeConv?.key && (
+          // ZCode's composer edit mode: the box says what it is rewriting, and
+          // the only way out is the button (Esc belongs to vim/the editor).
+          <div className="agent-edit-bar">
+            <span className="agent-edit-bar-label">✎ 正在编辑上一条消息</span>
+            <button className="agent-edit-bar-cancel" onClick={cancelEdit}>
+              取消
+            </button>
+          </div>
+        )}
+        {suggestTrigger && suggestItems.length > 0 && (
+          <AgentSuggest
+            kind={suggestTrigger.kind}
+            items={suggestItems}
+            activeIndex={suggestIndex}
+            onPick={pickSuggestion}
+            onHover={setSuggestIndex}
+          />
+        )}
+        {pendingImages.length > 0 && (
+          <div className="agent-attach-row">
+            {pendingImages.map((img, i) => (
+              <span className="agent-attach-thumb" key={i}>
+                <img src={`data:${img.mediaType};base64,${img.data}`} alt="" />
+                <button
+                  className="agent-attach-remove"
+                  title="移除这张图片"
+                  onClick={() => setPendingImages((prev) => prev.filter((_, j) => j !== i))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <AgentComposer
+          controller={composerRef}
+          composing={composingRef}
+          placeholder={
+            activeConv?.agent
+              ? "子代理会话只读:选中文字可复制,返回主会话继续对话"
+              : mode === "code"
+                ? "描述要改什么…(/ 命令、@ 文件)"
+                : creativeMode
+                  ? "描述要创作的内容…(输入 / 调技能、@ 引用文件,可粘贴截图)"
+                  : "询问当前内容…(可直接粘贴截图)"
+          }
+          readOnly={Boolean(activeConv?.agent)}
+          onChange={onComposerChange}
+          onBlur={onComposerBlur}
+          onKeyDownCapture={onComposerKeyDownCapture}
+          onPasteCapture={onComposerPasteCapture}
+        />
+        <div className="agent-composer-foot">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              void addImages(Array.from(e.target.files ?? []));
+              e.target.value = "";
+            }}
+          />
+          <button
+            className="agent-attach-btn"
+            title="插入图片(也可直接粘贴截图)"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+          <AgentPermissionMenu
+            permissionMode={permissionMode}
+            planActive={planActive}
+            onChange={(id) => patchSettings({ agentPermissionMode: id })}
+          />
+          <AgentMeta
+            usage={activeUsage}
+            contextLimit={contextLimit}
+            modelControl={
+              <ModelPicker cfg={agentConfig} selection={activeSelection} onChange={changeModel} />
+            }
+            // An edit is always sendable: it is what stops the running turn.
+            busy={activeBusy && !(editing && editing.convKey === activeConv?.key)}
+            sessionId={activeConv?.sessionId ?? null}
+            canSend={Boolean(
+              !activeConv?.agent &&
+              activeConv?.sessionId &&
+              (input.trim() !== "" || pendingImages.length > 0),
+            )}
+            sendTitle={
+              activeConv?.agent
+                ? "子代理会话只读"
+                : activeConv?.sessionId
+                  ? "发送(Enter)"
+                  : (activeConv?.error ?? "正在连接模型…")
+            }
+            onSend={() => void send()}
+            onStop={abort}
+          />
+        </div>
+      </div>
+
+      {/* The history drawer: the conversations saved under this material, clicking one restores it and continues. */}
+      {historyOpen && (
+        <AgentHistoryDrawer
+          containerRef={historyRef}
+          scopeLabel={scopeLabel}
+          savedSessions={savedSessions}
+          activeSessionFileId={activeConv?.sessionFileId ?? null}
+          isCode={mode === "code"}
+          onClose={() => setHistoryOpen(false)}
+          onNew={() => {
+            setHistoryOpen(false);
+            setRestartNonce((n) => n + 1);
+          }}
+          onPick={(id) => {
+            setHistoryOpen(false);
+            if (id === activeConv?.sessionFileId) return;
+            // Already in this family (it is in memory) → switch directly; otherwise the family is rebuilt from it, the main session hangs back as well, only the landing spot is this one.
+            const existing = convs.find((c) => c.sessionFileId === id);
+            if (existing) activateConv(existing.key);
+            else void restoreFamily(id, savedSessions, "anchor");
+          }}
+        />
+      )}
+    </aside>
+  );
+}

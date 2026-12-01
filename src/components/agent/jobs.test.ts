@@ -5,6 +5,7 @@ import {
   bytesLabel,
   elapsedLabel,
   isRunning,
+  jobElapsedMs,
   jobKindLabel,
   jobStatusLabel,
   lastLine,
@@ -94,5 +95,17 @@ describe("labels", () => {
   it("takes the last non-empty line as a row preview", () => {
     expect(lastLine("")).toBe("");
     expect(lastLine("a\n\nb\n\n")).toBe("b");
+  });
+});
+
+describe("jobElapsedMs", () => {
+  it("counts from the start timestamp", () => {
+    expect(jobElapsedMs(job({ id: "j1", startedAt: 1_000 }), 4_500)).toBe(3_500);
+  });
+
+  it("never reports a negative elapsed time when the clock moved back", () => {
+    // A remote clock or a restored session can hand a timestamp in the future;
+    // the badge must show 0, not "-3s".
+    expect(jobElapsedMs(job({ id: "j1", startedAt: 9_000 }), 1_000)).toBe(0);
   });
 });

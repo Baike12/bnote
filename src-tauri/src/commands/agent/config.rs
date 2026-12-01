@@ -1,0 +1,368 @@
+//! Agent configuration, catalog and instruction commands.
+
+use super::*;
+
+#[tauri::command]
+pub async fn agent_get_config(_state: State<'_, AppState>) -> CmdResult<crate::agent::AgentConfig> {
+    // Same reasoning as config.rs: a sync command runs on the main thread, so
+    // every IO call goes to the worker pool.
+    tauri::async_runtime::spawn_blocking(|| Ok(crate::agent::AgentConfig::load()))
+        .await
+        .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+#[tauri::command]
+pub async fn agent_save_config(
+    state: State<'_, AppState>,
+    config: crate::agent::AgentConfig,
+) -> CmdResult<()> {
+    let log_requests = config.log_requests;
+    let subagent_concurrency = config.subagent_concurrency;
+    tauri::async_runtime::spawn_blocking(move || config.save())
+        .await
+        .map_err(|e| format!("JOIN_FAILED: {}", e))??;
+    // The request-record switch belongs to the conversation, not to the
+    // settings file: a save pushes it into the sessions already open, so the
+    // very next request is recorded (subagents created later inherit it).
+    let sessions: Vec<Arc<crate::agent::session::Session>> = state
+        .sessions
+        .lock()
+        .map(|registry| registry.values().cloned().collect())
+        .unwrap_or_default();
+    for session in sessions {
+        session.set_log_requests(log_requests);
+        // Same for the subagent ceiling: the gate reads the limit on every
+        // acquire, so a save applies to the next dispatch without a restart.
+        session.agent_gate.set_limit(subagent_concurrency);
+    }
+    Ok(())
+}
+
+/// The subagent definitions the settings page configures a model for (CC's
+/// `--agents` list: id, display name, description).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentInfo {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[tauri::command]
+pub fn agent_list_subagents() -> CmdResult<Vec<SubagentInfo>> {
+    let names: std::collections::BTreeMap<String, String> = defs::registry()
+        .into_iter()
+        .map(|d| {
+            let name = d.display_name().to_string();
+            (d.id, name)
+        })
+        .collect();
+    Ok(defs::subagent_listing()
+        .into_iter()
+        .map(|(id, description)| SubagentInfo {
+            name: names.get(&id).cloned().unwrap_or_else(|| id.clone()),
+            id,
+            description,
+        })
+        .collect())
+}
+
+/// The thinking levels a new model of this protocol/gateway starts with (the
+/// settings page fills the editor with them before the first save).
+#[tauri::command]
+pub fn agent_default_levels(
+    protocol: String,
+    model: String,
+    base_url: String,
+    max_tokens: u32,
+) -> CmdResult<Vec<crate::agent::models::ThinkingLevel>> {
+    Ok(crate::agent::models::default_levels(
+        &protocol, &model, &base_url, max_tokens,
+    ))
+}
+
+/// System prompt for titling: only the title itself, no restating the whole
+/// sentence and no extra punctuation.
+const TITLE_SYSTEM_PROMPT: &str = "你在给一段对话起标题。根据用户的第一条消息，给出一个能概括主题的短标题：不超过 14 个汉字（英文不超过 8 个词），不要引号、不要书名号、不要句末标点、不要「标题：」这类前缀，只输出标题本身。";
+
+/// Titles a session from **its own** first message by asking the model for a
+/// short title.
+///
+/// Shares the model configuration with the conversation (a restored session
+/// passes its own selection / snapshot); sends one short request only,
+/// registers no session and enters no session history. On failure the caller
+/// keeps its locally truncated title.
+///
+/// `session_id` is the conversation the title belongs to: when recording is on,
+/// this request lands in that conversation's record file too (the record is
+/// what shows whether the prompt the title saw matches the session).
+#[tauri::command]
+pub async fn agent_generate_title(
+    state: State<'_, AppState>,
+    text: String,
+    model: Option<crate::agent::models::SessionModelConfig>,
+    selection: Option<crate::agent::models::ModelSelection>,
+    session_id: Option<String>,
+) -> CmdResult<String> {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Err("BAD_ARGS: text".into());
+    }
+    let cfg = crate::agent::AgentConfig::load();
+    let resolved = cfg.resolve_session(selection.as_ref(), model.as_ref())?;
+    if resolved.api_key.is_empty() {
+        return Err("NO_API_KEY: 在设置的 Agent 部分填写 API Key".into());
+    }
+    // The session may already be gone (a restored conversation whose panel was
+    // closed): then the request simply has no record to join.
+    let session = session_id.as_deref().and_then(|id| {
+        state
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|registry| registry.get(id).cloned())
+    });
+    let log = session.as_ref().and_then(|session| session.request_log());
+    let opts = crate::agent::provider::TurnOptions {
+        max_tokens: None,
+        abort: crate::agent::cancel::Abort::new(),
+        thinking: false,
+        log,
+        session: session_id.unwrap_or_default(),
+        purpose: "title",
+        cache_write: true,
+    };
+    let provider = Provider::from_resolved(&resolved);
+    let items = vec![crate::agent::types::ChatItem::user_text(&text)];
+    let collected = Mutex::new(String::new());
+    provider
+        .stream_turn_with(
+            TITLE_SYSTEM_PROMPT,
+            &items,
+            &[],
+            &|event| {
+                if let crate::agent::types::AgentEvent::TextDelta { text } = event {
+                    if let Ok(mut buf) = collected.lock() {
+                        buf.push_str(&text);
+                    }
+                }
+            },
+            &opts,
+        )
+        .await?;
+    collected.into_inner().map_err(|e| e.to_string())
+}
+
+/// Skill inventory for the settings page and the input box's `/` completion
+/// (discovered on every call, so it reflects what is actually on disk). The
+/// mode decides the roots; `workdir` adds the code project's `.agents/skills`
+/// for coding sessions.
+#[tauri::command]
+pub async fn agent_list_skills(
+    state: State<'_, AppState>,
+    mode: Option<String>,
+    workdir: Option<String>,
+) -> CmdResult<Vec<crate::agent::skills::SkillInfo>> {
+    let agent_mode = crate::agent::home::AgentMode::parse(mode.as_deref().unwrap_or("study"))
+        .ok_or_else(|| "INVALID_MODE".to_string())?;
+    let vault = state.vault();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+        let project = workdir.map(PathBuf::from).filter(|path| path.is_dir());
+        let settings_project = if agent_mode.reads_project() {
+            project.as_deref()
+        } else {
+            None
+        };
+        let settings = crate::agent::settings::load(agent_mode, &root, settings_project).settings;
+        Ok(SkillRegistry::discover(
+            agent_mode,
+            &root,
+            project.as_deref(),
+            &settings.skill_dirs,
+            &settings.disabled_skills,
+        )
+        .skills)
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// The settings page's MCP list: every configured server of the current mode,
+/// with the scope that defines it (the vault's user file, the code project's
+/// checked-in file, its local override) and the result of a live check.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStatusReport {
+    pub mode: String,
+    pub project: Option<String>,
+    /// Whether the mode's tool set registers `mcp` at all. A mode without it
+    /// (invest) can hold a server list but never connects one.
+    pub mcp_enabled: bool,
+    pub servers: Vec<crate::agent::mcp::McpServerStatus>,
+}
+
+/// Checks MCP connectivity for the settings page. The check really connects
+/// (and lists tools), because a configured server that cannot start is the
+/// case the page exists to show; connections are dropped when the check ends.
+#[tauri::command]
+pub async fn agent_mcp_status(
+    state: State<'_, AppState>,
+    mode: String,
+    workdir: Option<String>,
+) -> CmdResult<McpStatusReport> {
+    let agent_mode = crate::agent::home::AgentMode::parse(&mode)
+        .ok_or_else(|| format!("INVALID_MODE: {mode}"))?;
+    let vault = state.vault();
+    let project = workdir
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir() && agent_mode.reads_project());
+    let (loaded, trust) = {
+        let settings_project = project.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+            let loaded =
+                crate::agent::settings::load(agent_mode, &root, settings_project.as_deref());
+            // The approvals are a small file; loading them next to the settings
+            // keeps the whole read on one worker, not on the command thread.
+            let trust = crate::agent::trust::TrustStore::load(settings_project.as_deref());
+            (loaded, trust)
+        })
+        .await
+        .map_err(|e| format!("JOIN_FAILED: {}", e))?
+    };
+    let mcp_enabled = defs::definition(agent_mode.id())
+        .map(|def| def.mcp_enabled())
+        .unwrap_or(false);
+    let servers = crate::agent::mcp::probe_all(
+        &loaded.settings.mcp_servers,
+        &loaded.settings.disabled_mcp_servers,
+        &loaded.mcp_sources,
+        &trust,
+        mcp_enabled,
+    )
+    .await;
+    Ok(McpStatusReport {
+        mode: agent_mode.id().to_string(),
+        project: project.map(|path| path.to_string_lossy().to_string()),
+        mcp_enabled,
+        servers,
+    })
+}
+
+/// Approves one project-scope MCP server: records the digest of its current
+/// definition in the vault (`trusted-mcp.json`), which is what lets a session
+/// start it and the status check spawn it. The definition is read again here
+/// rather than taken from the UI, so a stale page cannot approve something
+/// else.
+#[tauri::command]
+pub async fn agent_trust_mcp_server(
+    state: State<'_, AppState>,
+    mode: String,
+    workdir: String,
+    name: String,
+) -> CmdResult<()> {
+    let agent_mode = crate::agent::home::AgentMode::parse(&mode)
+        .ok_or_else(|| format!("INVALID_MODE: {mode}"))?;
+    let vault = state.vault();
+    let project = PathBuf::from(&workdir);
+    if !agent_mode.reads_project() || !project.is_dir() {
+        return Err(format!("INVALID_WORKDIR: {} 不是代码项目", workdir));
+    }
+    let loaded_project = project.clone();
+    let loaded = tauri::async_runtime::spawn_blocking(move || {
+        let root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+        crate::agent::settings::load(agent_mode, &root, Some(&loaded_project))
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?;
+    let cfg = loaded
+        .settings
+        .mcp_servers
+        .get(&name)
+        .cloned()
+        .ok_or_else(|| format!("UNKNOWN_SERVER: {name} 不在当前配置里"))?;
+    let scope = loaded
+        .mcp_sources
+        .get(&name)
+        .map(|source| source.scope)
+        .unwrap_or(crate::agent::settings::McpScope::User);
+    if scope == crate::agent::settings::McpScope::User {
+        return Err(format!("ALREADY_TRUSTED: {name} 来自用户级配置"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::agent::trust::TrustStore::load(Some(&project)).approve(&name, &cfg)
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// The code project's file index for the composer's `@` completion (CC's
+/// `git ls-files` snapshot): relative paths, `.gitignore` respected, capped.
+#[tauri::command]
+pub async fn agent_list_project_files(
+    state: State<'_, AppState>,
+    workdir: String,
+) -> CmdResult<Vec<String>> {
+    let root = PathBuf::from(&workdir);
+    if !root.is_dir() {
+        return Ok(Vec::new());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        const MAX_FILES: usize = 2000;
+        let mut out: Vec<String> = Vec::new();
+        for entry in crate::code::project::walk_for_agent(root.clone()) {
+            let Ok(path) = entry else { continue };
+            if !path.is_file() {
+                continue;
+            }
+            if let Ok(rel) = path.strip_prefix(&root) {
+                out.push(rel.to_string_lossy().to_string());
+                if out.len() >= MAX_FILES {
+                    break;
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// The body of one skill (the `/name` expansion, CC's
+/// `processPromptSlashCommand`): the SKILL.md content the prompt refers to,
+/// with the base directory line a file-backed skill needs.
+#[tauri::command]
+pub async fn agent_read_skill(
+    state: State<'_, AppState>,
+    mode: Option<String>,
+    workdir: Option<String>,
+    name: String,
+) -> CmdResult<String> {
+    let agent_mode = crate::agent::home::AgentMode::parse(mode.as_deref().unwrap_or("study"))
+        .ok_or_else(|| "INVALID_MODE".to_string())?;
+    let vault = state.vault();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+        let project = workdir.map(PathBuf::from).filter(|path| path.is_dir());
+        let settings_project = if agent_mode.reads_project() {
+            project.as_deref()
+        } else {
+            None
+        };
+        let settings = crate::agent::settings::load(agent_mode, &root, settings_project).settings;
+        let registry = SkillRegistry::discover(
+            agent_mode,
+            &root,
+            project.as_deref(),
+            &settings.skill_dirs,
+            &settings.disabled_skills,
+        );
+        registry
+            .load(&name)
+            .ok_or_else(|| format!("SKILL_NOT_FOUND: {}", name))
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}

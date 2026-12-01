@@ -1,0 +1,473 @@
+//! The model turn loop and the tool-call round.
+
+use super::text::ToolCall;
+use super::*;
+
+impl Session {
+    /// The turn loop. `dispatch` is erased so the subagent path never nests
+    /// back into this future type (see the trait comment above).
+    pub(super) async fn run_loop(
+        &self,
+        dispatch: &dyn ToolDispatch,
+    ) -> Result<TurnOutcome, String> {
+        // CC's `maxTurns`: a budget exists only when a caller supplies one.
+        // The interactive loop is unbounded, so 0 means "no cap".
+        let max_turns = self.def.max_turns;
+        let mut turn_count = 0u32;
+        // The output ceiling starts at the provider's value; one `max_tokens`
+        // hit raises it, further hits inject a resume message (CC's recovery).
+        let mut max_tokens_override: Option<u32> = None;
+        let mut escalations = 0u32;
+        let mut recoveries = 0u32;
+        // `pause_turn` resumes (Anthropic long turns), capped like stop blocks.
+        let mut pause_resumes = 0u32;
+        // Stop hooks may force another turn; capped so a broken hook cannot
+        // loop forever.
+        let mut stop_blocks = 0u32;
+        // How far the context-overflow ladder has advanced (0 = untouched).
+        let mut overflow_stage = 0u8;
+        loop {
+            if self.ctx.abort.is_aborted() {
+                return Ok(TurnOutcome::new("aborted"));
+            }
+            // A subagent writes its transcript before each request: a crash or a
+            // quota failure must not erase the work already done.
+            if self.parent_id.is_some() {
+                self.persist_agent("running");
+            }
+            self.refresh_dynamic_prompt();
+            self.maybe_auto_compact().await?;
+            self.inject_pending_wakeups();
+            let tools = self.tool_defs();
+            let sink = |event: AgentEvent| self.emit(event);
+            let snapshot = self.request_items();
+            let system = self
+                .system_prompt
+                .read()
+                .map(|g| g.clone())
+                .unwrap_or_default();
+            let sink_ref: &(dyn Fn(AgentEvent) + Send + Sync) = &sink;
+            // One provider per round: a model swap mid-turn applies to the next
+            // round, never to the request that is already streaming.
+            let provider = self.provider();
+            let opts = TurnOptions {
+                max_tokens: max_tokens_override,
+                abort: self.ctx.abort.clone(),
+                thinking: self.thinking_enabled(),
+                log: self.request_log(),
+                session: self.id.clone(),
+                purpose: if self.parent_id.is_some() {
+                    "subagent"
+                } else {
+                    "turn"
+                },
+                cache_write: true,
+            };
+            let turn = provider
+                .stream_turn_with(&system, &snapshot, &tools, sink_ref, &opts)
+                .await;
+            let turn = match turn {
+                Ok(t) => t,
+                Err(e) if e == ABORTED => return Ok(TurnOutcome::new("aborted")),
+                // The overflow ladder (grok-build's Verbatim → Fitted → Lossy):
+                // the provider refused a request the usage estimate had not
+                // seen coming. Evict first (no model call, the projection is
+                // rebuilt on the retry), summarize second, and only then
+                // surface the error. One pass per turn: a second refusal from
+                // the same request is the provider's answer, not a budget
+                // the loop can fix.
+                Err(e) if crate::agent::compact::is_context_overflow(&e) && overflow_stage < 2 => {
+                    overflow_stage += 1;
+                    if overflow_stage == 1 {
+                        self.force_evict.store(true, Ordering::SeqCst);
+                    } else {
+                        self.compact().await?;
+                        self.force_evict.store(false, Ordering::SeqCst);
+                    }
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            if let Some(usage) = turn.usage {
+                self.last_usage
+                    .lock()
+                    .map(|mut g| *g = Some(usage))
+                    .unwrap_or(());
+                let totals = {
+                    let mut guard = self.usage_totals.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.add(usage);
+                    *guard
+                };
+                // The latest request gives the current context occupancy; the
+                // totals give the hit rate the session actually enjoys.
+                self.emit(AgentEvent::Usage {
+                    input: usage.input,
+                    output: usage.output,
+                    cache_read: usage.cache_read,
+                    session_input: totals.input,
+                    session_cache_read: totals.cache_read,
+                    session_requests: totals.requests,
+                });
+            }
+            // Assemble the assistant message from the ordered blocks: an
+            // interleaved-thinking model emits thinking between tool calls, and
+            // the vendor contract (MiniMax-M3.1) requires the full response —
+            // thinking blocks included — back in the history each round.
+            let content: Vec<Content> = turn.blocks.clone();
+            if let Ok(mut items) = self.items.lock() {
+                items.push(ChatItem::Message {
+                    role: "assistant".into(),
+                    content: content.clone(),
+                });
+            }
+            // Output-token recovery: raise the ceiling once, then ask the model
+            // to resume where it stopped. That partial round still belongs in
+            // the remote record: every path out of this block ends or restarts
+            // the round without reaching the recorder below.
+            if turn.hit_max_tokens && turn.tool_calls.is_empty() {
+                crate::remote::recorder::record_round(self, &content, &[]);
+                if escalations == 0 {
+                    escalations += 1;
+                    let escalated = escalated_ceiling(provider.max_tokens);
+                    max_tokens_override = Some(escalated);
+                    self.emit(AgentEvent::Notice {
+                        text: format!("输出达到上限,提升到 {} tokens 继续", escalated),
+                    });
+                    continue;
+                }
+                if recoveries < MAX_OUTPUT_TOKENS_RECOVERY {
+                    recoveries += 1;
+                    if let Ok(mut items) = self.items.lock() {
+                        items.push(ChatItem::user_text(
+                            "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
+                        ));
+                    }
+                    continue;
+                }
+                return Ok(TurnOutcome::new("max_tokens"));
+            }
+            if turn.tool_calls.is_empty() {
+                crate::remote::recorder::record_round(self, &content, &[]);
+                // Anthropic long-turn semantics: `pause_turn` pauses a turn that
+                // grew too long server-side; the partial assistant message is
+                // already in the history and the documented resume is simply
+                // re-requesting. Capped so a chatty gateway cannot spin here.
+                if turn.stop_reason == "pause_turn" {
+                    if pause_resumes < MAX_PAUSE_RESUMES {
+                        pause_resumes += 1;
+                        continue;
+                    }
+                    self.emit(AgentEvent::Notice {
+                        text: format!("暂停续跑超过 {MAX_PAUSE_RESUMES} 次,本轮结束"),
+                    });
+                }
+                // A non-standard stop the user must see (refusal / context
+                // exceeded / provider quirks); max_tokens has its own recovery
+                // above and the truncation notice was already emitted by the
+                // provider.
+                if !turn.hit_max_tokens {
+                    match turn.stop_reason.as_str() {
+                        "" | "end_turn" | "stop" | "pause_turn" | "stream_truncated" => {}
+                        other => self.emit(AgentEvent::Notice {
+                            text: format!("模型停止原因:{other}"),
+                        }),
+                    }
+                }
+                // The model is done — but a background task may have finished
+                // while it was writing: drain the wakeups and keep the turn
+                // alive so the model sees them (the wake-on-event path).
+                if self.inject_pending_wakeups() {
+                    continue;
+                }
+                let stop = self
+                    .run_hook(
+                        "Stop",
+                        None,
+                        serde_json::json!({"stop_hook_active": stop_blocks > 0}),
+                    )
+                    .await;
+                if stop.block && stop_blocks < 3 {
+                    stop_blocks += 1;
+                    let reason = stop.reason.unwrap_or_else(|| {
+                        "The stop hook blocked the end of the turn; continue the work.".to_string()
+                    });
+                    if let Ok(mut items) = self.items.lock() {
+                        items.push(ChatItem::user_text(&format!(
+                            "<system-reminder>{}</system-reminder>",
+                            reason
+                        )));
+                    }
+                    continue;
+                }
+                return Ok(TurnOutcome::new("end"));
+            }
+            turn_count += 1;
+            let mut calls: Vec<ToolCall> = turn
+                .tool_calls
+                .iter()
+                .filter_map(|c| match c {
+                    Content::ToolUse {
+                        id,
+                        name,
+                        input,
+                        input_error,
+                    } => Some(ToolCall {
+                        id: id.clone(),
+                        name: name.clone(),
+                        input: input.clone(),
+                        input_error: input_error.clone(),
+                    }),
+                    _ => None,
+                })
+                .collect();
+            let results = self.execute_calls(dispatch, &mut calls).await;
+            crate::remote::recorder::record_round(self, &content, &results);
+            if !results.is_empty() {
+                if let Ok(mut items) = self.items.lock() {
+                    items.push(ChatItem::Message {
+                        role: "user".into(),
+                        content: results,
+                    });
+                }
+            }
+            // Attachments go after the tool results: the API rejects a
+            // tool_result message interleaved with ordinary user messages.
+            let reminders = self.take_attachments();
+            if !reminders.is_empty() {
+                if let Ok(mut items) = self.items.lock() {
+                    for reminder in reminders {
+                        items.push(ChatItem::user_text(&format!(
+                            "<system-reminder>{}</system-reminder>",
+                            reminder
+                        )));
+                    }
+                }
+            }
+            if self.ctx.abort.is_aborted() {
+                return Ok(TurnOutcome::new("aborted"));
+            }
+            // CC's `max_turns_reached`: only an explicit budget ends the turn,
+            // and it does so silently — no warning, no injected reminder, no
+            // extra round. The user's next message continues the session.
+            if turn_budget_reached(max_turns, turn_count) {
+                return Ok(TurnOutcome::new("max_turns"));
+            }
+        }
+    }
+
+    /// Validates, authorizes and runs all tool calls of one assistant message.
+    /// The returned results are in call order, one per call.
+    async fn execute_calls(
+        &self,
+        dispatch: &dyn ToolDispatch,
+        calls: &mut [ToolCall],
+    ) -> Vec<Content> {
+        let mut outputs: Vec<Option<ToolOutput>> = (0..calls.len()).map(|_| None).collect();
+        let mut ready: Vec<usize> = Vec::new();
+        for (index, call) in calls.iter_mut().enumerate() {
+            self.emit(AgentEvent::ToolStart {
+                id: call.id.clone(),
+                name: call.name.clone(),
+                input: call.input.clone(),
+            });
+            // 1. The streamed JSON must parse.
+            if let Some(error) = &call.input_error {
+                outputs[index] = Some(ToolOutput::text(
+                    false,
+                    tool_use_error(format!("InputValidationError: {}", error)),
+                ));
+                continue;
+            }
+            // 2. The input must match the schema that was sent to the model.
+            if let Some(message) = self.validate_input(&call.name, &call.input) {
+                outputs[index] = Some(ToolOutput::text(
+                    false,
+                    tool_use_error(format!("InputValidationError: {}", message)),
+                ));
+                continue;
+            }
+            // 3. A PreToolUse hook can deny, ask, allow or rewrite the input.
+            //    Its `allow` never overrides the settings' deny/ask rules
+            //    (CC's toolHooks contract).
+            let pre = self
+                .run_hook(
+                    "PreToolUse",
+                    Some(&call.name),
+                    serde_json::json!({
+                        "tool_name": call.name,
+                        "tool_input": call.input,
+                    }),
+                )
+                .await;
+            self.push_hook_context(&pre.context);
+            if let Some(updated) = pre.updated_input {
+                call.input = updated;
+            }
+            if pre.decision == Some(Decision::Deny) {
+                outputs[index] = Some(ToolOutput::text(
+                    false,
+                    tool_use_error(permissions::denial_message(&call.name)),
+                ));
+                continue;
+            }
+            // 4. Settings rules, then the definition's permissions, then the mode.
+            let settings = self.current_settings();
+            let rules = permissions::Rules {
+                allow: &settings.permissions.allow,
+                ask: &settings.permissions.ask,
+                deny: &settings.permissions.deny,
+            };
+            let decision = match pre.decision {
+                // Hook `ask` forces the prompt; `allow` only skips the mode's
+                // default prompt, the rules still run.
+                Some(Decision::Ask) => Decision::Ask,
+                _ => permissions::decide_with_rules(
+                    self.permission_mode(),
+                    &self.def,
+                    &rules,
+                    &call.name,
+                    &call.input,
+                ),
+            };
+            match decision {
+                Decision::Deny => {
+                    outputs[index] = Some(ToolOutput::text(
+                        false,
+                        tool_use_error(permissions::denial_message(&call.name)),
+                    ));
+                }
+                Decision::Ask => match self.ask_permission(&call.name, &call.input).await {
+                    PermissionAnswer { allow: true, .. } => ready.push(index),
+                    PermissionAnswer { feedback, .. } => {
+                        outputs[index] = Some(ToolOutput::text(
+                            false,
+                            tool_use_error(permissions::reject_message(feedback.as_deref())),
+                        ));
+                    }
+                },
+                Decision::Allow => ready.push(index),
+            }
+        }
+        // Consecutive concurrency-safe calls share one parallel batch; anything
+        // else runs alone, in call order.
+        let mut cursor = 0usize;
+        while cursor < ready.len() {
+            if self.ctx.abort.is_aborted() {
+                for &index in &ready[cursor..] {
+                    outputs[index] =
+                        Some(ToolOutput::text(false, tool_use_error("aborted by user")));
+                }
+                break;
+            }
+            let first = ready[cursor];
+            let safe = crate::agent::tools::is_concurrency_safe(&calls[first].name);
+            let mut group = vec![first];
+            cursor += 1;
+            if safe {
+                while cursor < ready.len() {
+                    let next = ready[cursor];
+                    // Only consecutive calls form a batch (CC keeps call order).
+                    if next != group[group.len() - 1] + 1
+                        || !crate::agent::tools::is_concurrency_safe(&calls[next].name)
+                    {
+                        break;
+                    }
+                    group.push(next);
+                    cursor += 1;
+                }
+            }
+            if group.len() == 1 {
+                let index = group[0];
+                let out = dispatch
+                    .call(&calls[index].id, &calls[index].name, &calls[index].input)
+                    .await;
+                outputs[index] = Some(out);
+                continue;
+            }
+            let semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_TOOL_CONCURRENCY));
+            let futures = group.iter().map(|&index| {
+                let id = calls[index].id.clone();
+                let name = calls[index].name.clone();
+                let input = calls[index].input.clone();
+                let semaphore = semaphore.clone();
+                async move {
+                    let _permit = semaphore.acquire().await;
+                    (index, dispatch.call(&id, &name, &input).await)
+                }
+            });
+            for (index, out) in futures::future::join_all(futures).await {
+                outputs[index] = Some(out);
+            }
+        }
+        let mut results = Vec::with_capacity(calls.len());
+        for (index, call) in calls.iter().enumerate() {
+            let mut out = outputs[index]
+                .take()
+                .unwrap_or_else(|| ToolOutput::text(false, tool_use_error("tool did not run")));
+            // PostToolUse / PostToolUseFailure: the hook sees the result and can
+            // add context the model needs right after acting.
+            let post = self
+                .run_hook(
+                    if out.ok {
+                        "PostToolUse"
+                    } else {
+                        "PostToolUseFailure"
+                    },
+                    Some(&call.name),
+                    serde_json::json!({
+                        "tool_name": call.name,
+                        "tool_input": call.input,
+                        "tool_response": out.text,
+                        "is_error": !out.ok,
+                    }),
+                )
+                .await;
+            if !post.context.is_empty() {
+                let extra = post.context.join("\n\n");
+                out.text.push_str(&format!(
+                    "\n\n<hook-context>\n{}\n</hook-context>",
+                    extra.trim()
+                ));
+            }
+            // Never truncate in place: a huge result goes to a file with a
+            // preview, so the model can read the rest itself.
+            out.text = self.results.cap(&self.id, out.text);
+            if out.ok && matches!(crate::agent::tools::canonical(&call.name), "Write" | "Edit") {
+                if let Some(path) = call.input["path"].as_str() {
+                    self.note_changed(path);
+                }
+            }
+            self.emit(AgentEvent::ToolEnd {
+                id: call.id.clone(),
+                ok: out.ok,
+                output: out.text.clone(),
+                images: out.images.clone(),
+            });
+            results.push(Content::ToolResult {
+                tool_use_id: call.id.clone(),
+                content: out.text,
+                is_error: !out.ok,
+                images: out.images,
+            });
+        }
+        self.results.apply_budget(&self.id, &mut results);
+        results
+    }
+}
+
+impl Session {
+    /// Moves pending background-task notices into the history. Returns true
+    /// when something was injected (the caller keeps the turn alive).
+    fn inject_pending_wakeups(&self) -> bool {
+        let drained: Vec<String> = self.run.drain();
+        if drained.is_empty() {
+            return false;
+        }
+        if let Ok(mut items) = self.items.lock() {
+            for notice in drained {
+                items.push(ChatItem::user_text(&notice));
+            }
+        }
+        true
+    }
+}

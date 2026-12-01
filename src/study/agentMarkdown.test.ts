@@ -163,6 +163,55 @@ describe("renderAgentMarkdown", () => {
     expect(html).toContain("<td>慢</td>");
   });
 
+  it("a table cell's escaped pipe is content, not a column separator (regression: `$D_{\\mathrm{KL}}(P\\|Q)$` in a header was cut in half, showed raw `$…` and grew an extra column)", () => {
+    const html = renderAgentMarkdown(
+      "| | $D_{\\mathrm{KL}}(P\\|Q)$ forward | $D_{\\mathrm{KL}}(P\\|Q)$ reverse |\n" +
+        "| --- | --- | --- |\n" +
+        "| 罚什么 | $P > 0, Q \\approx 0$ 重罚 | $Q > 0, P \\approx 0$ 重罚 |",
+    );
+    expect(html.match(/<th>/g)).toHaveLength(3);
+    expect(html.match(/<td>/g)).toHaveLength(3);
+    // KaTeX turns the LaTeX `\|` into the double bar of the KL notation.
+    expect(html).toContain("∥");
+    expect(html).not.toContain("$D_");
+    expect(html).toContain(" forward");
+  });
+
+  it("outside math an escaped pipe renders as a literal pipe and still joins no columns", () => {
+    const html = renderAgentMarkdown("| a \\| b | c |\n| --- | --- |\n| 1 | 2 |");
+    expect(html.match(/<th>/g)).toHaveLength(2);
+    expect(html).toContain("<th>a | b</th>");
+    expect(renderInline("a \\| b")).toBe("a | b");
+  });
+
+  it("a row whose last cell ends with an escaped pipe keeps that pipe as content", () => {
+    const html = renderAgentMarkdown("| a | b \\| c |\n| --- | --- |\n| 1 | 2 |");
+    expect(html.match(/<th>/g)).toHaveLength(2);
+    expect(html).toContain("<th>b | c</th>");
+  });
+
+  it("a pipe inside inline math is content, not a column separator (regression: `$|o_i|$` written unescaped in a header split into three cells, left stray `$` glyphs and shifted every body row out of line)", () => {
+    // The shape from the reported reply: five columns, the third one written as `$|o_i|$`.
+    const html = renderAgentMarkdown(
+      "| $i$ | 答案 $o_i$（模型生成） | $|o_i|$ | 打分 $r_i$ | 打分理由 |\n" +
+        "|---|---|---|---|---|\n" +
+        "| 1 | `5+3=8。答案是 8` | 8 | **1.0** | 结果对、格式对 |\n" +
+        "| 2 | `一共有 9 个` | 5 | **0.0** | 结果错 |",
+    );
+    expect(html.match(/<th>/g)).toHaveLength(5);
+    expect(html.match(/<td>/g)).toHaveLength(10);
+    expect(html).toContain('<th><span class="katex">');
+    expect(html).not.toContain(">$<");
+    expect(html).not.toContain("$|");
+    expect(renderInline("$|o_i|$")).not.toContain("$");
+  });
+
+  it("a pipe inside an inline code span is content too, so the cell keeps the code the renderer shows verbatim", () => {
+    const html = renderAgentMarkdown("| `a|b` | c |\n| --- | --- |\n| 1 | 2 |");
+    expect(html.match(/<th>/g)).toHaveLength(2);
+    expect(html).toContain("<th><code>a|b</code></th>");
+  });
+
   it("a mixed document is emitted block by block in order", () => {
     const html = renderAgentMarkdown("## 结论\n\n先说答案:是的。\n\n- 要点一\n- 要点二");
     expect(html.indexOf("<h2>")).toBe(0);

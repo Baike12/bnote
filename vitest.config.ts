@@ -71,6 +71,11 @@ export default defineConfig({
         // (AGENTS.md rule 4). Their flows are covered by E2E; component `.ts`
         // helpers (toolSummary, agentCards, …) stay in the measurement.
         "src/**/*.tsx",
+        // The same wiring extracted out of a `.tsx` to keep the file cap: a
+        // component's own hooks (effects, IPC, store subscriptions) live
+        // beside it as `use*.ts` and are covered by E2E exactly like the view.
+        "src/components/**/use*.ts",
+        "src/code/components/use*.ts",
         "src/dev/**",
         "src/test/**",
         "src/main.tsx",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { panelSource } from "@/test/panelSource";
 import { todoFromInput, todoMark, todoPercent, todoRows, todoSummary } from "./todos";
 
 /**
@@ -88,7 +88,7 @@ describe("a TodoWrite call's input", () => {
  * above the composer. Both are wiring, so they are pinned by source.
  */
 describe("where the list comes from and where it sits", () => {
-  const panel = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
+  const panel = panelSource;
 
   it("a restored session takes the list the backend loaded", () => {
     expect(panel).toContain("todos: info.todos ?? c.todos");

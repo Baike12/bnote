@@ -1,0 +1,661 @@
+//! Context assembly: prompts, hooks, usage and the session's accessors.
+
+use super::text::plan_slug;
+use super::*;
+
+impl Session {
+    pub fn origin(&self) -> Origin {
+        self.origin.lock().map(|g| *g).unwrap_or(Origin::Local)
+    }
+
+    /// Marks the session as remotely driven and tells the desktop to stop
+    /// writing the transcript. Returns false when it was already remote.
+    pub fn take_remote_origin(&self) -> bool {
+        {
+            let mut guard = self.origin.lock().unwrap_or_else(|e| e.into_inner());
+            if *guard == Origin::Remote {
+                return false;
+            }
+            *guard = Origin::Remote;
+        }
+        self.emit(AgentEvent::OriginChanged {
+            origin: "remote".into(),
+        });
+        true
+    }
+
+    pub fn is_subagent(&self) -> bool {
+        self.parent_id.is_some()
+    }
+
+    /// The stable record id (the transcript file name); not the live id.
+    pub fn transcript_id(&self) -> &str {
+        &self.log_key
+    }
+
+    /// `<agent home>/projects/<project>/<transcript id>.jsonl`.
+    pub fn transcript_path(&self) -> Option<std::path::PathBuf> {
+        let project = self
+            .ctx
+            .workdir
+            .clone()
+            .or_else(|| self.ctx.vault.clone())?;
+        Some(crate::agent::home::session_transcript(
+            &project,
+            &self.log_key,
+        ))
+    }
+
+    /// The model snapshot written into a transcript's metadata line. Carries no
+    /// credential (the provider's API key stays out by construction).
+    pub fn model_snapshot(&self) -> crate::agent::models::SessionModelConfig {
+        let provider = self.provider();
+        crate::agent::models::SessionModelConfig {
+            provider: provider.kind.clone(),
+            model: provider.model.clone(),
+            base_url: provider.base_url.clone(),
+            max_tokens: provider.max_tokens,
+            context_window: self.context_window.load(Ordering::SeqCst),
+            thinking: provider.thinking_level.clone(),
+            provider_id: provider.provider_id.clone(),
+            model_id: provider.model_id.clone(),
+        }
+    }
+
+    /// Splits the context into its parts for the composer's context card: the
+    /// system prompt, the tool schemas (built-in vs MCP) and the message
+    /// history. All sizes are estimates (see estimate_tokens) — the real total
+    /// comes from the provider's usage; these parts only proportion it.
+    pub fn context_breakdown(&self) -> ContextBreakdown {
+        let system = estimate_tokens(
+            &self
+                .system_prompt
+                .read()
+                .map(|g| g.clone())
+                .unwrap_or_default(),
+        );
+        let mut tools = 0u64;
+        let mut mcp_tools = 0u64;
+        for def in self.tool_defs() {
+            let schema = serde_json::to_string(&def.input_schema)
+                .map(|s| estimate_tokens(&s))
+                .unwrap_or(0);
+            let size = estimate_tokens(&def.description) + schema;
+            if def.mcp_server.is_some() {
+                mcp_tools += size;
+            } else {
+                tools += size;
+            }
+        }
+        let mut messages = 0u64;
+        if let Ok(items) = self.items.lock() {
+            for item in items.iter() {
+                if let ChatItem::Message { content, .. } = item {
+                    for c in content {
+                        messages += match c {
+                            Content::Text { text } => estimate_tokens(text),
+                            // The thinking text occupies context just like the
+                            // reply text does (it is replayed each round).
+                            Content::Thinking { text, .. } => estimate_tokens(text),
+                            // An image's token cost comes from its pixel size,
+                            // not its base64 length; a screenshot lands around
+                            // this order. The card only needs the magnitude.
+                            Content::Image { .. } => 1500,
+                            Content::ToolUse { name, input, .. } => {
+                                estimate_tokens(name)
+                                    + serde_json::to_string(input)
+                                        .map(|s| estimate_tokens(&s))
+                                        .unwrap_or(0)
+                            }
+                            Content::ToolResult { content, .. } => estimate_tokens(content),
+                        };
+                    }
+                }
+            }
+        }
+        ContextBreakdown {
+            system,
+            tools,
+            mcp_tools,
+            messages,
+        }
+    }
+
+    /// The composer's permission mode.
+    pub fn permission_mode(&self) -> permissions::Mode {
+        self.permission_mode
+            .lock()
+            .map(|g| *g)
+            .unwrap_or(permissions::Mode::Auto)
+    }
+
+    pub fn set_permission_mode(&self, mode: permissions::Mode) {
+        let current = self.permission_mode();
+        if let Ok(mut previous) = self.plan_previous.lock() {
+            if mode == permissions::Mode::Plan {
+                if current != permissions::Mode::Plan {
+                    *previous = Some(current);
+                }
+            } else {
+                *previous = None;
+            }
+        }
+        if let Ok(mut slot) = self.permission_mode.lock() {
+            *slot = mode;
+        }
+    }
+
+    /// EnterPlanMode: read-only exploration, then ExitPlanMode presents the plan.
+    pub(super) fn enter_plan_mode(&self) -> ToolOutput {
+        if self.permission_mode() == permissions::Mode::Plan {
+            return ToolOutput::text(
+                true,
+                "Already in plan mode. Explore, then call ExitPlanMode with the plan.",
+            );
+        }
+        self.set_permission_mode(permissions::Mode::Plan);
+        self.emit(AgentEvent::PlanMode { enabled: true });
+        ToolOutput::text(
+            true,
+            "Plan mode is on: read, search and inspect freely (read_file / glob / grep / read-only shell). \
+             write_file, edit_file and mutating shell commands are denied. Do not implement anything yet. \
+             When the plan is complete, call ExitPlanMode with the full plan in markdown (goal, files to \
+             touch, ordered steps, how it will be verified). The user approves it in the panel; only then \
+             do you leave plan mode and start editing.",
+        )
+    }
+
+    /// ExitPlanMode: writes the plan into the agent home, then parks the turn
+    /// on the panel's approval card.
+    pub(super) async fn exit_plan_mode(&self, input: &Value) -> ToolOutput {
+        let plan = input["plan"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if plan.is_empty() {
+            return ToolOutput::text(
+                false,
+                tool_use_error("ExitPlanMode needs a non-empty `plan`"),
+            );
+        }
+        if self.permission_mode() != permissions::Mode::Plan {
+            return ToolOutput::text(
+                false,
+                tool_use_error(
+                    "ExitPlanMode is only valid in plan mode (call EnterPlanMode first)",
+                ),
+            );
+        }
+        let path = match self.save_plan(&plan) {
+            Ok(path) => path,
+            Err(e) => return ToolOutput::text(false, tool_use_error(e)),
+        };
+        let payload = serde_json::json!({"plan": plan, "file": path.to_string_lossy()});
+        let answer = self.ask_permission("ExitPlanMode", &payload).await;
+        if !answer.allow {
+            let feedback = answer
+                .feedback
+                .as_deref()
+                .map(str::trim)
+                .filter(|f| !f.is_empty())
+                .map(|f| format!("\nThe user said: {}", f))
+                .unwrap_or_default();
+            return ToolOutput::text(
+                false,
+                tool_use_error(format!(
+                    "The user rejected this plan; you are still in plan mode. Revise it and call ExitPlanMode again.{}",
+                    feedback
+                )),
+            );
+        }
+        let previous = self
+            .plan_previous
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+            .unwrap_or(permissions::Mode::Auto);
+        self.set_permission_mode(previous);
+        self.emit(AgentEvent::PlanMode { enabled: false });
+        ToolOutput::text(
+            true,
+            format!(
+                "The user approved the plan (saved to {}). You are out of plan mode — implement it now.",
+                path.to_string_lossy()
+            ),
+        )
+    }
+
+    /// Writes the plan into the home's `plans/` (or `settings.plansDirectory`)
+    /// and returns the path. The slug comes from the plan's first line.
+    fn save_plan(&self, plan: &str) -> Result<std::path::PathBuf, String> {
+        let settings = self.current_settings();
+        let dir = match &settings.plans_directory {
+            Some(raw) if !raw.trim().is_empty() => std::path::PathBuf::from(raw.trim()),
+            _ => crate::agent::home::plans_dir(),
+        };
+        crate::agent::home::ensure_dir(&dir)?;
+        let slug = plan_slug(plan);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let path = dir.join(format!("{}-{}.md", slug, stamp));
+        std::fs::write(&path, format!("{}\n", plan.trim()))
+            .map_err(|e| format!("WRITE_FAILED: {}", e))?;
+        Ok(path)
+    }
+
+    /// The project the session belongs to: the code project for coding, the
+    /// vault otherwise. Instruction discovery, settings and hooks all anchor
+    /// here.
+    pub fn project_root(&self) -> Option<std::path::PathBuf> {
+        self.ctx.workdir.clone().or_else(|| self.ctx.vault.clone())
+    }
+
+    /// The current layered settings (cloned `Arc`, so a reader never holds the
+    /// lock across work).
+    pub fn current_settings(&self) -> Arc<crate::agent::settings::Settings> {
+        self.settings
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| Arc::new(crate::agent::settings::Settings::default()))
+    }
+
+    /// Reloads `settings.json` from disk. Cheap (three small files) and called
+    /// before every request, so a permission/hook edit applies on the next
+    /// message.
+    fn refresh_settings(&self) {
+        // Only the coding agent reads the code project's settings; study and
+        // creative sessions are confined to their mode root.
+        let project = if self.mode.reads_project() {
+            self.project_root()
+        } else {
+            None
+        };
+        let mode = crate::agent::home::AgentMode::from(self.mode);
+        let loaded = match &self.mode_root {
+            Some(root) => crate::agent::settings::load(mode, root, project.as_deref()),
+            None => crate::agent::settings::LoadedSettings::default(),
+        };
+        if let Ok(mut slot) = self.settings.lock() {
+            *slot = Arc::new(loaded.settings);
+        }
+    }
+
+    /// Runs the hooks registered for `event` with the project as cwd.
+    pub(super) async fn run_hook(
+        &self,
+        event: &str,
+        tool: Option<&str>,
+        extra: serde_json::Value,
+    ) -> crate::agent::hooks::HookOutcome {
+        let settings = self.current_settings();
+        let project = self.project_root();
+        let payload = crate::agent::hooks::payload(event, project.as_deref(), extra);
+        crate::agent::hooks::run(&settings, project.as_deref(), event, tool, payload).await
+    }
+
+    /// Pushes a one-off `<system-reminder>` user message (SessionStart context).
+    pub fn push_reminder(&self, text: &str) {
+        if text.trim().is_empty() {
+            return;
+        }
+        if let Ok(mut items) = self.items.lock() {
+            items.push(ChatItem::user_text(&format!(
+                "<system-reminder>{}</system-reminder>",
+                text.trim()
+            )));
+        }
+    }
+
+    /// Runs the SessionStart hook and feeds its context into the first request.
+    pub async fn run_start_hook(&self) {
+        let outcome = self
+            .run_hook(
+                "SessionStart",
+                None,
+                serde_json::json!({"source": "startup", "session_id": self.id}),
+            )
+            .await;
+        self.push_reminder(&outcome.context.join("\n\n"));
+    }
+
+    /// Queues hook `additionalContext` for the next request's reminders.
+    pub(super) fn push_hook_context(&self, context: &[String]) {
+        if context.is_empty() {
+            return;
+        }
+        if let Ok(mut pending) = self.hook_context.lock() {
+            for item in context {
+                if !item.trim().is_empty() {
+                    pending.push(item.trim().to_string());
+                }
+            }
+        }
+    }
+
+    /// Re-reads the settings and the output style before a model request.
+    ///
+    /// The system prompt is deliberately **not** re-assembled here. It used to
+    /// be, so the environment line and the git snapshot were rebuilt (three
+    /// `git` processes each) before every tool round; a repository the agent is
+    /// editing has a new `git status` after almost every write, which moved a
+    /// byte inside the system prompt — and that invalidates the provider's
+    /// whole linear prefix cache, tools and conversation included (measured:
+    /// 82% hit on an unchanged prefix, 16% after the tail changed). The prompt
+    /// file a user edits takes effect on the next session, like the
+    /// compiled-in layers already do.
+    pub(super) fn refresh_dynamic_prompt(&self) {
+        self.refresh_settings();
+        let project = if self.mode.reads_project() {
+            self.project_root()
+        } else {
+            None
+        };
+        let style = crate::agent::output_style::resolve(
+            self.mode_root.as_deref(),
+            project.as_deref(),
+            self.current_settings().output_style.as_deref(),
+        );
+        if let Ok(mut slot) = self.output_style.lock() {
+            *slot = style;
+        }
+    }
+
+    /// The request messages: the user-context meta message, then the history.
+    ///
+    /// CC puts CLAUDE.md in a `<system-reminder>` user message in front of the
+    /// conversation instead of inside the system prompt. The message is built
+    /// once per session (`user_context` caches it): it precedes every turn, so
+    /// re-reading the instructions or the memory index into it mid-session
+    /// would change the head of the prompt and reset the cached prefix. A new
+    /// session is what re-reads them.
+    ///
+    /// The cheap eviction layer lives here, in the projection: clearing old
+    /// tool results in the history itself would erase them from the transcript
+    /// and from the edit-and-resend anchor, and a rewind would restore content
+    /// the model never saw. The projection is rebuilt per request, so the
+    /// eviction boundary advances one result at a time as new ones arrive.
+    pub(super) fn request_items(&self) -> Vec<ChatItem> {
+        let mut items = Vec::new();
+        if let Some(context) = self.user_context() {
+            items.push(ChatItem::user_text(&context));
+        }
+        let mut history = self.history();
+        if self.evicting() {
+            prune_old_results(&mut history, KEEP_RECENT_RESULTS);
+        }
+        items.extend(history);
+        items
+    }
+
+    /// Whether the eviction layer runs for this request: at its share of the
+    /// window, or always once the provider has refused a request.
+    fn evicting(&self) -> bool {
+        if self.force_evict.load(Ordering::SeqCst) {
+            return true;
+        }
+        let input = self
+            .last_usage
+            .lock()
+            .map(|guard| guard.map(|usage| usage.input))
+            .unwrap_or(None);
+        match input {
+            Some(input) => crate::agent::compact::should_evict(input, self.context_window()),
+            None => false,
+        }
+    }
+
+    /// The opening context message, built once and then frozen. Empty (and
+    /// therefore omitted) for a read-only subagent with nothing to load.
+    pub(super) fn user_context(&self) -> Option<String> {
+        let mut slot = self.context_message.lock().ok()?;
+        let text = slot.get_or_insert_with(|| self.build_user_context().unwrap_or_default());
+        (!text.is_empty()).then(|| text.clone())
+    }
+
+    /// The reasoning-channel switch: settings `thinking` overrides, default
+    /// on (CC keeps thinking enabled unless the user turns it off).
+    pub fn thinking_enabled(&self) -> bool {
+        self.current_settings().thinking != Some(false)
+    }
+
+    /// The provider a request runs on. Read per round, so a mid-turn swap (the
+    /// composer changing the model) applies from the next round on.
+    pub fn provider(&self) -> Arc<Provider> {
+        match self.provider.read() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// The conversation's debug record, opened on the first request that needs
+    /// it. `None` while the switch is off, and also when the file cannot be
+    /// opened: a debug record must never take a turn down.
+    pub fn request_log(&self) -> Option<Arc<RequestLog>> {
+        if !self.log_requests.load(Ordering::SeqCst) {
+            return None;
+        }
+        if let Some(log) = self
+            .request_log
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Some(log);
+        }
+        let model = self.provider().model.clone();
+        // The file opens outside the lock: no blocking IO under a mutex, and a
+        // concurrent first caller just sees the winner's recorder.
+        let log = match RequestLog::open_key(
+            &self.log_key,
+            &self.id,
+            self.mode.definition_id(),
+            &model,
+        ) {
+            Ok(log) => log,
+            Err(e) => {
+                eprintln!("[bnote] request log: {e}");
+                return None;
+            }
+        };
+        let mut slot = self.request_log.lock().unwrap_or_else(|e| e.into_inner());
+        let stored = slot.get_or_insert(log);
+        Some(stored.clone())
+    }
+
+    /// Pushes a settings change into an open session (`agent_save_config`), so
+    /// the switch applies from the next request instead of the next session.
+    pub fn set_log_requests(&self, enabled: bool) {
+        self.log_requests.store(enabled, Ordering::SeqCst);
+    }
+
+    /// The selected model's context window (auto-compact measures against it).
+    pub fn context_window(&self) -> u64 {
+        self.context_window.load(Ordering::SeqCst)
+    }
+
+    /// Switches the model of an open session.
+    ///
+    /// `provider` is already resolved by the command layer. The swap is a
+    /// single write: the request in flight keeps the `Arc` it started with and
+    /// finishes with it, the next round reads the new one.
+    pub fn set_model(
+        &self,
+        provider: Arc<Provider>,
+        context_window: u64,
+        selection: crate::agent::models::ModelSelection,
+    ) {
+        self.ctx.vision.store(provider.vision, Ordering::SeqCst);
+        if let Ok(mut slot) = self.provider.write() {
+            *slot = provider;
+        }
+        self.context_window.store(context_window, Ordering::SeqCst);
+        if let Ok(mut slot) = self.selection.lock() {
+            *slot = selection;
+        }
+        crate::remote::recorder::record_model(self);
+    }
+
+    /// The auto-memory block for a coding session: the behavior prompt plus
+    /// the current `MEMORY.md` index (empty index still gets the prompt, so the
+    /// agent knows where to write memory the first time).
+    fn memory_section(&self) -> Option<String> {
+        if self.mode != SessionMode::Coding {
+            return None;
+        }
+        let settings = self.current_settings();
+        if settings.auto_memory_enabled == Some(false) {
+            return None;
+        }
+        let project = self.ctx.workdir.as_deref()?;
+        let dir = match &settings.auto_memory_directory {
+            Some(raw) if !raw.trim().is_empty() => std::path::PathBuf::from(raw.trim()),
+            _ => crate::agent::home::memory_dir(project),
+        };
+        let path = dir.join("MEMORY.md");
+        let index = std::fs::read_to_string(&path)
+            .map(|text| text.trim().to_string())
+            .unwrap_or_default();
+        let mut section = String::from("# memory\n\n");
+        section.push_str(
+            "这是你的长期记忆索引(MEMORY.md)。一条记忆一个文件,索引里一行一条(约150字符以内),用 [[name]] 互链。\
+             记忆分四类:user(用户的偏好与环境)、feedback(用户对做法的反馈)、project(项目的约定与决策)、\
+             reference(外部资源地址)。当用户告诉了你偏好、纠正了你的做法、给出了项目约定,或你总结出了可复用的经验,\
+             就用 Write 在记忆目录里新建/更新那条记忆,并在 MEMORY.md 里加一行。\
+             只记代码库本身看不出来的事实:不要记录代码结构、既往修复、git 历史,也不要记录只对本次对话有用的临时状态。\
+             本索引每轮都会进入上下文,保持精炼。\n\n",
+        );
+        section.push_str(&format!("记忆目录:{}\n\n", dir.to_string_lossy()));
+        if index.is_empty() {
+            section.push_str("(MEMORY.md 目前为空)");
+        } else {
+            section.push_str(&index);
+        }
+        Some(section)
+    }
+
+    /// Assembles the opening context: the instruction files, the memory index
+    /// and the skill listing. Read once per session (see `user_context`).
+    fn build_user_context(&self) -> Option<String> {
+        let mut sections = String::new();
+        if !self.omit_user_instructions {
+            let project = self.ctx.workdir.as_deref().or(self.ctx.vault.as_deref());
+            let excludes = self.current_settings().instructions_excludes.clone();
+            let files = crate::agent::instructions::collect(
+                self.mode_root.as_deref(),
+                project,
+                self.mode == SessionMode::Coding,
+                &excludes,
+            );
+            if let Ok(mut loaded) = self.loaded_instructions.lock() {
+                for file in &files {
+                    if let Ok(path) = file.path.canonicalize() {
+                        loaded.insert(path);
+                    }
+                }
+            }
+            let rendered = crate::agent::instructions::render(&files);
+            if !rendered.trim().is_empty() {
+                sections.push_str(&format!("# AGENTS.md\n{}\n\n", rendered.trim()));
+            }
+            // Auto memory: the project's MEMORY.md index plus how to keep it
+            // current. It is a user-editable file in the agent home, so it is
+            // read like an instruction file — once, at session start: a memory
+            // the agent writes mid-session must not move the head of the
+            // prompt (that resets the cached prefix).
+            if let Some(memory) = self.memory_section() {
+                sections.push_str(&memory);
+                sections.push_str("\n\n");
+            }
+            // The skill inventory travels in the conversation (CC's
+            // `skill_listing` attachment), never as a system segment.
+            if self.def.tool_enabled("skill") {
+                sections.push_str(&format!(
+                    "# skills\n{}\n\n",
+                    crate::agent::prompt::skills_section(&self.skills.skills).trim()
+                ));
+            }
+        }
+        if sections.trim().is_empty() {
+            return None;
+        }
+        Some(format!(
+            "<system-reminder>\nAs you answer the user's questions, you can use the following context:\n{}\nIMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.\n</system-reminder>",
+            sections.trim_end()
+        ))
+    }
+
+    /// System-reminder attachments for this request: a new day, files changed by
+    /// tools since the last request. CC injects these after tool results so the
+    /// model sees them at the point where they matter.
+    pub(super) fn take_attachments(&self) -> Vec<String> {
+        let today = crate::agent::prompt::today_string();
+        let mut out = Vec::new();
+        let mut state = match self.attachments.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        // The date is no longer carried by the (frozen) context message: the
+        // first request of the session announces it, and every later day change
+        // announces itself. Both are appended, never prepended.
+        if state.date.as_deref() != Some(today.as_str()) {
+            out.push(format!("Today's date is {}.", today));
+            state.date = Some(today);
+        }
+        if !state.changed.is_empty() {
+            let mut files = std::mem::take(&mut state.changed);
+            files.sort();
+            files.dedup();
+            out.push(format!(
+                "The following files were modified since the last message:\n{}",
+                files
+                    .iter()
+                    .map(|f| format!("- {}", f))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ));
+        }
+        drop(state);
+        // Hook context queued during the tool batch.
+        if let Ok(mut pending) = self.hook_context.lock() {
+            out.extend(std::mem::take(&mut *pending));
+        }
+        // Reading a file under a directory with its own AGENTS.md loads it
+        // (CC's nested_memory attachment): a subdirectory's rules reach the
+        // model as soon as it starts working there, not only at session start.
+        if !self.omit_user_instructions {
+            let project = self.ctx.workdir.clone().or_else(|| self.ctx.vault.clone());
+            if let Some(project) = project {
+                for target in self.ctx.take_read_paths() {
+                    let nested = {
+                        let Ok(loaded) = self.loaded_instructions.lock() else {
+                            break;
+                        };
+                        crate::agent::instructions::nested(&target, &project, &loaded)
+                    };
+                    for file in nested {
+                        if let Ok(path) = file.path.canonicalize() {
+                            if let Ok(mut loaded) = self.loaded_instructions.lock() {
+                                loaded.insert(path);
+                            }
+                        }
+                        out.push(crate::agent::instructions::render_one(&file));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Records a successful write so the next request can remind the model
+    /// which files changed.
+    pub(super) fn note_changed(&self, path: &str) {
+        if let Ok(mut state) = self.attachments.lock() {
+            if !state.changed.iter().any(|p| p == path) {
+                state.changed.push(path.to_string());
+            }
+        }
+    }
+}

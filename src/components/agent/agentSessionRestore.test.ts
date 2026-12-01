@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { panelSource } from "@/test/panelSource";
 
 /**
  * Gate for the wiring of session restore / fork / titles.
@@ -21,7 +22,7 @@ import { readFileSync } from "node:fs";
  * that path.
  */
 
-const raw = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
+const raw = panelSource;
 const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
 // The turn rules moved out of the panel (streamEvents); the title wiring now
 // spans both files, so both are read here.
@@ -104,7 +105,7 @@ describe("session switch: lazy start", () => {
 
   it("the ⌘⇧Y switch and the command palette back both go through activateConv (no bare setActiveKey anymore)", () => {
     const start = code.indexOf("if (!active || agentSwitchSignal === 0) {");
-    const switchEffect = code.slice(start, code.indexOf("}, [active, agentSwitchSignal", start));
+    const switchEffect = code.slice(start, code.indexOf("  }, [", start));
     expect(switchEffect).toMatch(/activateConv\(next\)/);
     expect(switchEffect).not.toMatch(/setActiveKey/);
     // Each panel acts on a signal once: a kept-alive background panel must not
@@ -122,15 +123,17 @@ describe("session switch: lazy start", () => {
 
 describe("fork: the parent/child relation is written to disk", () => {
   it("the new session's Conv records forkAt and the title source", () => {
-    const fn = code.slice(code.indexOf("const forkFrom = useCallback"));
-    const body = fn.slice(0, fn.indexOf("const parentConv"));
+    const fnStart = code.indexOf("const forkFrom = useCallback");
+    const fn = code.slice(fnStart);
+    const body = fn.slice(0, fn.indexOf("const parentConv", 1));
     expect(body).toMatch(/forkAt: prefix\.length/);
     expect(body).toMatch(/titleSource: "first-message"/);
   });
 
   it("startSession receives forkMeta: parent session file id, source summary, prefix count", () => {
-    const fn = code.slice(code.indexOf("const forkFrom = useCallback"));
-    const body = fn.slice(0, fn.indexOf("const parentConv"));
+    const fnStart = code.indexOf("const forkFrom = useCallback");
+    const fn = code.slice(fnStart);
+    const body = fn.slice(0, fn.indexOf("const parentConv", 1));
     expect(body).toMatch(/forkMeta: \{[\s\S]*parent: src\.sessionFileId/);
     expect(body).toMatch(/basedOn: conv\.basedOn/);
     expect(body).toMatch(/forkAt: prefix\.length/);

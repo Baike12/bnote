@@ -713,31 +713,31 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_str(args, "title")?
         )
         .await),
-        "agent_mode_paths" => json_ok!(home::agent_mode_paths(
+        "agent_mode_paths" => json_ok!(home::modes::agent_mode_paths(
             app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "workdir")
         )
         .await),
-        "agent_read_mode_settings" => json_ok!(home::agent_read_mode_settings(
+        "agent_read_mode_settings" => json_ok!(home::modes::agent_read_mode_settings(
             app.state(),
             arg_str(args, "mode")?
         )
         .await),
-        "agent_write_mode_settings" => json_ok!(home::agent_write_mode_settings(
+        "agent_write_mode_settings" => json_ok!(home::modes::agent_write_mode_settings(
             app.state(),
             arg_str(args, "mode")?,
             arg_str(args, "contents")?
         )
         .await),
-        "agent_read_settings_scope" => json_ok!(home::agent_read_settings_scope(
+        "agent_read_settings_scope" => json_ok!(home::modes::agent_read_settings_scope(
             app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "workdir"),
             arg_str(args, "scope")?
         )
         .await),
-        "agent_write_settings_scope" => json_ok!(home::agent_write_settings_scope(
+        "agent_write_settings_scope" => json_ok!(home::modes::agent_write_settings_scope(
             app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "workdir"),
@@ -745,30 +745,30 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_str(args, "contents")?
         )
         .await),
-        "agent_read_mode_instructions" => json_ok!(home::agent_read_mode_instructions(
+        "agent_read_mode_instructions" => json_ok!(home::modes::agent_read_mode_instructions(
             app.state(),
             arg_str(args, "mode")?
         )
         .await),
-        "agent_write_mode_instructions" => json_ok!(home::agent_write_mode_instructions(
+        "agent_write_mode_instructions" => json_ok!(home::modes::agent_write_mode_instructions(
             app.state(),
             arg_str(args, "mode")?,
             arg_str(args, "contents")?
         )
         .await),
-        "agent_set_mode_root" => json_ok!(home::agent_set_mode_root(
+        "agent_set_mode_root" => json_ok!(home::modes::agent_set_mode_root(
             app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "path")
         )
         .await),
-        "agent_output_styles" => json_ok!(home::agent_output_styles(
+        "agent_output_styles" => json_ok!(home::modes::agent_output_styles(
             app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "project")
         )
         .await),
-        "agent_history" => json_ok!(home::agent_history(
+        "agent_history" => json_ok!(home::history::agent_history(
             optional_str(args, "project"),
             args.get("limit").and_then(|v| v.as_u64()).map(|v| v as u32)
         )
@@ -854,13 +854,13 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
 
         // ---- code project ----
         "code_open_project" => {
-            json_ok!(code::code_open_project(app.clone(), arg_str(args, "root")?).await)
+            json_ok!(code::files::code_open_project(app.clone(), arg_str(args, "root")?).await)
         }
         "code_rescan" => {
-            json_ok!(code::code_rescan(app.clone(), arg_str(args, "root")?).await)
+            json_ok!(code::files::code_rescan(app.clone(), arg_str(args, "root")?).await)
         }
         "code_list_dir" => json_ok!(
-            code::code_list_dir(
+            code::files::code_list_dir(
                 app.clone(),
                 arg_str(args, "root")?,
                 arg_str(args, "path")?
@@ -868,10 +868,10 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_read_file" => json_ok!(
-            code::code_read_file(arg_str(args, "root")?, arg_str(args, "path")?).await
+            code::files::code_read_file(arg_str(args, "root")?, arg_str(args, "path")?).await
         ),
         "code_write_file" => json_ok!(
-            code::code_write_file(
+            code::files::code_write_file(
                 arg_str(args, "root")?,
                 arg_str(args, "path")?,
                 arg_str(args, "content")?,
@@ -879,7 +879,7 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_search" => json_ok!(
-            code::code_search(
+            code::files::code_search(
                 app.clone(),
                 arg_str(args, "root")?,
                 arg_str(args, "query")?,
@@ -888,7 +888,7 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_search_files" => json_ok!(
-            code::code_search_files(
+            code::files::code_search_files(
                 app.clone(),
                 arg_str(args, "root")?,
                 arg_str(args, "query")?,
@@ -896,10 +896,10 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_git_status" => {
-            json_ok!(code::code_git_status(arg_str(args, "root")?).await)
+            json_ok!(code::repo::code_git_status(arg_str(args, "root")?).await)
         }
         "code_git_diff" => json_ok!(
-            code::code_git_diff(
+            code::repo::code_git_diff(
                 arg_str(args, "root")?,
                 arg_str(args, "path")?,
                 arg_opt_bool(args, "staged").unwrap_or(false),
@@ -907,22 +907,22 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_git_stage" => {
-            json_ok!(code::code_git_stage(arg_str(args, "root")?, arg_str(args, "path")?).await)
+            json_ok!(code::repo::code_git_stage(arg_str(args, "root")?, arg_str(args, "path")?).await)
         }
         "code_git_unstage" => {
-            json_ok!(code::code_git_unstage(arg_str(args, "root")?, arg_str(args, "path")?).await)
+            json_ok!(code::repo::code_git_unstage(arg_str(args, "root")?, arg_str(args, "path")?).await)
         }
         "code_git_branches" => {
-            json_ok!(code::code_git_branches(arg_str(args, "root")?).await)
+            json_ok!(code::repo::code_git_branches(arg_str(args, "root")?).await)
         }
         "code_git_main_repo" => {
-            json_ok!(code::code_git_main_repo(arg_str(args, "root")?).await)
+            json_ok!(code::repo::code_git_main_repo(arg_str(args, "root")?).await)
         }
         "code_worktree_list" => {
-            json_ok!(code::code_worktree_list(arg_str(args, "root")?).await)
+            json_ok!(code::repo::code_worktree_list(arg_str(args, "root")?).await)
         }
         "code_worktree_create" => json_ok!(
-            code::code_worktree_create(
+            code::repo::code_worktree_create(
                 arg_str(args, "root")?,
                 arg_str(args, "name")?,
                 arg_opt_bool(args, "newBranch").unwrap_or(true),
@@ -932,7 +932,7 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_worktree_remove" => json_ok!(
-            code::code_worktree_remove(
+            code::repo::code_worktree_remove(
                 arg_str(args, "root")?,
                 arg_str(args, "path")?,
                 arg_opt_bool(args, "force").unwrap_or(false),
@@ -940,7 +940,7 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_lsp_resolve" => json_ok!(
-            code::code_lsp_resolve(
+            code::lsp::code_lsp_resolve(
                 arg_str(args, "root")?,
                 arg_str(args, "language")?,
                 arg_opt_str(args, "path"),
@@ -949,7 +949,7 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_lsp_start" => json_ok!(
-            code::code_lsp_start(
+            code::lsp::code_lsp_start(
                 app.clone(),
                 app.state(),
                 arg_str(args, "root")?,
@@ -959,12 +959,12 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             )
             .await
         ),
-        "code_lsp_stop" => json_ok!(code::code_lsp_stop(app.state(), arg_str(args, "root")?).await),
+        "code_lsp_stop" => json_ok!(code::lsp::code_lsp_stop(app.state(), arg_str(args, "root")?).await),
         "code_lsp_status" => {
-            json_ok!(code::code_lsp_status(app.state(), arg_str(args, "root")?).await)
+            json_ok!(code::lsp::code_lsp_status(app.state(), arg_str(args, "root")?).await)
         }
         "code_lsp_sync" => json_ok!(
-            code::code_lsp_sync(
+            code::lsp::code_lsp_sync(
                 app.clone(),
                 app.state(),
                 arg_str(args, "root")?,
@@ -974,10 +974,10 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "code_lsp_close" => {
-            json_ok!(code::code_lsp_close(app.state(), arg_str(args, "root")?, arg_str(args, "path")?).await)
+            json_ok!(code::lsp::code_lsp_close(app.state(), arg_str(args, "root")?, arg_str(args, "path")?).await)
         }
         "code_lsp_request" => json_ok!(
-            code::code_lsp_request(
+            code::lsp::code_lsp_request(
                 app.state(),
                 arg_str(args, "root")?,
                 arg_str(args, "language")?,
@@ -1011,19 +1011,19 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         "term_close_all" => json_ok!(term::term_close_all(app.state())),
 
         // ---- invest mode ----
-        "invest_list_instruments" => json_ok!(invest::invest_list_instruments(
+        "invest_list_instruments" => json_ok!(invest::market::invest_list_instruments(
             app.state(),
             optional_str(args, "query"),
             arg_opt_bool(args, "watchOnly"),
             arg_opt_u64(args, "limit").map(|v| v as usize),
         ).await),
-        "invest_set_watch" => json_ok!(invest::invest_set_watch(
+        "invest_set_watch" => json_ok!(invest::market::invest_set_watch(
             app.state(),
             arg_str(args, "market")?,
             arg_str(args, "code")?,
             arg_bool(args, "watch")?,
         ).await),
-        "invest_kline_query" => json_ok!(invest::invest_kline_query(
+        "invest_kline_query" => json_ok!(invest::market::invest_kline_query(
             app.state(),
             arg_str(args, "market")?,
             arg_str(args, "code")?,
@@ -1032,23 +1032,23 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_opt_u64(args, "limit").map(|v| v as usize),
             optional_str(args, "period"),
         ).await),
-        "invest_kline_import" => json_ok!(invest::invest_kline_import(
+        "invest_kline_import" => json_ok!(invest::market::invest_kline_import(
             app.state(),
             arg_str(args, "market")?,
             arg_str(args, "code")?,
             serde_json::from_value(arg_value(args, "bars")?)
                 .map_err(|e| format!("BAD_ARGS: bars: {}", e))?,
         ).await),
-        "invest_snapshot" => json_ok!(invest::invest_snapshot(
+        "invest_snapshot" => json_ok!(invest::market::invest_snapshot(
             app.state(),
             arg_str(args, "market")?,
             arg_str(args, "code")?,
         ).await),
-        "invest_quote_overview" => json_ok!(invest::invest_quote_overview(
+        "invest_quote_overview" => json_ok!(invest::market::invest_quote_overview(
             app.state(),
             optional_str(args, "market"),
         ).await),
-        "invest_event_add" => json_ok!(invest::invest_event_add(
+        "invest_event_add" => json_ok!(invest::events::invest_event_add(
             app.state(),
             arg_str(args, "scope")?,
             arg_str(args, "date")?,
@@ -1057,24 +1057,24 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             optional_str(args, "body"),
             optional_str(args, "sentiment"),
         ).await),
-        "invest_snapshot_refresh" => json_ok!(invest::invest_snapshot_refresh(
+        "invest_snapshot_refresh" => json_ok!(invest::market::invest_snapshot_refresh(
             app.state(),
             arg_str(args, "market")?,
             arg_str(args, "code")?,
         ).await),
-        "invest_fund_flow" => json_ok!(invest::invest_fund_flow(
-            app.state(),
-            arg_str(args, "market")?,
-            arg_str(args, "code")?,
-            arg_opt_u64(args, "limit").map(|v| v as usize),
-        ).await),
-        "invest_financials" => json_ok!(invest::invest_financials(
+        "invest_fund_flow" => json_ok!(invest::market::invest_fund_flow(
             app.state(),
             arg_str(args, "market")?,
             arg_str(args, "code")?,
             arg_opt_u64(args, "limit").map(|v| v as usize),
         ).await),
-        "invest_import_data" => json_ok!(invest::invest_import_data(
+        "invest_financials" => json_ok!(invest::market::invest_financials(
+            app.state(),
+            arg_str(args, "market")?,
+            arg_str(args, "code")?,
+            arg_opt_u64(args, "limit").map(|v| v as usize),
+        ).await),
+        "invest_import_data" => json_ok!(invest::market::invest_import_data(
             app.state(),
             optional_str(args, "market"),
             opt_json(args, "instruments")?,
@@ -1086,8 +1086,8 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             opt_json(args, "fundFlow")?,
             opt_json(args, "snapshot")?,
         ).await),
-        "invest_list_sectors" => json_ok!(invest::invest_list_sectors(app.state()).await),
-        "invest_sector_bars" => json_ok!(invest::invest_sector_bars(
+        "invest_list_sectors" => json_ok!(invest::market::invest_list_sectors(app.state()).await),
+        "invest_sector_bars" => json_ok!(invest::market::invest_sector_bars(
             app.state(),
             arg_str(args, "code")?,
             optional_str(args, "from"),
@@ -1095,79 +1095,79 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_opt_u64(args, "limit").map(|v| v as usize),
             optional_str(args, "period"),
         ).await),
-        "invest_sector_members" => json_ok!(invest::invest_sector_members(
+        "invest_sector_members" => json_ok!(invest::market::invest_sector_members(
             app.state(),
             arg_str(args, "code")?,
         ).await),
-        "invest_ensure_scope_docs" => json_ok!(invest::invest_ensure_scope_docs(
+        "invest_ensure_scope_docs" => json_ok!(invest::docs::invest_ensure_scope_docs(
             app.state(),
             arg_str(args, "scope")?,
             arg_str(args, "title")?,
         ).await),
-        "invest_list_docs" => json_ok!(invest::invest_list_docs(
+        "invest_list_docs" => json_ok!(invest::docs::invest_list_docs(
             app.state(),
             arg_str(args, "scope")?,
         ).await),
-        "invest_read_doc" => json_ok!(invest::invest_read_doc(
+        "invest_read_doc" => json_ok!(invest::docs::invest_read_doc(
             app.state(),
             arg_str(args, "relPath")?,
         ).await),
-        "invest_write_doc" => json_ok!(invest::invest_write_doc(
+        "invest_write_doc" => json_ok!(invest::docs::invest_write_doc(
             app.state(),
             arg_str(args, "relPath")?,
             arg_str(args, "content")?,
             arg_str(args, "scope")?,
             optional_str(args, "kind"),
         ).await),
-        "invest_search_knowledge" => json_ok!(invest::invest_search_knowledge(
+        "invest_search_knowledge" => json_ok!(invest::docs::invest_search_knowledge(
             app.state(),
             arg_str(args, "query")?,
             arg_opt_u64(args, "limit").map(|v| v as usize),
         ).await),
-        "invest_graph_view" => json_ok!(invest::invest_graph_view(
+        "invest_graph_view" => json_ok!(invest::docs::invest_graph_view(
             app.state(),
             arg_str(args, "name")?,
             arg_str(args, "kind")?,
         ).await),
-        "invest_events" => json_ok!(invest::invest_events(
+        "invest_events" => json_ok!(invest::events::invest_events(
             app.state(),
             arg_str(args, "scope")?,
             arg_opt_u64(args, "limit").map(|v| v as usize),
         ).await),
-        "invest_recent_events" => json_ok!(invest::invest_recent_events(
+        "invest_recent_events" => json_ok!(invest::events::invest_recent_events(
             app.state(),
             arg_opt_u64(args, "limit").map(|v| v as usize),
         ).await),
-        "invest_ingest_run" => json_ok!(invest::invest_ingest_run(app.state()).await),
-        "invest_read_sources" => json_ok!(invest::invest_read_sources(app.state()).await),
-        "invest_save_sources" => json_ok!(invest::invest_save_sources(
+        "invest_ingest_run" => json_ok!(invest::events::invest_ingest_run(app.state()).await),
+        "invest_read_sources" => json_ok!(invest::events::invest_read_sources(app.state()).await),
+        "invest_save_sources" => json_ok!(invest::events::invest_save_sources(
             app.state(),
             arg_str(args, "yaml")?,
         ).await),
-        "invest_read_quotes" => json_ok!(invest::invest_read_quotes(app.state()).await),
-        "invest_save_quotes" => json_ok!(invest::invest_save_quotes(
+        "invest_read_quotes" => json_ok!(invest::events::invest_read_quotes(app.state()).await),
+        "invest_save_quotes" => json_ok!(invest::events::invest_save_quotes(
             app.state(),
             arg_str(args, "yaml")?,
         ).await),
-        "invest_read_skill" => json_ok!(invest::invest_read_skill(
+        "invest_read_skill" => json_ok!(invest::events::invest_read_skill(
             app.state(),
             arg_str(args, "scope")?,
         ).await),
-        "invest_write_skill" => json_ok!(invest::invest_write_skill(
+        "invest_write_skill" => json_ok!(invest::events::invest_write_skill(
             app.state(),
             arg_str(args, "scope")?,
             arg_str(args, "skill")?,
             arg_str(args, "memory")?,
             arg_bool(args, "snapshot")?,
         ).await),
-        "invest_skill_learned_edit" => json_ok!(invest::invest_skill_learned_edit(
+        "invest_skill_learned_edit" => json_ok!(invest::events::invest_skill_learned_edit(
             app.state(),
             arg_str(args, "scope")?,
             arg_str(args, "anchor")?,
             arg_str(args, "content")?,
             arg_bool(args, "replace")?,
         ).await),
-        "invest_forecast_replay" => json_ok!(invest::invest_forecast_replay(
+        "invest_forecast_replay" => json_ok!(invest::forecast::invest_forecast_replay(
             app.state(),
             arg_str(args, "scope")?,
             arg_str(args, "market")?,
@@ -1175,23 +1175,23 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             optional_str(args, "asOf"),
             arg_opt_u64(args, "horizon").map(|v| v as usize),
         ).await),
-        "invest_forecast_settle" => json_ok!(invest::invest_forecast_settle(
+        "invest_forecast_settle" => json_ok!(invest::forecast::invest_forecast_settle(
             app.state(),
             arg_str(args, "scope")?,
             arg_str(args, "market")?,
             arg_str(args, "code")?,
             arg_opt_u64(args, "horizon").map(|v| v as usize),
         ).await),
-        "invest_forecasts" => json_ok!(invest::invest_forecasts(
+        "invest_forecasts" => json_ok!(invest::forecast::invest_forecasts(
             app.state(),
             arg_str(args, "scope")?,
             arg_opt_u64(args, "limit").map(|v| v as usize),
         ).await),
-        "invest_forecast_accuracy" => json_ok!(invest::invest_forecast_accuracy(
+        "invest_forecast_accuracy" => json_ok!(invest::forecast::invest_forecast_accuracy(
             app.state(),
             arg_str(args, "scope")?,
         ).await),
-        "invest_backtest_run" => json_ok!(invest::invest_backtest_run(
+        "invest_backtest_run" => json_ok!(invest::forecast::invest_backtest_run(
             app.state(),
             arg_str(args, "scope")?,
             arg_str(args, "market")?,
@@ -1203,12 +1203,12 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             optional_str(args, "end"),
             arg_opt_value(args, "initialCash").and_then(|v| v.as_f64()),
         ).await),
-        "invest_backtest_list" => json_ok!(invest::invest_backtest_list(
+        "invest_backtest_list" => json_ok!(invest::forecast::invest_backtest_list(
             app.state(),
             arg_str(args, "scope")?,
             arg_opt_u64(args, "limit").map(|v| v as usize),
         ).await),
-        "invest_backtest_delete" => json_ok!(invest::invest_backtest_delete(
+        "invest_backtest_delete" => json_ok!(invest::forecast::invest_backtest_delete(
             app.state(),
             arg_u64(args, "id")? as i64,
         ).await),

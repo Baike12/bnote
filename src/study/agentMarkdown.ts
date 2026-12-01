@@ -67,6 +67,36 @@ export interface MarkdownOptions {
 // Inline rules
 // ---------------------------------------------------------------------------
 
+/**
+ * The inline content islands of a single line: a code span and the two math
+ * forms. These are the patterns `renderInline` renders and the row splitter
+ * must therefore treat as content — one definition, so the two cannot
+ * disagree about a character that belongs inside KaTeX or a `<code>`.
+ */
+const INLINE_CODE_RE = /`([^`\n]+)`/g;
+/** Both delimiters hug a non-space, so a lone dollar sign as in "price $5 and $6" is not a formula. */
+const INLINE_MATH_RE = /\$([^\s$][^$\n]*?[^\s$]|[^\s$])\$/g;
+const INLINE_PAREN_MATH_RE = /\\\(([^]+?)\\\)/g;
+
+/** Sticky twins of the island patterns: they answer "does an island start exactly here". */
+const INLINE_ISLANDS_AT = [INLINE_CODE_RE, INLINE_MATH_RE, INLINE_PAREN_MATH_RE].map(
+  (re) => new RegExp(re.source, "y"),
+);
+
+/**
+ * The end of the inline island starting at `at`, or `at` when none starts
+ * there. A pipe inside an island is content, not a column separator: models
+ * write `$|o_i|$` in a table header without escaping the bar (GFM's `\|`
+ * escape cannot be used there, because LaTeX reads it as the `‖` command).
+ */
+function inlineIslandEnd(src: string, at: number): number {
+  for (const re of INLINE_ISLANDS_AT) {
+    re.lastIndex = at;
+    if (re.test(src)) return re.lastIndex;
+  }
+  return at;
+}
+
 /** Inline rendering: escape first, then let code / math / bold-italic-strike / links through in turn. */
 export function renderInline(src: string, options: MarkdownOptions = {}): string {
   const stash: string[] = [];
@@ -74,13 +104,15 @@ export function renderInline(src: string, options: MarkdownOptions = {}): string
 
   let out = escapeHtml(src);
   // Inline code is handled first: the code content is kept verbatim and takes no part in the later rules.
-  out = out.replace(/`([^`\n]+)`/g, (_, code: string) => keep(`<code>${code}</code>`));
-  // Inline math: protected by a placeholder, katex needs the raw text without HTML escaping. Both sides must hug a non-space,
-  // so that a lone dollar sign such as in "price $5 and $6" is not taken for a formula.
-  out = out.replace(/\$([^\s$][^$\n]*?[^\s$]|[^\s$])\$/g, (_, tex: string) =>
-    keep(renderMath(tex, false)),
-  );
-  out = out.replace(/\\\(([^]+?)\\\)/g, (_, tex: string) => keep(renderMath(tex, false)));
+  out = out.replace(INLINE_CODE_RE, (_, code: string) => keep(`<code>${code}</code>`));
+  // Inline math: protected by a placeholder, katex needs the raw text without HTML escaping.
+  out = out.replace(INLINE_MATH_RE, (_, tex: string) => keep(renderMath(tex, false)));
+  out = out.replace(INLINE_PAREN_MATH_RE, (_, tex: string) => keep(renderMath(tex, false)));
+  // A table cell escapes a pipe as `\|` (GFM). The row splitter kept that
+  // escape in the cell so the math rules above still hand KaTeX the LaTeX
+  // command `\|` (‖); everywhere else the backslash is just the escape, and
+  // the pipe is literal — stashed so the emphasis rules cannot read it.
+  out = out.replace(/\\\|/g, () => keep("|"));
   out = out.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
   out = out.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>");
@@ -169,11 +201,55 @@ function isTableSeparator(line: string): boolean {
   );
 }
 
+/** Whether the character at `at` is escaped by an odd run of backslashes. */
+function isEscapedAt(src: string, at: number): boolean {
+  let slashes = 0;
+  for (let i = at - 1; i >= 0 && src[i] === "\\"; i -= 1) slashes += 1;
+  return slashes % 2 === 1;
+}
+
+/**
+ * Split a table row on its column separators.
+ *
+ * A pipe is a separator only where the inline renderer would show it as
+ * literal text. Two escapes from that: GFM's `\|` (which the cell keeps, so
+ * `renderInline` can restore it — inside math KaTeX reads the LaTeX `‖`
+ * command instead), and the inline islands themselves. Models routinely
+ * write `$|o_i|$` in a table header without escaping the bars; splitting
+ * there cut the formula into stray `$` cells and gave the header more cells
+ * than the body, so the browser shifted every row's columns out of line.
+ */
 function splitRow(line: string): string[] {
   let row = line.trim();
   if (row.startsWith("|")) row = row.slice(1);
-  if (row.endsWith("|")) row = row.slice(0, -1);
-  return row.split("|").map((c) => c.trim());
+  // The trailing delimiter is a separator only when its pipe is unescaped.
+  if (row.endsWith("|") && !isEscapedAt(row, row.length - 1)) row = row.slice(0, -1);
+  const cells: string[] = [];
+  let cell = "";
+  let i = 0;
+  while (i < row.length) {
+    if (row[i] === "\\" && row[i + 1] === "|") {
+      cell += "\\|";
+      i += 2;
+      continue;
+    }
+    const islandEnd = inlineIslandEnd(row, i);
+    if (islandEnd > i) {
+      cell += row.slice(i, islandEnd);
+      i = islandEnd;
+      continue;
+    }
+    if (row[i] === "|") {
+      cells.push(cell.trim());
+      cell = "";
+      i += 1;
+      continue;
+    }
+    cell += row[i];
+    i += 1;
+  }
+  cells.push(cell.trim());
+  return cells;
 }
 
 function renderTable(header: string[], rows: string[][], options: MarkdownOptions): string {

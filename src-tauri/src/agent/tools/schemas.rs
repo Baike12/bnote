@@ -1,0 +1,344 @@
+//! The tool schema table exposed to the model.
+
+use super::*;
+
+pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
+    static SCHEMAS: std::sync::OnceLock<Vec<(&'static str, &'static str, Value)>> =
+        std::sync::OnceLock::new();
+    SCHEMAS.get_or_init(|| vec![
+    (
+        "Read",
+        "Reads a file from the local filesystem. Text results are returned in cat -n format with line numbers starting at 1, truncated at ~2000 lines; PNG/JPEG/GIF/WebP images are returned as image content the model can look at. Paths are relative to the working directory or absolute. You must read a file before editing it. Repeating the same offset/limit on a file that has not changed returns a short note instead of the content. Files above 256 KB must be read in ranges (pass limit).",
+        json!({
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "File path, working-directory-relative or absolute"},
+                "offset": {"type": "integer", "description": "Line number to start reading from (1-based)"},
+                "limit": {"type": "integer", "description": "Number of lines to read"}
+            },
+            "required": ["file_path"]
+        }),
+    ),
+    (
+        "Write",
+        "Writes a file to the local filesystem, overwriting it if it exists (parent directories are created). Overwriting an existing file requires that Read opened it in this session and that it has not changed on disk since; otherwise the write fails. NEVER create documentation files (*.md) or README files unless explicitly requested.",
+        json!({
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "Working-directory-relative or absolute path"},
+                "content": {"type": "string", "description": "Full file contents"}
+            },
+            "required": ["file_path", "content"]
+        }),
+    ),
+    (
+        "Edit",
+        "Performs exact string replacement in a file. You must use the Read tool on the file in this session before editing, and the edit fails if the file changed on disk since that read. The edit FAILS if old_string is not unique — include more surrounding context to make it unique, or use replace_all. To replace many occurrences at once set replace_all to true.",
+        json!({
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "Working-directory-relative or absolute path"},
+                "old_string": {"type": "string", "description": "Exact text to replace"},
+                "new_string": {"type": "string", "description": "Replacement text (must differ from old_string)"},
+                "replace_all": {"type": "boolean", "description": "Replace every occurrence (default false)"}
+            },
+            "required": ["file_path", "old_string", "new_string"]
+        }),
+    ),
+    (
+        "LS",
+        "Lists every file under the working directory (relative paths, hidden entries skipped).",
+        json!({"type": "object", "properties": {}}),
+    ),
+    (
+        "WebFetch",
+        "Fetches content from a URL and returns its readable text (HTML stripped, ~40 KB cap). Redirects are followed and the final URL is reported; a non-2xx response is an error; the body read is capped at 2 MB. Use it for documentation and issues instead of curl.",
+        json!({
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "http(s) URL"},
+                "prompt": {"type": "string", "description": "What to look for; the result should be read with this question in mind"}
+            },
+            "required": ["url"]
+        }),
+    ),
+    (
+        "Bash",
+        "Runs a shell command. The working directory persists between calls (cd is remembered); shell state does not. Returns combined stdout+stderr and the exit code; default 120s timeout, max 600s. With run_in_background=true the command runs detached and the result is a task id — read it with TaskOutput; the session is woken automatically when the task finishes. Avoid using Bash for file search (use Glob/Grep) or reading/editing files (use Read/Write/Edit) — the dedicated tools are safer and cheaper.",
+        json!({
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "The shell command to execute"},
+                "timeout": {"type": "integer", "description": "Timeout in seconds; default 120, max 600"},
+                "description": {"type": "string", "description": "A one-line active-voice description of what the command does"},
+                "run_in_background": {"type": "boolean", "description": "Run detached; poll with TaskOutput"}
+            },
+            "required": ["command"]
+        }),
+    ),
+    (
+        "TaskOutput",
+        "Reads background task output. Ids carry a kind prefix: b<n> a detached shell command (Bash run_in_background, or a foreground Bash that hit its timeout), a<n> a subagent, t<n> an integrated terminal. With no id it lists every background task of this session. block=true waits until the task finishes (or the timeout expires, or wait_for appears in new output, or since has new output) before returning; the session is also woken automatically when a task finishes, so you rarely need block. since is the cursor printed by the previous read: pass it back to get only the new output.",
+        json!({
+            "type": "object",
+            "properties": {
+                "task_id": {"type": ["string", "integer"], "description": "Task id (b3 / a2 / t1); a bare number means shell task b<n>"},
+                "task_ids": {"type": "array", "items": {"type": "string"}, "description": "Several task ids at once"},
+                "since": {"type": "integer", "description": "Only output after this cursor (from the previous read)"},
+                "block": {"type": "boolean", "description": "Wait for completion or new output before returning"},
+                "timeout": {"type": "integer", "description": "Seconds to wait when block=true; default 30, max 300"},
+                "wait_for": {"type": "string", "description": "Return as soon as new output contains this text"}
+            }
+        }),
+    ),
+    (
+        "TaskStop",
+        "Stops a running background task (task_id: a shell command's whole process group, a subagent's run, or a terminal) or a subagent (agent_id). A stopped subagent reports \"stopped\"; resume it with SendMessage.",
+        json!({
+            "type": "object",
+            "properties": {
+                "task_id": {"type": ["string", "integer"], "description": "The background task id (b3 / a2 / t1)"},
+                "agent_id": {"type": "string", "description": "The agentId returned by the Agent tool"}
+            }
+        }),
+    ),
+    (
+        "Terminal",
+        "Drives the integrated terminal (a real PTY shell in the code pane). open starts a shell in cwd and returns its id t<n> — the workspace shows it in a tab, you may type into it, and this session is woken when the shell exits. read returns the output since a cursor (ANSI stripped); block=true waits for new output or for wait_for. write sends input to a terminal this session opened (user terminals are read-only). close ends the shell. Use a terminal for interactive work (a REPL, a dev server you want to see, ssh); use Bash for one-shot commands.",
+        json!({
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["open", "list", "read", "write", "close"], "description": "What to do"},
+                "term_id": {"type": "integer", "description": "The terminal id (the n in t<n>)"},
+                "cwd": {"type": "string", "description": "open: directory for the shell (default: the working directory)"},
+                "cols": {"type": "integer", "description": "open: columns (default 120)"},
+                "rows": {"type": "integer", "description": "open: rows (default 30)"},
+                "input": {"type": "string", "description": "write: the text to type"},
+                "newline": {"type": "boolean", "description": "write: append a newline (default true)"},
+                "since": {"type": "integer", "description": "read: only output after this cursor"},
+                "block": {"type": "boolean", "description": "read: wait for new output before returning"},
+                "timeout": {"type": "integer", "description": "read with block: seconds to wait, default 30, max 300"},
+                "wait_for": {"type": "string", "description": "read with block: return as soon as new output contains this text"}
+            },
+            "required": ["action"]
+        }),
+    ),
+    (
+        "Glob",
+        "Lists files whose path matches a glob pattern (e.g. src/**/*.rs, *.{ts,tsx}), relative to the working directory. Respects .gitignore; sorted; capped at 500 entries.",
+        json!({
+            "type": "object",
+            "properties": {
+                "pattern": {"type": "string", "description": "Glob pattern relative to the working directory"}
+            },
+            "required": ["pattern"]
+        }),
+    ),
+    (
+        "Grep",
+        "A powerful search tool built on a regex engine: searches file contents and returns path:line: text matches, capped at 200. Respects .gitignore. NEVER invoke grep or rg as a Bash command — use this tool.",
+        json!({
+            "type": "object",
+            "properties": {
+                "pattern": {"type": "string", "description": "Regular expression"},
+                "glob": {"type": "string", "description": "Optional file-name glob filter, e.g. *.rs"}
+            },
+            "required": ["pattern"]
+        }),
+    ),
+    (
+        "TodoWrite",
+        "Replaces the session's todo list. Use it to plan multi-step work (3 or more distinct steps) and keep the user informed: one item = one step, exactly ONE task in_progress at a time, mark completed as soon as a step is done. content is imperative (what to do); active_form is the present-progress form shown while running.",
+        json!({
+            "type": "object",
+            "properties": {
+                "todos": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "content": {"type": "string", "description": "Imperative form: what to do"},
+                            "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]},
+                            "active_form": {"type": "string", "description": "Present-progress form shown while running"}
+                        },
+                        "required": ["content", "status"]
+                    }
+                }
+            },
+            "required": ["todos"]
+        }),
+    ),
+    (
+        "TodoRead",
+        "Reads the session's current todo list back. Use it to check what is still open (after a compaction, before reporting done, or when resuming a long task); it takes no input.",
+        json!({"type": "object", "properties": {}}),
+    ),
+    (
+        "Agent",
+        "Launch a new agent to handle complex, multi-step tasks autonomously. The agent has its own context window and returns a single final report, so it is the right tool for broad searches, independent sub-problems, or anything whose intermediate output would flood this conversation.\n\nWhen to use: research across many files, exploring a codebase for an answer, or independent work that can run while you continue. When NOT to use: a simple directed search (use Glob/Grep), or work that depends on what you are doing right now.\n\nUsage: launch every agent you need in ONE message (several Agent tool calls side by side) — they run in parallel. Calls beyond the user's concurrency setting queue and start as slots free up, so also give each agent a self-contained `description` (it is the row the user watches). To continue an agent you already launched (including one that stopped on an error), use SendMessage with its agentId instead of spawning a new one. Trust the report and do not duplicate the agent's work yourself. `run_in_background: true` returns immediately; you are notified when it finishes, and TaskStop with its agentId stops it. `fork: true` starts from this conversation's transcript instead of a fresh context.",
+        json!({
+            "type": "object",
+            "properties": {
+                "description": {"type": "string", "description": "A short (3-5 word) description of the task"},
+                "prompt": {"type": "string", "description": "The task for the agent to perform; self-contained, with all the context it needs"},
+                "subagent_type": {"type": "string", "description": "Agent definition id to launch (default: general-purpose)"},
+                "model": {"type": "string", "description": "Optional model override for this agent"},
+                "run_in_background": {"type": "boolean", "description": "Run in the background and notify when done"},
+                "fork": {"type": "boolean", "description": "Inherit this conversation's transcript (a forked worker)"}
+            },
+            "required": ["prompt"]
+        }),
+    ),
+    (
+        "TaskCreate",
+        "Create a task in the task list. Use it for work with 3+ steps: create the tasks first, then update them as you go. A task starts in status pending.",
+        crate::agent::tasks::create_schema(),
+    ),
+    (
+        "TaskUpdate",
+        "Update one task of the task list: set its status, subject, description, owner, or its dependency edges (add_blocks / add_blocked_by).",
+        crate::agent::tasks::update_schema(),
+    ),
+    (
+        "TaskList",
+        "List every task with its id, status and blocking edges.",
+        crate::agent::tasks::list_schema(),
+    ),
+    (
+        "TaskGet",
+        "Read one task by id.",
+        crate::agent::tasks::get_schema(),
+    ),
+    (
+        "SendMessage",
+        "Send a message to a subagent you spawned earlier. A running agent receives it at its next turn; an agent that already finished (including one that stopped on an error or a rate limit) is resumed in the background with its full history intact, and you are notified when it reports back. Use the agentId from the Agent tool result.",
+        json!({
+            "type": "object",
+            "properties": {
+                "to": {"type": "string", "description": "The agentId returned by the Agent tool"},
+                "summary": {"type": "string", "description": "A 5-10 word summary of the message"},
+                "message": {"type": "string", "description": "The message or follow-up task for the agent"}
+            },
+            "required": ["to", "message"]
+        }),
+    ),
+    (
+        "AskUserQuestion",
+        "Ask the user a question and wait for the answer. Use it when you genuinely need a decision only the user can make (a choice between approaches, missing requirements, an ambiguity that changes the implementation) — not as a first response to friction. Provide 2-4 concrete options per question; the user may also type a custom answer. If you recommend an option, make it the first one and add \"(Recommended)\" to its label.",
+        json!({
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "description": "1-4 questions, asked together",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": {"type": "string", "description": "The full question, ending with a question mark"},
+                            "header": {"type": "string", "description": "Very short label (max 12 chars)"},
+                            "multiSelect": {"type": "boolean", "description": "Allow several answers"},
+                            "options": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "label": {"type": "string"},
+                                        "description": {"type": "string"}
+                                    },
+                                    "required": ["label"]
+                                }
+                            }
+                        },
+                        "required": ["question", "options"]
+                    }
+                }
+            },
+            "required": ["questions"]
+        }),
+    ),
+    (
+        "EnterPlanMode",
+        "Switch this session into plan mode: explore the codebase freely (Read / Glob / Grep / read-only shell) but do not change anything — Write, Edit and mutating shell commands are denied. Use it when a task needs an agreed approach before implementation. Finish by calling ExitPlanMode with the plan.",
+        json!({
+            "type": "object",
+            "properties": {}
+        }),
+    ),
+    (
+        "ExitPlanMode",
+        "Present the finished plan for the user's approval. Only valid in plan mode. The plan must be self-contained markdown: goal, the files to touch, the steps in order, and how it will be verified. On approval you leave plan mode and start implementing; on rejection you stay in plan mode and revise.",
+        json!({
+            "type": "object",
+            "properties": {
+                "plan": {"type": "string", "description": "The complete plan in markdown"}
+            },
+            "required": ["plan"]
+        }),
+    ),
+    (
+        "preview_html",
+        "Show a vault HTML file in the middle column live preview (creation mode). Call it after write_file/edit_file so the user sees the current version; call again after every change. The result includes a screenshot of the rendered page — look at it and fix layout problems before delivering. Do NOT pass HTML content here — write the file first, then preview it.",
+        json!({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Vault-relative or absolute path of an .html file inside the vault"}
+            },
+            "required": ["path"]
+        }),
+    ),
+    (
+        "read_study_content",
+        "Read the text of the web page currently open in the study panel. PDFs are not extracted into text: the user captures the reading area as a screenshot (⌘⇧E) instead.",
+        json!({"type": "object", "properties": {}}),
+    ),
+    (
+        "read_skill",
+        "Read the current invest scope's prediction skill bundle: SKILL.md (the strategy rules), MEMORY.md (the verified facts and falsified hypotheses) and the version list. The scope is fixed by the session — there is no scope parameter, and no other scope's skill is reachable.",
+        json!({
+            "type": "object",
+            "properties": {
+                "part": {"type": "string", "enum": ["skill", "memory", "versions"], "description": "Which part to read; omitted = the whole bundle"}
+            }
+        }),
+    ),
+    (
+        "Skill",
+        "Load a skill's full instructions by name. Available skills are listed in the system prompt. When users reference a \"slash command\" or \"/<something>\", they mean a skill — load it with this tool before acting on their request.",
+        json!({
+            "type": "object",
+            "properties": {
+                "skill": {"type": "string", "description": "Skill name from the system prompt"},
+                "args": {"type": "string", "description": "Optional arguments the user passed after the slash command"}
+            },
+            "required": ["skill"]
+        }),
+    ),
+])
+}
+
+/// Tools that may run concurrently with their neighbours in one assistant
+/// message (CC's `isConcurrencySafe`). Everything else — anything that writes,
+/// spawns or mutates session state — runs alone and in call order.
+///
+/// `Agent` is safe: each launch has its own child session, its own context
+/// window and its own abort token, and the parent's shared state (children
+/// map, request log) is behind a mutex. Without it, "spawn three agents in one
+/// message" silently ran them one after another — the exact reason the model's
+/// parallel-delegation prompt had no effect.
+pub fn is_concurrency_safe(name: &str) -> bool {
+    matches!(
+        canonical(name),
+        "Read"
+            | "LS"
+            | "Glob"
+            | "Grep"
+            | "WebFetch"
+            | "read_study_content"
+            | "read_skill"
+            | "Skill"
+            | "TaskList"
+            | "TaskGet"
+            | "TodoRead"
+            | "Agent"
+    )
+}

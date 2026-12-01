@@ -1,0 +1,237 @@
+//! Web tools: fetch, HTML to text, and the preview screenshot path.
+
+use super::*;
+
+pub(super) async fn fetch_url(url: &str) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        // No default UA gets a 403 from many documentation sites.
+        .user_agent("bnote-agent/0.1")
+        .build()
+        .map_err(|e| format!("http client init failed: {e}"))?;
+    let mut resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("fetch failed: {e}"))?;
+    let status = resp.status();
+    // Redirects are followed by the client; report where the content came from
+    // so the model cites the right URL.
+    let final_url = resp.url().to_string();
+    if !status.is_success() {
+        return Err(format!("fetch failed: HTTP {status} from {final_url}"));
+    }
+    let mime = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if let Some(len) = resp.content_length() {
+        if len > MAX_FETCH_BYTES as u64 {
+            return Err(format!(
+                "fetch failed: {final_url} is {len} bytes, above the {} MB fetch cap",
+                MAX_FETCH_BYTES / (1024 * 1024)
+            ));
+        }
+    }
+    let mut body: Vec<u8> = Vec::new();
+    let mut capped = false;
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("fetch failed: {e}"))?
+    {
+        if body.len() + chunk.len() > MAX_FETCH_BYTES {
+            body.extend_from_slice(&chunk[..MAX_FETCH_BYTES - body.len()]);
+            capped = true;
+            break;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let raw = String::from_utf8_lossy(&body);
+    let text = if mime.contains("html") {
+        html_to_text(&raw)
+    } else {
+        raw.into_owned()
+    };
+    let note = if capped {
+        "\n\n[truncated at 2 MB]"
+    } else {
+        ""
+    };
+    Ok(format!(
+        "{final_url}\n\n{}{}",
+        truncate(&text, MAX_RESULT_BYTES),
+        note
+    ))
+}
+
+/// The Read tool: mtime-keyed dedupe, the byte guard, then `cat -n` output.
+///
+/// The state is recorded from the stat taken *before* the content, so a file
+/// that changes during the read is stored with the older mtime; the next
+/// Write/Edit then refuses it as stale instead of accepting content the model
+/// never saw.
+pub fn html_to_text(html: &str) -> String {
+    let fragment = scraper::Html::parse_fragment(html);
+    let root = fragment.tree.root();
+    let mut out = String::new();
+    walk_html(root, &mut out);
+    // collapse blank lines
+    let mut compact = String::new();
+    let mut blank = 0;
+    for line in out.lines() {
+        let t = line.trim_end();
+        if t.is_empty() {
+            blank += 1;
+            if blank <= 2 {
+                compact.push('\n');
+            }
+        } else {
+            blank = 0;
+            compact.push_str(t);
+            compact.push('\n');
+        }
+    }
+    compact
+}
+
+const SKIP_TAGS: &[&str] = &["script", "style", "noscript", "svg", "head", "template"];
+
+pub(super) fn walk_html(node: ego_tree::NodeRef<scraper::Node>, out: &mut String) {
+    match node.value() {
+        scraper::Node::Text(t) => {
+            let text = t.trim();
+            if !text.is_empty() {
+                out.push_str(text);
+                out.push(' ');
+            }
+        }
+        scraper::Node::Element(el) => {
+            if SKIP_TAGS.contains(&el.name()) {
+                return;
+            }
+            let name = el.name();
+            if name == "br" {
+                out.push('\n');
+            }
+            let block = matches!(
+                name,
+                "p" | "div"
+                    | "li"
+                    | "tr"
+                    | "section"
+                    | "article"
+                    | "pre"
+                    | "h1"
+                    | "h2"
+                    | "h3"
+                    | "h4"
+                    | "h5"
+                    | "h6"
+                    | "blockquote"
+                    | "table"
+            );
+            if block {
+                out.push('\n');
+            }
+            for child in node.children() {
+                walk_html(child, out);
+            }
+            if block {
+                out.push('\n');
+            }
+        }
+        _ => {
+            for child in node.children() {
+                walk_html(child, out);
+            }
+        }
+    }
+}
+
+/// preview_html: copies a versioned snapshot of the vault HTML file into the
+/// app data directory, then pushes a `creative-preview-updated` event (with the
+/// snapshot's file:// URL) to the front end, which drives the native child
+/// webview in the center column.
+///
+/// Why copy instead of previewing the source file: the child webview only
+/// reloads when its URL changes, and reloading a same-named file:// URL has
+/// unreliable cache behaviour on WKWebView/WebView2. A separate versioned file
+/// turns "change the URL" into a reliable reload signal. Leaving the snapshot
+/// on disk is harmless (the next preview overwrites it) and helps debugging.
+pub(super) async fn preview_html(ctx: &ToolContext, path: &str) -> ToolOutput {
+    if !path.to_ascii_lowercase().ends_with(".html") {
+        return ToolOutput::text(false, "preview_html 只接受 .html 文件");
+    }
+    let source = match ctx.resolve(path) {
+        Ok(p) => p,
+        Err(e) => return ToolOutput::text(false, e),
+    };
+    let content = match tokio::fs::read_to_string(&source).await {
+        Ok(c) => c,
+        Err(e) => return ToolOutput::text(false, format!("read failed: {}", e)),
+    };
+    let version = ctx
+        .preview_seq
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = ctx.data_dir.join("creative-preview");
+    if let Err(e) = tokio::fs::create_dir_all(&dir).await {
+        return ToolOutput::text(false, format!("prepare preview dir failed: {}", e));
+    }
+    let snapshot = dir.join(format!("preview-{version}.html"));
+    if let Err(e) = tokio::fs::write(&snapshot, content).await {
+        return ToolOutput::text(false, format!("write preview failed: {}", e));
+    }
+    let file_url = match tauri::Url::from_file_path(&snapshot) {
+        Ok(url) => url.to_string(),
+        Err(_) => return ToolOutput::text(false, "无法构造预览 URL"),
+    };
+    if let Some(app) = &ctx.app {
+        use tauri::Emitter;
+        let _ = app.emit(
+            "creative-preview-updated",
+            serde_json::json!({ "url": file_url, "source": path, "version": version }),
+        );
+    }
+    // Rendered screenshot: the native layer takes the PNG once the preview
+    // webview has loaded this snapshot, and it is fetched back by version here.
+    // A missing screenshot (unsupported platform / timeout) only degrades to
+    // plain text; the preview itself is unaffected.
+    let mut images = Vec::new();
+    // A model without vision gets no screenshot: the OpenAI wire would drop it
+    // and a strict gateway would reject the turn.
+    if ctx.vision.load(Ordering::SeqCst) && ctx.app.is_some() && cfg!(target_os = "macos") {
+        if let Some(png) =
+            crate::commands::agent::wait_preview_shot(version, std::time::Duration::from_secs(4))
+                .await
+        {
+            use base64::Engine as _;
+            images.push(InlineImage {
+                media_type: "image/png".into(),
+                data: base64::engine::general_purpose::STANDARD.encode(&png),
+            });
+        }
+    }
+    let text = if images.is_empty() {
+        format!("preview updated: {path}\n[no screenshot this time — the render is on the middle column for the user]")
+    } else {
+        format!("preview updated: {path}\n[attached] screenshot of the rendered page — check the layout before delivering")
+    };
+    ToolOutput {
+        ok: true,
+        text,
+        images,
+    }
+}
+
+pub(super) fn truncate(s: &str, n: usize) -> String {
+    if s.len() <= n {
+        s.to_string()
+    } else {
+        let mut out = s.chars().take(n).collect::<String>();
+        out.push_str("\n…[truncated]");
+        out
+    }
+}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readAllCss } from "@/styles/cssSource";
 import { readFileSync } from "node:fs";
+import { transcriptSource } from "@/test/transcriptSource";
+import { panelSource } from "@/test/panelSource";
 
 /**
  * Gates for the agent panel's collapsible work section and its approval dock.
@@ -21,8 +23,8 @@ import { readFileSync } from "node:fs";
  * dock). The live click-through is verified in the browser harness.
  */
 const css = readAllCss().replace(/\/\*[\s\S]*?\*\//g, "");
-const transcript = readFileSync("src/components/agent/Transcript.tsx", "utf8");
-const panel = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
+const transcript = transcriptSource;
+const panel = panelSource;
 
 const rule = (selector: string): string => {
   for (const block of css.split("}")) {
@@ -137,7 +139,7 @@ describe("a send while the previous turn is still generating", () => {
  */
 describe("the agent composer runs the shared vim engine", () => {
   const composer = readFileSync("src/components/agent/AgentComposer.tsx", "utf8");
-  const panelSrc = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
+  const panelSrc = panelSource;
 
   it("the vim mount is the notes area's extension set, driven by the global switch", () => {
     expect(composer).toMatch(/useAppStore\(\(s\) => s\.settings\.vim\)/);
@@ -182,8 +184,8 @@ describe("the agent composer runs the shared vim engine", () => {
  * gets the marker that makes a restore read the same conversation.
  */
 describe("edit and resend", () => {
-  const panelSrc = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
-  const transcriptSrc = readFileSync("src/components/agent/Transcript.tsx", "utf8");
+  const panelSrc = panelSource;
+  const transcriptSrc = transcriptSource;
   const streamSrc = readFileSync("src/components/agent/streamEvents.ts", "utf8");
 
   it("sending an edit calls the backend rewrite, never a plain send", () => {
