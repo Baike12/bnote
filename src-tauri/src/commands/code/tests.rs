@@ -1,4 +1,5 @@
 use super::files::*;
+use super::lsp::{code_lsp_request, code_lsp_status, code_lsp_stop};
 
 use super::*;
 
@@ -174,4 +175,93 @@ fn content_search_is_literal_case_insensitive_and_respects_limits() {
     assert!(project::search_contents(&root, &tree, "", 200).is_empty());
     // Regex metacharacters are literal text, not a pattern.
     assert!(project::search_contents(&root, &tree, "a.*", 200).is_empty());
+}
+
+/// The request bridge is an allowlist: a method outside it is refused before
+/// the root is even parsed, so a compromised webview cannot smuggle an
+/// arbitrary LSP command through this command.
+#[test]
+fn lsp_requests_outside_the_allowlist_are_refused_before_the_project_is_touched() {
+    let fixture = crate::commands::test_support::app("code-lsp-allowlist");
+    for method in [
+        "workspace/executeCommand",
+        "textDocument/renameX",
+        "textDocument/formatting",
+        "",
+    ] {
+        let err = crate::commands::test_support::block_on(code_lsp_request(
+            fixture.state(),
+            "/definitely/not/a/project".into(),
+            "rust".into(),
+            method.into(),
+            None,
+            serde_json::Value::Null,
+        ))
+        .expect_err("a forbidden method is an error");
+        assert!(err.starts_with("FORBIDDEN_METHOD"), "{method}: {err}");
+    }
+}
+
+/// "The server cannot be asked" is an error, never `null`: `null` is the
+/// server's own "nothing here", and the UI tells the two apart.
+#[test]
+fn a_request_without_a_running_server_is_an_error_not_null() {
+    let root = crate::commands::test_support::temp_dir("code-lsp-nolive");
+    let fixture = crate::commands::test_support::app("code-lsp-nolive-state");
+    let root_text = root.to_string_lossy().to_string();
+
+    let err = crate::commands::test_support::block_on(code_lsp_request(
+        fixture.state(),
+        root_text.clone(),
+        "rust".into(),
+        "textDocument/hover".into(),
+        None,
+        serde_json::json!({}),
+    ))
+    .expect_err("no live server");
+    assert!(err.starts_with("LSP_NOT_RUNNING"), "{err}");
+
+    // The status read of a project with no manager is empty, not an error.
+    let status =
+        crate::commands::test_support::block_on(code_lsp_status(fixture.state(), root_text))
+            .expect("status");
+    assert!(status.is_empty());
+
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// Closing a project tears down its tree cache with its servers, so a closed
+/// project cannot stay in memory through the search path.
+#[test]
+fn stopping_a_project_drops_its_root_keyed_tree_cache() {
+    let root = crate::commands::test_support::temp_dir("code-lsp-stop");
+    let root = root.canonicalize().expect("canonical root");
+    let fixture = crate::commands::test_support::app("code-lsp-stop-state");
+    let state = fixture.state();
+    scan_root_into_cache(&state, &root);
+    let key = root_key(&root);
+    assert!(state
+        .code_trees
+        .lock()
+        .expect("tree cache")
+        .contains_key(&key));
+
+    crate::commands::test_support::block_on(code_lsp_stop(
+        state.clone(),
+        root.to_string_lossy().to_string(),
+    ))
+    .expect("stop");
+    assert!(!state
+        .code_trees
+        .lock()
+        .expect("tree cache")
+        .contains_key(&key));
+    assert!(crate::commands::test_support::block_on(code_lsp_status(
+        state,
+        root.to_string_lossy().to_string()
+    ))
+    .expect("status")
+    .is_empty());
+
+    std::fs::remove_dir_all(&root).ok();
 }

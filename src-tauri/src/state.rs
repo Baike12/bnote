@@ -83,3 +83,44 @@ impl AppState {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::test_support;
+
+    #[test]
+    fn a_fresh_state_has_no_vault_and_reports_its_data_dir() {
+        let fixture = test_support::app("state-fresh");
+        let state = fixture.state();
+        assert!(state.vault().is_none());
+        assert_eq!(state.data_dir(), fixture.dir);
+        assert!(state.invest_db.lock().expect("db lock").is_none());
+    }
+
+    /// The DB opens with the vault and has one writer: a successful open
+    /// publishes the connection, a second open replaces it, and a failed open
+    /// reports the error without dropping the live one.
+    #[test]
+    fn opening_the_invest_db_publishes_one_connection_and_a_failure_keeps_it() {
+        let fixture = test_support::app("state-invest");
+        let vault = fixture.dir.join("vault");
+        std::fs::create_dir_all(&vault).expect("vault");
+
+        fixture.state().open_invest_db(&vault).expect("open");
+        assert!(fixture.state().invest_db.lock().expect("db lock").is_some());
+        assert!(crate::invest::db_path(&vault).is_file());
+        fixture.state().open_invest_db(&vault).expect("reopen");
+
+        let blocked = fixture.dir.join("blocked");
+        std::fs::write(&blocked, "not a directory").expect("blocking file");
+        let err = fixture
+            .state()
+            .open_invest_db(&blocked)
+            .expect_err("the path cannot hold a database");
+        assert!(err.starts_with("WRITE_FAILED"), "{err}");
+        assert!(
+            fixture.state().invest_db.lock().expect("db lock").is_some(),
+            "a failed reopen must not drop the live connection"
+        );
+    }
+}

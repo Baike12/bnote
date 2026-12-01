@@ -222,3 +222,45 @@ pub(super) fn ensure_dock_watch() {
             std::thread::sleep(Duration::from_millis(if visible { 60 } else { 250 }));
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only clicks inside the visible strip (plus the rise-animation padding)
+    /// are swallowed; a hidden Dock or a point on the page above it passes
+    /// through, or the hard lock would eat ordinary clicks.
+    #[test]
+    fn only_points_inside_the_visible_dock_band_are_blocked() {
+        let previous = *DOCK_BAND.lock().unwrap_or_else(|e| e.into_inner());
+        *DOCK_BAND.lock().unwrap_or_else(|e| e.into_inner()) = Some([0.0, 1320.0, 2560.0, 120.0]);
+
+        assert!(in_dock_band(CGPoint {
+            x: 100.0,
+            y: 1400.0
+        }));
+        // The padding covers the strip's rise animation.
+        assert!(in_dock_band(CGPoint {
+            x: DOCK_PAD,
+            y: 1320.0 - DOCK_PAD,
+        }));
+        assert!(!in_dock_band(CGPoint {
+            x: 100.0,
+            y: 1320.0 - DOCK_PAD - 1.0,
+        }));
+        assert!(!in_dock_band(CGPoint {
+            x: 3000.0,
+            y: 1400.0
+        }));
+        assert!(!in_dock_band(CGPoint { x: 100.0, y: 100.0 }));
+
+        // An auto-hidden Dock stands for "no strip": nothing is blocked.
+        *DOCK_BAND.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        assert!(!in_dock_band(CGPoint {
+            x: 100.0,
+            y: 1400.0
+        }));
+
+        *DOCK_BAND.lock().unwrap_or_else(|e| e.into_inner()) = previous;
+    }
+}

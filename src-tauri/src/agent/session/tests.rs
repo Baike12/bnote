@@ -5,7 +5,8 @@ use serde_json::json;
 
 use super::background::{job_ids, stop_request, StopRequest};
 use super::text::{
-    count_tool_uses, drop_incomplete_tail, last_assistant_text, strip_analysis, subagent_session_id,
+    count_tool_uses, drop_incomplete_tail, is_instruction_path, last_assistant_text, plan_slug,
+    strip_analysis, subagent_session_id,
 };
 
 #[test]
@@ -541,5 +542,112 @@ fn answering_a_permission_publishes_the_resolved_event() {
         matches!(&record.event, AgentEvent::PermissionResolved { id, allow } if id == "p-1" && !allow),
         "{:?}",
         record.event
+    );
+}
+
+#[test]
+fn a_plan_slug_is_derived_from_the_first_meaningful_line() {
+    assert_eq!(plan_slug("# My Plan\n\nbody"), "my-plan");
+    assert_eq!(
+        plan_slug("\n\n### Fix: the bug!\nmore"),
+        "fix-the-bug",
+        "heading marks are stripped and punctuation collapses to one dash"
+    );
+    assert_eq!(
+        plan_slug("## 修复登录\nbody"),
+        "修复登录",
+        "non-ASCII letters survive the slug"
+    );
+    assert_eq!(
+        plan_slug("### ---"),
+        "plan",
+        "a title with no usable characters falls back to the default name"
+    );
+}
+
+#[test]
+fn a_plan_slug_is_bounded_and_never_has_edge_dashes() {
+    let slug = plan_slug(&format!("# {}\n", "word ".repeat(30)));
+    assert!(
+        slug.chars().count() <= 40,
+        "the slug stays a short file name: {slug}"
+    );
+    assert!(
+        !slug.starts_with('-') && !slug.ends_with('-'),
+        "the slug is trimmed at both ends: {slug}"
+    );
+}
+
+#[test]
+fn only_instruction_and_memory_files_are_recognized() {
+    for path in [
+        "/vault/AGENTS.md",
+        "/repo/.bnote/AGENTS.local.md",
+        "/vault/CLAUDE.md",
+        "/vault/MEMORY.md",
+        "/vault/agent.md",
+    ] {
+        assert!(
+            is_instruction_path(std::path::Path::new(path)),
+            "{path} is carried by the frozen context message"
+        );
+    }
+    for path in [
+        "/vault/notes.md",
+        "/vault/AGENTS.md.bak",
+        "/vault/agents.md",
+    ] {
+        assert!(
+            !is_instruction_path(std::path::Path::new(path)),
+            "{path} is a regular file and must be restored after compaction"
+        );
+    }
+}
+
+#[test]
+fn the_context_breakdown_splits_prompt_tools_and_history() {
+    let estimate = crate::agent::compact::estimate_tokens;
+    let session = dispatch_session("s-breakdown");
+    let initial = session.context_breakdown();
+    assert!(initial.system > 0, "the system prompt is charged");
+    assert!(initial.tools > 0, "built-in tool schemas are charged");
+    assert_eq!(initial.mcp_tools, 0, "this session declares no MCP tools");
+    assert_eq!(initial.messages, 0, "no history yet");
+
+    session
+        .items
+        .lock()
+        .expect("items")
+        .push(ChatItem::user_text("hello"));
+    session
+        .items
+        .lock()
+        .expect("items")
+        .push(ChatItem::Message {
+            role: "assistant".into(),
+            content: vec![
+                Content::Image {
+                    media_type: "image/png".into(),
+                    data: String::new(),
+                },
+                Content::ToolResult {
+                    tool_use_id: "t1".into(),
+                    content: "result body".into(),
+                    is_error: false,
+                    images: Vec::new(),
+                },
+            ],
+        });
+
+    let after = session.context_breakdown();
+    assert_eq!(
+        after.messages,
+        estimate("hello") + 1500 + estimate("result body"),
+        "every content block is charged; an image is a fixed order-of-magnitude cost"
+    );
+    assert_eq!(
+        (after.system, after.tools, after.mcp_tools),
+        (initial.system, initial.tools, initial.mcp_tools),
+        "history does not change the fixed parts"
     );
 }

@@ -287,3 +287,33 @@ mod files;
 mod methods;
 
 pub use methods::dispatch;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_errors_map_onto_the_mobile_error_codes() {
+        // The phone branches on these codes; an unmapped prefix degrades to
+        // INTERNAL and the UI can only say "something failed".
+        let code = |e: &str| from_cmd(e.to_string()).code;
+        assert_eq!(code("SESSION_NOT_FOUND: gone"), "SESSION_NOT_FOUND");
+        assert_eq!(code("NOT_FOUND: nope"), "SESSION_NOT_FOUND");
+        assert_eq!(code("NO_VAULT: none open"), "NO_VAULT");
+        assert_eq!(code("INVALID_WORKDIR: /nope"), "BAD_PARAMS");
+        assert_eq!(code("SESSION_BUSY: running"), "SESSION_BUSY");
+        assert_eq!(code("NO_API_KEY: configure one"), "NOT_FOUND");
+        assert_eq!(code("WRITE_FAILED: disk"), "INTERNAL");
+        assert_eq!(code("no prefix at all"), "INTERNAL");
+        assert_eq!(code(""), "INTERNAL");
+    }
+
+    #[test]
+    fn the_message_survives_the_code_mapping() {
+        let err = from_cmd("NO_VAULT: open a vault first".to_string());
+        assert_eq!(
+            err.message, "NO_VAULT: open a vault first",
+            "the phone surfaces the original text, not just the code"
+        );
+    }
+}

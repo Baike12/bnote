@@ -710,3 +710,38 @@ impl RemoteEvents for tauri::AppHandle {
         }));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_id_must_be_exactly_32_lowercase_hex_characters() {
+        assert!(is_hex32(&"a1".repeat(16)));
+        assert!(is_hex32("0123456789abcdef0123456789abcdef"));
+        // 31 chars, 33 chars, uppercase (not canonical), a non-hex char, empty.
+        let bad = [
+            "0123456789abcdef0123456789abcde",
+            "0123456789abcdef0123456789abcdef0",
+            "0123456789ABCDEF0123456789abcdef",
+            "g123456789abcdef0123456789abcdef",
+            "",
+        ];
+        for value in bad {
+            assert!(!is_hex32(value), "must reject {value:?}");
+        }
+    }
+
+    #[test]
+    fn a_phone_name_is_trimmed_clipped_and_never_empty() {
+        assert_eq!(display_name("  Alice's iPhone  "), "Alice's iPhone");
+        assert_eq!(display_name(""), "iPhone");
+        assert_eq!(display_name("   "), "iPhone");
+        let long: String = "名".repeat(80);
+        assert_eq!(
+            display_name(&long).chars().count(),
+            64,
+            "the label is clipped on a character boundary, not a byte one"
+        );
+    }
+}

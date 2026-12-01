@@ -155,3 +155,46 @@ fn deleting_an_archived_session_removes_its_runtime_directory() {
     assert!(!dir.join("s1").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn set_mtime(path: &Path, secs: u64) {
+    let file = std::fs::File::options()
+        .write(true)
+        .open(path)
+        .expect("open the record");
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+        .expect("set the record time");
+}
+
+/// A project directory lists `.jsonl` records newest first and nothing else:
+/// the sidebar's order is the record's time, and a non-record or empty file
+/// must not become a phantom session row.
+#[test]
+fn a_project_directory_lists_records_newest_first_and_skips_other_files() {
+    let dir = temp_project("listing");
+    std::fs::write(
+        dir.join("old.jsonl"),
+        "{\"type\":\"meta\",\"at\":1,\"title\":\"Old\"}\n",
+    )
+    .expect("old record");
+    std::fs::write(
+        dir.join("new.jsonl"),
+        "{\"type\":\"meta\",\"at\":2,\"title\":\"New\"}\n",
+    )
+    .expect("new record");
+    std::fs::write(dir.join("notes.txt"), "not a record").expect("txt");
+    std::fs::write(dir.join("empty.jsonl"), "").expect("empty record");
+    set_mtime(&dir.join("old.jsonl"), 10);
+    set_mtime(&dir.join("new.jsonl"), 20);
+
+    let list = summarize_dir(&dir);
+    assert_eq!(
+        list.iter().map(|meta| meta.id.as_str()).collect::<Vec<_>>(),
+        vec!["new", "old"]
+    );
+    assert_eq!(list[0].title, "New");
+    assert_eq!(list[1].title, "Old");
+
+    // A missing directory (a project with no sessions yet) lists as empty.
+    assert!(summarize_dir(&dir.join("missing")).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

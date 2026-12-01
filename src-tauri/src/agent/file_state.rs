@@ -84,3 +84,88 @@ impl FileStateCache {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(offset: Option<u64>, limit: Option<u64>) -> FileState {
+        FileState {
+            mtime: SystemTime::UNIX_EPOCH,
+            offset,
+            limit,
+        }
+    }
+
+    #[test]
+    fn a_repeated_read_is_a_stub_only_for_the_same_range() {
+        let cache = FileStateCache::new();
+        let path = Path::new("/brief/a.md");
+        cache.record(path, state(Some(1), Some(50)));
+        let entry = cache.get(path).expect("recorded");
+        assert!(entry.covers(1, Some(50)), "the identical range is a stub");
+        assert!(
+            !entry.covers(1, Some(51)),
+            "a wider limit must re-read instead of claiming the range was seen"
+        );
+        assert!(
+            !entry.covers(2, Some(50)),
+            "a shifted offset must re-read instead of claiming the range was seen"
+        );
+    }
+
+    #[test]
+    fn a_write_style_entry_never_covers_a_read() {
+        // Write/Edit record the whole file as `(None, None)`: the tool result
+        // they left behind predates the write, so the next Read must send the
+        // content again rather than answer with a "read before" stub.
+        let cache = FileStateCache::new();
+        let path = Path::new("/brief/b.md");
+        cache.record(path, state(None, None));
+        let entry = cache.get(path).expect("recorded");
+        assert!(!entry.covers(1, None));
+        assert!(!entry.covers(1, Some(1)));
+    }
+
+    #[test]
+    fn recent_is_newest_first_and_get_promotes() {
+        let cache = FileStateCache::new();
+        for name in ["a.md", "b.md", "c.md"] {
+            cache.record(Path::new(name), state(None, None));
+        }
+        assert_eq!(
+            cache.recent(2),
+            vec![PathBuf::from("c.md"), PathBuf::from("b.md")],
+            "the newest record heads the restore list"
+        );
+        assert!(cache.get(Path::new("a.md")).is_some());
+        assert_eq!(
+            cache.recent(1),
+            vec![PathBuf::from("a.md")],
+            "reading an old entry promotes it to most-recent"
+        );
+    }
+
+    #[test]
+    fn the_cache_evicts_the_least_recently_used_entry_at_the_cap() {
+        let cache = FileStateCache::new();
+        let paths: Vec<PathBuf> = (0..MAX_ENTRIES)
+            .map(|i| PathBuf::from(format!("/brief/{i}.md")))
+            .collect();
+        for path in &paths {
+            cache.record(path, state(None, None));
+        }
+        assert_eq!(cache.recent(MAX_ENTRIES).len(), MAX_ENTRIES);
+        cache.record(Path::new("/brief/new.md"), state(None, None));
+        assert_eq!(
+            cache.recent(MAX_ENTRIES).len(),
+            MAX_ENTRIES,
+            "the cache stays capped after one more record"
+        );
+        assert!(
+            cache.get(&paths[0]).is_none(),
+            "the oldest entry is the one evicted, forcing a fresh read before write"
+        );
+        assert!(cache.get(Path::new("/brief/new.md")).is_some());
+    }
+}

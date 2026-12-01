@@ -235,3 +235,51 @@ pub(super) fn truncate(s: &str, n: usize) -> String {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_to_text_keeps_readable_text_and_drops_embedded_code() {
+        let text = html_to_text(
+            "<h1>Docs</h1><script>alert('x')</script>\
+             <p>Hello <b>world</b></p><style>p{}</style>\
+             <noscript>enable js</noscript>",
+        );
+        assert!(text.contains("Docs"), "{text}");
+        assert!(text.contains("Hello world"), "{text}");
+        assert!(!text.contains("<b>"), "tags are stripped: {text}");
+        assert!(
+            !text.contains("alert") && !text.contains("p{}") && !text.contains("enable js"),
+            "script, style and noscript bodies are skipped: {text}"
+        );
+    }
+
+    #[test]
+    fn html_to_text_breaks_blocks_and_decodes_entities() {
+        let text = html_to_text("<p>first</p><p>second</p><div>third</div>");
+        let first = text.find("first").expect("text");
+        let second = text.find("second").expect("text");
+        let third = text.find("third").expect("text");
+        assert!(first < second && second < third, "{text}");
+        assert!(
+            text[first..second].contains('\n'),
+            "block elements start a new line: {text:?}"
+        );
+        assert!(
+            html_to_text("<p>a &amp; b</p>").contains("a & b"),
+            "entities are decoded rather than passed through as markup"
+        );
+    }
+
+    #[test]
+    fn html_to_text_collapses_runs_of_blank_lines() {
+        let text = html_to_text("<p>a</p><br><br><br><br><br><p>b</p>");
+        assert!(
+            !text.contains("\n\n\n\n"),
+            "a run of blank lines collapses to at most two: {text:?}"
+        );
+        assert!(text.contains('a') && text.contains('b'), "{text:?}");
+    }
+}

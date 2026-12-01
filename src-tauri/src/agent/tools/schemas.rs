@@ -342,3 +342,82 @@ pub fn is_concurrency_safe(name: &str) -> bool {
             | "Agent"
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_tool_schema_is_a_well_formed_object() {
+        let mut seen = HashSet::new();
+        for (name, description, schema) in tool_schemas() {
+            assert!(seen.insert(*name), "{name} is declared twice");
+            assert!(
+                !description.trim().is_empty(),
+                "{name} has no model-facing description"
+            );
+            assert_eq!(schema["type"], "object", "{name} is not an object schema");
+            let properties = schema["properties"]
+                .as_object()
+                .unwrap_or_else(|| panic!("{name} has no properties object"));
+            for (key, value) in properties {
+                assert!(
+                    value.is_object(),
+                    "{name}.{key} must be a property schema object"
+                );
+            }
+            if let Some(required) = schema["required"].as_array() {
+                for key in required {
+                    let key = key.as_str().expect("required entries are strings");
+                    assert!(
+                        properties.contains_key(key),
+                        "{name} requires {key} without declaring it"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn concurrency_safe_is_a_read_only_subset_of_the_declared_tools() {
+        let declared: HashSet<&str> = tool_schemas().iter().map(|(name, _, _)| *name).collect();
+        // Every tool the parallel path claims is safe must still exist in the
+        // schema table: a rename that leaves the list behind would silently
+        // serialize (or keep parallel) the wrong tool.
+        for safe in [
+            "Read",
+            "LS",
+            "Glob",
+            "Grep",
+            "WebFetch",
+            "read_study_content",
+            "read_skill",
+            "Skill",
+            "TaskList",
+            "TaskGet",
+            "TodoRead",
+            "Agent",
+        ] {
+            assert!(declared.contains(safe), "{safe} is not a declared tool");
+            assert!(is_concurrency_safe(safe), "{safe} must run concurrently");
+        }
+        for mutating in [
+            "Write",
+            "Edit",
+            "Bash",
+            "Terminal",
+            "TodoWrite",
+            "TaskCreate",
+        ] {
+            assert!(
+                !is_concurrency_safe(mutating),
+                "{mutating} mutates session state and must run alone"
+            );
+        }
+        // Legacy snake_case names resolve through `canonical`.
+        assert!(is_concurrency_safe("read_file"));
+        assert!(is_concurrency_safe("task"));
+        assert!(!is_concurrency_safe("bash"));
+    }
+}

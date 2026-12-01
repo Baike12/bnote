@@ -296,3 +296,75 @@ async fn read_stream(
 fn find_double_newline(buf: &[u8]) -> Option<usize> {
     buf.windows(2).position(|w| w == b"\n\n")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY_FRAME: &str = concat!(
+        "data: {\"seq\":7,\"kind\":\"day\",\"date\":\"2026-12-01\",",
+        "\"rev\":3,\"device\":\"mac\",\"n\":\"n0nce\",\"c\":\"c1ph3r\"}"
+    );
+
+    #[test]
+    fn a_frame_parses_its_data_payload() {
+        let event = parse_frame(DAY_FRAME).expect("the data line carries the event");
+        assert_eq!(event.seq, 7);
+        assert_eq!(event.date, "2026-12-01");
+        assert_eq!(event.rev, 3);
+        assert_eq!(event.device, "mac");
+        // The `data:` value may carry SSE's single leading space, or none.
+        assert!(parse_frame(&DAY_FRAME.replacen("data: ", "data:", 1)).is_some());
+    }
+
+    #[test]
+    fn a_frame_without_usable_data_is_dropped_not_panicking() {
+        assert!(parse_frame("").is_none());
+        assert!(parse_frame("event: ping\nid: 9").is_none());
+        assert!(
+            parse_frame("data: not json").is_none(),
+            "a malformed payload is skipped so one bad row cannot kill the stream"
+        );
+        assert!(
+            parse_frame("not-data: {}\ndata: {\"seq\":1}").is_none(),
+            "a payload missing required fields is rejected by deserialization"
+        );
+    }
+
+    #[test]
+    fn the_reader_finds_a_frame_split_across_two_chunks() {
+        let mut buf = b"data: fir".to_vec();
+        assert_eq!(
+            find_double_newline(&buf),
+            None,
+            "an incomplete frame does not end the stream"
+        );
+        buf.extend_from_slice(b"st\n\n");
+        assert_eq!(find_double_newline(&buf), Some(11));
+        // The drain length is position + 2: it removes exactly through the
+        // blank line, leaving the next frame untouched.
+        let frame: Vec<u8> = buf.drain(..13).collect();
+        assert_eq!(frame, b"data: first\n\n");
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn consecutive_frames_are_drained_one_at_a_time() {
+        let mut buf = b"data: first\n\ndata: second\n\n".to_vec();
+        let mut frames = Vec::new();
+        while let Some(pos) = find_double_newline(&buf) {
+            frames.push(String::from_utf8(buf.drain(..pos + 2).collect()).expect("utf8 frame"));
+        }
+        assert_eq!(frames, vec!["data: first\n\n", "data: second\n\n"]);
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn crlf_terminated_frames_are_deliberately_not_recognized() {
+        assert_eq!(
+            find_double_newline(b"data: x\r\n\r\n"),
+            None,
+            "the collector only speaks \\n\\n; a CRLF stream must fail loudly rather than be mis-drained"
+        );
+    }
+}

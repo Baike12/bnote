@@ -289,3 +289,256 @@ pub fn record_reset(session: &Session, checkpoint_id: &str) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::cancel::Abort;
+    use crate::agent::file_state::FileStateCache;
+    use crate::agent::jobs::JobRegistry;
+    use crate::agent::models::{ModelSelection, ResolvedModel};
+    use crate::agent::session::{create_session, SessionMode, SessionSeed};
+    use crate::agent::shell::ShellCwd;
+    use crate::agent::skills::SkillRegistry;
+    use crate::agent::tools::ToolContext;
+    use crate::agent::types::AgentEvent;
+    use crate::remote::Origin;
+    use serde_json::json;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "bnote-recorder-{tag}-{}-{unique}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    /// A real session with a working directory, so `transcript_path` resolves
+    /// into the temp tree instead of the user's agent home.
+    fn session(id: &str, workdir: &Path) -> Session {
+        let resolved = ResolvedModel {
+            provider_id: "test".into(),
+            provider_name: "test".into(),
+            model_id: "test".into(),
+            model_name: "test".into(),
+            protocol: "anthropic".into(),
+            base_url: "http://127.0.0.1:9".into(),
+            api_key: String::new(),
+            model: "test-model".into(),
+            max_tokens: 1,
+            context_window: 1_000,
+            vision: false,
+            thinking_level: "off".into(),
+            patch: json!({}),
+            off_patch: json!({}),
+        };
+        let def = crate::agent::defs::definition("coding").expect("coding definition");
+        create_session(SessionSeed {
+            id: id.into(),
+            mode: SessionMode::Coding,
+            def: Arc::new(def),
+            vault_name: "test".into(),
+            current_note: None,
+            mcp_names: Vec::new(),
+            skills: Arc::new(SkillRegistry { skills: Vec::new() }),
+            mcp: Arc::new(crate::agent::mcp::McpManager::empty()),
+            provider: Arc::new(crate::agent::provider::Provider::from_resolved(&resolved)),
+            selection: ModelSelection {
+                provider_id: "test".into(),
+                model_id: "test".into(),
+                thinking: String::new(),
+            },
+            ctx: Arc::new(ToolContext {
+                vault: None,
+                data_dir: workdir.to_path_buf(),
+                study_content: Arc::new(std::sync::RwLock::new(None)),
+                abort: Abort::new(),
+                app: None,
+                preview_seq: std::sync::atomic::AtomicU64::new(0),
+                workdir: Some(workdir.to_path_buf()),
+                shell: Arc::new(ShellCwd::new()),
+                jobs: JobRegistry::memory(),
+                terminals: None,
+                read_paths: std::sync::Mutex::new(Vec::new()),
+                files: Arc::new(FileStateCache::new()),
+                vision: std::sync::atomic::AtomicBool::new(false),
+                extra_roots: Vec::new(),
+                invest_scope: None,
+            }),
+            app: None,
+            context_window: 1_000,
+            permission_mode: None,
+            task_list_id: Some(id.into()),
+            log_requests: false,
+            mode_root: None,
+            subagent_concurrency: 1,
+        })
+    }
+
+    fn transcript(session: &Session) -> Vec<serde_json::Value> {
+        let path = session.transcript_path().expect("transcript path");
+        let text = std::fs::read_to_string(&path).expect("transcript file");
+        text.lines()
+            .map(|line| serde_json::from_str(line).expect("one JSON object per line"))
+            .collect()
+    }
+
+    #[test]
+    fn a_local_session_never_writes_the_remote_record() {
+        let dir = temp_dir("local");
+        let session = session("recorder-local", &dir);
+        assert_eq!(session.origin(), Origin::Local);
+        record_user(&session, "hello");
+        record_round(
+            &session,
+            &[Content::Text {
+                text: "done".into(),
+            }],
+            &[],
+        );
+        record_model(&session);
+        record_reset(&session, "cp-0");
+        let path = session.transcript_path().expect("transcript path");
+        assert!(
+            !path.exists(),
+            "the desktop owns a local transcript; the backend must not write it"
+        );
+    }
+
+    #[test]
+    fn taking_remote_origin_is_idempotent_and_writes_one_meta_line() {
+        let dir = temp_dir("remote");
+        let session = session("recorder-remote", &dir);
+        let mut events = session.events.subscribe();
+        assert!(session.take_remote_origin(), "the first claim wins");
+        assert!(
+            !session.take_remote_origin(),
+            "a second claim must not re-announce ownership"
+        );
+        let record = events.try_recv().expect("origin changed event");
+        assert!(
+            matches!(&record.event, AgentEvent::OriginChanged { origin } if origin == "remote"),
+            "{:?}",
+            record.event
+        );
+        assert!(
+            events.try_recv().is_err(),
+            "ownership is announced exactly once"
+        );
+
+        record_user(&session, "  First line\nsecond line");
+        record_user(&session, "again");
+        let lines = transcript(&session);
+        assert_eq!(lines.len(), 3, "meta + two user lines: {lines:?}");
+        assert_eq!(lines[0]["type"], "meta");
+        assert_eq!(lines[0]["origin"], "remote");
+        assert_eq!(lines[0]["title"], "First line");
+        assert_eq!(lines[1]["type"], "user");
+        assert_eq!(lines[1]["text"], "  First line\nsecond line");
+        assert_eq!(lines[2]["type"], "user");
+    }
+
+    #[test]
+    fn a_round_records_text_thinking_and_tool_pairing() {
+        let dir = temp_dir("round");
+        let session = session("recorder-round", &dir);
+        session.take_remote_origin();
+        record_round(
+            &session,
+            &[
+                Content::Thinking {
+                    text: "why".into(),
+                    signature: "sig".into(),
+                    redacted: None,
+                },
+                Content::Text {
+                    text: "answer".into(),
+                },
+                Content::ToolUse {
+                    id: "t1".into(),
+                    name: "Read".into(),
+                    input: json!({"file_path": "a.md"}),
+                    input_error: None,
+                },
+                Content::ToolUse {
+                    id: "t2".into(),
+                    name: "Edit".into(),
+                    input: json!({}),
+                    input_error: None,
+                },
+            ],
+            &[
+                Content::ToolResult {
+                    tool_use_id: "t1".into(),
+                    content: "file body".into(),
+                    is_error: false,
+                    images: Vec::new(),
+                },
+                Content::ToolResult {
+                    tool_use_id: "t2".into(),
+                    content: "boom".into(),
+                    is_error: true,
+                    images: Vec::new(),
+                },
+            ],
+        );
+        let lines = transcript(&session);
+        let round = lines.last().expect("assistant line");
+        assert_eq!(round["type"], "assistant");
+        assert_eq!(round["text"], "answer");
+        assert_eq!(round["thinking"], "why");
+        assert_eq!(round["thinkingSignature"], "sig");
+        let tools = round["tools"].as_array().expect("tools");
+        assert_eq!(tools.len(), 2);
+        assert_eq!(tools[0]["name"], "Read");
+        assert_eq!(tools[0]["output"], "file body");
+        assert_eq!(tools[0]["ok"], true);
+        assert_eq!(tools[1]["output"], "boom");
+        assert_eq!(tools[1]["ok"], false, "an error result is marked not ok");
+    }
+
+    #[test]
+    fn model_switch_and_reset_markers_land_in_the_record() {
+        let dir = temp_dir("markers");
+        let session = session("recorder-markers", &dir);
+        session.take_remote_origin();
+        record_model(&session);
+        record_reset(&session, "cp-1");
+        let lines = transcript(&session);
+        assert_eq!(lines.last().expect("reset line")["checkpointId"], "cp-1");
+        assert_eq!(lines.last().expect("reset line")["type"], "reset");
+        let model = &lines[lines.len() - 2];
+        assert_eq!(model["type"], "model");
+        assert_eq!(model["model"]["model"], "test-model");
+    }
+
+    #[test]
+    fn the_meta_title_is_the_trimmed_first_line_capped_at_sixty_chars() {
+        let dir = temp_dir("title");
+        let session = session("recorder-title", &dir);
+        session.take_remote_origin();
+        let long = format!("   {}\nrest of the message", "x".repeat(80));
+        record_user(&session, &long);
+        let lines = transcript(&session);
+        let title = lines[0]["title"].as_str().expect("title");
+        assert!(!title.contains('\n'), "only the first line is the title");
+        assert_eq!(
+            title.chars().count(),
+            61,
+            "sixty characters plus one ellipsis: {title}"
+        );
+        assert!(title.ends_with('…'), "{title}");
+    }
+}

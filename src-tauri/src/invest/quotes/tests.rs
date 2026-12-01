@@ -521,3 +521,127 @@ fn formatting_jitter_never_changes_the_parse() {
         );
     }
 }
+
+#[test]
+fn expression_errors_name_the_reason_instead_of_guessing_a_value() {
+    assert!(
+        parse_expr("idx:3/0")
+            .unwrap_err()
+            .starts_with("EXPR_DIV_ZERO"),
+        "dividing by zero must fail loudly, not yield infinity"
+    );
+    assert!(parse_expr("idx:x")
+        .unwrap_err()
+        .starts_with("EXPR_BAD_INDEX"));
+    assert!(parse_expr("idx:1*abc")
+        .unwrap_err()
+        .starts_with("EXPR_BAD_MULT"));
+    assert!(parse_expr("path:a b")
+        .unwrap_err()
+        .starts_with("EXPR_BAD_PATH"));
+    assert!(parse_expr("path:")
+        .unwrap_err()
+        .starts_with("EXPR_BAD_PATH"));
+    assert!(parse_expr("oops").unwrap_err().starts_with("EXPR_UNKNOWN"));
+}
+
+#[test]
+fn an_index_expression_scales_and_a_missing_field_stays_empty() {
+    assert_eq!(
+        parse_expr(" idx:3*100 ").unwrap(),
+        Expr::Index {
+            idx: 3,
+            factor: 100.0
+        }
+    );
+    assert_eq!(
+        parse_expr("idx:6/100").unwrap(),
+        Expr::Index {
+            idx: 6,
+            factor: 0.01
+        }
+    );
+
+    let fields = ["", " 42 "];
+    let payload = Payload::Text(&fields);
+    assert_eq!(
+        eval(&parse_expr("idx:1").unwrap(), &payload),
+        Some("42".to_string()),
+        "a text field is trimmed"
+    );
+    let scaled =
+        eval(&parse_expr("idx:1*2").unwrap(), &payload).and_then(|s| s.parse::<f64>().ok());
+    assert_eq!(scaled, Some(84.0));
+    assert_eq!(
+        eval(&parse_expr("idx:0").unwrap(), &payload),
+        None,
+        "an empty field is missing, not zero"
+    );
+    assert_eq!(
+        eval(&parse_expr("idx:9").unwrap(), &payload),
+        None,
+        "an index past the payload is missing, not a panic"
+    );
+    let words = ["abc"];
+    assert_eq!(
+        eval(&parse_expr("idx:0*2").unwrap(), &Payload::Text(&words)),
+        None,
+        "a non-numeric field under a scale must stay empty instead of becoming 0"
+    );
+}
+
+#[test]
+fn a_json_path_expression_resolves_arrays_and_yields_only_scalars() {
+    assert_eq!(
+        parse_expr("path:chart.result[0].meta.price").unwrap(),
+        Expr::Path("chart.result[0].meta.price".into())
+    );
+    assert!(parse_expr("path:a.$b").is_err());
+
+    let value = serde_json::json!({
+        "chart": {"result": [{"meta": {"price": 12.5, "flag": true}}]}
+    });
+    let payload = Payload::Json(&value);
+    let read = |path: &str| eval(&parse_expr(path).unwrap(), &payload);
+    assert_eq!(
+        read("path:chart.result[0].meta.price"),
+        Some("12.5".to_string())
+    );
+    assert_eq!(
+        read("path:chart.result[0].meta.flag"),
+        Some("true".to_string())
+    );
+    assert_eq!(
+        read("path:chart.result[5].meta"),
+        None,
+        "an out-of-range index is missing, not a panic"
+    );
+    assert_eq!(
+        read("path:chart.result[0].meta"),
+        None,
+        "an object is not a scalar; the field stays empty instead of being stringified"
+    );
+
+    let array = serde_json::json!([{"a": 1}]);
+    assert_eq!(
+        eval(&parse_expr("path:[0].a").unwrap(), &Payload::Json(&array)),
+        Some("1".to_string()),
+        "a leading [n] indexes the root without a key"
+    );
+}
+
+#[test]
+fn const_expressions_are_trimmed_literals() {
+    assert_eq!(
+        parse_expr(" const: CNY ").unwrap(),
+        Expr::Const("CNY".into())
+    );
+    assert_eq!(
+        eval(
+            &parse_expr("const:USD").unwrap(),
+            &Payload::Text(&["ignored"])
+        ),
+        Some("USD".to_string()),
+        "a literal ignores the payload"
+    );
+}

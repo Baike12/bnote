@@ -340,4 +340,35 @@ mod tests {
             "select: missing id"
         );
     }
+
+    /// The helper flag is checked before Tauri ever initializes (`main`), and
+    /// a bad argv shape is a usage exit, never a protocol line: a request
+    /// reaching TIS by accident would run on the wrong thread and trap.
+    #[test]
+    fn the_helper_flag_and_argv_shape_gate_the_protocol() {
+        assert!(!maybe_run_helper(&["bnote".to_string()]));
+
+        let mut out: Vec<u8> = Vec::new();
+        assert_eq!(run_helper(&["bnote".to_string()], &mut out), 2);
+        assert!(out.is_empty(), "no request may be served without the flag");
+
+        for argv in [
+            vec![
+                "bnote".to_string(),
+                HELPER_FLAG.to_string(),
+                "bogus".to_string(),
+            ],
+            vec![
+                "bnote".to_string(),
+                HELPER_FLAG.to_string(),
+                "select".to_string(),
+                "id".to_string(),
+                "extra".to_string(),
+            ],
+        ] {
+            let mut out: Vec<u8> = Vec::new();
+            assert_eq!(run_helper(&argv, &mut out), 2, "{argv:?}");
+            assert!(out.is_empty(), "{argv:?}");
+        }
+    }
 }

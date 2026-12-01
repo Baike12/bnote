@@ -201,4 +201,62 @@ mod tests {
         assert_eq!(load_config(&vault), PythonConfig::default());
         let _ = std::fs::remove_dir_all(&vault);
     }
+
+    #[test]
+    fn an_explicit_ty_path_wins_verbatim_over_the_venv() {
+        let root = tmpdir("ty-config");
+        let bin = root.join(".venv").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("python"), "").unwrap();
+        std::fs::write(bin.join("ty"), "").unwrap();
+        let cfg = ProjectConfig {
+            lsp: None,
+            python: None,
+            ty_path: Some("  /opt/custom/ty  ".into()),
+        };
+        assert_eq!(
+            lsp::find_ty(&root, &cfg).unwrap(),
+            "/opt/custom/ty",
+            "a configured path is trimmed and trusted without an existence check"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_project_venv_ty_is_preferred_to_the_path() {
+        let root = tmpdir("ty-venv");
+        let bin = root.join(".venv").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("python"), "").unwrap();
+        let ty = bin.join("ty");
+        std::fs::write(&ty, "").unwrap();
+        let found = lsp::find_ty(&root, &ProjectConfig::default()).expect("venv ty");
+        assert_eq!(
+            PathBuf::from(found),
+            ty,
+            "the project's own ty beats whatever is on PATH"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_blank_ty_override_does_not_shadow_the_venv() {
+        let root = tmpdir("ty-blank");
+        let bin = root.join(".venv").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("python"), "").unwrap();
+        let ty = bin.join("ty");
+        std::fs::write(&ty, "").unwrap();
+        let cfg = ProjectConfig {
+            lsp: None,
+            python: None,
+            ty_path: Some("   ".into()),
+        };
+        assert_eq!(
+            PathBuf::from(lsp::find_ty(&root, &cfg).expect("venv ty")),
+            ty,
+            "whitespace-only configuration is not a path"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

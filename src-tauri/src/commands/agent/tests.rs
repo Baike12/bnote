@@ -264,3 +264,117 @@ async fn preview_screenshots_are_fetched_by_version_and_the_waiter_registers_fir
     let shot = wait_preview_shot(987_655, Duration::from_secs(1)).await;
     assert_eq!(shot.as_deref(), Some(b"fake-png".as_slice()));
 }
+
+/// Every session-bound command answers a disappeared session with the same
+/// named code, so the panel can drop its state instead of hanging on a turn
+/// that can never emit a terminal event.
+#[test]
+fn session_bound_commands_report_an_unknown_session_by_its_code() {
+    let fixture = crate::commands::test_support::app("agent-unknown-session");
+    let state = || fixture.state();
+    let missing = "missing-session";
+
+    for error in [
+        agent_permission_reply(state(), missing.into(), "r1".into(), true, None)
+            .expect_err("permission reply"),
+        agent_question_reply(state(), missing.into(), "r1".into(), "a".into())
+            .expect_err("question reply"),
+        agent_jobs(state(), missing.into()).expect_err("jobs"),
+        agent_stop_job(state(), missing.into(), "t1".into()).expect_err("stop job"),
+        agent_context_breakdown(state(), missing.into()).expect_err("context"),
+        agent_get_history(state(), missing.into()).expect_err("history"),
+        crate::commands::test_support::block_on(agent_compact(state(), missing.into()))
+            .expect_err("compact"),
+        crate::commands::test_support::block_on(agent_send(
+            state(),
+            missing.into(),
+            "hi".into(),
+            None,
+        ))
+        .expect_err("send"),
+        // An empty prompt is not masked as BAD_ARGS while the session is
+        // unknown: the session lookup happens first for both.
+        crate::commands::test_support::block_on(agent_edit_user_message(
+            state(),
+            missing.into(),
+            "   ".into(),
+            None,
+        ))
+        .expect_err("edit"),
+    ] {
+        assert!(error.starts_with("SESSION_NOT_FOUND"), "{error}");
+    }
+}
+
+/// The permission mode is parsed before the registry is consulted: a typo is
+/// reported as a bad argument even when the session is already gone.
+#[test]
+fn permission_modes_are_validated_before_the_session_lookup() {
+    let fixture = crate::commands::test_support::app("agent-permission-mode");
+    let err = agent_set_permission_mode(fixture.state(), "missing".into(), "bogus".into())
+        .expect_err("unknown mode");
+    assert!(err.starts_with("INVALID_MODE"), "{err}");
+
+    for mode in ["confirm", "auto", "full", "plan"] {
+        let err = agent_set_permission_mode(fixture.state(), "missing".into(), mode.into())
+            .expect_err("no such session");
+        assert!(err.starts_with("SESSION_NOT_FOUND"), "{mode}: {err}");
+    }
+}
+
+/// The settings page's subagent picker keys rows by id: a duplicate id or an
+/// unnamed entry would silently collapse a row or render an empty label.
+#[test]
+fn the_subagent_catalog_lists_unique_named_definitions() {
+    let list = agent_list_subagents().expect("catalog");
+    let ids: std::collections::BTreeSet<&str> = list.iter().map(|info| info.id.as_str()).collect();
+    assert_eq!(ids.len(), list.len(), "duplicate subagent id");
+    for info in &list {
+        assert!(!info.id.is_empty());
+        assert!(!info.name.trim().is_empty(), "{} has no name", info.id);
+        assert!(
+            !info.description.trim().is_empty(),
+            "{} has no description",
+            info.id
+        );
+    }
+    for expected in ["general-purpose", "explore", "plan", "fork"] {
+        assert!(
+            ids.contains(expected),
+            "{expected} missing from the catalog"
+        );
+    }
+}
+
+/// The composer's `@` index is vault-free: paths are relative to the project,
+/// sorted, files only, and build output hidden by `.gitignore` stays out.
+#[test]
+fn the_project_file_index_is_relative_sorted_and_skips_ignored_output() {
+    let root = crate::commands::test_support::temp_dir("agent-project-files");
+    std::fs::write(root.join("a.md"), "a").expect("a");
+    std::fs::create_dir_all(root.join("sub")).expect("sub");
+    std::fs::write(root.join("sub/b.rs"), "b").expect("b");
+    std::fs::write(root.join(".gitignore"), "node_modules/\n").expect("gitignore");
+    std::fs::create_dir_all(root.join("node_modules/pkg")).expect("modules");
+    std::fs::write(root.join("node_modules/pkg/i.js"), "i").expect("i");
+
+    let fixture = crate::commands::test_support::app("agent-project-files-state");
+    let files = crate::commands::test_support::block_on(agent_list_project_files(
+        fixture.state(),
+        root.to_string_lossy().to_string(),
+    ))
+    .expect("index");
+    assert_eq!(files, vec!["a.md", "sub/b.rs"]);
+
+    // A missing workdir is an empty completion list, never an error.
+    assert!(
+        crate::commands::test_support::block_on(agent_list_project_files(
+            fixture.state(),
+            "/definitely/not/a/project".into()
+        ))
+        .expect("missing workdir")
+        .is_empty()
+    );
+
+    std::fs::remove_dir_all(&root).ok();
+}

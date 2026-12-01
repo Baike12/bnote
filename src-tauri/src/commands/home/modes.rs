@@ -348,3 +348,63 @@ pub async fn agent_output_styles(
     .await
     .map_err(|e| format!("JOIN_FAILED: {}", e))?
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bnote-scope-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    /// Project scopes exist only for the coding mode, and only against a real
+    /// directory: the command must never turn a caller-chosen string into a
+    /// project settings write.
+    #[test]
+    fn project_scopes_require_the_coding_mode_and_a_real_workdir() {
+        let dir = temp_dir("project");
+        let file = dir.join("not-a-dir.txt");
+        std::fs::write(&file, "x").expect("file");
+
+        for mode in [home::AgentMode::Study, home::AgentMode::Creative] {
+            for scope in ["project", "local"] {
+                let err = settings_scope_path(mode, None, Some(&dir), scope)
+                    .expect_err("the mode has no project layer");
+                assert!(err.starts_with("INVALID_SCOPE"), "{scope}: {err}");
+            }
+        }
+
+        let err = settings_scope_path(home::AgentMode::Coding, None, None, "project")
+            .expect_err("no project is open");
+        assert!(err.starts_with("INVALID_WORKDIR"), "{err}");
+
+        let err = settings_scope_path(home::AgentMode::Coding, None, Some(&file), "local")
+            .expect_err("a file is not a project");
+        assert!(err.starts_with("INVALID_WORKDIR"), "{err}");
+        assert!(err.contains("不是目录"), "{err}");
+
+        let err = settings_scope_path(home::AgentMode::Coding, None, Some(&dir), "global")
+            .expect_err("unknown scope");
+        assert!(err.starts_with("INVALID_SCOPE"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The two project scopes are two distinct files inside `<project>/.bnote`;
+    /// "local" is the gitignored override and must never alias "project".
+    #[test]
+    fn project_and_local_scopes_name_their_own_file_inside_the_project() {
+        let dir = temp_dir("names");
+        let project = settings_scope_path(home::AgentMode::Coding, None, Some(&dir), "project")
+            .expect("project scope");
+        assert_eq!(project, dir.join(".bnote").join("settings.json"));
+        let local = settings_scope_path(home::AgentMode::Coding, None, Some(&dir), "local")
+            .expect("local scope");
+        assert_eq!(local, dir.join(".bnote").join("settings.local.json"));
+        assert_ne!(project, local);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
