@@ -26,6 +26,8 @@ import { usePanelCatalog } from "@/components/agent/usePanelCatalog";
 import { useSessionJobs } from "@/components/agent/useSessionJobs";
 import { useSessionFlow } from "@/components/agent/useSessionFlow";
 import { useSessionBootstrap } from "@/components/agent/useSessionBootstrap";
+import { useAgentModeRef } from "@/components/agent/useAgentMode";
+import { useProjectFiles } from "@/components/agent/useProjectFiles";
 import { usePromptHistory } from "@/components/agent/usePromptHistory";
 import { useTranscriptScroll } from "@/components/agent/useTranscriptScroll";
 import { createTranscriptViewMemory } from "@/components/agent/transcriptView";
@@ -92,6 +94,7 @@ export function AgentPanel({
   /** The conversation font scale: it is written to the --agent-fs of the panel root, and both the body text and the derived sizes in the CSS multiply it. */
   const agentFontScale = useAppStore((s) => s.settings.agentFontScale);
   const permissionMode = useAppStore((s) => s.settings.agentPermissionMode);
+  const sendWhileBusy = useAppStore((s) => s.settings.agentSendWhileBusy);
   /**
    * The session entered plan mode through EnterPlanMode. This is session
    * state, not the composer preference: the composer mode is what the next
@@ -225,48 +228,10 @@ export function AgentPanel({
   useEffect(() => {
     creativeModeRef.current = creativeMode;
   }, [creativeMode]);
-  /**
-   * Which agent definition the session runs with: code mode gets the coding
-   * agent, creative mode wins inside study mode, everything else is the study
-   * assistant. Kept in a ref so startSession (a long-lived callback) sees the
-   * current shape without re-creating it.
-   */
-  const agentModeRef = useRef<"study" | "creative" | "coding" | "invest">("study");
-  useEffect(() => {
-    agentModeRef.current =
-      mode === "code"
-        ? "coding"
-        : mode === "invest"
-          ? "invest"
-          : creativeMode
-            ? "creative"
-            : "study";
-  }, [mode, creativeMode]);
-  /**
-   * The code project's file index for `@` completion (CC's ls-files snapshot).
-   * Loaded per workdir; a stale fetch is dropped by comparing the path before
-   * writing (the project can change while the walk runs).
-   */
-  const [projectFiles, setProjectFiles] = useState<string[] | null>(null);
-  useEffect(() => {
-    if (mode !== "code" || !codeProject?.path) {
-      setProjectFiles(null);
-      return;
-    }
-    const workdir = codeProject.path;
-    let cancelled = false;
-    void agentApi
-      .listProjectFiles(workdir)
-      .then((files) => {
-        if (!cancelled) setProjectFiles(files);
-      })
-      .catch(() => {
-        if (!cancelled) setProjectFiles([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, codeProject?.path]);
+  /** The agent definition of this binding (coding / creative / study / invest), readable from long-lived callbacks. */
+  const agentModeRef = useAgentModeRef(mode, creativeMode);
+  /** The code project's file index for `@` completion (CC's ls-files snapshot). */
+  const projectFiles = useProjectFiles(mode, codeProject);
   /**
    * Streaming auto-follow is on while a turn streams; an upward scroll by the
    * user (wheel / trackpad / a page flip) turns it off for the rest of the
@@ -417,11 +382,6 @@ export function AgentPanel({
    */
   const onActivityRef = useRef(onActivity);
   onActivityRef.current = onActivity;
-  useEffect(() => {
-    onActivityRef.current(
-      busySessions.size > 0 || starting || Object.keys(interactions).length > 0,
-    );
-  }, [busySessions, starting, interactions]);
 
   const flow = useSessionFlow({
     codeScopeRef,
@@ -599,6 +559,7 @@ export function AgentPanel({
     skills,
     mode,
     codeProject,
+    sendWhileBusy,
     agentModeRef,
     busyRef,
     convsRef,
@@ -622,6 +583,29 @@ export function AgentPanel({
     writeComposer: prompt.writeComposer,
     writer: flow.writer,
   });
+
+  /**
+   * A queued message is pending work, not conversation: an idle panel holding
+   * one (a refused send waiting for retry) must stay mounted like a busy one,
+   * or switching away would lose the message.
+   */
+  const queuedCount = Object.keys(sendPath.queues).length;
+  const drainQueues = sendPath.drainQueues;
+  useEffect(() => {
+    onActivityRef.current(
+      busySessions.size > 0 || starting || Object.keys(interactions).length > 0 || queuedCount > 0,
+    );
+  }, [busySessions, starting, interactions, queuedCount]);
+
+  /**
+   * The queue drains on every idle transition: a message queued while a turn
+   * was generating starts as soon as that turn ends (or, in the immediate
+   * mode, as soon as the aborted turn has unwound). The busy set's identity
+   * changes on each transition, which is what wakes this effect.
+   */
+  useEffect(() => {
+    drainQueues();
+  }, [busySessions, drainQueues]);
 
   const editPath = useEditPath({
     activeConv,
@@ -770,6 +754,13 @@ export function AgentPanel({
       pickSuggestion={prompt.pickSuggestion}
       pendingImages={pendingImages}
       setPendingImages={setPendingImages}
+      queued={activeConv ? (sendPath.queues[activeConv.key] ?? []) : []}
+      onRemoveQueued={(id) => {
+        if (activeConv) sendPath.removeQueued(activeConv.key, id);
+      }}
+      onRetryQueued={(id) => {
+        if (activeConv) sendPath.retryQueued(activeConv.key, id);
+      }}
       composerRef={composerRef}
       composingRef={composingRef}
       input={input}

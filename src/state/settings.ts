@@ -174,6 +174,13 @@ export interface Settings {
    */
   agentPermissionMode: "confirm" | "auto" | "full" | "plan";
   /**
+   * What Enter does while a turn is still generating: `queue` keeps the
+   * message until the turn ends and then sends it, `interrupt` stops the turn
+   * first and sends at once (Claude Code's interrupt-and-send; the partial
+   * reply stays in the context).
+   */
+  agentSendWhileBusy: "queue" | "interrupt";
+  /**
    * The conversation font scale of the study assistant (1 = 100%, 85%–160%).
    * The body baseline is 15px × this factor, and headings / code / tool
    * rows are derived with the same ratio; the "Aa" in the header adjusts
@@ -242,6 +249,7 @@ export const DEFAULT_SETTINGS: Settings = {
   studyWebZoom: 1,
   agentFontScale: 1,
   agentPermissionMode: "auto",
+  agentSendWhileBusy: "queue",
   studyTranslate: { enabled: false },
   fontSize: 16,
   drawingWidth: DRAWING_DEFAULT_WIDTH,

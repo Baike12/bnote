@@ -36,6 +36,7 @@ import type { Conv } from "./model";
 import { transcriptViewKey, type TranscriptViewMemory } from "./transcriptView";
 import type { SubagentRun } from "./subagents";
 import type { PanelEditing } from "./useSendPath";
+import type { QueuedMessage } from "./messageQueue";
 import type { PanelInteraction } from "./useSessionPresence";
 
 export type AgentPanelViewProps = {
@@ -92,6 +93,10 @@ export type AgentPanelViewProps = {
   pickSuggestion: (item: SuggestItem) => void;
   pendingImages: AgentImage[];
   setPendingImages: Dispatch<SetStateAction<AgentImage[]>>;
+  /** The messages queued while this conversation was generating (sent as each turn ends). */
+  queued: QueuedMessage[];
+  onRemoveQueued: (id: number) => void;
+  onRetryQueued: (id: number) => void;
   composerRef: RefObject<ComposerController | null>;
   composingRef: RefObject<boolean>;
   input: string;
@@ -168,6 +173,9 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     pickSuggestion,
     pendingImages,
     setPendingImages,
+    queued,
+    onRemoveQueued,
+    onRetryQueued,
     composerRef,
     composingRef,
     input,
@@ -369,6 +377,46 @@ export function AgentPanelView(props: AgentPanelViewProps) {
               .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
           }}
         />
+      )}
+
+      {/* Messages queued while this session was generating (ZCode's queued
+          send): each leaves this strip for the transcript as its turn starts.
+          The strip is pending work, so it sits above the composer card, like
+          the jobs list. */}
+      {queued.length > 0 && (
+        <div className="agent-queue">
+          <div className="agent-queue-head">
+            <span className="agent-queue-title">排队中</span>
+            <span className="agent-queue-count">{queued.length} 条 · 本轮结束后发送</span>
+          </div>
+          {queued.map((item) => (
+            <div key={item.id} className={`agent-queue-item${item.error ? " is-failed" : ""}`}>
+              <span className="agent-queue-text" title={item.text || "图片"}>
+                {item.text || "[图片]"}
+              </span>
+              {item.images.length > 0 && (
+                <span className="agent-queue-images">{item.images.length} 图</span>
+              )}
+              {item.error && (
+                <button
+                  className="agent-queue-action"
+                  title={item.error}
+                  onClick={() => onRetryQueued(item.id)}
+                >
+                  重试
+                </button>
+              )}
+              <button
+                className="agent-queue-remove"
+                title="从队列移除"
+                aria-label="从队列移除"
+                onClick={() => onRemoveQueued(item.id)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
       <div className="agent-composer">

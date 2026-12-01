@@ -117,16 +117,21 @@ describe("approval / question cards sit above the composer (ZCode's bottom dock)
 });
 
 describe("a send while the previous turn is still generating", () => {
-  it("tells the user instead of returning silently", () => {
+  it("leaves the composer for the queue instead of returning silently", () => {
     // Root cause (2026-11-12): after a stop, the next message was accepted by
     // the backend, whose model request then failed and retried invisibly. The
     // panel stayed on "generating", and `send()` returned without a word when
     // the user pressed Enter again — the only feedback-free path in the panel.
+    // The message now enters the conversation's queue (shown above the
+    // composer); the immediate mode stops the turn first (CC's
+    // interrupt-and-send), so nothing is dropped without a trace.
     const send = panel.slice(panel.indexOf("async function send()"));
     const guardAt = send.indexOf("if (!editingThis && busyRef.current.has(info))");
     expect(guardAt).toBeGreaterThan(-1);
     const guard = send.slice(guardAt, send.indexOf("return;", guardAt));
-    expect(guard).toMatch(/showToast\(/);
+    expect(guard).toMatch(/queueEnqueue\(/);
+    expect(guard).toMatch(/setQueue\(/);
+    expect(guard).toMatch(/abortSession\(/);
   });
 });
 

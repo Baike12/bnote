@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { panelSource } from "@/test/panelSource";
 import { sidebarSource } from "@/test/sidebarSource";
@@ -16,6 +17,10 @@ import { sidebarSource } from "@/test/sidebarSource";
  */
 const raw = panelSource;
 const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
+// The mode mapping lives in its own hook (the panel reads the ref it returns).
+const modeHook = readFileSync("src/components/agent/useAgentMode.ts", "utf8")
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/^[ \t]*\/\/.*$/gm, "");
 
 describe("which definition a session runs with", () => {
   it("code mode wins over creative mode, invest mode stays its own kind", () => {
@@ -28,9 +33,9 @@ describe("which definition a session runs with", () => {
           .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
           .replace(/\s+/g, "\\s*"),
       );
-    expect(code).toMatch(
+    expect(modeHook).toMatch(
       flex(
-        `agentModeRef.current = mode === "code" ? "coding" : mode === "invest" ? "invest" : creativeMode ? "creative" : "study"`,
+        `ref.current = mode === "code" ? "coding" : mode === "invest" ? "invest" : creativeMode ? "creative" : "study"`,
       ),
     );
   });

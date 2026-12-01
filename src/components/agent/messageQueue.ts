@@ -1,0 +1,52 @@
+import type { AgentImage } from "@/study/agentImages";
+
+/**
+ * The messages waiting for a running session (ZCode's queued send, CC's
+ * "keep typing while it works").
+ *
+ * They leave the composer the moment they are queued and are sent one by one
+ * when the session's turn ends. "Send immediately" is the same queue with the
+ * new message at the front: the caller aborts the running turn, so the message
+ * starts as soon as the turn has stopped — CC's interrupt-and-send.
+ *
+ * Pure list operations so the ordering rules are testable outside the panel.
+ */
+export interface QueuedMessage {
+  id: number;
+  text: string;
+  images: AgentImage[];
+  /**
+   * The backend refused this send. The queue stops at the head: a failed
+   * message waits for the user to retry or remove it instead of retrying a
+   * dead session on every idle transition.
+   */
+  error?: string;
+}
+
+/** Adds a message at the back (queue) or the front (send immediately). */
+export function queueEnqueue(
+  queue: QueuedMessage[],
+  item: QueuedMessage,
+  front: boolean,
+): QueuedMessage[] {
+  return front ? [item, ...queue] : [...queue, item];
+}
+
+export function queueRemove(queue: QueuedMessage[], id: number): QueuedMessage[] {
+  return queue.filter((message) => message.id !== id);
+}
+
+/** The message that may be sent now: the head, unless it failed (FIFO holds). */
+export function queueHead(queue: QueuedMessage[]): QueuedMessage | null {
+  const head = queue[0];
+  return head && head.error === undefined ? head : null;
+}
+
+export function queueFail(queue: QueuedMessage[], id: number, error: string): QueuedMessage[] {
+  return queue.map((message) => (message.id === id ? { ...message, error } : message));
+}
+
+/** Clears a failed head so the drain can try again. */
+export function queueRetry(queue: QueuedMessage[], id: number): QueuedMessage[] {
+  return queue.map((message) => (message.id === id ? { ...message, error: undefined } : message));
+}

@@ -479,6 +479,8 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
   const showToast = useAppStore((s) => s.showToast);
   const vaultPath = useAppStore((s) => s.vaultPath);
   const bump = useAppStore((s) => s.bumpAgentConfigVersion);
+  const sendWhileBusy = useAppStore((s) => s.settings.agentSendWhileBusy);
+  const patchSettings = useAppStore((s) => s.patchSettings);
 
   useEffect(() => {
     let cancelled = false;
@@ -679,6 +681,29 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
               value={cfg.subagent_concurrency}
               onChange={(e) => setSubagentConcurrency(Number(e.target.value) || 1)}
             />
+          }
+        />
+      </SettingsCard>
+
+      <SettingsCard
+        title="发送"
+        desc="会话正在生成回复时输入框仍然可以发送消息:排队等这一轮结束再发,或者打断这一轮立刻发送(已输出的内容保留在上下文里)。三种模式共用。"
+      >
+        <Row
+          label="生成中发送消息"
+          desc={
+            sendWhileBusy === "interrupt"
+              ? "按 Enter 会停止当前这一轮(保留已输出的内容),马上开始处理新消息"
+              : "消息进入排队,当前这一轮结束后自动发送;排队中的消息显示在输入框上方,可随时移除"
+          }
+          control={
+            <SettingsSelect
+              value={sendWhileBusy}
+              onChange={(v) => patchSettings({ agentSendWhileBusy: v })}
+            >
+              <option value="queue">排队</option>
+              <option value="interrupt">立即发送</option>
+            </SettingsSelect>
           }
         />
       </SettingsCard>
