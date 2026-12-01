@@ -3,12 +3,17 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { AgentMode } from "@/lib/tauri";
+import type { AppMode } from "@/state/settings";
 import { BASE_NAV_GROUPS, agentNavGroup, navGroups } from "./nav";
 
-const ALL_MODES: AgentMode[] = ["coding", "creative", "study"];
+const ALL_MODES: AppMode[] = ["notes", "study", "code", "projects", "invest"];
 
 function idsOf(group: { items: { id: string }[] }): string[] {
   return group.items.map((item) => item.id);
+}
+
+function allIds(mode: AppMode): string[] {
+  return navGroups(mode, "coding").flatMap(idsOf);
 }
 
 /**
@@ -46,13 +51,67 @@ describe("the agent navigation follows the mode", () => {
   });
 
   it("keeps the shared groups in front of the agent group", () => {
-    const groups = navGroups("coding");
+    const groups = navGroups("code", "coding");
     expect(groups.map((group) => group.label)).toEqual([
+      "常规",
+      "代码",
+      "输入与命令",
+      "Agent · 编码",
+    ]);
+  });
+});
+
+/**
+ * A workspace mode's settings page exists only while that mode is on: opening
+ * the settings in code mode must list the code pane's page, study mode the
+ * reading and translation pages, notes mode the note editor's pages.
+ */
+describe("the navigation follows the workspace mode", () => {
+  it("lists the code pane's page only in code mode", () => {
+    for (const mode of ALL_MODES) {
+      expect(allIds(mode).includes("code"), mode).toBe(mode === "code");
+    }
+  });
+
+  it("lists the study pages only in study mode", () => {
+    for (const mode of ALL_MODES) {
+      const ids = allIds(mode);
+      expect(ids.includes("reading"), mode).toBe(mode === "study");
+      expect(ids.includes("translate"), mode).toBe(mode === "study");
+    }
+  });
+
+  it("lists the note pages only in notes mode", () => {
+    for (const mode of ALL_MODES) {
+      const ids = allIds(mode);
+      for (const id of ["editor", "daily", "templates"]) {
+        expect(ids.includes(id), `${mode} / ${id}`).toBe(mode === "notes");
+      }
+    }
+  });
+
+  it("gives the modes without settings of their own only the shared groups and the agent", () => {
+    for (const mode of ["projects", "invest"] as AppMode[]) {
+      expect(navGroups(mode, "coding").map((group) => group.label)).toEqual([
+        "常规",
+        "输入与命令",
+        "Agent · 编码",
+      ]);
+    }
+  });
+
+  it("puts the mode's own page between the shared groups", () => {
+    expect(navGroups("notes", "coding").map((group) => group.label)).toEqual([
       "常规",
       "笔记",
       "输入与命令",
-      "学习",
       "Agent · 编码",
+    ]);
+    expect(navGroups("study", "study").map((group) => group.label)).toEqual([
+      "常规",
+      "学习",
+      "输入与命令",
+      "Agent · 学习",
     ]);
   });
 });
@@ -63,8 +122,8 @@ describe("the agent navigation follows the mode", () => {
  * duplicate means two nav entries fight over one tab.
  */
 describe("the navigation lists every section exactly once", () => {
-  it("covers every declared tab across the three modes", () => {
-    const all = new Set(ALL_MODES.flatMap((mode) => navGroups(mode).flatMap(idsOf)));
+  it("covers every declared tab across the five modes", () => {
+    const all = new Set(ALL_MODES.flatMap((mode) => allIds(mode)));
     expect([...all].sort()).toEqual(
       [
         "agent-advanced",
@@ -72,6 +131,7 @@ describe("the navigation lists every section exactly once", () => {
         "agent-mcp",
         "agent-model",
         "agent-skills",
+        "code",
         "daily",
         "editor",
         "focus",
@@ -91,20 +151,22 @@ describe("the navigation lists every section exactly once", () => {
 
   it("never repeats an id inside one mode", () => {
     for (const mode of ALL_MODES) {
-      const ids = navGroups(mode).flatMap(idsOf);
+      const ids = allIds(mode);
       expect(ids, mode).toHaveLength(new Set(ids).size);
     }
   });
 
-  it("keeps the base groups identical in every mode", () => {
+  it("keeps the shared groups identical in every mode", () => {
     for (const mode of ALL_MODES) {
-      expect(navGroups(mode).slice(0, BASE_NAV_GROUPS.length), mode).toEqual(BASE_NAV_GROUPS);
+      for (const group of BASE_NAV_GROUPS) {
+        expect(navGroups(mode, "coding"), mode).toContainEqual(group);
+      }
     }
   });
 
   it("is pure, so building the menu twice does not grow the shared groups", () => {
-    expect(navGroups("coding")).toEqual(navGroups("coding"));
-    expect(BASE_NAV_GROUPS).toHaveLength(4);
+    expect(navGroups("code", "coding")).toEqual(navGroups("code", "coding"));
+    expect(BASE_NAV_GROUPS).toHaveLength(2);
   });
 });
 
@@ -116,7 +178,7 @@ describe("the navigation lists every section exactly once", () => {
  */
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const modalSource = readFileSync(resolve(root, "src/components/SettingsModal.tsx"), "utf8");
-const listed = new Set(ALL_MODES.flatMap((mode) => navGroups(mode).flatMap(idsOf)));
+const listed = new Set(ALL_MODES.flatMap((mode) => allIds(mode)));
 const rendered = new Set([...modalSource.matchAll(/tab === "([^"]+)"/g)].map((match) => match[1]));
 
 describe("the navigation and the rendered pages agree", () => {

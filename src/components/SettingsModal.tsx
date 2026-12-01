@@ -4,6 +4,7 @@ import type { AgentMode } from "@/lib/tauri";
 import { Modal } from "./Modal";
 import { navGroups, type Tab } from "./settings/nav";
 import { GeneralTab, EditorTab, ReadingTab } from "./settings/GeneralTabs";
+import { CodeTab } from "./settings/CodeTab";
 import { FocusTab } from "./settings/FocusTab";
 import { HotkeysTab, VimTab, SnippetsTab, ImeTab, QuickAddTab } from "./settings/InputTabs";
 import { DailyTab, TemplatesTab } from "./settings/NoteTabs";
@@ -21,6 +22,11 @@ import {
  * The settings window: a grouped navigation on the left, the section of the
  * selected tab on the right. Each section owns its card layout and state;
  * this file only maps a tab id to its component.
+ *
+ * The sidebar follows the workspace: the shared groups come first, the
+ * current mode's own page (notes / study / code) sits between them, and the
+ * Agent group follows the mode's agent. Code mode therefore lists the code
+ * pane's settings and not the note editor's.
  *
  * The Agent group follows the mode the app is in: the coding agent has MCP,
  * skills, AGENTS.md and the raw settings.json; the creative agent has the same
@@ -59,16 +65,18 @@ export function SettingsModal() {
   const workdir = agentMode === "coding" ? (codeProject?.path ?? null) : null;
 
   // The modal keeps its state after closing, so a tab chosen in one mode would
-  // survive into a mode that does not have it. Fall back to the first page.
+  // survive into a mode whose sidebar does not list it. Fall back to the first
+  // page as soon as the current page leaves the mode's navigation.
   useEffect(() => {
-    const missing =
-      (tab === "agent-advanced" && agentMode !== "coding") ||
-      ((tab === "agent-mcp" || tab === "agent-skills") && agentMode === "study");
-    if (missing) setTab("general");
-  }, [agentMode, tab]);
+    if (!open) return;
+    const listed = navGroups(mode, agentMode).flatMap((group) =>
+      group.items.map((item) => item.id),
+    );
+    if (!listed.includes(tab)) setTab("general");
+  }, [open, mode, agentMode, tab]);
 
   if (!open) return null;
-  const groups = navGroups(agentMode);
+  const groups = navGroups(mode, agentMode);
 
   return (
     <Modal open={open} onClose={() => setModal(null)} width={940}>
@@ -93,6 +101,7 @@ export function SettingsModal() {
         <div className="settings-content">
           {tab === "general" && <GeneralTab />}
           {tab === "editor" && <EditorTab />}
+          {tab === "code" && <CodeTab />}
           {tab === "reading" && <ReadingTab />}
           {tab === "focus" && <FocusTab />}
           {tab === "daily" && <DailyTab />}

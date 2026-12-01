@@ -1,10 +1,12 @@
 import type { AgentMode } from "@/lib/tauri";
+import type { AppMode } from "@/state/settings";
 
 /** The settings sections: the navigation groups below are the only place they are listed. */
 export type Tab =
   | "general"
   | "editor"
   | "reading"
+  | "code"
   | "focus"
   | "daily"
   | "templates"
@@ -31,23 +33,21 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-/** The non-agent groups, shared by every mode. */
+/**
+ * The groups every mode sees.
+ *
+ * 常规 is the application itself (vault, theme, focus, remote access) and
+ * 输入与命令 is the input layer shared by the whole app (keybindings, vim,
+ * snippets, IME, quick add). Neither belongs to one workspace, so they stay
+ * in every mode's sidebar.
+ */
 export const BASE_NAV_GROUPS: NavGroup[] = [
   {
     label: "常规",
     items: [
       { id: "general", label: "通用" },
-      { id: "editor", label: "编辑器" },
-      { id: "reading", label: "阅读" },
       { id: "focus", label: "专注" },
       { id: "remote", label: "远程访问" },
-    ],
-  },
-  {
-    label: "笔记",
-    items: [
-      { id: "daily", label: "日记" },
-      { id: "templates", label: "模板" },
     ],
   },
   {
@@ -60,11 +60,36 @@ export const BASE_NAV_GROUPS: NavGroup[] = [
       { id: "quickadd", label: "快速添加" },
     ],
   },
-  {
-    label: "学习",
-    items: [{ id: "translate", label: "翻译" }],
-  },
 ];
+
+/**
+ * The page of each workspace mode: it exists only while that mode is on.
+ * Opening the settings in code mode lists the code pane's page and not the
+ * note editor's; study mode lists reading and translation. A mode without an
+ * entry (the project board, the invest workspace) has no settings of its own
+ * and shows only the shared groups.
+ */
+const MODE_NAV_GROUPS: Partial<Record<AppMode, NavGroup>> = {
+  notes: {
+    label: "笔记",
+    items: [
+      { id: "editor", label: "编辑器" },
+      { id: "daily", label: "日记" },
+      { id: "templates", label: "模板" },
+    ],
+  },
+  study: {
+    label: "学习",
+    items: [
+      { id: "reading", label: "阅读" },
+      { id: "translate", label: "翻译" },
+    ],
+  },
+  code: {
+    label: "代码",
+    items: [{ id: "code", label: "代码区" }],
+  },
+};
 
 /**
  * The Agent group of a mode. The pages are not cosmetic variants: each one
@@ -86,7 +111,13 @@ export function agentNavGroup(mode: AgentMode): NavGroup {
   return { label, items };
 }
 
-/** Every group in render order: the base groups, then the Agent group of the current mode. */
-export function navGroups(mode: AgentMode): NavGroup[] {
-  return [...BASE_NAV_GROUPS, agentNavGroup(mode)];
+/**
+ * Every group in render order: the shared groups, the current mode's own page
+ * between them, then the Agent group of the mode's agent.
+ */
+export function navGroups(mode: AppMode, agentMode: AgentMode): NavGroup[] {
+  const modeGroup = MODE_NAV_GROUPS[mode];
+  return modeGroup
+    ? [BASE_NAV_GROUPS[0], modeGroup, BASE_NAV_GROUPS[1], agentNavGroup(agentMode)]
+    : [...BASE_NAV_GROUPS, agentNavGroup(agentMode)];
 }
