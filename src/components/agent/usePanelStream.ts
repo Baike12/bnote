@@ -1,8 +1,9 @@
-import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { AgentEvent } from "@/lib/tauri";
 import { agentConvKey, applyEnd, applyStart, newSubagentRun } from "./subagents";
 import { followTranscript } from "./panelScroll";
+import { createStreamBatcher, type StreamBatcher } from "./streamBatcher";
 import type { ApprovalRequest } from "./ApprovalCard";
 import type { PendingQuestion } from "./QuestionCard";
 import type { Conv, Turn } from "./model";
@@ -178,6 +179,21 @@ export function usePanelStream(args: {
     discarding: (convKey) => discardingRef.current.has(convKey),
   });
 
+  // The provider streams far more deltas than the display can paint: merging
+  // them into one dispatch per frame keeps every markdown parse, KaTeX run and
+  // scroll measurement off the per-token path (see `./streamBatcher`). The
+  // reducer itself stays untouched — a merged delta carries the same text.
+  const batcherRef = useRef<StreamBatcher | null>(null);
+  if (!batcherRef.current) {
+    batcherRef.current = createStreamBatcher(
+      (sessionId, event) => handleAgentEvent(sessionId, event),
+      typeof requestAnimationFrame === "function"
+        ? (flush) => requestAnimationFrame(flush)
+        : undefined,
+    );
+  }
+  useEffect(() => () => batcherRef.current?.dispose(), []);
+
   useEffect(() => {
     let off: (() => void) | undefined;
     // Wrapped in try/catch: the browser harness has no Tauri event bridge and
@@ -186,7 +202,7 @@ export function usePanelStream(args: {
     void (async () => {
       try {
         off = await listen<{ sessionId: string; event: AgentEvent }>("agent-event", (event) => {
-          handleAgentEvent(event.payload.sessionId, event.payload.event);
+          batcherRef.current?.accept(event.payload.sessionId, event.payload.event);
         });
       } catch {
         // No stream events in this environment.

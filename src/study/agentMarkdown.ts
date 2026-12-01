@@ -31,16 +31,41 @@ function unescapeHtml(s: string): string {
 }
 
 export function renderMath(tex: string, display: boolean): string {
+  const key = `${display ? "d" : "i"}\u0000${tex}`;
+  const cached = mathCache.get(key);
+  if (cached !== undefined) {
+    // MRU: the formulas a stream re-renders are the ones near the tail, and
+    // the eviction must take the oldest, not the one in front of the reader.
+    mathCache.delete(key);
+    mathCache.set(key, cached);
+    return cached;
+  }
+  let html: string;
   try {
-    return katex.renderToString(unescapeHtml(tex), {
+    html = katex.renderToString(unescapeHtml(tex), {
       displayMode: display,
       throwOnError: false,
       output: "html",
     });
   } catch {
-    return `<code>${escapeHtml(tex)}</code>`;
+    html = `<code>${escapeHtml(tex)}</code>`;
   }
+  if (mathCache.size >= MATH_CACHE_MAX) {
+    const oldest = mathCache.keys().next().value;
+    if (oldest !== undefined) mathCache.delete(oldest);
+  }
+  mathCache.set(key, html);
+  return html;
 }
+
+/**
+ * KaTeX is pure per (tex, display) but far too expensive to rerun for the
+ * same formula. A streaming reply re-renders its markdown on every delta, and
+ * without this memo every formula in the answer went back through KaTeX each
+ * time — the block that makes a long reply stutter.
+ */
+const MATH_CACHE_MAX = 512;
+const mathCache = new Map<string, string>();
 
 /**
  * Renderer options.
@@ -98,7 +123,7 @@ function inlineIslandEnd(src: string, at: number): number {
 }
 
 /** Inline rendering: escape first, then let code / math / bold-italic-strike / links through in turn. */
-export function renderInline(src: string, options: MarkdownOptions = {}): string {
+function renderInlineUncached(src: string, options: MarkdownOptions = {}): string {
   const stash: string[] = [];
   const keep = (html: string) => `\x00${stash.push(html) - 1}\x00`;
 
@@ -133,6 +158,34 @@ export function renderInline(src: string, options: MarkdownOptions = {}): string
   );
   out = out.replace(/\x00(\d+)\x00/g, (_, i: string) => stash[Number(i)]);
   return out;
+}
+
+/**
+ * The inline result is pure per source text when the caller brings no `image`
+ * resolver of its own, and a streamed reply re-renders every completed line on
+ * each delta. The memo (bounded, MRU) keeps those lines from walking the rule
+ * chain again — only the line that is still growing misses. A caller with its
+ * own resolver (the code-mode file preview) maps refs to its own base
+ * directory, so its output is never cached.
+ */
+const INLINE_CACHE_MAX = 512;
+const inlineCache = new Map<string, string>();
+
+export function renderInline(src: string, options: MarkdownOptions = {}): string {
+  if (options.image !== undefined) return renderInlineUncached(src, options);
+  const cached = inlineCache.get(src);
+  if (cached !== undefined) {
+    inlineCache.delete(src);
+    inlineCache.set(src, cached);
+    return cached;
+  }
+  const html = renderInlineUncached(src, options);
+  if (inlineCache.size >= INLINE_CACHE_MAX) {
+    const oldest = inlineCache.keys().next().value;
+    if (oldest !== undefined) inlineCache.delete(oldest);
+  }
+  inlineCache.set(src, html);
+  return html;
 }
 
 // ---------------------------------------------------------------------------

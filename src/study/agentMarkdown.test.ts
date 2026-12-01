@@ -1,10 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { renderAgentMarkdown, renderInline, splitAgentMarkdown } from "./agentMarkdown";
+import { renderAgentMarkdown, renderInline, renderMath, splitAgentMarkdown } from "./agentMarkdown";
 
 describe("renderInline", () => {
   it("HTML is always escaped, with no pass-through outside the rules", () => {
     expect(renderInline("<script>alert(1)</script>")).not.toContain("<script");
     expect(renderInline('<img src=x onerror="a">')).not.toContain("<img");
+  });
+
+  it("the streaming memo returns the same HTML and a caller's resolver never poisons it", () => {
+    // A streamed reply re-renders its completed lines on every delta; the memo
+    // must be transparent (same text in, same HTML out) and must not reuse a
+    // resolver's output for the default rendering.
+    const src = "**粗** 与 $x^2$ 和 ![图](ref/a.png)";
+    const first = renderInline(src);
+    expect(first).toContain("katex");
+    expect(renderInline(src)).toBe(first);
+    expect(
+      renderInline(src, { image: (ref, alt) => `<img data-src="${ref}" data-alt="${alt}">` }),
+    ).toContain("data-src");
+    expect(renderInline(src)).toBe(first);
+  });
+
+  it("block math keeps the display and inline renderings apart", () => {
+    expect(renderMath("a+b", true)).toContain("katex-display");
+    expect(renderMath("a+b", false)).not.toContain("katex-display");
+    expect(renderMath("a+b", false)).toBe(renderMath("a+b", false));
   });
 
   it("inline code is kept verbatim and does not take part in the other rules", () => {
