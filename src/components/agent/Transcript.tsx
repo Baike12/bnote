@@ -83,6 +83,8 @@ export function AgentTranscript({
   onOpenAgent,
   onStopAgent,
   viewMemory,
+  visible = true,
+  hostMoves = 0,
   atEndRef,
 }: {
   /** Which conversation the view state belongs to (one entry per conversation). */
@@ -113,6 +115,14 @@ export function AgentTranscript({
   onStopAgent: (run: SubagentRun) => void;
   /** Per-conversation reading positions; the panel owns the one instance. */
   viewMemory?: TranscriptViewMemory;
+  /**
+   * The panel is on screen. An off-screen panel sits in the workspace's hidden
+   * host, where the browser's scroll bookkeeping is not the reader's (a
+   * re-parented mount resets to 0): its scrolls must not reach the memory.
+   */
+  visible?: boolean;
+  /** How often the workspace re-parented the panel's mount (see `agentPanelHost`). */
+  hostMoves?: number;
   /** The shared follow flag (the streaming follow and the resize observer read it). */
   atEndRef?: RefObject<boolean>;
 }) {
@@ -311,10 +321,43 @@ export function AgentTranscript({
     setScrollTop(scroller.scrollTop);
   }, [conversationKey, entries.length, units, geometry, padTop, memory, atEnd, scrollRef]);
 
+  // The workspace re-parents the panel's mount when the reader leaves this
+  // scope and when they come back (`agentPanelHost`). The React tree survives
+  // the move; the browser's scroll offsets do not — they come back at 0. The
+  // memory is the authority for the reader's place (it is what a conversation
+  // switch restores), so the moved view gets it back here, before the next
+  // paint and before any scroll from the reset position can be recorded.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (hostMoves === 0) return;
+    const scroller = scrollerOf(scrollRef);
+    if (!scroller || entries.length === 0) return;
+    const saved = memory.get(conversationKey);
+    if (saved === undefined) return;
+    if (saved.atEnd) {
+      atEnd.current = true;
+      pendingAnchor.current = null;
+      scroller.scrollTop = scroller.scrollHeight;
+      setScrollTop(scroller.scrollTop);
+      return;
+    }
+    const target = scrollTopForAnchor(units, geometry, saved, padTop);
+    if (target === null) return;
+    atEnd.current = false;
+    scroller.scrollTop = target;
+    setScrollTop(scroller.scrollTop);
+    pendingAnchor.current = saved;
+  }, [hostMoves]);
+
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const scroller = event.currentTarget;
     const next = scroller.scrollTop;
     setScrollTop(next);
+    // A background panel is parked in the hidden host: its DOM scroll is the
+    // browser's bookkeeping (the move reset the offset), not the reader's — the
+    // memory keeps the place from when the reader left, and the move effect
+    // below puts it back on return.
+    if (!visible) return;
     atEnd.current = scroller.scrollHeight - next - scroller.clientHeight <= 2;
     const anchor = anchorFromDom(scroller);
     if (anchor !== null) {

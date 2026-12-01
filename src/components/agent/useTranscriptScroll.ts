@@ -24,6 +24,9 @@ export function useTranscriptScroll(args: {
   viewMemory: TranscriptViewMemory;
 }) {
   const { scrollRef, active, activeConv, followRef, lastFollowPosRef, atEndRef, viewMemory } = args;
+  /** Read by the listeners below, whose identity must not follow the prop. */
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   // An upward scroll while a reply streams is the user taking over the view:
   // stop following for the rest of the turn. The follow only ever moves the
@@ -36,6 +39,11 @@ export function useTranscriptScroll(args: {
     if (!el) return;
     const atEnd = () => el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
     const onScroll = () => {
+      // An off-screen panel is parked in the workspace's hidden host, where a
+      // re-parented mount resets the scroller to 0. That is not the reader
+      // leaving the tail: the transcript puts the place back on the move, and
+      // the follow state keeps the value from when the panel went off screen.
+      if (!activeRef.current) return;
       atEndRef.current = atEnd();
       if (followRef.current && el.scrollTop < (lastFollowPosRef.current ?? 0) - 1) {
         followRef.current = false;

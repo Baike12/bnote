@@ -31,6 +31,7 @@ import { useProjectFiles } from "@/components/agent/useProjectFiles";
 import { usePromptHistory } from "@/components/agent/usePromptHistory";
 import { useTranscriptScroll } from "@/components/agent/useTranscriptScroll";
 import { agentTranscriptViews } from "@/components/agent/transcriptView";
+import { onPanelHostMoved } from "@/components/agent/agentPanelHost";
 import { usePanelStream } from "@/components/agent/usePanelStream";
 import { useComposerHandlers } from "@/components/agent/useComposerHandlers";
 import { useSendPath, type PanelEditing } from "@/components/agent/useSendPath";
@@ -262,6 +263,13 @@ export function AgentPanel({
    * coming back mounts a new panel, and the positions must survive it.
    */
   const viewMemory = agentTranscriptViews;
+  /**
+   * How often the workspace re-parented this panel's mount. A move keeps the
+   * React tree (and this state) but drops the browser's scroll offsets, so the
+   * transcript puts the reader's place back on every bump.
+   */
+  const [hostMoves, setHostMoves] = useState(0);
+  useEffect(() => onPanelHostMoved(binding.key, () => setHostMoves((n) => n + 1)), [binding.key]);
 
   useEffect(() => {
     convsRef.current = convs;
@@ -734,6 +742,7 @@ export function AgentPanel({
       activeBusy={activeBusy}
       reading={readingKey !== null && readingKey === activeConv?.key}
       viewMemory={viewMemory}
+      hostMoves={hostMoves}
       atEndRef={atEndRef}
       forkFrom={editPath.forkFrom}
       editTargetIndex={editTargetIndex}

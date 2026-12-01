@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { AgentPanel } from "@/components/agent/AgentPanel";
+import { notifyPanelHostMoved } from "@/components/agent/agentPanelHost";
 import {
   agentBindingFor,
   normalizeStudyContent,
@@ -76,7 +77,12 @@ function placePanels(): void {
   const activeSlot = activeKind ? slots.get(activeKind) : undefined;
   for (const [key, el] of containers) {
     const target = key === activePanelKey && activeSlot ? activeSlot : hiddenHost;
-    if (el.parentElement !== target) target.appendChild(el);
+    if (el.parentElement === target) continue;
+    target.appendChild(el);
+    // Re-parenting drops the browser state inside the mount: every scroll
+    // offset inside it is back at 0. The panel's scroll owners restore their
+    // views from their own memory (see `agentPanelHost`).
+    notifyPanelHostMoved(key);
   }
 }
 

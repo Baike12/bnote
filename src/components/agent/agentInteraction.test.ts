@@ -169,6 +169,50 @@ describe("a unit growing above the viewport pays its height in scrollTop", () =>
 });
 
 /**
+ * The workspace keeps a panel alive by re-parenting its mount between the
+ * layout's column and a hidden host. That move keeps the React tree but not
+ * the browser's scroll offsets inside it: a re-parented transcript comes back
+ * at scrollTop 0 and, measured 2026-12-01, without even a scroll event to
+ * announce it. The panel therefore restores the reader's place from its own
+ * memory on every move, and ignores the scrolls an off-screen panel reports.
+ */
+describe("a re-parented mount keeps the reader's place", () => {
+  const workspaceSrc = readFileSync("src/components/agent/AgentWorkspace.tsx", "utf8");
+
+  it("the workspace announces the move after the mount is in its new host", () => {
+    const place = workspaceSrc.slice(workspaceSrc.indexOf("function placePanels"));
+    expect(place).toMatch(/target\.appendChild\(el\);[\s\S]{0,400}?notifyPanelHostMoved\(key\);/);
+  });
+
+  it("the panel listens for its own scope and counts the moves", () => {
+    expect(panel).toContain("onPanelHostMoved(binding.key");
+    expect(panel).toContain("hostMoves={hostMoves}");
+  });
+
+  it("the transcript restores the memory's place on a move, like a conversation switch", () => {
+    const moved = transcriptSource.indexOf("if (hostMoves === 0) return;");
+    expect(moved).toBeGreaterThan(-1);
+    const effect = transcriptSource.slice(moved);
+    expect(effect).toContain("const saved = memory.get(conversationKey);");
+    // Not at the tail: the anchor goes back through the same geometry lookup
+    // the conversation switch uses, and the pending anchor refines it once the
+    // units around it are measured.
+    expect(effect).toMatch(/scrollTopForAnchor\(units, geometry, saved, padTop\)/);
+    expect(effect).toMatch(/pendingAnchor\.current = saved;/);
+    // Following the tail: the end is the place.
+    expect(effect).toMatch(
+      /if \(saved\.atEnd\) \{[\s\S]*?scroller\.scrollTop = scroller\.scrollHeight;/,
+    );
+  });
+
+  it("an off-screen panel's DOM scroll is not recorded", () => {
+    // The hidden host lays the panel out for real; the browser's reset to 0
+    // must not become "the reader is at the top" in the memory or the follow.
+    expect(transcript).toMatch(/if \(!visible\) return;/);
+    expect(panel).toMatch(/if \(!activeRef\.current\) return;/);
+  });
+});
+
 /**
  * Gate for the prompt box as a vim surface.
  *

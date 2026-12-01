@@ -72,6 +72,8 @@ export type AgentPanelViewProps = {
   activeBusy: boolean;
   reading: boolean;
   viewMemory: TranscriptViewMemory;
+  /** How often the workspace re-parented this panel's mount (see `agentPanelHost`). */
+  hostMoves: number;
   atEndRef: RefObject<boolean>;
   forkFrom: (index: number) => void;
   editTargetIndex: number | null;
@@ -152,6 +154,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     activeBusy,
     reading,
     viewMemory,
+    hostMoves,
     atEndRef,
     forkFrom,
     editTargetIndex,
@@ -314,6 +317,8 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         busy={activeBusy}
         reading={reading}
         viewMemory={viewMemory}
+        visible={active}
+        hostMoves={hostMoves}
         atEndRef={atEndRef}
         allowFork={!activeConv?.agent}
         onFork={forkFrom}
