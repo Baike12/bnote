@@ -39,6 +39,7 @@ vi.mock("../api", () => ({
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import {
+  applyTermFontSize,
   applyTermTheme,
   disposeAllTerminals,
   disposeTerminal,
@@ -148,6 +149,26 @@ describe("reading the theme", () => {
     applyTermTheme();
     expect(firstTerminal().options.theme?.background).toBe("#222222");
     document.documentElement.style.removeProperty("--term-bg");
+  });
+});
+
+describe("the code pane's font size", () => {
+  it("a new emulator starts at the size published by the settings", async () => {
+    document.documentElement.style.setProperty("--code-pane-font-size", "14px");
+    await mountTerminal(id(), host());
+    expect(firstTerminal().options.fontSize).toBe(14);
+    document.documentElement.style.removeProperty("--code-pane-font-size");
+  });
+
+  it("a live setting change reaches every emulator", async () => {
+    const a = id();
+    const b = id();
+    await mountTerminal(a, host());
+    await mountTerminal(b, host());
+    applyTermFontSize(17);
+    for (const terminal of openSpy.mock.instances as Terminal[]) {
+      expect(terminal.options.fontSize).toBe(17);
+    }
   });
 });
 

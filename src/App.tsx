@@ -84,6 +84,7 @@ import { normalizeDailyWidth, normalizeSideWidth } from "@/projects/layoutModel"
 import { normalizeInvestWidth } from "@/invest/layoutModel";
 import { normalizeTreeWidth } from "@/code/treeWidth";
 import { normalizeTermHeight } from "@/code/term/tabs";
+import { normalizeCodeFontSize } from "@/code/fontSize";
 import { normalizeDrawingHeight, normalizeDrawingWidth } from "@/app/drawingWindow";
 import { normalizeTypewriterPosition } from "@/editor/typewriterPosition";
 import { normalizeCodeVim } from "@/state/codeVim";
@@ -193,6 +194,9 @@ export default function App() {
       settings.codeTreeWidth = normalizeTreeWidth(settings.codeTreeWidth);
       // The terminal drawer height: same discipline as the tree width.
       settings.codeTermHeight = normalizeTermHeight(settings.codeTermHeight);
+      // The code pane's font size: a legacy config has no such key, so 12.5px
+      // applies; a hand-edited value is clamped into 10–20px.
+      settings.codeFontSize = normalizeCodeFontSize(settings.codeFontSize);
       // The drawing canvas window: a legacy config has no such keys, so the
       // defaults apply; a hand-edited value below the minimum is lifted to it.
       settings.drawingWidth = normalizeDrawingWidth(settings.drawingWidth);

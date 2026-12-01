@@ -3,6 +3,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useAppStore } from "@/state/appStore";
 import { useCodeStore } from "../store";
 import {
+  applyTermFontSize,
   applyTermTheme,
   fitTerminal,
   focusTerminal,
@@ -28,6 +29,7 @@ export function TerminalDrawer() {
   const restartTerminal = useCodeStore((s) => s.restartTerminal);
   const setTermOpen = useCodeStore((s) => s.setTermOpen);
   const theme = useAppStore((s) => s.settings.theme);
+  const codeFontSize = useAppStore((s) => s.settings.codeFontSize);
   const hostRef = useRef<HTMLDivElement | null>(null);
 
   // The grid follows the host, not the terminal's own idea of its size: the
@@ -53,6 +55,13 @@ export function TerminalDrawer() {
   useEffect(() => {
     applyTermTheme();
   }, [theme]);
+
+  // The code pane's font size changed: the emulator reads it only when the
+  // session is created, so live sessions get it here (and re-fit, because the
+  // cell size moved).
+  useEffect(() => {
+    applyTermFontSize(codeFontSize);
+  }, [codeFontSize]);
 
   return (
     <div className="code-term">

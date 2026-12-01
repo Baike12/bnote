@@ -600,6 +600,7 @@ function applyTheme(theme: ThemeName): void {
 export async function applySettingsToEditor(target?: EditorView): Promise<void> {
   const { settings } = useAppStore.getState();
   document.documentElement.style.setProperty("--editor-font-size", `${settings.fontSize}px`);
+  document.documentElement.style.setProperty("--code-pane-font-size", `${settings.codeFontSize}px`);
   applyTheme(settings.theme);
   const views = target ? (target.dom.isConnected ? [target] : []) : activeEditors();
   if (views.length === 0) return;

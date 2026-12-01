@@ -2,6 +2,7 @@ import { DEFAULT_LATEX_CONFIG, type LatexConfig } from "@/editor/snippets/config
 import { DEFAULT_TYPEWRITER_POSITION } from "@/editor/typewriterPosition";
 import { TREE_DEFAULT_WIDTH } from "@/code/treeWidth";
 import { TERM_DEFAULT_HEIGHT } from "@/code/term/tabs";
+import { CODE_FONT_DEFAULT } from "@/code/fontSize";
 import { DEFAULT_PROJECTS_WIDTH } from "@/code/projectsWidth";
 import { DRAWING_DEFAULT_HEIGHT, DRAWING_DEFAULT_WIDTH } from "@/app/drawingWindow";
 import { DEFAULT_AGENT_WIDTH, DEFAULT_CONTENT_WIDTH } from "@/study/layoutModel";
@@ -110,6 +111,12 @@ export interface Settings {
    * follows the vault, so a team shares it).
    */
   codeLspServers: Record<string, { command: string; args?: string[] }>;
+  /**
+   * The font size of the code pane in px (10–20, half-pixel steps). One value
+   * covers the code editor, the JSON editor and the integrated terminal; the
+   * note editor has its own `fontSize`.
+   */
+  codeFontSize: number;
   typewriter: boolean;
   /** The vertical cursor position of typewriter mode (a ratio of the viewport height, 0.5 = vertically centered, 20%–80%). */
   typewriterPosition: number;
@@ -233,6 +240,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codeTreeWidth: TREE_DEFAULT_WIDTH,
   codeTermHeight: TERM_DEFAULT_HEIGHT,
   codeLspServers: {},
+  codeFontSize: CODE_FONT_DEFAULT,
   typewriter: false,
   typewriterPosition: DEFAULT_TYPEWRITER_POSITION,
   livePreview: true,

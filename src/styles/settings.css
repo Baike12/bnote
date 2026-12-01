@@ -625,7 +625,7 @@
   margin: 0 !important;
   padding: var(--typewriter-top, 10px) 12px var(--typewriter-bottom, 10px) !important;
   font-family: var(--code-font) !important;
-  font-size: var(--code-font-size) !important;
+  font-size: var(--code-pane-font-size, var(--code-font-size)) !important;
   line-height: 1.6;
 }
 .code-area .cm-gutters,

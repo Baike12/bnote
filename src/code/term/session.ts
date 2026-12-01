@@ -72,6 +72,14 @@ function fontSetting(variable: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
 }
 
+/** The code pane's live font size, with the fixed code baseline as the fallback before the settings are applied. */
+function codeFontSize(): number {
+  return (
+    parseFloat(fontSetting("--code-pane-font-size", fontSetting("--code-font-size", "12.5px"))) ||
+    12.5
+  );
+}
+
 /**
  * Serve `term-output` once for the whole module. The handler looks the id up
  * on every chunk: a chunk for a closed session is simply dropped.
@@ -123,7 +131,7 @@ export async function mountTerminal(id: number, host: HTMLElement): Promise<void
     cursorBlink: false,
     cursorStyle: "bar",
     fontFamily: fontSetting("--code-font", "monospace"),
-    fontSize: parseFloat(fontSetting("--code-font-size", "12.5px")) || 12.5,
+    fontSize: codeFontSize(),
     lineHeight: 1.2,
     scrollback: 5000,
     theme: readTermTheme(),
@@ -185,6 +193,17 @@ export function focusTerminal(id: number): void {
 export function applyTermTheme(): void {
   const theme = readTermTheme();
   for (const handle of handles.values()) handle.terminal.options.theme = theme;
+}
+
+/**
+ * Re-apply the code pane's font size (the setting changed) and re-fit every
+ * live grid: the cell size moved, so the columns the PTY knows are stale.
+ */
+export function applyTermFontSize(fontSize: number): void {
+  for (const [id, handle] of handles) {
+    handle.terminal.options.fontSize = fontSize;
+    fitTerminal(id);
+  }
 }
 
 /** Drop the emulator for a session the backend no longer has. */

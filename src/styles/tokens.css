@@ -127,6 +127,10 @@
   /* Code editor: monospace font, font size, active line base, selection base. */
   --code-font: var(--font-mono);
   --code-font-size: 12.5px;
+  /* The code pane's live font size (settings.codeFontSize); applySettingsToEditor
+     writes it on :root. The completion popup and other note-editor surfaces
+     keep the fixed --code-font-size instead. */
+  --code-pane-font-size: 12.5px;
   --code-active-line: rgb(255 255 255 / 4%);
   --code-selection: var(--sel);
   /* Integrated terminal (xterm.js): the ANSI palette stays in the same One

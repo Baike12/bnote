@@ -34,6 +34,7 @@ const GEOMETRIC_VARS = new Set([
   "--font-text",
   "--font-mono",
   "--editor-font-size",
+  "--code-pane-font-size",
   "--content-line-width",
   "--content-pad-x",
   "--li-base",

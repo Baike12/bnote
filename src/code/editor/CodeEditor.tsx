@@ -226,7 +226,7 @@ export function CodeEditor({ file, onCursor, onMode }: CodeEditorProps) {
           overflow: "auto",
           fontFamily:
             "var(--code-font, ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace)",
-          fontSize: "var(--code-font-size, 12.5px)",
+          fontSize: "var(--code-pane-font-size, var(--code-font-size, 12.5px))",
           lineHeight: "1.55",
         },
         "&.cm-focused": { outline: "none" },

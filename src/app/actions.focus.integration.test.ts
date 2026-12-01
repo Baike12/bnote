@@ -140,6 +140,7 @@ beforeEach(() => {
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.style.removeProperty("--editor-font-size");
+  document.documentElement.style.removeProperty("--code-pane-font-size");
   vi.clearAllMocks();
   fakeVault.reset();
 });
@@ -168,6 +169,15 @@ describe("applySettingsToEditor: the theme has one writer", () => {
     useAppStore.getState().patchSettings({ fontSize: 19 });
     await applySettingsToEditor();
     expect(document.documentElement.style.getPropertyValue("--editor-font-size")).toBe("19px");
+  });
+
+  it("the code pane's font size is published as its own variable, so the note UI keeps its size", async () => {
+    useAppStore.getState().patchSettings({ codeFontSize: 15.5 });
+    await applySettingsToEditor();
+    expect(document.documentElement.style.getPropertyValue("--code-pane-font-size")).toBe("15.5px");
+    expect(document.documentElement.style.getPropertyValue("--editor-font-size")).not.toBe(
+      "15.5px",
+    );
   });
 
   it("with no live editor it stops after the document-level settings", async () => {
