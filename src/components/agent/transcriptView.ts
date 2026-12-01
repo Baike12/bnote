@@ -40,6 +40,7 @@ export interface TranscriptViewMemory {
 /** A bounded map keeps a long session hopper from growing without limit. */
 export const TRANSCRIPT_VIEW_LIMIT = 32;
 
+/** One instance for the whole app: see `agentTranscriptViews`. */
 export function createTranscriptViewMemory(limit = TRANSCRIPT_VIEW_LIMIT): TranscriptViewMemory {
   // Insertion order is the LRU order: a set re-inserts the key.
   const views = new Map<string, TranscriptView>();
@@ -67,3 +68,14 @@ export function createTranscriptViewMemory(limit = TRANSCRIPT_VIEW_LIMIT): Trans
     clear: () => views.clear(),
   };
 }
+
+/**
+ * The app-wide reading positions.
+ *
+ * A panel is disposable: leaving its scope (another mode, another project)
+ * unmounts it after the idle grace, and coming back builds a new one. The
+ * reader's place therefore cannot live in the panel's own hook instance —
+ * it belongs to the session record, like the transcript itself. One memory
+ * for every panel and every mount; the LRU bound is the same.
+ */
+export const agentTranscriptViews = createTranscriptViewMemory();

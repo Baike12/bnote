@@ -25,7 +25,7 @@ import {
   type UnitAnchor,
 } from "./transcriptVirtual";
 import { createDisclosureStore, DisclosureContext } from "./transcriptDisclosure";
-import { createTranscriptViewMemory, type TranscriptViewMemory } from "./transcriptView";
+import { agentTranscriptViews, type TranscriptViewMemory } from "./transcriptView";
 
 export { AgentWelcome } from "./transcriptCards";
 
@@ -116,8 +116,10 @@ export function AgentTranscript({
   /** The shared follow flag (the streaming follow and the resize observer read it). */
   atEndRef?: RefObject<boolean>;
 }) {
-  const ownMemory = useMemo(() => createTranscriptViewMemory(), []);
-  const memory = viewMemory ?? ownMemory;
+  // The panel owns the one app-wide instance; a bare transcript (a preview,
+  // the harness) reads the same positions, so two mounts of one conversation
+  // never disagree about where the reader was.
+  const memory = viewMemory ?? agentTranscriptViews;
   const ownAtEndRef = useRef(true);
   const atEnd = atEndRef ?? ownAtEndRef;
 

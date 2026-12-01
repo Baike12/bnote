@@ -78,6 +78,26 @@ describe("restart restore: the session family, not the most recent one", () => {
   });
 });
 
+/**
+ * The reader's place belongs to the session record, not to one panel.
+ *
+ * Regression (2026-12-01): the memory was created inside AgentPanel's hook
+ * state. Leaving the scope unmounts the panel after the idle grace, so coming
+ * back and opening the session again landed at its tail — the place was gone
+ * with the component. One app-wide instance now survives every mount.
+ */
+describe("the reading place outlives the panel", () => {
+  it("the panel uses the app-wide memory instead of creating its own", () => {
+    expect(code).toMatch(/const viewMemory = agentTranscriptViews;/);
+    expect(code).not.toMatch(/createTranscriptViewMemory\(\)/);
+  });
+
+  it("a bare transcript falls back to the same instance", () => {
+    const transcript = readFileSync("src/components/agent/Transcript.tsx", "utf8");
+    expect(transcript).toMatch(/viewMemory \?\? agentTranscriptViews/);
+  });
+});
+
 describe("restore: the record's lines become the transcript's turns", () => {
   it("a restored record is grouped into turns, not mapped one entry per record line", () => {
     // The record stores one line per provider round (the replay unit); the

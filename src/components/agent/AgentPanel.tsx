@@ -30,7 +30,7 @@ import { useAgentModeRef } from "@/components/agent/useAgentMode";
 import { useProjectFiles } from "@/components/agent/useProjectFiles";
 import { usePromptHistory } from "@/components/agent/usePromptHistory";
 import { useTranscriptScroll } from "@/components/agent/useTranscriptScroll";
-import { createTranscriptViewMemory } from "@/components/agent/transcriptView";
+import { agentTranscriptViews } from "@/components/agent/transcriptView";
 import { usePanelStream } from "@/components/agent/usePanelStream";
 import { useComposerHandlers } from "@/components/agent/useComposerHandlers";
 import { useSendPath, type PanelEditing } from "@/components/agent/useSendPath";
@@ -258,9 +258,10 @@ export function AgentPanel({
    * Each conversation's reading position (unit + delta + whether it followed
    * the tail). The transcript restores it before paint on a switch; this is
    * also what tells the streaming follow whether the new conversation's
-   * reader was at its end.
+   * reader was at its end. The memory is app-wide: leaving this scope and
+   * coming back mounts a new panel, and the positions must survive it.
    */
-  const viewMemory = useMemo(() => createTranscriptViewMemory(), []);
+  const viewMemory = agentTranscriptViews;
 
   useEffect(() => {
     convsRef.current = convs;
