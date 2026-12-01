@@ -110,14 +110,16 @@ describe("installing the subscriptions", () => {
     const off = await installCodeEvents();
     expect([...mocks.listeners.keys()].sort()).toEqual([
       "agent-event",
+      "code-git-status",
       "code-lsp-diagnostics",
       "code-lsp-log",
       "code-lsp-status",
       "code-tree-changed",
+      "code-tree-scanned",
       "remote-event",
     ]);
     off();
-    expect(mocks.unlisten).toHaveBeenCalledTimes(6);
+    expect(mocks.unlisten).toHaveBeenCalledTimes(8);
   });
 });
 
@@ -186,6 +188,97 @@ describe("a tree delta from the watcher", () => {
     await installCodeEvents();
     emit("code-tree-changed", { root: "/repo-a", added: "nope", removed: 4 });
     expect(useCodeStore.getState().project).toBe(before);
+  });
+});
+
+describe("the background scan of an opened project", () => {
+  it("replaces the shallow tree with the full one", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    await installCodeEvents();
+    emit("code-tree-scanned", {
+      root: "/repo-a",
+      tree: {
+        entries: [
+          { path: "src", name: "src", isDir: true, size: 0 },
+          { path: "src/a.ts", name: "a.ts", isDir: false, size: 4 },
+        ],
+        truncated: false,
+      },
+    });
+    expect(useCodeStore.getState().project?.tree.entries.map((e) => e.path)).toEqual([
+      "src",
+      "src/a.ts",
+    ]);
+  });
+
+  it("is dropped when it belongs to another project", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    const before = useCodeStore.getState().project;
+    await installCodeEvents();
+    emit("code-tree-scanned", {
+      root: "/repo-b",
+      tree: { entries: [{ path: "x.ts", name: "x.ts", isDir: false, size: 1 }], truncated: false },
+    });
+    expect(useCodeStore.getState().project).toBe(before);
+  });
+
+  it("drops malformed entries instead of folding them into the tree", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    await installCodeEvents();
+    emit("code-tree-scanned", {
+      root: "/repo-a",
+      tree: {
+        entries: [
+          { path: "ok.ts", name: "ok.ts", isDir: false, size: 2 },
+          { path: "bad.ts", name: "bad.ts", isDir: "no", size: 2 },
+        ],
+        truncated: true,
+      },
+    });
+    expect(useCodeStore.getState().project?.tree.entries.map((e) => e.path)).toEqual(["ok.ts"]);
+    expect(useCodeStore.getState().project?.tree.truncated).toBe(true);
+  });
+});
+
+describe("the git status pushed after the scan", () => {
+  it("lands in the store", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    await installCodeEvents();
+    emit("code-git-status", {
+      root: "/repo-a",
+      status: {
+        isRepo: true,
+        root: "/repo-a",
+        branch: "main",
+        upstream: "origin/main",
+        ahead: 1,
+        behind: 0,
+        files: [
+          {
+            path: "a.ts",
+            origPath: null,
+            index: "M",
+            worktree: "",
+            added: 3,
+            removed: 1,
+            stagedAdded: 0,
+            stagedRemoved: 0,
+          },
+        ],
+      },
+    });
+    const status = useCodeStore.getState().git;
+    expect(status?.branch).toBe("main");
+    expect(status?.files.map((f) => f.path)).toEqual(["a.ts"]);
+  });
+
+  it("drops a malformed status and one of another project", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    useCodeStore.setState({ git: null });
+    await installCodeEvents();
+    emit("code-git-status", { root: "/repo-b", status: { isRepo: true, files: [] } });
+    emit("code-git-status", { root: "/repo-a", status: { files: "nope" } });
+    expect(useCodeStore.getState().git).toBeNull();
   });
 });
 
@@ -316,7 +409,7 @@ describe("a subscription that cannot be installed", () => {
     vi.doMock("@tauri-apps/api/event", () => ({ listen: listenMock }));
     const { installCodeEvents: install } = await import("./events");
     const off = await install();
-    expect(listenMock).toHaveBeenCalledTimes(6);
+    expect(listenMock).toHaveBeenCalledTimes(8);
     expect(typeof off).toBe("function");
     expect(() => off()).not.toThrow();
     vi.doUnmock("@tauri-apps/api/event");

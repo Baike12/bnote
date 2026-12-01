@@ -130,4 +130,4 @@ mod tests;
 pub use delta::apply_changes;
 pub use files::{read_text, search_contents, write_text};
 pub use resolve::{resolve_in, resolve_target, CodeFile, CodeSearchHit};
-pub use scan::{merge_dir_entries, read_dir_entries, scan, walk_for_agent};
+pub use scan::{merge_dir_entries, merge_trees, read_dir_entries, scan, scan_root, walk_for_agent};

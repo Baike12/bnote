@@ -228,6 +228,36 @@ pub fn repo_root(root: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The repository identity a project open needs before the status is available.
+#[derive(Debug, Clone, Default)]
+pub struct RepoInfo {
+    pub is_repo: bool,
+    pub root: Option<String>,
+    pub branch: Option<String>,
+}
+
+/// Repository detection and the branch name only.
+///
+/// `status` also walks the index and both diff sides, which is the expensive
+/// part of opening a repository; a cross-project switch paints the project
+/// first and lets the full status arrive on its own thread. These two git
+/// calls are the part the header cannot wait for (whether this is a
+/// repository at all, and which branch is checked out).
+pub fn repo_info(path: &Path) -> RepoInfo {
+    let Some(repo) = repo_root(path) else {
+        return RepoInfo::default();
+    };
+    let branch = git(&repo, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out).trim().to_string())
+        .filter(|name| !name.is_empty());
+    RepoInfo {
+        is_repo: true,
+        root: Some(repo.to_string_lossy().to_string()),
+        branch,
+    }
+}
+
 /// Reads the repository status.
 ///
 /// The per-file line counts come from `--numstat` (the same pair of calls the

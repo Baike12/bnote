@@ -53,6 +53,62 @@ pub fn scan(root: &Path) -> CodeTree {
 
 /// One `ignore` traversal.
 pub(super) fn walk(root: &Path) -> ignore::Walk {
+    walk_depth(root, MAX_DEPTH)
+}
+
+/// The root level only: what a cross-project switch paints before the full
+/// scan lands. The same ignore rules apply, so a gitignored root directory is
+/// a stub here exactly as it will be in the full tree.
+pub fn scan_root(root: &Path) -> CodeTree {
+    let mut tree = CodeTree::default();
+    for result in walk_depth(root, 1) {
+        let Some((entry, _rel)) = entry_of(root, result) else {
+            continue;
+        };
+        if tree.entries.len() >= MAX_ENTRIES {
+            tree.truncated = true;
+            break;
+        }
+        tree.entries.push(entry);
+    }
+    // Only the root was walked: the stub pass may look for ignored siblings of
+    // the root itself. A child directory's children were not read, so treating
+    // them as "hidden" here would list one level too deep.
+    if !tree.truncated {
+        add_hidden_stubs(&mut tree, root, &[String::new()]);
+    }
+    tree
+}
+
+/// Fold a full scan into the cached tree without losing work the user (or the
+/// watcher) already did.
+///
+/// The full scan never walks an ignore-hidden subtree, so entries loaded by
+/// expanding a lazy row exist only in the cache; the scanned entry wins for a
+/// path it contains (fresh size and lazy flags), and the cache-only entries are
+/// appended. This is the merge contract of the asynchronous scan that follows
+/// a project open.
+pub fn merge_trees(base: &CodeTree, scanned: CodeTree) -> CodeTree {
+    let CodeTree {
+        mut entries,
+        truncated,
+        mut ignored,
+    } = scanned;
+    let mut known: HashSet<String> = entries.iter().map(|entry| entry.path.clone()).collect();
+    for entry in &base.entries {
+        if known.insert(entry.path.clone()) {
+            entries.push(entry.clone());
+        }
+    }
+    ignored.extend(base.ignored.iter().cloned());
+    CodeTree {
+        entries,
+        truncated: truncated || base.truncated,
+        ignored,
+    }
+}
+
+fn walk_depth(root: &Path, depth: usize) -> ignore::Walk {
     let mut builder = ignore::WalkBuilder::new(root);
     builder
         // Hidden files are wanted (`.github`, `.vscode`, `.venv` are all
@@ -66,7 +122,7 @@ pub(super) fn walk(root: &Path) -> ignore::Walk {
         // The gitignore rules only apply inside a real git repository.
         .require_git(true)
         .follow_links(false)
-        .max_depth(Some(MAX_DEPTH));
+        .max_depth(Some(depth));
     builder.filter_entry(|entry| {
         let name = entry.file_name().to_string_lossy();
         !(name == ".git" || name == ".DS_Store")

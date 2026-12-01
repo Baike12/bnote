@@ -15,7 +15,8 @@ export { detectIndent, isDirty } from "./storeRuntime";
 export type { CodeState, OpenFile } from "./storeTypes";
 import { listen } from "@tauri-apps/api/event";
 import { codeApi, termApi, type TermCreatedEvent, type TermExitEvent } from "./api";
-import { ancestorDirs, applyEntries } from "./tree";
+import { ancestorDirs } from "./tree";
+import { createTreeActions } from "./treeStore";
 import { disposeAllTerminals, disposeTerminal, ensureTerminalOutputListener } from "./term/session";
 import { closeTab as closeTermTab, nextTitle } from "./term/tabs";
 import { useAppStore } from "@/state/appStore";
@@ -23,7 +24,7 @@ import { isMarkdownPath } from "@/lib/path";
 import { activeCodeEditor } from "./editor/registry";
 import { cmToLspPosition } from "./editor/positions";
 import { popNavBack, pushNavBack, sameLocation, type CodeLocation } from "./navHistory";
-import type { CodeEntry, CodeFile } from "./types";
+import type { CodeFile } from "./types";
 
 /**
  * State of the code project.
@@ -89,23 +90,6 @@ let treeFocusSeq = 0;
  * first shell instead of per terminal tab.
  */
 let termExitListening = false;
-
-/** How long the watcher's file events settle before the git status is re-read. */
-const GIT_REFRESH_DELAY_MS = 300;
-
-/**
- * Pending debounce of the watcher-driven git refresh. Module-level like the
- * sequence gates: it drives no rendering, it only coalesces the events one
- * agent turn produces.
- */
-let gitRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-
-/**
- * Lazy tree rows whose level is being fetched, keyed by `root\0path`. The
- * tree can be expanded right after opening the project, and two clicks on the
- * same chevron must not read the directory twice.
- */
-const treeDirLoads = new Set<string>();
 
 function ensureTermExitListener(): void {
   if (termExitListening) return;
@@ -197,18 +181,24 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       reloadLazyDirs(get);
       return;
     }
-    // Switching project = switching the sandbox boundary. Language servers
-    // started for the old project have to be stopped: they live by their root
-    // path, and leaving them running is a set of orphan processes (each
-    // holding its own file tree).
-    if (previous) await codeApi.lspStop(previous.root).catch(() => {});
-    // Shells are scoped to the project root for the same reason.
+    // Switching project = switching the sandbox boundary. The old project's
+    // language servers have to be stopped eventually (they live by their root
+    // path, and leaving them running is a set of orphan processes holding
+    // their own file trees) — but a process teardown must not delay the new
+    // project's first paint, so it runs after the switch below.
+    //
+    // The buffers are cleared with the project: capture the modified ones now
+    // and write them before the reset. Shells are scoped to the project root
+    // too; the backend's close-all is global, so it stays on this path (it
+    // kills processes, it does not wait on a shell).
+    const dirty = Object.entries(get().files)
+      .filter(([, file]) => !file.external && !file.binary && file.content !== file.saved)
+      .map(([path, file]) => ({ root: previous?.root ?? "", path, content: file.content }));
     if (previous) await closeAllTerminals();
-    // The buffers are cleared together with the project: flush the modified
-    // files to disk first, otherwise they are lost (the same discipline as
-    // closing the project).
-    for (const path of Object.keys(get().files)) {
-      if (isDirty(get(), path)) await get().saveFile(path);
+    for (const file of dirty) {
+      await codeApi.writeFile(file.root, file.path, file.content).catch((e) => {
+        useAppStore.getState().showToast(`保存 ${file.path} 失败: ${String(e)}`);
+      });
     }
     set({
       project: info,
@@ -240,7 +230,16 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       activeTermId: null,
     });
     syncProjectRef(info);
-    await get().refreshGit();
+    if (previous) {
+      // After the switch: the new project is already on screen, and the old
+      // servers are keyed by their own root.
+      void codeApi
+        .lspStop(previous.root)
+        .catch((e) => console.warn("[code] stopping the previous project's LSP failed", e));
+    }
+    // The git status is a separate disk read; the backend also pushes the
+    // status with its background scan. Neither may hold up the project's paint.
+    void get().refreshGit();
   },
 
   async closeProject() {
@@ -300,55 +299,9 @@ export const useCodeStore = create<CodeState>((set, get) => ({
     await get().refreshGit();
   },
 
-  applyTreeDelta(delta) {
-    const project = get().project;
-    if (!project) return;
-    const entries = applyEntries(project.tree.entries, delta);
-    // Same reference = nothing visible moved (a modified file, or an event the
-    // last rescan already contained): leave the tree alone, the fold in the
-    // file tree is memoized on that reference.
-    if (entries !== project.tree.entries) {
-      set({ project: { ...project, tree: { ...project.tree, entries } } });
-    }
-    // Even a pure content change moves the git status (and the diff pane).
-    get().scheduleGitRefresh();
-  },
-
-  async loadTreeDir(path) {
-    const project = get().project;
-    if (!project) return;
-    const root = project.root;
-    const key = `${root}\u0000${path}`;
-    if (treeDirLoads.has(key)) return;
-    treeDirLoads.add(key);
-    try {
-      const added = await codeApi.listDir(root, path).catch((): CodeEntry[] => []);
-      // The project may have changed while the level was read: its entries do
-      // not belong to the tree on screen.
-      const live = get().project;
-      if (!live || live.root !== root) return;
-      const merged = applyEntries(live.tree.entries, { added, removed: [] });
-      // The row is no longer a stub, so the next expand does not read again.
-      // Only on success: a failed read keeps the lazy mark and retries.
-      const entries =
-        added.length === 0
-          ? merged
-          : merged.map((e) => (e.path === path ? { ...e, lazy: false } : e));
-      if (entries !== live.tree.entries) {
-        set({ project: { ...live, tree: { ...live.tree, entries } } });
-      }
-    } finally {
-      treeDirLoads.delete(key);
-    }
-  },
-
-  scheduleGitRefresh() {
-    if (gitRefreshTimer !== null) clearTimeout(gitRefreshTimer);
-    gitRefreshTimer = setTimeout(() => {
-      gitRefreshTimer = null;
-      void useCodeStore.getState().refreshGit();
-    }, GIT_REFRESH_DELAY_MS);
-  },
+  // The tree snapshots, the watcher deltas, the lazy level reads and the git
+  // status are one concern; they live with their debounce in treeStore.ts.
+  ...createTreeActions(set, get),
 
   async openFile(path, options) {
     const root = get().project?.root;
@@ -483,17 +436,6 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       return { files: { ...s.files, [path]: { ...current, saved: current.content } } };
     });
     await get().refreshGit();
-  },
-
-  async refreshGit() {
-    const root = get().project?.root;
-    if (!root) return;
-    try {
-      const git = await codeApi.gitStatus(root);
-      set((s) => ({ git, gitRev: s.gitRev + 1 }));
-    } catch {
-      set((s) => ({ git: null, gitRev: s.gitRev + 1 }));
-    }
   },
 
   setDiagnostics(path, diagnostics) {

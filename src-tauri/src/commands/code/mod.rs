@@ -131,6 +131,35 @@ fn scan_into_cache(state: &AppState, root: &Path) -> CodeTree {
     tree
 }
 
+/// The fast half of a project open: the root level only, inserted into the
+/// cache so lazy rows and search have a tree to read while the full walk runs.
+fn scan_root_into_cache(state: &AppState, root: &Path) -> CodeTree {
+    let tree = project::scan_root(root);
+    if let Ok(mut map) = state.code_trees.lock() {
+        map.insert(root_key(root), tree.clone());
+    }
+    tree
+}
+
+/// The slow half: scan the whole source tree and merge it into whatever the
+/// cache holds by then (the user may already have expanded a lazy row). Only
+/// the cache is written; the caller emits the result.
+fn scan_full_merging(state: &AppState, root: &Path) -> CodeTree {
+    let scanned = project::scan(root);
+    let merged = match state.code_trees.lock() {
+        Ok(mut map) => {
+            let merged = match map.get(&root_key(root)) {
+                Some(current) => project::merge_trees(current, scanned),
+                None => scanned,
+            };
+            map.insert(root_key(root), merged.clone());
+            merged
+        }
+        Err(_) => scanned,
+    };
+    merged
+}
+
 /// Watches the project root and pushes file-tree deltas to the UI.
 ///
 /// Edits made outside the app — the agent's Write/Edit, a shell command, `git

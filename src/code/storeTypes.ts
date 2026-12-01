@@ -1,6 +1,7 @@
 import type {
   CodeEntry,
   CodeProjectInfo,
+  CodeTree,
   GitStatus,
   LspDiagnostic,
   LspPosition,
@@ -151,6 +152,14 @@ export interface CodeState {
    * deleted outside the app — the agent, a shell, `git checkout`).
    */
   applyTreeDelta: (delta: { added: CodeEntry[]; removed: string[] }) => void;
+  /**
+   * Replaces the tree with the background scan of the opened project (the
+   * full walk, which the open itself does not wait for). Events of another
+   * project are filtered before they reach here.
+   */
+  applyTreeSnapshot: (tree: CodeTree) => void;
+  /** The git status pushed after the project is already on screen. */
+  setGitStatus: (status: GitStatus) => void;
   /**
    * Loads one level of a lazy tree row (an ignore-hidden directory, see
    * `CodeEntry.lazy`). Called when the row is expanded; a merge that finds

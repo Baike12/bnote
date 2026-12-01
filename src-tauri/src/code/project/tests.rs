@@ -125,6 +125,69 @@ fn scan_lists_files_and_dirs_relative_to_root() {
 }
 
 #[test]
+fn scan_root_reads_only_the_root_level() {
+    let root = tmpdir("scan-root");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join("src/deep")).unwrap();
+    std::fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+    std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+    std::fs::write(root.join("src/a.rs"), "fn a(){}").unwrap();
+    std::fs::write(root.join("src/deep/b.rs"), "fn b(){}").unwrap();
+    std::fs::write(root.join("README.md"), "hi").unwrap();
+    std::fs::write(root.join("node_modules/pkg/index.js"), "x").unwrap();
+
+    let tree = scan_root(&root);
+    let paths: Vec<&str> = tree.entries.iter().map(|e| e.path.as_str()).collect();
+    assert!(paths.contains(&"src"), "{:?}", paths);
+    assert!(paths.contains(&"README.md"), "{:?}", paths);
+    assert!(paths.contains(&".gitignore"), "{:?}", paths);
+    // An ignore-hidden directory is a lazy row immediately, exactly as it is
+    // in the full scan.
+    let modules = tree
+        .entries
+        .iter()
+        .find(|e| e.path == "node_modules")
+        .unwrap();
+    assert!(modules.is_dir && modules.lazy, "{:?}", modules);
+    // Nothing below the root level is read.
+    assert!(!paths.contains(&"src/a.rs"), "{:?}", paths);
+    assert!(!paths.contains(&"src/deep/b.rs"), "{:?}", paths);
+    assert!(!paths.contains(&"node_modules/pkg/index.js"), "{:?}", paths);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn merge_trees_keeps_lazy_children_and_prefers_the_scanned_entries() {
+    let entry = |path: &str, size: u64| CodeEntry {
+        path: path.to_string(),
+        name: path.rsplit('/').next().unwrap().to_string(),
+        is_dir: false,
+        size,
+        lazy: false,
+    };
+    let base = CodeTree {
+        entries: vec![entry("a.txt", 1), entry("node_modules/pkg.js", 5)],
+        truncated: false,
+        ignored: HashSet::from(["node_modules".to_string()]),
+    };
+    let scanned = CodeTree {
+        entries: vec![entry("a.txt", 2), entry("b.txt", 7)],
+        truncated: true,
+        ignored: HashSet::new(),
+    };
+    let merged = merge_trees(&base, scanned);
+    let paths: Vec<&str> = merged.entries.iter().map(|e| e.path.as_str()).collect();
+    assert!(paths.contains(&"a.txt"), "{:?}", paths);
+    assert!(paths.contains(&"b.txt"), "{:?}", paths);
+    // The level the user expanded before the scan landed survives the merge.
+    assert!(paths.contains(&"node_modules/pkg.js"), "{:?}", paths);
+    let a = merged.entries.iter().find(|e| e.path == "a.txt").unwrap();
+    assert_eq!(a.size, 2, "the scanned entry wins");
+    assert!(merged.truncated);
+    assert!(merged.ignored.contains("node_modules"));
+}
+
+#[test]
 fn scan_shows_the_whole_folder_but_searches_only_the_project() {
     let root = tmpdir("ignore");
     std::fs::create_dir_all(root.join(".git")).unwrap();

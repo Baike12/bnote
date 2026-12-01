@@ -3,7 +3,7 @@ import { useCodeStore } from "./store";
 import { useProjectSidebarStore } from "./projectSidebarStore";
 import { activeCodeEditor } from "./editor/registry";
 import { refreshDiagnostics } from "./editor/lsp";
-import type { CodeEntry, LspDiagnostic } from "./types";
+import type { CodeEntry, CodeTree, GitStatus, LspDiagnostic } from "./types";
 
 /**
  * Event subscriptions for the language servers.
@@ -84,35 +84,91 @@ export function parseDiagnostic(value: unknown): LspDiagnostic | null {
  * malformed element must not reach the store: it would either crash the fold
  * or render an empty row.
  */
+function parseCodeEntry(raw: unknown): CodeEntry | null {
+  if (!raw || typeof raw !== "object") return null;
+  const e = raw as Record<string, unknown>;
+  if (
+    typeof e.path !== "string" ||
+    typeof e.name !== "string" ||
+    typeof e.isDir !== "boolean" ||
+    typeof e.size !== "number"
+  ) {
+    return null;
+  }
+  // `lazy` marks a stub row whose level the scan did not walk (an
+  // ignore-hidden directory); expanding it loads that level.
+  return {
+    path: e.path,
+    name: e.name,
+    isDir: e.isDir,
+    size: e.size,
+    ...(e.lazy === true ? { lazy: true } : {}),
+  };
+}
+
 export function parseTreeDelta(value: unknown): { added: CodeEntry[]; removed: string[] } | null {
   if (!value || typeof value !== "object") return null;
   const data = value as Record<string, unknown>;
-  const added: CodeEntry[] = [];
-  for (const raw of Array.isArray(data.added) ? data.added : []) {
-    if (!raw || typeof raw !== "object") continue;
-    const e = raw as Record<string, unknown>;
-    if (
-      typeof e.path !== "string" ||
-      typeof e.name !== "string" ||
-      typeof e.isDir !== "boolean" ||
-      typeof e.size !== "number"
-    ) {
-      continue;
-    }
-    // `lazy` marks a stub row whose level the watcher did not walk (a
-    // `node_modules` created outside the app); expanding it loads that level.
-    added.push({
-      path: e.path,
-      name: e.name,
-      isDir: e.isDir,
-      size: e.size,
-      ...(e.lazy === true ? { lazy: true } : {}),
-    });
-  }
+  const added = (Array.isArray(data.added) ? data.added : [])
+    .map(parseCodeEntry)
+    .filter((entry): entry is CodeEntry => entry !== null);
   const removed = (Array.isArray(data.removed) ? data.removed : []).filter(
     (p): p is string => typeof p === "string",
   );
   return { added, removed };
+}
+
+/** A full tree from the background scan of an opened project. */
+export function parseCodeTree(value: unknown): CodeTree | null {
+  if (!value || typeof value !== "object") return null;
+  const data = value as Record<string, unknown>;
+  if (!Array.isArray(data.entries)) return null;
+  return {
+    entries: data.entries.map(parseCodeEntry).filter((entry): entry is CodeEntry => entry !== null),
+    truncated: data.truncated === true,
+  };
+}
+
+/** A git status pushed by the backend; narrowed at the IPC edge. */
+export function parseGitStatus(value: unknown): GitStatus | null {
+  if (!value || typeof value !== "object") return null;
+  const data = value as Record<string, unknown>;
+  if (typeof data.isRepo !== "boolean" || !Array.isArray(data.files)) return null;
+  const files: GitStatus["files"] = [];
+  for (const raw of data.files) {
+    if (!raw || typeof raw !== "object") continue;
+    const file = raw as Record<string, unknown>;
+    if (
+      typeof file.path !== "string" ||
+      typeof file.index !== "string" ||
+      typeof file.worktree !== "string" ||
+      typeof file.added !== "number" ||
+      typeof file.removed !== "number" ||
+      typeof file.stagedAdded !== "number" ||
+      typeof file.stagedRemoved !== "number"
+    ) {
+      continue;
+    }
+    files.push({
+      path: file.path,
+      origPath: typeof file.origPath === "string" ? file.origPath : null,
+      index: file.index,
+      worktree: file.worktree,
+      added: file.added,
+      removed: file.removed,
+      stagedAdded: file.stagedAdded,
+      stagedRemoved: file.stagedRemoved,
+    });
+  }
+  return {
+    isRepo: data.isRepo,
+    root: typeof data.root === "string" ? data.root : null,
+    branch: typeof data.branch === "string" ? data.branch : null,
+    upstream: typeof data.upstream === "string" ? data.upstream : null,
+    ahead: typeof data.ahead === "number" ? data.ahead : 0,
+    behind: typeof data.behind === "number" ? data.behind : 0,
+    files,
+  };
 }
 
 export async function installCodeEvents(): Promise<() => void> {
@@ -140,6 +196,22 @@ export async function installCodeEvents(): Promise<() => void> {
     const delta = parseTreeDelta(payload);
     if (!delta) return;
     useCodeStore.getState().applyTreeDelta(delta);
+  });
+
+  // The background half of a project open: the root level painted first, the
+  // full walk and the git status land here. A late event of a project the user
+  // already left is dropped by the root check.
+  await add("code-tree-scanned", (payload) => {
+    const data = payload as { root?: unknown; tree?: unknown } | null;
+    if (!data || !fromThisProject(data.root)) return;
+    const tree = parseCodeTree(data.tree);
+    if (tree) useCodeStore.getState().applyTreeSnapshot(tree);
+  });
+  await add("code-git-status", (payload) => {
+    const data = payload as { root?: unknown; status?: unknown } | null;
+    if (!data || !fromThisProject(data.root)) return;
+    const status = parseGitStatus(data.status);
+    if (status) useCodeStore.getState().setGitStatus(status);
   });
 
   await add("code-lsp-diagnostics", (payload) => {

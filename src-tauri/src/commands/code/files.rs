@@ -1,6 +1,29 @@
 use super::*;
 
-/// Open a code project: scan the file tree and read the git status.
+/// The full tree, pushed once the background scan of an opened project lands.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TreeScanned {
+    root: String,
+    tree: CodeTree,
+}
+
+/// The git status, pushed after the project is already on screen.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GitStatusEvent {
+    root: String,
+    status: GitStatus,
+}
+
+/// Open a code project.
+///
+/// A cross-project session switch must paint the new project, not wait for a
+/// full walk of its source tree and a `git status`. The command therefore
+/// returns the **root level** and the repository identity, and a background
+/// task finishes the walk and the status, pushing each as an event. The cache
+/// is shallow until the full scan merges into it (see `scan_full_merging`),
+/// so lazy rows and search still have a tree to read in the meantime.
 #[tauri::command]
 pub async fn code_open_project(app: AppHandle, root: String) -> CmdResult<CodeProjectInfo> {
     let root = canonical_root(&root)?;
@@ -12,15 +35,53 @@ pub async fn code_open_project(app: AppHandle, root: String) -> CmdResult<CodePr
     // after it applies as a delta.
     start_tree_watcher(&app, &app.state::<AppState>(), &root)?;
     let scan_app = app.clone();
-    let scan_root = root.clone();
-    let git_root = root.clone();
-    let (tree, status) = blocking(move || {
+    let shallow_root = root.clone();
+    let (tree, repo) = blocking(move || {
         let state = scan_app.state::<AppState>();
-        let tree = scan_into_cache(&state, &scan_root);
-        let status = git::status(&git_root).unwrap_or_default();
-        Ok((tree, status))
+        let tree = scan_root_into_cache(&state, &shallow_root);
+        Ok((tree, git::repo_info(&shallow_root)))
     })
     .await?;
+
+    let full_app = app.clone();
+    let full_root = root.clone();
+    let event_root = root.to_string_lossy().to_string();
+    tauri::async_runtime::spawn(async move {
+        let scan_app = full_app.clone();
+        let scan_root = full_root.clone();
+        let git_root = full_root.clone();
+        let finished = blocking(move || {
+            let state = scan_app.state::<AppState>();
+            let tree = scan_full_merging(&state, &scan_root);
+            let status = git::status(&git_root).unwrap_or_default();
+            Ok((tree, status))
+        })
+        .await;
+        match finished {
+            Ok((tree, status)) => {
+                if let Err(error) = full_app.emit(
+                    "code-tree-scanned",
+                    TreeScanned {
+                        root: event_root.clone(),
+                        tree,
+                    },
+                ) {
+                    eprintln!("[bnote] code-tree-scanned emit failed: {error}");
+                }
+                if let Err(error) = full_app.emit(
+                    "code-git-status",
+                    GitStatusEvent {
+                        root: event_root,
+                        status,
+                    },
+                ) {
+                    eprintln!("[bnote] code-git-status emit failed: {error}");
+                }
+            }
+            Err(error) => eprintln!("[bnote] background project scan failed: {error}"),
+        }
+    });
+
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -28,9 +89,9 @@ pub async fn code_open_project(app: AppHandle, root: String) -> CmdResult<CodePr
     Ok(CodeProjectInfo {
         root: root.to_string_lossy().to_string(),
         name,
-        is_git: status.is_repo,
-        git_root: status.root,
-        branch: status.branch,
+        is_git: repo.is_repo,
+        git_root: repo.root,
+        branch: repo.branch,
         tree,
     })
 }

@@ -89,6 +89,8 @@ fn subscribe_events(app: &AppHandle) {
         "code-lsp-status",
         "code-lsp-log",
         "code-tree-changed",
+        "code-tree-scanned",
+        "code-git-status",
         "term-output",
         "term-exit",
         "term-created",
