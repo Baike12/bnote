@@ -2,18 +2,24 @@
  * The session switcher's list model, pure and DOM-free.
  *
  * The panel answers "which conversation am I in"; this answers "which
- * conversations can I switch to", grouped by project. Ordering is the time the
- * panel last showed a session (the MRU map) or, for a session this window has
- * not shown yet, the record's own last write — the later of the two, because a
- * conversation that just received a reply is the one the user is likely to
- * return to.
+ * conversations can I switch to". **Session-first**: one flat list, most
+ * recently seen first. Grouping by project made a project's sessions hide
+ * behind each other — with two sessions in one project, reaching the second
+ * one meant walking past the first. The project is a label on each row now,
+ * not a container around them.
  *
- * Search reads project names only: a session title is not how the user finds
- * a conversation across projects, the project is. A query keeps every matched
- * project, best match first, and fills the cap with its sessions newest first;
- * the other matched projects follow while there is room.
+ * Ordering is the time the panel last showed a session (the MRU map) or, for a
+ * session this window has not shown yet, the record's own last write — the
+ * later of the two, because a conversation that just received a reply is the
+ * one the user is likely to return to.
+ *
+ * Search reads the session title, its project name and a worktree's own name;
+ * terms may split across them ("alpha notes" finds a title mentioning notes in
+ * project alpha). Matching a session's own title ranks first, a split
+ * title/project match next, a project-only match last — the list is
+ * session-first.
  */
-import { fuzzyMatchPath } from "@/lib/fuzzy";
+import { fuzzyMatchTerms } from "@/lib/fuzzy";
 import type { ProjectGroup, ProjectSessionItem } from "./projectGroups";
 import { sessionRecencyKey } from "./sessionRecency";
 
@@ -26,22 +32,27 @@ export interface SessionSwitchItem {
   /** `主仓库` for the main checkout, the worktree directory name otherwise. */
   sourceName: string;
   isWorktree: boolean;
+  /** The project (repository) the session belongs to; drawn as the row's tag. */
+  project: string;
   /** The ordering time (see the module comment). */
   at: number;
 }
 
-/** One project block: a header plus its sessions, newest first. */
-export interface SessionSwitchGroup {
-  /** The project group's identity (the repository key). */
-  key: string;
-  name: string;
-  /** The newest visible session's time, for the header. */
-  at: number;
-  sessions: SessionSwitchItem[];
-}
-
 /** The default cap on the number of session rows. */
 export const SESSION_SWITCH_LIMIT = 60;
+
+/**
+ * How a row matched the query, best first: its own title, a query split
+ * across title and project, the project alone. The tier decides before the
+ * fuzzy score does, so a long project name cannot outrank a session the user
+ * typed by name.
+ */
+type MatchTier = 2 | 1 | 0;
+
+/** The project side of the search text (a worktree is found by its own name). */
+function projectText(item: SessionSwitchItem): string {
+  return item.isWorktree ? `${item.project} ${item.sourceName}` : item.project;
+}
 
 function atOf(
   session: Pick<ProjectSessionItem, "workdir" | "id" | "updatedAt">,
@@ -52,6 +63,7 @@ function atOf(
 
 function toItem(
   session: ProjectSessionItem,
+  project: string,
   opened: Readonly<Record<string, number>>,
 ): SessionSwitchItem {
   return {
@@ -61,20 +73,20 @@ function toItem(
     origin: session.origin,
     sourceName: session.sourceName,
     isWorktree: session.isWorktree,
+    project,
     at: atOf(session, opened),
   };
 }
 
-function groupAt(group: ProjectGroup, opened: Readonly<Record<string, number>>): number {
-  let at = 0;
-  for (const session of group.sessions) at = Math.max(at, atOf(session, opened));
-  return at;
+/** What the row can be found by as a whole: its own title and where it lives. */
+function searchText(item: SessionSwitchItem): string {
+  return `${item.title} ${projectText(item)}`;
 }
 
 /**
- * The switcher's blocks for one query. `current` is the session the panel is
- * showing; it leaves the empty-query jump list (switching to it is a no-op)
- * but stays findable by a typed query, like the file switcher's current file.
+ * The switcher's rows for one query. `current` is the session the panel is
+ * showing; it leaves the empty-query list (switching to it is a no-op) but
+ * stays findable by a typed query, like the file switcher's current file.
  */
 export function buildSessionSwitcher(
   groups: readonly ProjectGroup[],
@@ -82,43 +94,37 @@ export function buildSessionSwitcher(
   current: { workdir: string; id: string } | null,
   query: string,
   limit = SESSION_SWITCH_LIMIT,
-): SessionSwitchGroup[] {
+): SessionSwitchItem[] {
   const q = query.trim();
-  const isCurrent = (session: ProjectSessionItem): boolean =>
-    current !== null && session.workdir === current.workdir && session.id === current.id;
-
-  const ordered = groups
-    .filter((group) => group.sessions.length > 0)
-    .map((group) => {
-      const hit = q ? fuzzyMatchPath(q, group.name) : null;
-      return { group, hit, at: groupAt(group, opened) };
-    })
-    .filter((entry) => !q || entry.hit !== null)
-    .sort((a, b) => {
-      // A typed query ranks the project that matches best first; the times
-      // only separate equally good matches.
-      if (a.hit && b.hit && a.hit.score !== b.hit.score) return b.hit.score - a.hit.score;
-      if (a.at !== b.at) return b.at - a.at;
-      return a.group.name.localeCompare(b.group.name);
-    });
-
-  const out: SessionSwitchGroup[] = [];
-  let room = limit;
-  for (const { group } of ordered) {
-    if (room <= 0) break;
-    const sessions = group.sessions
-      .filter((session) => q.length > 0 || !isCurrent(session))
-      .map((session) => toItem(session, opened))
-      .sort((a, b) => b.at - a.at || a.title.localeCompare(b.title))
-      .slice(0, room);
-    if (sessions.length === 0) continue;
-    out.push({
-      key: group.key,
-      name: group.name,
-      at: sessions[0].at,
-      sessions,
-    });
-    room -= sessions.length;
+  const hits: { item: SessionSwitchItem; score: number; tier: MatchTier }[] = [];
+  for (const group of groups) {
+    for (const session of group.sessions) {
+      const isCurrent =
+        current !== null && session.workdir === current.workdir && session.id === current.id;
+      if (!q && isCurrent) continue;
+      const item = toItem(session, group.name, opened);
+      if (!q) {
+        hits.push({ item, score: 0, tier: 0 });
+        continue;
+      }
+      const hit = fuzzyMatchTerms(q, searchText(item));
+      if (!hit) continue;
+      const tier: MatchTier =
+        fuzzyMatchTerms(q, item.title) !== null
+          ? 2
+          : fuzzyMatchTerms(q, projectText(item)) !== null
+            ? 0
+            : 1;
+      hits.push({ item, score: hit.score, tier });
+    }
   }
-  return out;
+  hits.sort(
+    (a, b) =>
+      b.tier - a.tier ||
+      b.score - a.score ||
+      b.item.at - a.item.at ||
+      a.item.title.localeCompare(b.item.title) ||
+      a.item.project.localeCompare(b.item.project),
+  );
+  return hits.slice(0, limit).map(({ item }) => item);
 }

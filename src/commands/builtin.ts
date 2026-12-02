@@ -488,9 +488,10 @@ const defs: CommandDef[] = [
     when: hasAgentPanel,
     // The Agent region's own "switch what you are working on" chord: notes and
     // code use ⌘S for files, and a coding session is this region's file. The
-    // overlay lists recent projects' sessions grouped under their project
-    // (see SessionSwitcher); a global ⌘S binding is shadowed while the focus
-    // is in the panel, because the region layer wins (commands/keys.ts).
+    // overlay lists recent projects' sessions in one recency-ordered list,
+    // each row tagged with its project (see SessionSwitcher); a global ⌘S
+    // binding is shadowed while the focus is in the panel, because the region
+    // layer wins (commands/keys.ts).
     run: () => useAppStore.getState().setModal("session-switcher"),
   },
   // ---- Switching between the three focusable regions ----
