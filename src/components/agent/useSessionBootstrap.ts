@@ -306,6 +306,7 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
           sessionFileId: null,
           model: null,
           usage: null,
+          compacting: null,
           todos: [],
         };
         setConvs((prev) => [...keepRunning(prev), conv]);
@@ -365,6 +366,7 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
         sessionFileId: null,
         model: null,
         usage: null,
+        compacting: null,
         todos: [],
       };
       setConvs((prev) => [...keepRunning(prev), conv]);

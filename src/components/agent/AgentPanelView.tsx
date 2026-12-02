@@ -113,6 +113,8 @@ export type AgentPanelViewProps = {
   agentConfig: AgentConfig | null;
   activeSelection: ModelSelection | null;
   activeUsage: Conv["usage"];
+  /** The compaction this session is running right now (null = none). */
+  activeCompacting: Conv["compacting"];
   contextLimit: number;
   changeModel: (selection: ModelSelection) => void;
   historyRef: RefObject<HTMLDivElement | null>;
@@ -193,6 +195,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     agentConfig,
     activeSelection,
     activeUsage,
+    activeCompacting,
     contextLimit,
     changeModel,
     historyRef,
@@ -341,6 +344,18 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           )
         }
       />
+      {/* A compaction running right now: the summary request is a full model
+          call, so the wait gets a labelled strip instead of an unexplained
+          pause behind the generating spinner. */}
+      {activeCompacting && (
+        <div className="agent-compact-live" role="status" aria-live="polite">
+          <span className="agent-meta-spinner" aria-hidden="true" />
+          <span className="agent-compact-live-title">
+            {activeCompacting.auto ? "正在自动压缩上下文…" : "正在压缩上下文…"}
+          </span>
+          <span className="agent-compact-live-hint">旧消息将被摘要,本轮随后继续</span>
+        </div>
+      )}
       {/* The session's background jobs, pinned above the composer: work that
           continues after the turn that started it, with its own stop button. */}
       {activeSessionId && activeJobs.length > 0 && (
@@ -517,6 +532,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           <AgentMeta
             usage={activeUsage}
             contextLimit={contextLimit}
+            compacting={activeCompacting !== null}
             modelControl={
               <ModelPicker cfg={agentConfig} selection={activeSelection} onChange={changeModel} />
             }

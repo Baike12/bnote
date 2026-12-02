@@ -21,6 +21,7 @@ import {
   newTurn,
   pushToolStep,
   type ChatEntry,
+  type CompactBoundary,
   type Conv,
   type ToolRecord,
   type Turn,
@@ -37,6 +38,8 @@ export interface StreamContext {
   updateConv(key: string, patch: (c: Conv) => Conv): void;
   /** The single record writer (`transcriptWriter`). */
   persistTurn(convKey: string, turn: Turn, pathOverride?: string, force?: boolean): void;
+  /** Append the compaction boundary to the record (a local session; the backend records a remote one). */
+  persistCompact?(convKey: string, boundary: CompactBoundary): void;
   /** The session stopped generating (turn_end / error). */
   clearBusy(sessionId: string): void;
   /**
@@ -319,8 +322,8 @@ export function createStreamHandler(
         break;
       }
       case "notice": {
-        // A dim status line (compaction / subagent / background task). It is
-        // display-only: it never reaches the transcript and a restore drops it.
+        // A dim status line (subagent / background task). It is display-only:
+        // it never reaches the transcript and a restore drops it.
         ctx.updateConv(conv.key, (c) => ({
           ...c,
           entries: [
@@ -328,6 +331,55 @@ export function createStreamHandler(
             { role: "notice", text: event.text, at: Date.now(), items: null },
           ],
         }));
+        break;
+      }
+      case "compact_start": {
+        // The composer's spinner gets a label and the strip above it says what
+        // is happening: the summary request is a full model call, and an
+        // unlabelled pause is what made compaction look silent.
+        ctx.updateConv(conv.key, (c) => ({ ...c, compacting: { auto: event.auto } }));
+        break;
+      }
+      case "compact_end": {
+        // The boundary is a hard split of the turn: the compaction lands
+        // between two model requests, so whatever streamed before it is a
+        // finished segment and the continuation opens a fresh entry below.
+        commitTurn(conv.key, null);
+        const boundary: CompactBoundary = {
+          auto: event.auto,
+          before: event.before,
+          after: event.after,
+          summary: event.summary,
+        };
+        ctx.updateConv(conv.key, (c) => ({
+          ...c,
+          compacting: null,
+          // The occupancy of the pre-compaction request is no longer the
+          // session's: drop it instead of showing a stale 95% until the next
+          // request reports the new figure.
+          usage: null,
+          entries: [
+            ...c.entries,
+            {
+              role: "compact",
+              text: boundary.summary,
+              at: Date.now(),
+              items: null,
+              compact: {
+                auto: boundary.auto,
+                before: boundary.before,
+                after: boundary.after,
+              },
+            },
+          ],
+        }));
+        ctx.persistCompact?.(conv.key, boundary);
+        break;
+      }
+      case "compact_failed": {
+        // The failure itself reaches the user as the turn's error/toast; this
+        // only ends the running state, so a dead operation cannot stick.
+        ctx.updateConv(conv.key, (c) => ({ ...c, compacting: null }));
         break;
       }
       case "todos": {
@@ -383,6 +435,7 @@ export function createStreamHandler(
         // The title is seeded from the message this turn answered: a turn being
         // edited away never names the session.
         if (!discarded(conv.key)) ctx.onTurnClosed?.(conv.key);
+        ctx.updateConv(conv.key, (c) => (c.compacting ? { ...c, compacting: null } : c));
         ctx.clearBusy(sessionId);
         break;
       }
@@ -408,6 +461,7 @@ export function createStreamHandler(
           }));
           ctx.persistTurn(conv.key, failed);
         }
+        ctx.updateConv(conv.key, (c) => (c.compacting ? { ...c, compacting: null } : c));
         ctx.clearBusy(sessionId);
         break;
       }

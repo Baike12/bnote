@@ -74,3 +74,16 @@ describe("the rewind keeps everything before the edited message", () => {
     expect(rewindKeep([])).toBe(0);
   });
 });
+
+describe("a compaction boundary inside the rewritten prefix", () => {
+  it("counts as the one display line it is on disk", () => {
+    const boundary: ChatEntry = {
+      role: "compact",
+      text: "摘要",
+      at: 3,
+      items: null,
+      compact: { auto: true, before: 9, after: 2 },
+    };
+    expect(rewindKeep([user("问"), boundary])).toBe(2);
+  });
+});

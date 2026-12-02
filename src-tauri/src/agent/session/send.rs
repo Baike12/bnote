@@ -313,8 +313,12 @@ impl Session {
     /// Manual compaction (the /compact entry): replaces the history with a
     /// summary and ends the turn. The caller owns the claim.
     pub async fn run_compact_claimed(&self, _guard: RunningGuard) {
-        self.finish_turn(self.compact().await.map(|()| TurnOutcome::new("end")))
-            .await;
+        self.finish_turn(
+            self.compact(CompactTrigger::Manual)
+                .await
+                .map(|()| TurnOutcome::new("end")),
+        )
+        .await;
     }
 
     /// Emits the turn's terminal event (the one contract every entry point

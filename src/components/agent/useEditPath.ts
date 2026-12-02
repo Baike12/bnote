@@ -154,6 +154,7 @@ export function useEditPath(args: {
         model: src.model,
         selection: src.selection ?? null,
         usage: null,
+        compacting: null,
         todos: [],
       };
       setConvs((prev) => [...prev, conv]);

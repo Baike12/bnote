@@ -83,6 +83,35 @@ describe("transcript round trip", () => {
     ]);
   });
 
+  it("a compaction boundary keeps its counts in the record and stays out of the model history", () => {
+    const boundary: TranscriptLine = {
+      type: "compact",
+      at: 3,
+      auto: true,
+      before: 42,
+      after: 5,
+      summary: "摘要正文",
+    };
+    const entries = entriesFromLines([
+      { type: "user", at: 1, text: "问" },
+      boundary,
+      { type: "user", at: 4, text: "继续" },
+    ]);
+    expect(entries.map((entry) => entry.role)).toEqual(["user", "compact", "user"]);
+    expect(entries[1]).toMatchObject({
+      role: "compact",
+      text: "摘要正文",
+      at: 3,
+      compact: { auto: true, before: 42, after: 5 },
+    });
+    // The record line round-trips, so a restore draws the same row.
+    expect(entriesToLines(entries)).toContainEqual(boundary);
+    // The model-side rebuild is messages only: the boundary is display metadata.
+    const history = historyFromTranscript(entriesToLines(entries));
+    expect(history).toHaveLength(2);
+    expect(history.every((item) => item.type === "message")).toBe(true);
+  });
+
   it("a clone shares no tool record with its source (the fork prefixes diverge later)", () => {
     const entry = entryFromLine(lines[1] as TranscriptLine);
     const copy = cloneEntry(entry);

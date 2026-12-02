@@ -165,12 +165,93 @@
   margin: 8px 0 0;
 }
 
-/* A system-level status line (compaction / subagent / background task):
-   dimmer than a chat bubble, centered, never persisted to the transcript. */
+/* A system-level status line (subagent / background task): dimmer than a chat
+   bubble, centered, never persisted to the transcript. */
 .agent-notice {
   margin: 4px 0;
   text-align: center;
   font-size: calc(var(--agent-text) * 0.72);
+  color: var(--text-faint);
+}
+
+/* A compaction boundary (Claude Code's "Conversation compacted" line): a rule
+   with the history counts, and the summary the model continued from behind a
+   click. It is recorded, so it survives a restore. */
+.agent-compact {
+  margin: 12px 0 6px;
+}
+.agent-compact-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.agent-compact-rule {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.agent-compact-title {
+  flex-shrink: 0;
+  font-size: calc(var(--agent-text) * 0.74);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.agent-compact-meta {
+  flex-shrink: 0;
+  font-size: calc(var(--agent-text) * 0.7);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.agent-compact-head:hover .agent-compact-title,
+.agent-compact-head:hover .agent-compact-meta {
+  color: var(--text);
+}
+.agent-compact-body {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg2);
+}
+.agent-compact-hint {
+  margin: 0 0 6px;
+  font-size: calc(var(--agent-text) * 0.7);
+  color: var(--text-faint);
+}
+.agent-compact-summary {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+  font-size: calc(var(--agent-text) * 0.76);
+  color: var(--text-dim);
+}
+
+/* The strip above the composer while the summary request runs (the
+   generating spinner alone said nothing about what the wait was for). */
+.agent-compact-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 10px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg2);
+  font-size: calc(var(--agent-text) * 0.74);
+  color: var(--text-dim);
+}
+.agent-compact-live-hint {
+  margin-left: auto;
+  font-size: calc(var(--agent-text) * 0.7);
   color: var(--text-faint);
 }
 

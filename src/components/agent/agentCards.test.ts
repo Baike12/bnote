@@ -27,6 +27,7 @@ function conv(key: string, extra: Partial<Conv> = {}): Conv {
     sessionFileId: null,
     model: null,
     usage: null,
+    compacting: null,
     todos: [],
     ...extra,
   };

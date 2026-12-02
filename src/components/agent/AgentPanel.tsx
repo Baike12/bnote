@@ -370,6 +370,8 @@ export function AgentPanel({
   const activeBusy = activeConv?.agent
     ? activeConv.agent.status === "running"
     : activeConv?.sessionId != null && busySessions.has(activeConv.sessionId);
+  /** The active session's compaction (it runs before the next model request of a turn). */
+  const activeCompacting = activeConv?.compacting ?? null;
 
   const updateConv = useCallback((key: string, patch: (c: Conv) => Conv) => {
     setConvs((prev) => prev.map((c) => (c.key === key ? patch(c) : c)));
@@ -777,6 +779,7 @@ export function AgentPanel({
       agentConfig={agentConfig}
       activeSelection={activeSelection}
       activeUsage={activeUsage}
+      activeCompacting={activeCompacting}
       contextLimit={contextLimit}
       changeModel={changeModel}
       historyRef={historyRef}

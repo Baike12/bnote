@@ -300,8 +300,14 @@ export type AgentEvent =
       durationMs: number;
       tokens: number;
     }
-  /** A dim status line: compaction, subagent start/finish, background task done. Never enters the history. */
+  /** A dim status line: a subagent started/finished, a background task done. Never enters the history. */
   | { type: "notice"; text: string }
+  /** Compaction began: the panel labels the generating state "正在压缩上下文…" instead of an unlabelled spinner. */
+  | { type: "compact_start"; auto: boolean }
+  /** Compaction finished: the history went from `before` to `after` items; `summary` replaces the older rounds. */
+  | { type: "compact_end"; auto: boolean; before: number; after: number; summary: string }
+  /** Compaction failed; it always follows a `compact_start` so the state can never stick. */
+  | { type: "compact_failed"; auto: boolean; message: string }
   /** The whole background-job table after a start/finish/stop (the panel's job strip is a view of it). */
   | { type: "jobs"; jobs: AgentJobInfo[] }
   /** Live output tail of one job, throttled per job. Replaces the row's tail; it is never appended to. */

@@ -432,6 +432,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
           sessionFileId: member.id,
           model: null,
           usage: null,
+          compacting: null,
           todos: [],
         }));
       setConvs([...kept, ...additions]);
@@ -508,6 +509,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
           sessionFileId: transcriptId,
           model: null,
           usage: null,
+          compacting: null,
           todos: [],
           origin: "remote",
         };

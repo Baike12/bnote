@@ -106,6 +106,7 @@ use super::compact::{
     estimate_tokens, is_user_prompt, prune_old_results, split_before_last_round, trim_oldest_round,
     KEEP_RECENT_RESULTS, MAX_SUMMARY_RETRIES,
 };
+use compaction::CompactTrigger;
 
 /// Session shape: which definition id seeds it. The definition itself lives
 /// in `Session::def`, loaded from the vault's agent directory.

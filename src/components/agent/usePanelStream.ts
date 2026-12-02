@@ -74,6 +74,7 @@ export function usePanelStream(args: {
     patchConvs: setConvs,
     updateConv,
     persistTurn: writer.persistTurn,
+    persistCompact: writer.persistCompact,
     clearBusy: (sessionId) => {
       // A terminal event closes every parked card of this session: the
       // backend dropped its channel, so nothing could answer it any more.
@@ -138,6 +139,7 @@ export function usePanelStream(args: {
           sessionFileId: null,
           model: null,
           usage: null,
+          compacting: null,
           todos: [],
           agent: nextRun,
         };

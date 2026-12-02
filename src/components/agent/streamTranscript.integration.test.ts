@@ -31,6 +31,7 @@ function makeConv(): Conv {
     sessionFileId: "s1",
     model: null,
     usage: null,
+    compacting: null,
     todos: [],
   };
 }

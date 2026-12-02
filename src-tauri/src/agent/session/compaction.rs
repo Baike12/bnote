@@ -3,6 +3,20 @@
 use super::text::{is_instruction_path, strip_analysis};
 use super::*;
 
+/// Who asked for the compaction. It decides the copy the transcript boundary
+/// carries ("自动" vs the user's `/compact`), nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompactTrigger {
+    Manual,
+    Auto,
+}
+
+impl CompactTrigger {
+    fn is_auto(self) -> bool {
+        matches!(self, CompactTrigger::Auto)
+    }
+}
+
 impl Session {
     /// Auto-compact: when the latest reported input crosses the threshold,
     /// replace the history with a summary. Runs before a model request, so the
@@ -39,7 +53,7 @@ impl Session {
         {
             return Ok(());
         }
-        match self.compact().await {
+        match self.compact(CompactTrigger::Auto).await {
             Ok(()) => {
                 self.compact_failures.store(0, Ordering::SeqCst);
                 self.force_evict.store(false, Ordering::SeqCst);
@@ -67,7 +81,13 @@ impl Session {
     /// Codex keeps the recent user messages). The restored files answer the
     /// other half of the same loss: the model edited them and no longer knows
     /// their contents (Claude Code and ZCode both re-read five).
-    pub async fn compact(&self) -> Result<(), String> {
+    ///
+    /// Every path that starts a summary request emits `CompactStart` and then
+    /// exactly one of `CompactEnd` / `CompactFailed`: the panel swaps its
+    /// generating spinner for a labelled "compacting" state on the former, and
+    /// a start without an end would leave that state on screen forever.
+    pub async fn compact(&self, trigger: CompactTrigger) -> Result<(), String> {
+        let auto = trigger.is_auto();
         let snapshot = self.history();
         if snapshot.is_empty() {
             return Ok(());
@@ -83,6 +103,8 @@ impl Session {
             });
             return Ok(());
         }
+        // The hook runs before the start event: a rejected compaction never
+        // opened an operation the panel would have to watch end.
         let pre = self
             .run_hook(
                 "PreCompact",
@@ -96,12 +118,22 @@ impl Session {
                 .unwrap_or_else(|| "PreCompact hook rejected compaction".into()));
         }
         self.push_hook_context(&pre.context);
+        self.emit(AgentEvent::CompactStart { auto });
         // The summarizer sees the same evicted shape a request would: the
         // oversized results it does not need are what push the summary request
         // over the window in the first place.
         let mut body = older.to_vec();
         prune_old_results(&mut body, KEEP_RECENT_RESULTS);
-        let summary = self.summarize(&mut body).await?;
+        let summary = match self.summarize(&mut body).await {
+            Ok(summary) => summary,
+            Err(e) => {
+                self.emit(AgentEvent::CompactFailed {
+                    auto,
+                    message: e.clone(),
+                });
+                return Err(e);
+            }
+        };
         let mut next = vec![ChatItem::user_text(&format!(
             "{}. The conversation is summarized below:\n\n{summary}\n\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not preface with \"I'll continue\" or similar. Pick up the last task as if the break never happened.",
             crate::agent::compact::SUMMARY_PREAMBLE
@@ -111,6 +143,8 @@ impl Session {
         let has_files = restored.is_some();
         next.extend(restored);
         let round_kept = retained.len();
+        let before = snapshot.len();
+        let after = next.len();
         if let Ok(mut items) = self.items.lock() {
             *items = next;
         }
@@ -127,17 +161,29 @@ impl Session {
         } else {
             String::new()
         };
-        self.emit(AgentEvent::Notice {
-            text: format!(
-                "上下文已压缩:原 {} 条 → 摘要{kept_note}{},模型续写不受影响",
-                snapshot.len(),
-                if has_files {
-                    " + 重新读取的文件"
-                } else {
-                    ""
-                }
-            ),
+        let notice = format!(
+            "上下文已压缩:原 {before} 条 → 摘要{kept_note}{},模型续写不受影响",
+            if has_files {
+                " + 重新读取的文件"
+            } else {
+                ""
+            }
+        );
+        // The phone ignores an event type it does not know; publishing the
+        // sentence to the remote bus keeps the readable line it always had.
+        // The desktop renders the structured event instead (one row, not two).
+        self.events
+            .publish(&self.id, AgentEvent::Notice { text: notice });
+        self.emit(AgentEvent::CompactEnd {
+            auto,
+            before,
+            after,
+            summary: summary.clone(),
         });
+        // A local desktop writes the record line from the event (one writer per
+        // origin); a remotely driven session has no frontend writer, so the
+        // backend records the boundary itself.
+        crate::remote::recorder::record_compact(self, auto, before, after, &summary);
         let post = self
             .run_hook("PostCompact", None, serde_json::json!({"summary": summary}))
             .await;

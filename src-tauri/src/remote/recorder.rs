@@ -80,6 +80,20 @@ struct ResetLine {
     checkpoint_id: String,
 }
 
+/// A compaction boundary: the summary the model continues from, the history
+/// length before and after it, and who asked. Display metadata only — the
+/// parser never feeds it back into the model history.
+#[derive(Serialize)]
+struct CompactLine<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    at: u64,
+    auto: bool,
+    before: usize,
+    after: usize,
+    summary: &'a str,
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -268,6 +282,28 @@ pub fn record_model(session: &Session) {
     if let Ok(text) = serde_json::to_string(&line) {
         if let Err(e) = append(session, text + "\n") {
             eprintln!("[bnote] remote transcript model: {e}");
+        }
+    }
+}
+
+/// Records a compaction boundary. A local desktop writes the same line from
+/// the `compact_end` event; only the origin's writer is ever active, so the
+/// record never gets it twice.
+pub fn record_compact(session: &Session, auto: bool, before: usize, after: usize, summary: &str) {
+    if !owns(session) {
+        return;
+    }
+    let line = CompactLine {
+        kind: "compact",
+        at: now_ms(),
+        auto,
+        before,
+        after,
+        summary,
+    };
+    if let Ok(text) = serde_json::to_string(&line) {
+        if let Err(e) = append(session, text + "\n") {
+            eprintln!("[bnote] remote transcript compact: {e}");
         }
     }
 }

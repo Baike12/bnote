@@ -16,13 +16,13 @@ export interface TranscriptUnit {
   end: number;
 }
 
-/** Group entries into turns. Notices start their own unit; a stray assistant entry does too. */
+/** Group entries into turns. Notices and compaction boundaries start their own unit; a stray assistant entry does too. */
 export function buildTranscriptUnits(entries: readonly ChatEntry[]): TranscriptUnit[] {
   const units: TranscriptUnit[] = [];
   let start = 0;
   for (let i = 1; i < entries.length; i += 1) {
     const role = entries[i].role;
-    if (role === "user" || role === "notice") {
+    if (role === "user" || role === "notice" || role === "compact") {
       units.push({ start, end: i });
       start = i;
     }

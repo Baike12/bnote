@@ -53,7 +53,29 @@ export interface TranscriptAssistantLine {
   error?: string;
 }
 
-export type TranscriptLine = TranscriptUserLine | TranscriptAssistantLine;
+export type TranscriptLine = TranscriptUserLine | TranscriptAssistantLine | TranscriptCompactLine;
+
+/**
+ * A compaction boundary: the model's history was replaced by a summary (and
+ * the newest round), so the older messages above it are what the model no
+ * longer carries verbatim.
+ *
+ * Display metadata: `historyFromTranscript` skips it, a restore still rebuilds
+ * the whole conversation from the record. It survives restarts so the reader
+ * can see where the context was cut and read the summary that replaced it —
+ * Claude Code's "Conversation compacted" line and grok's "earlier context
+ * (summarized)" section do the same.
+ */
+export interface TranscriptCompactLine {
+  type: "compact";
+  at: number;
+  /** The threshold / overflow asked for it, instead of the user's /compact. */
+  auto: boolean;
+  /** History items before and after (the summary + the retained round). */
+  before: number;
+  after: number;
+  summary: string;
+}
 
 /**
  * Session-level metadata (model config snapshot + title), stored as the
@@ -120,7 +142,11 @@ export interface TranscriptModelLine {
 export interface TranscriptRewindLine {
   type: "rewind";
   at: number;
-  /** How many conversation lines the prefix has (user + assistant lines, markers excluded). */
+  /**
+   * How many display lines the prefix has (user, assistant and compact lines;
+   * the metadata / model / rewind markers are excluded). The parser counts the
+   * same set, so a compact boundary above the cut survives it.
+   */
   keep: number;
 }
 
@@ -292,6 +318,24 @@ export function assistantRoundLine(input: {
   return line;
 }
 
+/** The line one compaction appends: the boundary the UI draws, with the summary it replaced the older rounds with. */
+export function compactLine(input: {
+  at: number;
+  auto: boolean;
+  before: number;
+  after: number;
+  summary: string;
+}): TranscriptCompactLine {
+  return {
+    type: "compact",
+    at: input.at,
+    auto: input.auto,
+    before: input.before,
+    after: input.after,
+    summary: input.summary,
+  };
+}
+
 /** Fault-tolerant parsing: bad lines are dropped one by one (a manual edit or an interrupted write must not make the whole history unopenable). */
 export function parseTranscript(raw: string | null): TranscriptLine[] {
   if (!raw) return [];
@@ -340,6 +384,17 @@ export function parseTranscript(raw: string | null): TranscriptLine[] {
         tools: tools(v.tools),
         error: typeof v.error === "string" && v.error ? v.error : undefined,
       });
+    } else if (v.type === "compact") {
+      const before = typeof v.before === "number" && Number.isFinite(v.before) ? v.before : 0;
+      const after = typeof v.after === "number" && Number.isFinite(v.after) ? v.after : 0;
+      out.push({
+        type: "compact",
+        at,
+        auto: v.auto === true,
+        before,
+        after,
+        summary: typeof v.summary === "string" ? v.summary : "",
+      });
     }
   }
   return out;
@@ -360,10 +415,14 @@ export function parseTranscript(raw: string | null): TranscriptLine[] {
  * - A turn that errored: the backend pushes no assistant message before the
  *   provider returns an error, so nothing is rebuilt here (otherwise the
  *   model would see a half reply that never existed in the history).
+ * - A compaction boundary is display metadata: the record keeps every message
+ *   it narrated, and the restore reseeds the whole conversation. Dropping the
+ *   boundary keeps the rebuilt history byte-compatible with the record.
  */
 export function historyFromTranscript(lines: TranscriptLine[]): AgentChatItem[] {
   const out: AgentChatItem[] = [];
   for (const line of lines) {
+    if (line.type === "compact") continue;
     if (line.type === "user") {
       const content: AgentContentBlock[] = [];
       if (line.text) content.push({ type: "text", text: line.text });

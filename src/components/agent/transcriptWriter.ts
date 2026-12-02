@@ -13,11 +13,17 @@ import type { SessionModelConfig } from "@/lib/tauri";
 import { transcriptIO } from "@/study/transcriptIO";
 import {
   assistantRoundLine,
+  compactLine,
   serializeTranscript,
   userWriteLines,
   type TranscriptUserLine,
 } from "@/study/transcript";
-import { thinkingSealFor, thinkingSecondsAt, type Turn } from "@/components/agent/model";
+import {
+  thinkingSealFor,
+  thinkingSecondsAt,
+  type CompactBoundary,
+  type Turn,
+} from "@/components/agent/model";
 
 export interface TranscriptWriterDeps {
   /** Where this conv's record file is (null while there is none yet). */
@@ -54,6 +60,12 @@ export interface TranscriptWriter {
    * lines long, the branch after it is dismissed on every later read.
    */
   persistRewind(convKey: string, keep: number): void;
+  /**
+   * Append a compaction boundary (the summary the model continued from).
+   * Display metadata: a restore draws the row and still reseeds the full
+   * conversation from the record.
+   */
+  persistCompact(convKey: string, boundary: CompactBoundary): void;
   /** Start path: the metadata line is (or a restored record already has it) on disk. */
   markMetaWritten(convKey: string, written: boolean): void;
 }
@@ -164,12 +176,20 @@ export function createTranscriptWriter(deps: TranscriptWriterDeps): TranscriptWr
     append(convKey, path, serializeTranscript([{ type: "rewind", at: Date.now(), keep }]));
   }
 
+  function persistCompact(convKey: string, boundary: CompactBoundary): void {
+    if (deps.originOf(convKey) === "remote") return;
+    const path = deps.pathOf(convKey);
+    if (!path) return;
+    append(convKey, path, serializeTranscript([compactLine({ at: Date.now(), ...boundary })]));
+  }
+
   return {
     enqueue,
     persistUserLine,
     persistTurn,
     persistModelLine,
     persistRewind,
+    persistCompact,
     markMetaWritten,
   };
 }

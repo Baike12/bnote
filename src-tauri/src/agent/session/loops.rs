@@ -81,7 +81,7 @@ impl Session {
                     if overflow_stage == 1 {
                         self.force_evict.store(true, Ordering::SeqCst);
                     } else {
-                        self.compact().await?;
+                        self.compact(CompactTrigger::Auto).await?;
                         self.force_evict.store(false, Ordering::SeqCst);
                     }
                     continue;

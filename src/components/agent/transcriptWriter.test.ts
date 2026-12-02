@@ -413,3 +413,35 @@ describe("transcript writer: the rewind marker", () => {
     expect(sink.appended).toHaveLength(0);
   });
 });
+
+describe("transcript writer: the compaction boundary", () => {
+  it("appends the summary and the counts as one line, behind the messages it followed", async () => {
+    const writer = makeWriter();
+    writer.persistUserLine("c1", { type: "user", at: 1, text: "问" });
+    writer.persistCompact("c1", { auto: true, before: 30, after: 4, summary: "摘要正文" });
+    await vi.waitFor(() => expect(sink.appended).toHaveLength(2));
+    expect(lines(sink.appended[1].data)).toEqual([
+      {
+        type: "compact",
+        at: expect.any(Number),
+        auto: true,
+        before: 30,
+        after: 4,
+        summary: "摘要正文",
+      },
+    ]);
+  });
+
+  it("a remotely recorded session writes nothing: the backend recorder owns that file", async () => {
+    const writer = createTranscriptWriter({
+      pathOf: () => "/v/s1.jsonl",
+      homeOf: () => false,
+      modelOf: () => null,
+      originOf: () => "remote",
+      refreshSessions: () => {},
+    });
+    writer.persistCompact("c1", { auto: false, before: 10, after: 3, summary: "摘要" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sink.appended).toHaveLength(0);
+  });
+});

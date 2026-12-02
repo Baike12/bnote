@@ -176,9 +176,27 @@ pub enum AgentEvent {
         session_requests: u64,
     },
     /// A system-level notice the panel renders as a dim status line:
-    /// compaction happened, a subagent started/finished, a background task
-    /// completed. Never enters the session history.
+    /// a subagent started/finished, a background task completed. Never enters
+    /// the session history. Compaction has structured events below, because the
+    /// panel draws a boundary row that survives a restore.
     Notice { text: String },
+    /// Compaction began: `auto` = the threshold or a provider overflow asked
+    /// for it. The panel replaces its unlabelled generating spinner with a
+    /// "compacting" state while the summary request runs.
+    CompactStart { auto: bool },
+    /// Compaction finished. `before`/`after` are history lengths (items), and
+    /// `summary` is what the model now carries in place of the older rounds.
+    /// The desktop draws a boundary row, shows the summary on demand, and
+    /// records the line; it is display metadata, not a history item.
+    CompactEnd {
+        auto: bool,
+        before: usize,
+        after: usize,
+        summary: String,
+    },
+    /// Compaction failed (the summarizer errored or was aborted). It always
+    /// follows a `CompactStart` so no view is left showing a dead operation.
+    CompactFailed { auto: bool, message: String },
     /// The todo tool's list after a `todo` call (the panel's rendering source;
     /// the tool result text is only the one-line summary).
     Todos { todos: Vec<super::todo::TodoItem> },

@@ -276,6 +276,7 @@ function AgentContextBadge({
 export function AgentMeta({
   usage,
   contextLimit,
+  compacting = false,
   modelControl,
   busy,
   sessionId,
@@ -286,6 +287,8 @@ export function AgentMeta({
 }: {
   usage: AgentUsage | null;
   contextLimit: number;
+  /** A compaction is running: the footnote says so instead of showing the stale occupancy. */
+  compacting?: boolean;
   modelControl?: ReactNode;
   busy: boolean;
   sessionId: string | null;
@@ -304,7 +307,9 @@ export function AgentMeta({
         <AgentContextBadge usage={usage} contextLimit={contextLimit} sessionId={sessionId} />
       )}
       {modelControl}
-      <span className="agent-meta-ctx">{contextLabel(usage, contextLimit)}</span>
+      <span className="agent-meta-ctx">
+        {compacting ? "正在压缩上下文…" : contextLabel(usage, contextLimit)}
+      </span>
       {busy ? (
         <button className="agent-send stop" onClick={onStop} title="停止生成">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

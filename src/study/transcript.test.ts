@@ -303,7 +303,7 @@ describe("the session metadata line (title + model config snapshot)", () => {
     const parsed = parseTranscript(raw);
     expect(parsed).toHaveLength(1);
     expect(parsed[0].type).toBe("assistant");
-    expect(parsed[0].text).toBe("我来查一下。");
+    expect(parsed[0].type === "assistant" ? parsed[0].text : "").toBe("我来查一下。");
     if (parsed[0].type === "assistant") {
       expect(parsed[0].thinking).toBe("先想一下");
       expect(parsed[0].thinkingSignature).toBe("sig1");
@@ -403,7 +403,10 @@ describe("a rewind marker (edit and resend)", () => {
       { type: "assistant", at: 6, text: "新的回答" },
     ]);
     const lines = parseTranscript(raw);
-    expect(lines.map((l) => (l.type === "user" ? l.text : l.text))).toEqual(["abfg", "新的回答"]);
+    expect(lines.map((l) => (l.type === "compact" ? l.summary : l.text))).toEqual([
+      "abfg",
+      "新的回答",
+    ]);
     expect(
       historyFromTranscript(lines).map((i) =>
         i.type === "message" && i.content[0]?.type === "text" ? i.content[0].text : "",
@@ -420,7 +423,11 @@ describe("a rewind marker (edit and resend)", () => {
       { type: "rewind", at: 5, keep: 2 },
       { type: "user", at: 6, text: "第二问(改好)" },
     ]);
-    expect(parseTranscript(raw).map((l) => l.text)).toEqual(["第一问", "第一答", "第二问(改好)"]);
+    expect(parseTranscript(raw).map((l) => (l.type === "compact" ? l.summary : l.text))).toEqual([
+      "第一问",
+      "第一答",
+      "第二问(改好)",
+    ]);
   });
 
   it("applies the markers in order: a second rewind works on the first one's result", () => {
@@ -433,7 +440,11 @@ describe("a rewind marker (edit and resend)", () => {
       { type: "rewind", at: 6, keep: 2 },
       { type: "user", at: 7, text: "c2" },
     ]);
-    expect(parseTranscript(raw).map((l) => l.text)).toEqual(["a", "b2", "c2"]);
+    expect(parseTranscript(raw).map((l) => (l.type === "compact" ? l.summary : l.text))).toEqual([
+      "a",
+      "b2",
+      "c2",
+    ]);
   });
 
   it("a marker never exceeds the lines actually present (a damaged record truncates, it does not invent)", () => {
@@ -441,7 +452,9 @@ describe("a rewind marker (edit and resend)", () => {
       { type: "user", at: 1, text: "唯一一条" },
       { type: "rewind", at: 2, keep: 9 },
     ]);
-    expect(parseTranscript(raw).map((l) => l.text)).toEqual(["唯一一条"]);
+    expect(parseTranscript(raw).map((l) => (l.type === "compact" ? l.summary : l.text))).toEqual([
+      "唯一一条",
+    ]);
   });
 
   it("the title and the model snapshot are unaffected by a rewind marker", () => {
@@ -460,5 +473,51 @@ describe("a rewind marker (edit and resend)", () => {
     ]);
     expect(sessionMetaFromRaw(raw)).toMatchObject({ title: "标题", model });
     expect(sessionTitleFromLines(parseTranscript(raw))).toBe("abfg");
+  });
+});
+
+describe("a compaction boundary line", () => {
+  it("parses with its counts and summary, and the model history never sees it", () => {
+    const raw = serializeTranscript([
+      { type: "user", at: 1, text: "旧问" },
+      { type: "compact", at: 2, auto: true, before: 20, after: 3, summary: "摘要正文" },
+      { type: "user", at: 3, text: "新问" },
+    ]);
+    const parsed = parseTranscript(raw);
+    expect(parsed.map((line) => line.type)).toEqual(["user", "compact", "user"]);
+    expect(parsed[1]).toEqual({
+      type: "compact",
+      at: 2,
+      auto: true,
+      before: 20,
+      after: 3,
+      summary: "摘要正文",
+    });
+    expect(historyFromTranscript(parsed)).toHaveLength(2);
+  });
+
+  it("is a display line a rewind marker counts: keeping it keeps the boundary", () => {
+    const raw = serializeTranscript([
+      { type: "user", at: 1, text: "旧问" },
+      { type: "compact", at: 2, auto: false, before: 9, after: 2, summary: "摘要" },
+      { type: "user", at: 3, text: "旧答问" },
+      { type: "compact", at: 4, auto: true, before: 7, after: 2, summary: "第二份" },
+      { type: "rewind", at: 5, keep: 2 },
+      { type: "user", at: 6, text: "改问" },
+    ]);
+    expect(parseTranscript(raw).map((line) => line.type)).toEqual(["user", "compact", "user"]);
+  });
+
+  it("drops malformed counts and a missing summary instead of failing the record", () => {
+    const raw = JSON.stringify({ type: "compact", at: 7 });
+    const [line] = parseTranscript(raw);
+    expect(line).toMatchObject({
+      type: "compact",
+      at: 7,
+      auto: false,
+      before: 0,
+      after: 0,
+      summary: "",
+    });
   });
 });

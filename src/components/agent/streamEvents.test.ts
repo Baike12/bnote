@@ -38,6 +38,7 @@ function makeConv(key: string, sessionId: string | null): Conv {
     sessionFileId: "s1",
     model: null,
     usage: null,
+    compacting: null,
     todos: [],
   };
 }
@@ -47,6 +48,14 @@ function makeHarness() {
   const turns = new Map<string, Turn>();
   const sessionIndex = new Map<string, { convKey: string; path: string | null; home: boolean }>();
   const persisted: { convKey: string; turn: Turn; path?: string; force: boolean }[] = [];
+  /** The compaction boundaries the panel handed to the record writer. */
+  const compacted: {
+    convKey: string;
+    auto: boolean;
+    before: number;
+    after: number;
+    summary: string;
+  }[] = [];
   const cleared: string[] = [];
   const closed: string[] = [];
   const scrolled: string[] = [];
@@ -77,6 +86,7 @@ function makeHarness() {
     persistTurn: (convKey, turn, pathOverride, force = true) => {
       persisted.push({ convKey, turn, path: pathOverride, force });
     },
+    persistCompact: (convKey, boundary) => compacted.push({ convKey, ...boundary }),
     clearBusy: (sessionId) => cleared.push(sessionId),
     setApproval: (a) => approvals.push(a),
     setPendingQuestion: (q) => questions.push(q),
@@ -103,6 +113,7 @@ function makeHarness() {
     turns,
     sessionIndex,
     persisted,
+    compacted,
     cleared,
     closed,
     scrolled,
@@ -725,5 +736,57 @@ describe("stream events: session-level events", () => {
     expect(h.turns.has("c1")).toBe(false);
     expect(h.cleared).toEqual(["s1"]);
     expect(h.sessionIndex.has("s1")).toBe(false);
+  });
+});
+
+describe("stream events: context compaction", () => {
+  it("compact_start labels the running state without touching the transcript", () => {
+    const h = makeHarness();
+    h.send({ type: "compact_start", auto: true });
+    expect(h.convs()[0]?.compacting).toEqual({ auto: true });
+    expect(h.convs()[0]?.entries).toHaveLength(0);
+  });
+
+  it("compact_end closes the segment above it, appends the boundary and records it", () => {
+    const h = makeHarness();
+    h.send({ type: "text_delta", text: "前半段" });
+    h.send({ type: "compact_start", auto: false });
+    h.send({ type: "compact_end", auto: false, before: 40, after: 6, summary: "摘要正文" });
+    const conv = h.convs()[0];
+    expect(conv?.compacting).toBeNull();
+    expect(conv?.entries.map((entry) => entry.role)).toEqual(["assistant", "compact"]);
+    expect(conv?.entries[1]).toMatchObject({
+      role: "compact",
+      text: "摘要正文",
+      compact: { auto: false, before: 40, after: 6 },
+    });
+    expect(h.compacted).toEqual([
+      { convKey: "c1", auto: false, before: 40, after: 6, summary: "摘要正文" },
+    ]);
+    // The pre-compaction segment is closed (one record line) instead of
+    // staying open above a boundary that says the history was cut.
+    expect(h.persisted.some((entry) => entry.turn.text === "前半段")).toBe(true);
+    expect(h.turns.has("c1")).toBe(false);
+  });
+
+  it("the continuation below the boundary opens a fresh entry", () => {
+    const h = makeHarness();
+    h.send({ type: "text_delta", text: "前半段" });
+    h.send({ type: "compact_end", auto: true, before: 40, after: 6, summary: "s" });
+    h.send({ type: "text_delta", text: "后半段" });
+    const conv = h.convs()[0];
+    expect(conv?.entries.map((entry) => entry.role)).toEqual(["assistant", "compact", "assistant"]);
+    expect(conv?.entries[2]?.text).toBe("后半段");
+  });
+
+  it("compact_failed and a terminal event both clear the running state", () => {
+    const h = makeHarness();
+    h.send({ type: "compact_start", auto: true });
+    h.send({ type: "compact_failed", auto: true, message: "boom" });
+    expect(h.convs()[0]?.compacting).toBeNull();
+
+    h.send({ type: "compact_start", auto: false });
+    h.send({ type: "turn_end", reason: "end_turn", items: 1 });
+    expect(h.convs()[0]?.compacting).toBeNull();
   });
 });

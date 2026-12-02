@@ -17,6 +17,7 @@ import type {
 import type { SessionNode } from "@/study/sessionTree";
 import {
   assistantRoundLine,
+  compactLine,
   type TranscriptAssistantLine,
   type TranscriptLine,
 } from "@/study/transcript";
@@ -238,13 +239,19 @@ export function thinkingSecondsAt(turn: Turn, start: number): number | null {
 }
 
 export interface ChatEntry {
-  role: "user" | "assistant" | "notice";
+  role: "user" | "assistant" | "notice" | "compact";
   text: string;
   /** The timestamp written into the session record. */
   at: number;
   /** The screenshots and images attached to a user message (display only; on the model side the backend session history is the truth). */
   images?: AgentImage[];
   turn?: Turn;
+  /**
+   * Set on a `compact` entry: the history lengths around the compaction and
+   * who asked for it. The entry's `text` is the summary the model continued
+   * from; the row shows it on demand.
+   */
+  compact?: { auto: boolean; before: number; after: number };
   /**
    * The number of entries of the backend session history "up to and including
    * this one". user = the previous one + 1; assistant = the authoritative
@@ -253,6 +260,19 @@ export interface ChatEntry {
    * obtained).
    */
   items: number | null;
+}
+
+/**
+ * The facts one compaction carries: the history shrunk from `before` to
+ * `after` items because the older rounds became `summary`. The row draws the
+ * counts and shows the summary on demand; the record appends the same fields
+ * as one line.
+ */
+export interface CompactBoundary {
+  auto: boolean;
+  before: number;
+  after: number;
+  summary: string;
 }
 
 /** One session inside the panel: the main session, or an auxiliary session forked from some message. */
@@ -317,6 +337,13 @@ export interface Conv {
   /** The token usage of the last model request (the context usage = input + output). */
   usage: AgentUsage | null;
   /**
+   * The compaction that is running right now (null = none). `auto` decides the
+   * strip's copy: the threshold/overflow asked for it, or the user typed
+   * /compact. Set by `compact_start`, always cleared by `compact_end`,
+   * `compact_failed`, or a terminal turn event.
+   */
+  compacting: { auto: boolean } | null;
+  /**
    * Subagent runs this conversation dispatched (oldest first), for the
    * overview strip. Absent = none: a restored session does not replay the
    * agents of a past run (their transcripts stay on disk under
@@ -361,7 +388,7 @@ export function nextConvKey(): string {
   return `c${convSeq}`;
 }
 
-/** A user record line as a UI message. */
+/** A record line as a UI message. */
 function userEntry(line: Extract<TranscriptLine, { type: "user" }>): ChatEntry {
   return {
     role: "user",
@@ -369,6 +396,17 @@ function userEntry(line: Extract<TranscriptLine, { type: "user" }>): ChatEntry {
     at: line.at,
     items: null,
     images: line.images,
+  };
+}
+
+/** A compaction boundary as a UI row: the summary it carries is shown on demand. */
+function compactEntry(line: Extract<TranscriptLine, { type: "compact" }>): ChatEntry {
+  return {
+    role: "compact",
+    text: line.summary,
+    at: line.at,
+    items: null,
+    compact: { auto: line.auto, before: line.before, after: line.after },
   };
 }
 
@@ -418,6 +456,7 @@ function appendStoredRound(turn: Turn, line: TranscriptAssistantLine): void {
 /** One record line as a single-round entry (the per-round contract of a line). */
 export function entryFromLine(line: TranscriptLine): ChatEntry {
   if (line.type === "user") return userEntry(line);
+  if (line.type === "compact") return compactEntry(line);
   const turn = newTurn(null);
   appendStoredRound(turn, line);
   return { role: "assistant", text: turn.text, at: line.at, items: null, turn };
@@ -448,7 +487,7 @@ export function entriesFromLines(lines: readonly TranscriptLine[]): ChatEntry[] 
   for (const line of lines) {
     if (line.type !== "assistant") {
       flushTurn();
-      entries.push(userEntry(line));
+      entries.push(line.type === "compact" ? compactEntry(line) : userEntry(line));
       continue;
     }
     if (!turn) {
@@ -564,6 +603,11 @@ export function entriesToLines(entries: ChatEntry[]): TranscriptLine[] {
   for (const entry of entries) {
     // Notice entries are display-only status lines, never transcript content.
     if (entry.role === "notice") continue;
+    if (entry.role === "compact") {
+      const info = entry.compact ?? { auto: false, before: 0, after: 0 };
+      lines.push(compactLine({ at: entry.at, ...info, summary: entry.text }));
+      continue;
+    }
     if (entry.role === "user") {
       lines.push({ type: "user", at: entry.at, text: entry.text, images: entry.images });
       continue;

@@ -10,6 +10,46 @@ import { type SubagentRun } from "./subagents";
 import { AssistantText, SettlingImage, TurnSteps } from "./transcriptCards";
 
 /**
+ * A compaction boundary: the rule across the transcript that says the model's
+ * history was replaced by a summary at this point. The summary itself stays
+ * collapsed until asked for — it is a model-generated digest, not a message
+ * the reader wrote (Claude Code's "Conversation compacted" line and grok's
+ * "earlier context (summarized)" divider behave the same way).
+ */
+function CompactRow({ entry }: { entry: ChatEntry }) {
+  const [open, setOpen] = useState(false);
+  const info = entry.compact;
+  return (
+    <div className="agent-compact">
+      <button
+        className="agent-compact-head"
+        aria-expanded={open}
+        title={open ? "收起压缩摘要" : "查看压缩摘要"}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="agent-compact-rule" aria-hidden="true" />
+        <span className="agent-compact-title">
+          {info?.auto ? "上下文已自动压缩" : "上下文已压缩"}
+        </span>
+        {info && (
+          <span className="agent-compact-meta">
+            {info.before} 条 → {info.after} 条
+            {entry.text ? (open ? " · 收起摘要" : " · 查看摘要") : ""}
+          </span>
+        )}
+        <span className="agent-compact-rule" aria-hidden="true" />
+      </button>
+      {open && entry.text && (
+        <div className="agent-compact-body">
+          <p className="agent-compact-hint">压缩只影响模型携带的上下文,完整记录仍保留在这里。</p>
+          <pre className="agent-compact-summary">{entry.text}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * The collapsible around a turn's working process (ZCode's
  * ConversationWorkSegmentFlow): thinking, prose and tool cards live inside in
  * stream order, the final markdown stays outside and is always visible. While
@@ -353,7 +393,9 @@ export const EntryRow = memo(function EntryRow({
   const answerText = !turn ? entry.text : finalText(turn);
   return (
     <div className={`agent-msg-row${entry.role === "user" ? " is-user" : ""}`}>
-      {entry.role === "notice" ? (
+      {entry.role === "compact" ? (
+        <CompactRow entry={entry} />
+      ) : entry.role === "notice" ? (
         <div className="agent-notice">{entry.text}</div>
       ) : entry.role === "user" ? (
         <div className="agent-msg agent-msg-user">
