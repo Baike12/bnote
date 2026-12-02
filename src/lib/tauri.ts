@@ -418,6 +418,64 @@ export interface AgentGoal {
   updatedAt: number;
 }
 
+/** A scheduled task's timing: a local-time 5-field cron, or one instant. */
+export type ScheduleSpec = { kind: "cron"; expr: string } | { kind: "at"; atMs: number };
+
+export type ScheduleTaskStatus = "active" | "paused" | "completed";
+export type ScheduleRunStatus = "ok" | "failed" | "skipped";
+export type ScheduleTrigger = "scheduled" | "manual";
+
+export interface ScheduleRun {
+  id: string;
+  /** The scheduled instant of this run (epoch ms). */
+  at: number;
+  trigger: ScheduleTrigger;
+  status: ScheduleRunStatus;
+  sessionId?: string;
+  /** The transcript record id, so the run can be found in the session list. */
+  transcriptId?: string;
+  error?: string;
+  durationMs?: number;
+}
+
+/**
+ * One scheduled agent task. The backend owns it and writes it to
+ * `<agent home>/schedules.json`; the panel is a view. A run starts a session
+ * in `mode` (and `workdir` for coding) and keeps one live session per task
+ * while the app runs.
+ */
+export interface ScheduledTask {
+  id: string;
+  title: string;
+  prompt: string;
+  schedule: ScheduleSpec;
+  status: ScheduleTaskStatus;
+  maxRuns?: number;
+  runsDone: number;
+  nextRunAt?: number;
+  lastRunAt?: number;
+  lastError?: string;
+  mode: AgentMode;
+  workdir?: string;
+  investScope?: string;
+  runs: ScheduleRun[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ScheduleDraft {
+  title: string;
+  prompt: string;
+  /** Exactly one of cron / delayMinutes / atMs. */
+  cron?: string | null;
+  delayMinutes?: number | null;
+  atMs?: number | null;
+  maxRuns?: number | null;
+  mode?: AgentMode;
+  workdir?: string | null;
+  investScope?: string | null;
+}
+
 /** A PDF imported into the vault (`<vault>/pdfs/<stem>.pdf`). */
 export interface ImportedPdf {
   pdfPath: string;
@@ -650,6 +708,16 @@ export const agentApi = {
   /** pause / resume / complete (skip the verifier) / clear. */
   goalAction: (sessionId: string, action: "pause" | "resume" | "complete" | "clear") =>
     invoke<AgentGoal | null>("agent_goal_action", { sessionId, action }),
+  /** The vault's scheduled tasks (newest state; the panel refreshes on schedule-changed). */
+  schedules: () => invoke<ScheduledTask[]>("agent_schedules"),
+  scheduleCreate: (draft: ScheduleDraft) =>
+    invoke<ScheduledTask>("agent_schedule_create", { ...draft }),
+  scheduleUpdate: (id: string, draft: ScheduleDraft) =>
+    invoke<ScheduledTask>("agent_schedule_update", { id, ...draft }),
+  scheduleDelete: (id: string) => invoke<void>("agent_schedule_delete", { id }),
+  /** pause / resume / run_now (run_now does not move the schedule). */
+  scheduleAction: (id: string, action: "pause" | "resume" | "run_now") =>
+    invoke<{ task: ScheduledTask | null }>("agent_schedule_action", { id, action }),
   /** The list of skills currently available on disk (settings page and input field / completion). */
   listSkills: (mode: AgentMode, workdir?: string | null) =>
     invoke<SkillInfo[]>("agent_list_skills", { mode, workdir: workdir ?? null }),

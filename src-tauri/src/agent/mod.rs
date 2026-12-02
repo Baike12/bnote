@@ -20,6 +20,7 @@ pub mod prompt;
 pub mod provider;
 pub mod request_log;
 pub mod results;
+pub mod schedule;
 pub mod schema;
 pub mod search;
 pub mod session;

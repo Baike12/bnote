@@ -482,6 +482,12 @@ const defs: CommandDef[] = [
     run: () => useAppStore.getState().bumpAgentSwitchSessionSignal(),
   },
   {
+    id: "agent.schedules",
+    title: "定时任务…",
+    category: "Agent区",
+    run: () => useAppStore.getState().setModal("schedules"),
+  },
+  {
     id: "agent.session-switcher",
     title: "切换项目会话(⌘S)",
     category: "Agent区",

@@ -58,6 +58,7 @@ pub(crate) mod config;
 pub(crate) mod creative;
 pub(crate) mod goal;
 pub(crate) mod preview_study;
+pub(crate) mod schedule;
 pub(crate) mod session;
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,10 @@ pub use config::{
 };
 pub(crate) use creative::wait_preview_shot;
 pub use goal::{agent_edit_goal, agent_goal_action, agent_set_goal};
+pub use schedule::{
+    agent_schedule_action, agent_schedule_create, agent_schedule_delete, agent_schedule_update,
+    agent_schedules,
+};
 pub use session::{
     agent_abort, agent_compact, agent_context_breakdown, agent_edit_user_message,
     agent_get_history, agent_jobs, agent_permission_reply, agent_question_reply, agent_send,

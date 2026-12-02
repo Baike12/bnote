@@ -11,36 +11,77 @@ use super::*;
 /// anyway). A record written before the catalog existed carries the snapshot
 /// alone; a current one also carries a `selection` resolved against the
 /// catalog.
+/// Everything `agent_start_session` and the scheduler need to build one
+/// session. Keeping it in one struct means the scheduled path runs the same
+/// construction (and the same failure messages) as the panel's path.
+pub(crate) struct StartSessionRequest {
+    pub study: Option<StudyContent>,
+    pub fork: Option<AgentForkSpec>,
+    /// Restore a saved session: the model-side history the frontend rebuilt
+    /// from the session record's jsonl. Mutually exclusive with `fork`.
+    pub history: Option<Vec<crate::agent::types::ChatItem>>,
+    /// On restore/fork, the source session's model snapshot.
+    pub model: Option<crate::agent::models::SessionModelConfig>,
+    /// On restore/fork, the catalog selection the source session ran on.
+    pub selection: Option<crate::agent::models::ModelSelection>,
+    /// Session shape: omitted = study mode; "coding" anchors at `workdir`.
+    pub mode: Option<String>,
+    pub workdir: Option<String>,
+    pub invest_scope: Option<String>,
+    /// Restore: the transcript record id, so the persisted task list continues.
+    pub task_list_id: Option<String>,
+}
+
 #[tauri::command]
 pub async fn agent_start_session(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     study: Option<StudyContent>,
     fork: Option<AgentForkSpec>,
-    // Restore a saved session: the model-side history the frontend rebuilt
-    // from the session record's jsonl.
-    // Mutually exclusive with `fork` (restore and fork never happen together).
     history: Option<Vec<crate::agent::types::ChatItem>>,
-    // On restore/fork, the source session's model snapshot (its record's
-    // metadata line); a record from before the catalog only has this.
     model: Option<crate::agent::models::SessionModelConfig>,
-    // On restore/fork, the catalog selection the source session ran on. A
-    // fresh session passes the default selection of the settings.
     selection: Option<crate::agent::models::ModelSelection>,
-    // Session shape: omitted = study mode (plain Q&A); "creative" = creative
-    // mode (tools + skills); "coding" = the code-project agent.
     mode: Option<String>,
-    // Coding sessions anchor at the opened code project. It is passed
-    // explicitly: a code project is independent of the vault and no longer
-    // travels through the study content.
     workdir: Option<String>,
-    // Invest sessions carry their scope (`stock:600519` / `sector:801010`):
-    // the `read_skill` tool reads exactly this scope's skill bundle, and the
-    // prompt's "current scope" line names it.
     invest_scope: Option<String>,
-    // Restore: the transcript record id, so the persisted task list continues.
     task_list_id: Option<String>,
 ) -> CmdResult<serde_json::Value> {
+    start_session(
+        app,
+        &state,
+        StartSessionRequest {
+            study,
+            fork,
+            history,
+            model,
+            selection,
+            mode,
+            workdir,
+            invest_scope,
+            task_list_id,
+        },
+    )
+    .await
+}
+
+/// Starts a session from a request. Shared by the IPC command (the panel) and
+/// the scheduler (a scheduled run has no panel open).
+pub(crate) async fn start_session(
+    app: tauri::AppHandle,
+    state: &AppState,
+    req: StartSessionRequest,
+) -> CmdResult<serde_json::Value> {
+    let StartSessionRequest {
+        study,
+        fork,
+        history,
+        model,
+        selection,
+        mode,
+        workdir,
+        invest_scope,
+        task_list_id,
+    } = req;
     let session_mode = SessionMode::parse(mode.as_deref())?;
     let cfg = crate::agent::AgentConfig::load();
     let resolved = cfg.resolve_session(selection.as_ref(), model.as_ref())?;

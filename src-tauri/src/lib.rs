@@ -246,6 +246,9 @@ pub fn run() {
                 code_trees: std::sync::Mutex::new(std::collections::HashMap::new()),
                 code_watcher: std::sync::Mutex::new(None),
                 terminals: std::sync::Arc::new(term::TermManager::new()),
+                scheduler: std::sync::Arc::new(
+                    crate::agent::schedule::runtime::Scheduler::default(),
+                ),
                 invest_db: std::sync::Arc::new(std::sync::Mutex::new(None)),
             });
 
@@ -281,6 +284,11 @@ pub fn run() {
             // then on focus.rs decides for itself whether to pull the window
             // back (it does nothing while focus mode is not locked).
             commands::focus::install_focus_guard(app.handle());
+
+            // Scheduled agent tasks: one tick loop for the process. The first
+            // tick runs at once, so a task that came due while the app was
+            // closed fires shortly after launch.
+            crate::agent::schedule::runtime::start(app.handle().clone());
 
             // Stable cursors: the `-[NSCursor set]` interceptor has to exist
             // before the first page asks for a cursor WebKit builds per move
@@ -357,6 +365,11 @@ pub fn run() {
             commands::agent::goal::agent_set_goal,
             commands::agent::goal::agent_edit_goal,
             commands::agent::goal::agent_goal_action,
+            commands::agent::schedule::agent_schedules,
+            commands::agent::schedule::agent_schedule_create,
+            commands::agent::schedule::agent_schedule_update,
+            commands::agent::schedule::agent_schedule_delete,
+            commands::agent::schedule::agent_schedule_action,
             commands::home::agent_home_workspace,
             commands::home::agent_home_sessions_list,
             commands::home::agent_home_sessions_archived,

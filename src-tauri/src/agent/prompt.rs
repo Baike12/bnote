@@ -207,6 +207,11 @@ fn tool_rules(tools: &[String]) -> String {
             "- A session goal may be active (the <session-goal> block in the request): pursue it across turns; ending one turn does not end the goal and the session continues automatically. Before claiming completion, audit every requirement in the objective against current evidence (files, command output, test results, artifacts), then call UpdateGoal with status \"complete\" and that evidence — an independent verification request checks the claim. Use status \"blocked\" only when the same blocker has persisted for three goal turns. Only the user can pause, resume or clear a goal.\n",
         );
     }
+    if has("ScheduleTask") {
+        r.push_str(
+            "- ScheduleTask schedules future or repeated work. Create a task only when the user asks for something to happen later or periodically (\"every Monday\", \"in 30 minutes remind me\", \"check this hourly\"); never schedule work they asked you to do now. Prefer delayMinutes for one-shots (the server anchors it to the real clock) and cron for recurrence (local time). A scheduled run starts a session in this same mode/project without this conversation's context, so make the prompt self-contained. Manage existing tasks with list / cancel / pause / resume / run_now.\n",
+        );
+    }
     if has("mcp") {
         r.push_str(
             "- An MCP server's tools are declared with the built-in tools; call one by its full name `mcp__<server>__<tool>` with that tool's own arguments.\n",

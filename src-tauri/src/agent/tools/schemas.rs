@@ -193,6 +193,27 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
         }),
     ),
     (
+        "ScheduleTask",
+        "Schedules a prompt to run later or on a recurring schedule (bnote must be open; runs continue without this conversation being visible). The task inherits this session's mode, project and invest scope, so it runs in the same kind of session. Actions: create (title + prompt + exactly one of cron / delayMinutes / atMs), list, cancel, pause, resume, run_now. cron is standard 5-field local time (\"M H DoM Mon DoW\"); delayMinutes is a one-shot delay anchored to the real clock (prefer it over computing an absolute time yourself); atMs is an absolute epoch-millisecond instant. maxRuns optionally bounds a recurring task. cancel deletes a task outright — pause it instead when the user may want to resume it. The user can also manage tasks from the panel.",
+        json!({
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["create", "list", "cancel", "pause", "resume", "run_now"]
+                },
+                "id": {"type": "string", "description": "Task id for cancel / pause / resume / run_now"},
+                "title": {"type": "string", "description": "Short title shown in the UI and at the top of each run"},
+                "prompt": {"type": "string", "description": "The instruction the scheduled run receives"},
+                "cron": {"type": "string", "description": "Recurring 5-field cron in local time, e.g. \"30 8 * * 1-5\""},
+                "delayMinutes": {"type": "integer", "description": "One-shot: run once after this many minutes (>= 1)"},
+                "atMs": {"type": "integer", "description": "One-shot: absolute epoch milliseconds (only when the user gave an exact instant)"},
+                "maxRuns": {"type": "integer", "description": "Optional cap on the number of runs (recurring tasks)"}
+            },
+            "required": ["action"]
+        }),
+    ),
+    (
         "Agent",
         "Launch a new agent to handle complex, multi-step tasks autonomously. The agent has its own context window and returns a single final report, so it is the right tool for broad searches, independent sub-problems, or anything whose intermediate output would flood this conversation.\n\nWhen to use: research across many files, exploring a codebase for an answer, or independent work that can run while you continue. When NOT to use: a simple directed search (use Glob/Grep), or work that depends on what you are doing right now.\n\nUsage: launch every agent you need in ONE message (several Agent tool calls side by side) — they run in parallel. Calls beyond the user's concurrency setting queue and start as slots free up, so also give each agent a self-contained `description` (it is the row the user watches). To continue an agent you already launched (including one that stopped on an error), use SendMessage with its agentId instead of spawning a new one. Trust the report and do not duplicate the agent's work yourself. `run_in_background: true` returns immediately; you are notified when it finishes, and TaskStop with its agentId stops it. `fork: true` starts from this conversation's transcript instead of a fresh context.",
         json!({

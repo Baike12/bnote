@@ -17,6 +17,7 @@ mod context;
 mod dispatch;
 mod goal;
 mod loops;
+mod schedule;
 mod send;
 mod state;
 mod subagent;

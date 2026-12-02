@@ -70,6 +70,7 @@ import { installRemoteEvents } from "@/remote/events";
 import { QuickAddModal } from "@/components/daily/QuickAddModal";
 import { QuickTodoModal } from "@/components/daily/QuickTodoModal";
 import { SettingsModal } from "@/components/SettingsModal";
+import { SchedulePanel } from "@/components/agent/SchedulePanel";
 import { Toast, Welcome } from "@/components/Welcome";
 import { fileName, isJsonPath } from "@/lib/path";
 import { normalizeStudyHistory } from "@/study/history";
@@ -528,6 +529,7 @@ export default function App() {
       <QuickAddModal />
       <QuickTodoModal />
       <SettingsModal />
+      <SchedulePanel />
       {drawingSession && (
         <Suspense fallback={null}>
           <DrawingCanvas />

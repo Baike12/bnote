@@ -53,6 +53,9 @@ pub struct AppState {
     /// with agent sessions, which read, write and wait on the terminals they
     /// own.
     pub terminals: std::sync::Arc<TermManager>,
+    /// Scheduled agent tasks: timing, persistence and the run sessions.
+    /// Process-scoped, like the remote channel.
+    pub scheduler: std::sync::Arc<crate::agent::schedule::runtime::Scheduler>,
     /// The invest mode's SQLite connection, opened when the vault opens
     /// (`set_vault`). `None` = no vault open (or the open failed). The `Arc`
     /// lets the async ingest pipeline clone the handle and drop the guard

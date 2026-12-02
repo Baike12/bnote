@@ -568,6 +568,23 @@ export function AgentPanelView(props: AgentPanelViewProps) {
               onSet={setGoal}
               onEdit={editGoal}
             />
+            <button
+              className="agent-goal-btn"
+              title="定时任务(到点自动运行一个 Agent 会话)"
+              onClick={() => useAppStore.getState().setModal("schedules")}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M12 7v5l3.5 2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              定时
+            </button>
           </div>
           <AgentMeta
             usage={activeUsage}

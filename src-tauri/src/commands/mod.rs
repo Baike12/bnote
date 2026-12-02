@@ -83,6 +83,7 @@ pub(crate) mod test_support {
             code_trees: std::sync::Mutex::new(std::collections::HashMap::new()),
             code_watcher: std::sync::Mutex::new(None),
             terminals: std::sync::Arc::new(crate::term::TermManager::new()),
+            scheduler: std::sync::Arc::new(crate::agent::schedule::runtime::Scheduler::default()),
             invest_db: std::sync::Arc::new(std::sync::Mutex::new(None)),
         });
         TestApp { app, dir }

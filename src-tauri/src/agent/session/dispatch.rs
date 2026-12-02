@@ -188,6 +188,7 @@ impl Session {
                 return ToolOutput::text(true, todo::text(&todos));
             }
             "UpdateGoal" => return self.update_goal(input),
+            "ScheduleTask" => return self.schedule_task(input),
             "Bash" => {
                 return self.run_bash(input).await;
             }

@@ -288,7 +288,14 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export type ModalKind =
-  "switcher" | "session-switcher" | "palette" | "settings" | "quickadd" | "quicktodo" | null;
+  | "switcher"
+  | "session-switcher"
+  | "palette"
+  | "settings"
+  | "quickadd"
+  | "quicktodo"
+  | "schedules"
+  | null;
 
 /**
  * One canvas session: the canvas is a full-screen overlay and while it is

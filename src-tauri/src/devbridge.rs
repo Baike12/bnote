@@ -95,6 +95,8 @@ fn subscribe_events(app: &AppHandle) {
         "term-exit",
         "term-created",
         "creative-preview-updated",
+        "schedule-changed",
+        "schedule-ran",
         "daily-sync-status",
         "daily-sync-day",
     ] {
@@ -668,6 +670,45 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         "agent_goal_action" => json_ok!(agent::agent_goal_action(
             app.state(),
             arg_str(args, "sessionId")?,
+            arg_str(args, "action")?
+        )),
+        "agent_schedules" => json_ok!(agent::agent_schedules(app.state())),
+        "agent_schedule_create" => json_ok!(agent::agent_schedule_create(
+            app.clone(),
+            app.state(),
+            arg_str(args, "title")?,
+            arg_str(args, "prompt")?,
+            arg_opt_str(args, "cron"),
+            arg_opt_u64(args, "delayMinutes").map(|n| n as u32),
+            args.get("atMs").and_then(Value::as_i64),
+            arg_opt_u64(args, "maxRuns").map(|n| n as u32),
+            arg_opt_str(args, "mode"),
+            arg_opt_str(args, "workdir"),
+            arg_opt_str(args, "investScope")
+        )),
+        "agent_schedule_update" => json_ok!(agent::agent_schedule_update(
+            app.clone(),
+            app.state(),
+            arg_str(args, "id")?,
+            arg_str(args, "title")?,
+            arg_str(args, "prompt")?,
+            arg_opt_str(args, "cron"),
+            arg_opt_u64(args, "delayMinutes").map(|n| n as u32),
+            args.get("atMs").and_then(Value::as_i64),
+            arg_opt_u64(args, "maxRuns").map(|n| n as u32),
+            arg_opt_str(args, "mode"),
+            arg_opt_str(args, "workdir"),
+            arg_opt_str(args, "investScope")
+        )),
+        "agent_schedule_delete" => json_ok!(agent::agent_schedule_delete(
+            app.clone(),
+            app.state(),
+            arg_str(args, "id")?
+        )),
+        "agent_schedule_action" => json_ok!(agent::agent_schedule_action(
+            app.clone(),
+            app.state(),
+            arg_str(args, "id")?,
             arg_str(args, "action")?
         )),
         "agent_set_permission_mode" => json_ok!(agent::agent_set_permission_mode(

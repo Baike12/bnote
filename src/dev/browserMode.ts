@@ -48,6 +48,8 @@ const EVENTS = [
   "term-exit",
   "term-created",
   "creative-preview-updated",
+  "schedule-changed",
+  "schedule-ran",
   "daily-sync-status",
   "daily-sync-day",
 ] as const;
