@@ -276,11 +276,7 @@ export function lcsPairs(a: string[], b: string[]): LcsPair[] {
  * content has to move. Never negative: a row already above the viewport's
  * origin is scrolled to the first row, not past it.
  */
-export function revealScrollTop(
-  scrollTop: number,
-  containerTop: number,
-  rowTop: number,
-): number {
+export function revealScrollTop(scrollTop: number, containerTop: number, rowTop: number): number {
   return Math.max(0, scrollTop + rowTop - containerTop);
 }
 
