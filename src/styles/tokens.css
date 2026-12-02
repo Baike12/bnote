@@ -128,7 +128,8 @@
   --code-font: var(--font-mono);
   --code-font-size: 12.5px;
   /* The code pane's live font size (settings.codeFontSize); applySettingsToEditor
-     writes it on :root. The completion popup and other note-editor surfaces
+     writes it on :root. The code editor, JSON pane, terminal and the project /
+     session rail read it; the completion popup and other note-editor surfaces
      keep the fixed --code-font-size instead. */
   --code-pane-font-size: 12.5px;
   --code-active-line: rgb(255 255 255 / 4%);

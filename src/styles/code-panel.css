@@ -55,6 +55,12 @@
      apart from the body. */
   background: transparent;
   color: var(--text);
+  /* The rail is read at the same distance as the code it navigates, so it
+     follows the code pane's own font size instead of a fixed 12.5px: every
+     text size below is relative to this base (em), so one slider moves the
+     whole column. Row heights stay fixed px: the list is a navigation rail,
+     not a document, and 20px of text still fits the 28px row. */
+  font-size: var(--code-pane-font-size, 12.5px);
   min-height: 0;
 }
 
@@ -105,7 +111,6 @@
   /* The list reads one step grayer than the document/agent bodies (a list is
      navigation); the selected and hovered rows come back to full contrast. */
   color: var(--text-dim);
-  font-size: 12.5px;
   text-align: left;
   cursor: pointer;
   width: calc(100% - 12px);
@@ -180,7 +185,7 @@
 
 .cp-time {
   flex: none;
-  font-size: 11px;
+  font-size: 0.88em;
   color: var(--text-dim);
   white-space: nowrap;
 }
@@ -198,7 +203,7 @@
   border-radius: 9px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: 0.84em;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -288,7 +293,7 @@
 }
 
 .cp-confirm-label {
-  font-size: 11px;
+  font-size: 0.88em;
   line-height: 1;
 }
 
@@ -332,7 +337,7 @@
 
 .cp-section-title {
   flex: none;
-  font-size: 11px;
+  font-size: 0.88em;
   color: var(--text-dim);
   letter-spacing: 0.02em;
 }
@@ -401,7 +406,7 @@
   border-radius: 6px;
   background: var(--bg0);
   color: var(--text);
-  font-size: 12px;
+  font-size: 0.96em;
   outline: none;
 }
 
@@ -417,7 +422,7 @@
 
 .cp-empty {
   margin: 6px 10px 8px 16px;
-  font-size: 11.5px;
+  font-size: 0.92em;
   color: var(--text-dim);
 }
 
@@ -430,7 +435,7 @@
   border-radius: 6px;
   background: none;
   color: var(--text-dim);
-  font-size: 11.5px;
+  font-size: 0.92em;
   cursor: pointer;
 }
 
@@ -469,12 +474,12 @@
   border-radius: 50%;
   background: var(--bg3);
   color: var(--text-dim);
-  font-size: 10px;
+  font-size: 0.8em;
   font-weight: 600;
 }
 
 .code-projects-foot .cp-label {
-  font-size: 12px;
+  font-size: 0.96em;
   color: var(--text-dim);
 }
 
