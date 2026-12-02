@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignHunk, diffStats, parseUnifiedDiff } from "./diff";
+import { alignHunk, diffStats, parseUnifiedDiff, revealScrollTop } from "./diff";
 
 /**
  * Gate for unified diff parsing and side-by-side alignment.
@@ -286,5 +286,21 @@ describe("lcsPairs: the backtracking direction", () => {
       [null, "b"],
       ["a", "a"],
     ]);
+  });
+});
+
+describe("revealScrollTop", () => {
+  it("moves the row's top edge to the container's top edge", () => {
+    // The row sits 1200px below the container's origin: the content has to
+    // move up by that distance from wherever it already is.
+    expect(revealScrollTop(300, 100, 1300)).toBe(1500);
+  });
+
+  it("scrolls up when the row is above the viewport", () => {
+    expect(revealScrollTop(500, 100, 40)).toBe(440);
+  });
+
+  it("never goes past the first row", () => {
+    expect(revealScrollTop(0, 100, 60)).toBe(0);
   });
 });

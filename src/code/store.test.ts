@@ -874,6 +874,21 @@ describe("the file tree drawer state", () => {
     expect(useCodeStore.getState().diffFile).toBeNull();
   });
 
+  it("naming a file asks the diff pane to scroll to it, and does so again for the same file", () => {
+    useCodeStore.setState({ diffTarget: null });
+    useCodeStore.getState().setDiffFile("src/a.ts");
+    const first = useCodeStore.getState().diffTarget;
+    expect(first?.path).toBe("src/a.ts");
+    // The user scrolled away and clicked the same row: an unchanged string
+    // would be swallowed as "no change", the sequence is what re-fires it.
+    useCodeStore.getState().setDiffFile("src/a.ts");
+    const second = useCodeStore.getState().diffTarget;
+    expect(second?.path).toBe("src/a.ts");
+    expect(second?.seq).toBe((first?.seq ?? 0) + 1);
+    useCodeStore.getState().clearDiffTarget();
+    expect(useCodeStore.getState().diffTarget).toBeNull();
+  });
+
   it("a row folds on its own: the other rows stay unfolded", () => {
     useCodeStore.setState({ diffCollapsed: new Set<string>() });
     useCodeStore.getState().toggleDiffFile("src/a.ts");

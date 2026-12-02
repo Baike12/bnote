@@ -111,6 +111,16 @@ export interface CodeState {
    */
   diffFile: string | null;
   /**
+   * A request to bring one changed file's patch to the top of the diff pane.
+   *
+   * Separate from `diffFile` because the two answer different questions: the
+   * selection says *which* file the tree highlights, the request says *move
+   * the view there now*. Only the request carries a `seq`, so naming the same
+   * file again (after scrolling away) scrolls again instead of being
+   * swallowed as an unchanged string.
+   */
+  diffTarget: { path: string; seq: number } | null;
+  /**
    * The changed files the user folded in the diff pane. Rows are open unless
    * listed here, so a file the agent just touched shows its patch without a
    * click — the one-at-a-time accordion hid the rest of a change set.
@@ -215,8 +225,13 @@ export interface CodeState {
   setProblemsOpen: (open: boolean) => void;
   /** Show or hide the diff pane; `staged` also picks the side. */
   setDiff: (open: boolean, staged?: boolean) => void;
-  /** Select a changed file in the tree's change view, unfolding its patch. */
+  /**
+   * Select a changed file in the tree's change view, unfolding its patch and
+   * asking the diff pane to scroll it to the top.
+   */
   setDiffFile: (path: string | null) => void;
+  /** Consume the scroll request (exactly once). */
+  clearDiffTarget: () => void;
   /** Fold or unfold one patch row, leaving the other rows as they are. */
   toggleDiffFile: (path: string) => void;
   /**

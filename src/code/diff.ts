@@ -267,6 +267,23 @@ export function lcsPairs(a: string[], b: string[]): LcsPair[] {
   return pairs;
 }
 
+/**
+ * The `scrollTop` that brings a row to the top of the diff pane.
+ *
+ * Measured from the two rects (not `offsetTop`): the rows sit inside a list
+ * of variable-height patches, so an offset is only meaningful against the
+ * row's own offsetParent, while the rect difference is the distance the
+ * content has to move. Never negative: a row already above the viewport's
+ * origin is scrolled to the first row, not past it.
+ */
+export function revealScrollTop(
+  scrollTop: number,
+  containerTop: number,
+  rowTop: number,
+): number {
+  return Math.max(0, scrollTop + rowTop - containerTop);
+}
+
 /** Diff statistics: how many lines were added / removed. */
 export function diffStats(diff: ParsedDiff): { added: number; removed: number } {
   let added = 0;

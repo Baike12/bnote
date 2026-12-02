@@ -1568,7 +1568,15 @@
 .code-change {
   border-bottom: 1px solid var(--border);
 }
+/* Sticky: a patch can be hundreds of lines, and the row header is the one
+   thing that says which file is on screen. Each header pins to the top of
+   `.code-diff-body` while its own row is in view and is pushed out by the
+   next one. It needs an opaque background — the patch scrolls underneath —
+   and the hairline sits on the header so the edge does not scroll away. */
 .code-change-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1576,7 +1584,8 @@
   height: 28px;
   padding: 0 10px;
   border: none;
-  background: transparent;
+  background: var(--bg0);
+  box-shadow: 0 1px 0 var(--border);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 12px;
@@ -1635,8 +1644,9 @@
 .code-change-chevron.is-open {
   transform: rotate(180deg);
 }
+/* No border-top: the header's own hairline (a box-shadow, so it sticks with
+   it) is the single edge between the header and the patch. */
 .code-change-body {
-  border-top: 1px solid var(--border);
   background: var(--bg0);
 }
 

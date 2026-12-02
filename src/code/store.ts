@@ -85,6 +85,7 @@ let openSeq = 0;
  * object/sequence number.
  */
 let treeFocusSeq = 0;
+let diffTargetSeq = 0;
 
 /**
  * The `term-exit` subscription is app-wide, so it is installed once on the
@@ -154,6 +155,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   diffOpen: false,
   diffStaged: false,
   diffFile: null,
+  diffTarget: null,
   diffCollapsed: new Set<string>(),
   markdownPreview: {},
   gitRev: 0,
@@ -222,6 +224,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       diffOpen: false,
       diffStaged: false,
       diffFile: null,
+  diffTarget: null,
       diffCollapsed: new Set<string>(),
       markdownPreview: {},
       gitRev: 0,
@@ -276,6 +279,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       problemsOpen: false,
       diffOpen: false,
       diffFile: null,
+  diffTarget: null,
       diffCollapsed: new Set<string>(),
       markdownPreview: {},
       jump: null,
@@ -585,16 +589,27 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   },
 
   setDiffFile(path) {
-    // The tree's change view: point at the file and make sure its patch is
+    // The tree's change view: point at the file, make sure its patch is
     // unfolded — a row the user folded earlier must not stay closed when the
-    // tree names it.
+    // tree names it — and ask the pane to scroll it into view. The counter
+    // makes the request new even for the file already selected (the user
+    // scrolled away and clicks it again).
     if (path === null) {
       set({ diffFile: null });
       return;
     }
     const next = new Set(get().diffCollapsed);
     next.delete(path);
-    set({ diffFile: path, diffCollapsed: next });
+    diffTargetSeq += 1;
+    set({
+      diffFile: path,
+      diffCollapsed: next,
+      diffTarget: { path, seq: diffTargetSeq },
+    });
+  },
+
+  clearDiffTarget() {
+    set({ diffTarget: null });
   },
 
   toggleDiffFile(path) {

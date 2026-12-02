@@ -1,7 +1,14 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { codeApi } from "../api";
 import { changeDir, changeName, changeTotals, changesForSource, type FileChange } from "../changes";
-import { alignHunk, diffStats, parseUnifiedDiff, type DiffHunk, type ParsedDiff } from "../diff";
+import {
+  alignHunk,
+  diffStats,
+  parseUnifiedDiff,
+  revealScrollTop,
+  type DiffHunk,
+  type ParsedDiff,
+} from "../diff";
 import { useCodeStore } from "../store";
 
 /**
@@ -45,6 +52,29 @@ export function DiffView() {
     [changes, collapsed],
   );
   const patches = usePatches(root, staged, gitRev, openPaths);
+
+  // The tree's change view and this pane are two windows on one change set:
+  // naming a file in the tree brings its patch to the top here. The request
+  // is consumed once, so a later re-render (a save's re-read, a fold) does
+  // not move the pane under the reader.
+  const diffTarget = useCodeStore((s) => s.diffTarget);
+  const clearDiffTarget = useCodeStore((s) => s.clearDiffTarget);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!diffTarget) return;
+    clearDiffTarget();
+    const body = bodyRef.current;
+    if (!body) return;
+    const row = Array.from(body.querySelectorAll<HTMLElement>("[data-diff-path]")).find(
+      (el) => el.dataset.diffPath === diffTarget.path,
+    );
+    if (!row) return;
+    body.scrollTop = revealScrollTop(
+      body.scrollTop,
+      body.getBoundingClientRect().top,
+      row.getBoundingClientRect().top,
+    );
+  }, [diffTarget, clearDiffTarget]);
 
   return (
     <div className="code-diff">
@@ -94,7 +124,7 @@ export function DiffView() {
           <CloseIcon />
         </button>
       </div>
-      <div className="code-diff-body">
+      <div className="code-diff-body" ref={bodyRef}>
         {!git?.isRepo && <div className="code-diff-empty">这个项目不是 git 仓库</div>}
         {git?.isRepo && changes.length === 0 && (
           <div className="code-diff-empty">{staged ? "暂存区没有改动" : "工作区没有改动"}</div>
@@ -211,7 +241,7 @@ const ChangeRow = memo(function ChangeRow({
   const dir = changeDir(change.path);
 
   return (
-    <div className={`code-change${open ? " is-open" : ""}`}>
+    <div className={`code-change${open ? " is-open" : ""}`} data-diff-path={change.path}>
       <button
         type="button"
         className="code-change-head"
