@@ -492,21 +492,9 @@ export default function App() {
           <InvestLayout />
         ) : (
           <>
-            <div
-              className="titlebar"
-              data-tauri-drag-region
-              // The vault tree now lives on the right, so this titlebar is
-              // always the window's left edge: keep the toggle button clear of
-              // the macOS traffic lights whether the tree is open or not.
-              style={{ paddingLeft: 78 }}
-            >
-              <button
-                className="icon-btn titlebar-icon"
-                title={sidebarOpen ? "收起侧边栏 (⌘\\)" : "展开侧边栏 (⌘\\)"}
-                onClick={() => useAppStore.getState().toggleSidebar()}
-              >
-                ◧
-              </button>
+            {/* The breadcrumb is centred in the bar, so the left corner is
+                free for the macOS traffic lights. */}
+            <div className="titlebar" data-tauri-drag-region>
               <div className="breadcrumb">{breadcrumb}</div>
             </div>
             {isJsonPath(currentFile) ? <JsonFilePane /> : <EditorPane />}

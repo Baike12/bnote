@@ -85,25 +85,14 @@
   position: relative;
 }
 
-.titlebar-icon {
-  flex-shrink: 0;
-  margin-right: 10px;
-  color: var(--text-dim);
-  font-size: 14px;
-}
-.titlebar-icon:hover {
-  color: var(--text);
-}
-
 .breadcrumb {
   color: var(--text-dim);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* Centered: 100px are reserved on each side for the sidebar toggle button and
-     the window traffic lights, an overlong path is truncated with an ellipsis
-     and never covers the buttons. */
+  /* The sides stay free (the window's traffic lights sit on the left), so an
+     overlong path is truncated instead of reaching them. */
   position: absolute;
   left: 50%;
   transform: translateX(-50%);

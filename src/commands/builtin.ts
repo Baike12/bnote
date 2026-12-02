@@ -624,8 +624,8 @@ const defs: CommandDef[] = [
     // ⌘\ expanding from the collapsed state = open + drop the focus onto the
     // currently open file row (through focusSidebar's one-shot ticket; the
     // reveal logic for the file row is the same path as ⌘I); pressing it
-    // again collapses. The top bar button still uses store.toggleSidebar —
-    // glancing at the tree with the mouse must not steal the editor's focus.
+    // again collapses. The titlebar button that used to do this is gone, so
+    // the chord is the sidebar's only switch.
     run: () => {
       const s = useAppStore.getState();
       if (s.sidebarOpen) s.toggleSidebar();
