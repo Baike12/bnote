@@ -43,7 +43,7 @@ mod mac {
     use objc2::{class, define_class, msg_send, sel, AnyThread, MainThreadMarker};
     use objc2_app_kit::{
         NSApplication, NSApplicationDidBecomeActiveNotification, NSCursor, NSEvent, NSImage,
-        NSView, NSWindowDidBecomeKeyNotification, NSWindowDidChangeScreenNotification,
+        NSView, NSWindow, NSWindowDidBecomeKeyNotification, NSWindowDidChangeScreenNotification,
         NSWindowDidMoveNotification, NSWindowDidResizeNotification,
     };
     use objc2_foundation::{
@@ -285,8 +285,27 @@ mod mac {
     /// This runs on **every** `-[NSCursor set]` (mouse moves, post-layout cursor
     /// recomputation), so it starts with a pure arithmetic check against the
     /// cached rect: if the pointer is not over the web view it returns without
-    /// making a single AppKit call.
+    /// making a single AppKit call. The key-window test is the cheap occlusion
+    /// proxy for this hot path; the re-apply path below uses the exact one.
     fn wanted_pen() -> Option<*mut NSCursor> {
+        wanted_pen_gated(true)
+    }
+
+    /// The re-apply decision for the low-frequency paths (activation, key
+    /// window, tool switch, show, attach): the pointer may be sitting still,
+    /// so the pen has to be painted without waiting for the next move.
+    ///
+    /// `keyed = false` does not require `isKeyWindow`: at
+    /// `NSApplicationDidBecomeActiveNotification` the window's key state has
+    /// not settled yet, and a false negative here leaves the arrow on screen
+    /// until the next mouse move — the exact regression the topmost-window
+    /// test was introduced for (see the history of this module). The
+    /// WindowServer round trip (~28µs) is affordable at these call sites.
+    fn wanted_pen_settled() -> Option<*mut NSCursor> {
+        wanted_pen_gated(false)
+    }
+
+    fn wanted_pen_gated(keyed: bool) -> Option<*mut NSCursor> {
         let mtm = MainThreadMarker::new()?;
         let view = WEBVIEW.load(Ordering::Relaxed) as *const NSView;
         if view.is_null() {
@@ -299,13 +318,24 @@ mod mac {
         unsafe {
             let view = &*view;
             let window = view.window()?;
-            // Do not take over when the app is not in the foreground, the view
-            // is hidden (a popup covers it), or the window is not key (another
-            // bnote window is on top).
+            // Do not take over when the app is not in the foreground or the
+            // view is hidden (a popup covers it).
             if !NSApplication::sharedApplication(mtm).isActive()
                 || view.isHiddenOrHasHiddenAncestor()
-                || !window.isKeyWindow()
             {
+                return None;
+            }
+            // Another bnote window is on top: keyed = the cheap proxy; the
+            // settled path accepts the window that is actually topmost at the
+            // pointer, whether or not the key status has caught up yet.
+            let occluded = if keyed {
+                !window.isKeyWindow()
+            } else {
+                !window.isKeyWindow()
+                    && NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0, mtm)
+                        != window.windowNumber()
+            };
+            if occluded {
                 return None;
             }
         }
@@ -383,14 +413,16 @@ mod mac {
     /// Immediately paints the current cursor with the pen it should show (the
     /// mouse may be sitting still). Every call site is a low-frequency event
     /// (activation, tool switch, view shown/moved), so the rect cache is
-    /// refreshed here as well.
+    /// refreshed here as well. The predicate is the settled one: at activation
+    /// the key status may still be in flight, and skipping the paint here is
+    /// visible as a stale arrow until the mouse moves again.
     fn apply_now() {
         let raw = ORIGINAL_SET.load(Ordering::SeqCst);
         if raw == 0 {
             return;
         }
         refresh_rect();
-        if let Some(pen) = wanted_pen() {
+        if let Some(pen) = wanted_pen_settled() {
             let current = current_cursor();
             if current == pen.cast() {
                 return;

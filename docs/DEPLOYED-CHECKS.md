@@ -19,6 +19,7 @@ that 3,300+ green tests did not see.
 | IME context switch follows editor focus | click across markdown, code and zh text | the system IME matches the context; a switch deferred by a busy context lands once the context is ready (no stuck Latin/zh state) | — |
 | Native pen cursor on stylus hover | hover drawing canvas with the pen | custom cursor bitmap tracks the pen without visible lag | — |
 | Cursor holds still on repeated moves | move the pointer slowly across a mermaid zoom card (agent transcript, code preview) and over a PDF with the highlighter tool active | `zoom-in` and the pen stay steady — no per-move re-set flicker, no arrow flashing between moves (the `-[NSCursor set]` interceptor, commands/cursor.rs) | — |
+| Pen cursor returns after switching back | put the pointer over a study web page, switch to another app, then come back without moving the pointer | the pen is on screen immediately (the settled re-apply on activation, commands/cursor.rs) | — |
 | PDF render + annotations in study mode | open a PDF, draw annotations | pages render, strokes persist across reopen | — |
 | Child preview windows (study / creative) | open a preview, resize the main window | the preview window follows bounds and stays on top of nothing it shouldn't | — |
 | Global shortcut → daily note | press the daily-note hotkey | the note is created/opened even when the app is not frontmost | — |
