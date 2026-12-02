@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "./Modal";
-import { buildSwitcherResults, switcherRepeatDir } from "@/lib/switcher";
+import { buildSwitcherResults } from "@/lib/switcher";
+import { useSwitcherChord } from "./useSwitcherChord";
 import { inputGuards } from "@/lib/inputGuards";
 import { useAppStore } from "@/state/appStore";
 import { openNote } from "@/app/actions";
 import { joinPath } from "@/lib/path";
-import { recentCommandChord } from "@/commands/lastChord";
 import { imeApply, imeSyncToEditor } from "@/editor/imeSwitch";
 
 export function QuickSwitcher() {
@@ -22,8 +22,6 @@ export function QuickSwitcher() {
   // Mirrors for the keyup/keydown listeners registered once per open.
   const resultsRef = useRef<{ item: string; positions: number[] }[]>([]);
   const indexRef = useRef(index);
-  const cycledRef = useRef(false);
-  const chordKeyRef = useRef<string | null>(null);
 
   // IME follow: file search is ASCII typing — switch to the English source
   // while the switcher is open, hand it back on close. Routed through the
@@ -57,48 +55,14 @@ export function QuickSwitcher() {
   };
 
   // Hold-the-modifier cycling: the opening chord (e.g. ⌘O) repeats move the
-  // selection, and Shift+chord moves it back (alt-tab semantics). The repeats
-  // land here and not in the command layer: while the switcher is open only
-  // global commands pass, and "jump to a note" is the notes region's key, so
-  // the open switcher is the one place that sees its own repeat chord.
-  // Releasing the modifier jumps to the selection, but only after at least one
-  // repeat — otherwise the plain open flow (type a query first) would be
-  // impossible, since typing needs the modifier gone.
-  useEffect(() => {
-    if (!open) return;
-    chordKeyRef.current = recentCommandChord()?.key ?? null;
-
-    const cycle = (dir: 1 | -1): boolean => {
-      const n = resultsRef.current.length;
-      if (n === 0) return false;
-      cycledRef.current = true;
-      setIndex((i) => (i + dir + n) % n);
-      return true;
-    };
-    const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-    const modKey = isMac ? "Meta" : "Control";
-    const onKeyDown = (e: KeyboardEvent) => {
-      const dir = switcherRepeatDir(e, chordKeyRef.current);
-      if (dir === null) return;
-      e.preventDefault();
-      e.stopPropagation();
-      cycle(dir);
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key !== modKey && e.key !== "OS") return;
-      if (!cycledRef.current) return;
-      cycledRef.current = false;
-      choose(indexRef.current);
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("keyup", onKeyUp);
-    return () => {
-      cycledRef.current = false;
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("keyup", onKeyUp);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  // selection, and Shift+chord moves it back (alt-tab semantics); releasing
+  // the modifier then jumps to the selection.
+  useSwitcherChord(
+    open,
+    results.length,
+    (dir) => setIndex((i) => (i + dir + results.length) % results.length),
+    () => choose(indexRef.current),
+  );
 
   return (
     <Modal open={open} onClose={close} width={620}>

@@ -481,6 +481,18 @@ const defs: CommandDef[] = [
     category: "Agent区",
     run: () => useAppStore.getState().bumpAgentSwitchSessionSignal(),
   },
+  {
+    id: "agent.session-switcher",
+    title: "切换项目会话(⌘S)",
+    category: "Agent区",
+    when: hasAgentPanel,
+    // The Agent region's own "switch what you are working on" chord: notes and
+    // code use ⌘S for files, and a coding session is this region's file. The
+    // overlay lists recent projects' sessions grouped under their project
+    // (see SessionSwitcher); a global ⌘S binding is shadowed while the focus
+    // is in the panel, because the region layer wins (commands/keys.ts).
+    run: () => useAppStore.getState().setModal("session-switcher"),
+  },
   // ---- Switching between the three focusable regions ----
   // The same group of commands has one default binding per region (see
   // REGION_PLACEMENT in commands/keys.ts): ⌘⌥A/N/R = Agent / notes /

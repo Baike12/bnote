@@ -176,6 +176,13 @@ describe("region signals", () => {
     expect(useAppStore.getState().agentSwitchSessionSignal).toBe(before + 1);
   });
 
+  it("the session switcher command opens the project-session overlay", () => {
+    // The command only applies where an assistant panel is mounted.
+    useAppStore.setState({ mode: "study", modal: null });
+    runCommand("agent.session-switcher");
+    expect(useAppStore.getState().modal).toBe("session-switcher");
+  });
+
   it("the focus-agent command puts the assistant in the middle column and asks for its input", () => {
     useAppStore.setState({ mode: "study", mainColumn: "content", agentPanelCommand: null });
     runCommand("region.focus-agent");

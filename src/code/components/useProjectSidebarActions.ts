@@ -1,17 +1,11 @@
 import { homeApi } from "@/lib/tauri";
-import { setActiveKeyRegion } from "@/commands/globalKeys";
-import { useAppStore } from "@/state/appStore";
 import { openProjectAt } from "../commands";
+import { focusAgentComposer } from "../agentFocus";
+import { openSavedSession } from "../openSession";
 import {
   requestNewSession,
-  requestRemoteAttach,
-  requestSessionRestore,
   setPendingCodeNewSession,
-  setPendingCodeSession,
-  setPendingRemoteAttach,
   takePendingCodeNewSession,
-  takePendingCodeSession,
-  takePendingRemoteAttach,
 } from "../sessionRequest";
 import { projectRowIntent, type ProjectGroup, type ProjectSessionItem } from "../projectGroups";
 
@@ -40,33 +34,7 @@ export function useProjectSidebarActions({
   toggleGroup: (key: string) => void;
 }) {
   async function openSession(item: ProjectSessionItem) {
-    // A phone-driven session is already live on the Mac: attach to it rather
-    // than restoring the record into a second (and workdir-blocked) session.
-    if (item.origin === "remote") {
-      if (item.workdir === currentRoot) {
-        requestRemoteAttach(item.id);
-        return;
-      }
-      setPendingRemoteAttach(item.workdir, item.id);
-      const ok = await openProjectAt(item.workdir);
-      if (!ok) {
-        takePendingRemoteAttach(item.workdir);
-        showToast("会话所在的项目未能打开");
-      }
-      return;
-    }
-    if (item.workdir === currentRoot) {
-      requestSessionRestore(item.id);
-      return;
-    }
-    setPendingCodeSession(item.workdir, item.id);
-    const ok = await openProjectAt(item.workdir);
-    if (!ok) {
-      // Drop the pending pick: the checkout did not open, so the next open of
-      // that path must use the default landing spot, not this stale click.
-      takePendingCodeSession(item.workdir);
-      showToast("会话所在的项目未能打开");
-    }
+    await openSavedSession(item);
   }
 
   async function archiveSession(item: ProjectSessionItem) {
@@ -104,19 +72,6 @@ export function useProjectSidebarActions({
     }
     // A failure is reported by openProjectAt (the row keeps its current state).
     void openProjectAt(intent.root);
-  }
-
-  /**
-   * Hand the keyboard to the assistant, the destination `region.focus-agent`
-   * uses — without its quote payload: the user picked a session, not a code
-   * selection, and the composer must not open holding one.
-   */
-  function focusAgentComposer() {
-    setActiveKeyRegion("agent");
-    const app = useAppStore.getState();
-    // The assistant takes the middle column, exactly as the region chord does.
-    app.setMainColumn("agent");
-    app.runAgentPanelCommand("focus-input");
   }
 
   /**

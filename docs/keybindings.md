@@ -100,6 +100,7 @@ Active while the Agent panel has focus: input, transcript, history.
 | `Cmd+Alt+L` | Agent区：聚焦到会话列表 — `code.focus-sessions` |
 | `Cmd+Alt+N` | Agent区：切换到笔记区 — `region.focus-notes` |
 | `Cmd+Alt+R` | Agent区：切换到内容区 — `region.focus-reading` |
+| `Cmd+S` | Agent区：切换项目会话(⌘S) — `agent.session-switcher` |
 | `Cmd+Shift+E` | Agent区：截取内容区可见内容到 Agent(⌘⇧E) — `study.pdf-snap-to-agent` |
 | `Cmd+Shift+F` | Agent区：从当前会话分叉出一个新会话 — `agent.fork-session` |
 | `Cmd+Shift+G` | Agent区：切换创作模式(生成 HTML 实时预览) — `agent.toggle-creative` |

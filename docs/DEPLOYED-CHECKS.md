@@ -29,6 +29,7 @@ that 3,300+ green tests did not see.
 | Kanban project board renders and persists a card move | open a project, move a card between columns | the card moves, the project file records the new column, and a reopen shows it there | — |
 | Python run panel streams output and stops | run a script from the code pane's Python panel | output streams line by line; Stop ends the process and the panel keeps the log | — |
 | Quick switcher opens a note | press its hotkey, type a note name, confirm | the list filters by path and the selected note opens | — |
+| Session switcher lists project sessions | press its chord in the Agent panel, type a project name | sessions group under the project header, newest first, and the picked one opens in its project | — |
 | Context menu performs the note actions | right-click a file in the sidebar, rename and delete | rename applies inline and the file moves; delete removes it and the tree refreshes | — |
 | Config JSON pane opens and saves | open the config file in the JSON pane, edit and save | the pane validates, saves, and the next launch reads the change | — |
 

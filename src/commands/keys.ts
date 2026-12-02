@@ -216,6 +216,12 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   // Switch between the main and the auxiliary session of the study assistant
   // (the session list lives inside the panel; the command only signals).
   "agent.switch-session": "Mod-Shift-y",
+  // The Agent region's own "switch" chord: the notes and code regions switch
+  // files with ⌘S, and the assistant's analogue of a file is a session. A
+  // global binding on ⌘S is shadowed while the focus is in the panel — the
+  // region layer wins at runtime (see applyOverrides), and the overlay's list
+  // is the Agent region's jump list.
+  "agent.session-switcher": "Mod-s",
 
   // Region navigation: ⌘⌥A / ⌘⌥N focus the Agent / notes region, while ⌘⌥R
   // only puts the content column back in the middle — the reader is read, not

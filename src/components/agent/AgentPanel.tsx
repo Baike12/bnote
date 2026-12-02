@@ -9,6 +9,7 @@ import {
 import { useAppStore } from "@/state/appStore";
 import { imeBeginSkillSearch, imeEndSkillSearch } from "@/editor/imeSwitch";
 import type { CodeSessionScope } from "@/code/sessionScope";
+import { useActiveSessionReport } from "@/components/agent/useActiveSessionReport";
 import { useProjectSidebarStore } from "@/code/projectSidebarStore";
 import { agentEditedPath } from "@/code/agentEdits";
 import { useCodeStore } from "@/code/store";
@@ -336,18 +337,9 @@ export function AgentPanel({
     activeConv && !activeConv.agent && activeConv.sessionId
       ? lastUserEntryIndex(activeConv.entries)
       : null;
-  /**
-   * The project sidebar's active-row highlight. The sidebar store owns that
-   * value; the panel is its only writer, so it publishes what it is actually
-   * showing rather than the sidebar guessing from a click.
-   */
   const activeSessionFileId = activeConv?.sessionFileId ?? null;
-  useEffect(() => {
-    if (!active || mode !== "code" || !codeProject) return;
-    // The row's presence is the record writer's news (see
-    // `notifySessionsChanged`); the panel only reports which row is selected.
-    useProjectSidebarStore.getState().setActiveSession(codeProject.path, activeSessionFileId);
-  }, [active, mode, codeProject, activeSessionFileId]);
+  // The sidebar's highlight and the switcher's order follow what is on screen.
+  useActiveSessionReport(active, mode, codeProject, activeSessionFileId);
   /**
    * The sidebar's running indicator for the session on screen. The store
    * holds one local mark; the backend's live-session overlay carries every
