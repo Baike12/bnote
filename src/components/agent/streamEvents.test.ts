@@ -40,6 +40,7 @@ function makeConv(key: string, sessionId: string | null): Conv {
     usage: null,
     compacting: null,
     todos: [],
+    goal: null,
   };
 }
 
@@ -48,7 +49,6 @@ function makeHarness() {
   const turns = new Map<string, Turn>();
   const sessionIndex = new Map<string, { convKey: string; path: string | null; home: boolean }>();
   const persisted: { convKey: string; turn: Turn; path?: string; force: boolean }[] = [];
-  /** The compaction boundaries the panel handed to the record writer. */
   const compacted: {
     convKey: string;
     auto: boolean;
@@ -413,6 +413,13 @@ describe("stream events: event kinds that never touch the transcript", () => {
     expect(h.convs()[0]?.todos).toEqual([
       { content: "读代码", status: "in_progress", active_form: "读代码中" },
     ]);
+  });
+  it("goal mirrors the backend state; null clears it", () => {
+    const h = makeHarness();
+    h.send({ type: "goal", goal: { objective: "ship", status: "active" } as never });
+    expect(h.convs()[0]?.goal?.objective).toBe("ship");
+    h.send({ type: "goal", goal: null });
+    expect(h.convs()[0]?.goal).toBeNull();
   });
 
   it("tasks is acknowledged but adds nothing (the tool cards are the record)", () => {

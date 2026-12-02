@@ -229,6 +229,11 @@ export interface SessionInfo {
    * plan at once; a fresh one gets an empty array).
    */
   todos?: AgentTodoItem[];
+  /**
+   * The goal this session resumed from disk (a restored or forked session
+   * shows it at once); absent = no goal.
+   */
+  goal?: AgentGoal | null;
 }
 
 /** The session-level model config snapshot (written into the first line of the session record; a restored session continues with it). */
@@ -314,6 +319,8 @@ export type AgentEvent =
   | { type: "job_output"; id: string; tail: string; total: number }
   /** The todo tool's list after a `todo` call (the rendering source). */
   | { type: "todos"; todos: AgentTodoItem[] }
+  /** The session goal after any change; null = it was cleared. */
+  | { type: "goal"; goal: AgentGoal | null }
   /** The v2 task list after any task tool call. */
   | { type: "tasks"; tasks: AgentTaskItem[] }
   /** EnterPlanMode / ExitPlanMode switched plan mode (the panel shows a chip). */
@@ -381,6 +388,34 @@ export interface AgentTodoItem {
   content: string;
   status: "pending" | "in_progress" | "completed";
   active_form: string;
+}
+
+/** The session goal's lifecycle (the backend's persisted state). */
+export type AgentGoalStatus =
+  "active" | "verifying" | "paused" | "blocked" | "budget_limited" | "complete";
+
+/**
+ * One session's goal. The backend owns it and writes it to
+ * `<agent home>/goals/<task list id>.json`; the panel is a view.
+ */
+export interface AgentGoal {
+  /** Changes when the goal is replaced; stale async results are dropped by it. */
+  id: string;
+  objective: string;
+  status: AgentGoalStatus;
+  /** null = no token ceiling. */
+  tokenBudget: number | null;
+  tokensUsed: number;
+  /** Automatic continuation turns used in this window. */
+  turnsUsed: number;
+  maxTurns: number;
+  stalledTurns: number;
+  /** The completion/blocked evidence (model) or the user's confirmation. */
+  evidence: string;
+  /** Why the current status holds (paused/blocked/verifier reason). */
+  note: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 /** A PDF imported into the vault (`<vault>/pdfs/<stem>.pdf`). */
@@ -606,6 +641,15 @@ export const agentApi = {
     invoke<void>("agent_question_reply", { sessionId, requestId, answer }),
   /** Manual compaction (/compact): replaces the session history with a summary. */
   compact: (sessionId: string) => invoke<void>("agent_compact", { sessionId }),
+  /** Sets the session goal; an unfinished one needs `replace` (the panel asks first). */
+  setGoal: (sessionId: string, objective: string, tokenBudget: number | null, replace: boolean) =>
+    invoke<AgentGoal | null>("agent_set_goal", { sessionId, objective, tokenBudget, replace }),
+  /** Edits the objective/budget in place (undefined = leave unchanged, 0 = no token cap). */
+  editGoal: (sessionId: string, objective: string | undefined, tokenBudget: number | null) =>
+    invoke<AgentGoal | null>("agent_edit_goal", { sessionId, objective, tokenBudget }),
+  /** pause / resume / complete (skip the verifier) / clear. */
+  goalAction: (sessionId: string, action: "pause" | "resume" | "complete" | "clear") =>
+    invoke<AgentGoal | null>("agent_goal_action", { sessionId, action }),
   /** The list of skills currently available on disk (settings page and input field / completion). */
   listSkills: (mode: AgentMode, workdir?: string | null) =>
     invoke<SkillInfo[]>("agent_list_skills", { mode, workdir: workdir ?? null }),

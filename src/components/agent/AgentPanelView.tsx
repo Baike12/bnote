@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type {
   CSSProperties,
   ClipboardEvent as ReactClipboardEvent,
@@ -24,6 +25,7 @@ import { AgentHeader } from "./AgentHeader";
 import { AgentSuggest, type SuggestItem } from "./AgentSuggest";
 import { AgentTranscript, AgentWelcome } from "./Transcript";
 import { AgentTodos } from "./TodoPanel";
+import { AgentGoalButton, AgentGoalPanel } from "./GoalPanel";
 import { AgentJobs } from "./JobsStrip";
 import { AgentMeta, AgentPermissionMenu } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
@@ -110,6 +112,12 @@ export type AgentPanelViewProps = {
   addImages: (files: File[]) => Promise<void>;
   permissionMode: Settings["agentPermissionMode"];
   planActive: boolean;
+  /** The goal actions the strip/editor call; the backend owns the goal. */
+  goalActions: {
+    setGoal: (objective: string, tokenBudget: number | null, replace: boolean) => Promise<boolean>;
+    editGoal: (objective: string, tokenBudget: number | null) => Promise<boolean>;
+    goalAction: (action: "pause" | "resume" | "complete" | "clear") => Promise<void>;
+  };
   agentConfig: AgentConfig | null;
   activeSelection: ModelSelection | null;
   activeUsage: Conv["usage"];
@@ -192,6 +200,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     addImages,
     permissionMode,
     planActive,
+    goalActions,
     agentConfig,
     activeSelection,
     activeUsage,
@@ -205,6 +214,16 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     abort,
     fileInputRef,
   } = props;
+
+  // The goal editor is a popover of the composer footer. Switching the
+  // conversation closes it, so it never edits another session's objective.
+  const [goalOpen, setGoalOpen] = useState(false);
+  useEffect(() => setGoalOpen(false), [activeKey]);
+  const goal = activeConv?.goal ?? null;
+  // Study without creative mode is pure Q&A (no tools, no way to close a
+  // goal); a subagent conversation is read-only.
+  const goalCapable = !activeConv?.agent && (mode !== "study" || creativeMode);
+  const { setGoal, editGoal, goalAction } = goalActions;
 
   return (
     // The panel is portalled into the layout's column, so the layout's own
@@ -366,6 +385,17 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           onStop={(id) => stopJob(activeSessionId, id)}
         />
       )}
+      {/* The session's goal, above its step list: what "done" means outlives
+          the current plan. Keyed by the conversation so the expand state never
+          carries over. */}
+      {goal && (
+        <AgentGoalPanel
+          key={`goal:${activeConv?.key ?? ""}`}
+          goal={goal}
+          onAction={(action) => void goalAction(action)}
+          onEdit={() => setGoalOpen(true)}
+        />
+      )}
       {/* The session's plan, pinned above the composer; keyed by the session so
           the expand state never carries over to another conversation. */}
       {activeConv && <AgentTodos key={activeConv.key} todos={activeConv.todos} />}
@@ -524,11 +554,21 @@ export function AgentPanelView(props: AgentPanelViewProps) {
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>
-          <AgentPermissionMenu
-            permissionMode={permissionMode}
-            planActive={planActive}
-            onChange={(id) => patchSettings({ agentPermissionMode: id })}
-          />
+          <div className="agent-composer-modes">
+            <AgentPermissionMenu
+              permissionMode={permissionMode}
+              planActive={planActive}
+              onChange={(id) => patchSettings({ agentPermissionMode: id })}
+            />
+            <AgentGoalButton
+              goal={goal}
+              capable={goalCapable}
+              open={goalOpen}
+              setOpen={setGoalOpen}
+              onSet={setGoal}
+              onEdit={editGoal}
+            />
+          </div>
           <AgentMeta
             usage={activeUsage}
             contextLimit={contextLimit}

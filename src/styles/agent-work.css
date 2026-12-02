@@ -480,6 +480,314 @@
   padding: 4px 10px 8px;
   border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
+/* The session's goal, pinned above the todo list: the objective and its state
+   outlive the step list, so the goal stays visible while the plan is rewritten.
+   Same shell as the todos, one status colour per state; the dot pulses only
+   while the goal is actually moving (active / verifying). */
+.agent-goal {
+  margin: 0 14px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg0);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.agent-goal.is-active {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+}
+.agent-goal.is-complete {
+  opacity: 0.86;
+}
+.agent-goal-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 10px;
+}
+.agent-goal-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: calc(var(--agent-text) * 0.76);
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+.agent-goal-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.agent-goal.is-active .agent-goal-dot,
+.agent-goal.is-verifying .agent-goal-dot {
+  background: var(--accent);
+  animation: agent-goal-pulse 1.6s ease-in-out infinite;
+}
+.agent-goal.is-verifying .agent-goal-dot {
+  animation-duration: 0.8s;
+}
+.agent-goal.is-blocked .agent-goal-dot,
+.agent-goal.is-budget_limited .agent-goal-dot {
+  background: var(--danger);
+}
+.agent-goal.is-complete .agent-goal-dot {
+  background: var(--ok);
+}
+.agent-goal-label {
+  flex: none;
+  font-weight: 500;
+  color: var(--text);
+}
+.agent-goal-status {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg3);
+  color: var(--text-dim);
+  font-size: calc(var(--agent-text) * 0.68);
+  line-height: 1.6;
+}
+.agent-goal.is-active .agent-goal-status {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.agent-goal.is-complete .agent-goal-status {
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
+}
+.agent-goal.is-blocked .agent-goal-status,
+.agent-goal.is-budget_limited .agent-goal-status {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+.agent-goal-objective {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.agent-goal-meta {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: calc(var(--agent-text) * 0.68);
+  color: var(--text-faint);
+}
+.agent-goal-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.agent-goal-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: calc(var(--agent-text) * 0.7);
+  cursor: pointer;
+}
+.agent-goal-action:hover {
+  background: var(--bg3);
+  color: var(--text);
+}
+.agent-goal-action svg {
+  width: 13px;
+  height: 13px;
+}
+.agent-goal-action.is-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.agent-goal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 10px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  font-size: calc(var(--agent-text) * 0.74);
+  color: var(--text-dim);
+}
+.agent-goal-full {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+.agent-goal-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: calc(var(--agent-text) * 0.7);
+  color: var(--text-faint);
+}
+.agent-goal-force {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.agent-goal-force:hover {
+  color: var(--text);
+}
+.agent-goal-note {
+  margin: 0;
+  color: var(--text-dim);
+}
+.agent-goal-evidence {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text-faint);
+}
+@keyframes agent-goal-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* The composer footer's goal button and its editor popover (the same shape as
+   the permission menu: a pill in the foot and a panel above it). The two pills
+   travel together, so the footer's space-between keeps them grouped at the
+   left instead of spreading four separate children. */
+.agent-composer-modes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.agent-goal-slot {
+  position: relative;
+  flex: none;
+}
+.agent-goal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.agent-goal-btn:hover {
+  color: var(--text);
+  border-color: var(--text-faint);
+}
+.agent-goal-btn.is-set {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent);
+}
+.agent-goal-btn svg {
+  width: 12px;
+  height: 12px;
+}
+.agent-goal-editor {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 35;
+  width: 300px;
+  max-width: calc(100vw - 80px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg1);
+  box-shadow: 0 12px 28px var(--shadow);
+}
+.agent-goal-editor-title {
+  font-size: 12.5px;
+  color: var(--text);
+}
+.agent-goal-editor textarea {
+  width: 100%;
+  min-height: 72px;
+  max-height: 180px;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg0);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.agent-goal-editor input {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg0);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.agent-goal-editor textarea:focus,
+.agent-goal-editor input:focus {
+  outline: none;
+  border-color: var(--accent-dim);
+}
+.agent-goal-editor-hint {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.agent-goal-editor-error {
+  color: var(--danger);
+  font-size: 11.5px;
+}
+.agent-goal-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.agent-goal-editor-actions button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+.agent-goal-editor-actions button:hover {
+  color: var(--text);
+  background: var(--bg3);
+}
+.agent-goal-editor-actions button.is-primary {
+  border-color: var(--accent-dim);
+  background: var(--accent-dim);
+  color: var(--on-accent);
+}
+.agent-goal-editor-actions button.is-primary:hover {
+  background: var(--accent);
+}
 /* The session's background jobs, pinned above the composer. Same shell as the
    todo strip: a header that answers "what is running" and rows one click away.
    A running row pulses its dot; a finished row stays as history until the next

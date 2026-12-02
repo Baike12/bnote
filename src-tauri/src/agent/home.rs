@@ -428,6 +428,14 @@ pub fn plans_dir() -> PathBuf {
     home_dir().join("plans")
 }
 
+/// One session's goal: `<agent home>/goals/<list id>.json`. Keyed like the todo
+/// list (the record id of the session), so a restore finds the same objective.
+pub fn goal_file(list_id: &str) -> PathBuf {
+    home_dir()
+        .join("goals")
+        .join(format!("{}.json", sanitize_path(list_id)))
+}
+
 /// `<home>/projects/<key>/memory` — the project's long-term memory.
 pub fn memory_dir(root: &Path) -> PathBuf {
     project_dir(root).join("memory")

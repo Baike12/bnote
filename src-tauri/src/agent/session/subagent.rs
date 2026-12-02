@@ -285,6 +285,10 @@ impl Session {
                 &child_session_id,
             ))),
             todos_path: crate::agent::home::todo_file(&child_session_id),
+            // A child never owns a goal: the parent's objective is not a
+            // child's to complete or block.
+            goal: Mutex::new(None),
+            goal_path: None,
             tasks: Mutex::new(TaskList::load(crate::agent::home::tasks_dir(
                 &self.task_list_id,
             ))),

@@ -200,6 +200,9 @@ pub enum AgentEvent {
     /// The todo tool's list after a `todo` call (the panel's rendering source;
     /// the tool result text is only the one-line summary).
     Todos { todos: Vec<super::todo::TodoItem> },
+    /// The session's goal after any change (set, edit, status transition or
+    /// turn accounting). `None` = the goal was cleared.
+    Goal { goal: Option<super::goal::Goal> },
     /// The v2 task list after any task tool call.
     Tasks { tasks: Vec<super::tasks::TaskItem> },
     /// The whole background-job table after a start/finish/stop. The panel's

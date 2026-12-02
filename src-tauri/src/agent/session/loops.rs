@@ -108,6 +108,10 @@ impl Session {
                     session_cache_read: totals.cache_read,
                     session_requests: totals.requests,
                 });
+                // The goal's token budget is the only mechanical spend guard
+                // besides the turn window; a crossing parks the goal (no new
+                // continuation), the current turn finishes.
+                self.account_goal_usage(usage);
             }
             // Assemble the assistant message from the ordered blocks: an
             // interleaved-thinking model emits thinking between tool calls, and

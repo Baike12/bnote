@@ -39,6 +39,7 @@ import { useSendPath, type PanelEditing } from "@/components/agent/useSendPath";
 import { useEditPath } from "@/components/agent/useEditPath";
 import { usePanelCommands } from "@/components/agent/usePanelCommands";
 import { useModelSwitch } from "@/components/agent/useModelSwitch";
+import { useGoal } from "@/components/agent/useGoal";
 
 /**
  * The assistant column of one scope: study content, a code project or an
@@ -376,6 +377,10 @@ export function AgentPanel({
   const updateConv = useCallback((key: string, patch: (c: Conv) => Conv) => {
     setConvs((prev) => prev.map((c) => (c.key === key ? patch(c) : c)));
   }, []);
+
+  // Goal actions the strip, the editor and `/goal` share; the backend owns
+  // the goal and these write its answer back into the conversation.
+  const goalActions = useGoal({ activeConv, updateConv, showToast });
 
   /**
    * The workspace's keep-alive signal: a turn that streams, a session that is
@@ -776,6 +781,7 @@ export function AgentPanel({
       addImages={sendPath.addImages}
       permissionMode={permissionMode}
       planActive={planActive}
+      goalActions={goalActions}
       agentConfig={agentConfig}
       activeSelection={activeSelection}
       activeUsage={activeUsage}

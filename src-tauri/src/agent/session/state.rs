@@ -131,6 +131,16 @@ pub struct RunningGuard {
 impl Drop for RunningGuard {
     fn drop(&mut self) {
         let Some(notice) = self.run.release() else {
+            // Idle again. A goal that is still active starts its next
+            // continuation turn here: this is the single release point every
+            // turn (user send, wake turn, remote send) goes through, so no
+            // entry point can forget to continue the goal. Work is spawned,
+            // not done in Drop.
+            if let Some(session) = self.session.upgrade() {
+                tauri::async_runtime::spawn(async move {
+                    session.maybe_continue_goal();
+                });
+            }
             return;
         };
         let Some(session) = self.session.upgrade() else {

@@ -386,6 +386,12 @@ export function createStreamHandler(
         ctx.updateConv(conv.key, (c) => ({ ...c, todos: event.todos }));
         break;
       }
+      case "goal": {
+        // The backend owns the goal; the panel only mirrors it. A clear sends
+        // null so the strip (and the composer's target button) go away.
+        ctx.updateConv(conv.key, (c) => ({ ...c, goal: event.goal }));
+        break;
+      }
       case "permission_request": {
         ctx.setApproval({
           sessionId,

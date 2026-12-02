@@ -15,6 +15,7 @@ mod background;
 mod compaction;
 mod context;
 mod dispatch;
+mod goal;
 mod loops;
 mod send;
 mod state;
@@ -268,6 +269,11 @@ pub struct Session {
     /// session loads it at construction and writes it after every TodoWrite, so
     /// a restored session shows the same plan it was working through.
     todos_path: std::path::PathBuf,
+    /// The session's goal (one per session, `None` until the user sets one).
+    /// Subagents never own a goal: the parent's objective stays the parent's.
+    pub goal: Mutex<Option<crate::agent::goal::Goal>>,
+    /// Where the goal is persisted; `None` on a subagent, which has no file.
+    goal_path: Option<std::path::PathBuf>,
     /// The v2 task list (task_create / task_update / …).
     pub tasks: Mutex<TaskList>,
     /// The persisted task list this session owns (subagents share the parent's).
@@ -571,6 +577,10 @@ pub fn create_session(seed: SessionSeed) -> Session {
     let tasks = TaskList::load(super::home::tasks_dir(&task_list_id));
     let todos_path = super::home::todo_file(&task_list_id);
     let todos: Vec<TodoItem> = todo::load(&todos_path);
+    // A restored session finds the goal it was working toward; an interrupted
+    // one is paused by the loader, never resumed into token spend on startup.
+    let goal_path = super::home::goal_file(&task_list_id);
+    let goal = super::goal::load_resumed(&goal_path);
     let agent_mode = super::home::AgentMode::from(seed.mode);
     let mode_root = seed.mode_root.clone().or_else(|| {
         seed.ctx
@@ -643,6 +653,8 @@ pub fn create_session(seed: SessionSeed) -> Session {
         usage_totals: Mutex::new(UsageTotals::default()),
         todos: Mutex::new(todos),
         todos_path,
+        goal: Mutex::new(goal),
+        goal_path: Some(goal_path),
         tasks: Mutex::new(tasks),
         task_list_id,
         pending_permissions: Mutex::new(HashMap::new()),

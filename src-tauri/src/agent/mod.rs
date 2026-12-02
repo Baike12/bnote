@@ -7,6 +7,7 @@ pub mod compact;
 pub mod concurrency;
 pub mod defs;
 pub mod file_state;
+pub mod goal;
 pub mod home;
 pub mod hooks;
 pub mod instructions;

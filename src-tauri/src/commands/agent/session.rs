@@ -110,6 +110,7 @@ pub async fn agent_start_session(
     // state is stale, so report it honestly.
     // Restore: the frontend turns the session record back into ChatItems and
     // uses them directly as the initial history.
+    let fork_from = fork.as_ref().map(|spec| spec.from.clone());
     let seed_items: Vec<crate::agent::types::ChatItem> = match (history, &fork) {
         (Some(items), _) => items,
         (None, None) => Vec::new(),
@@ -205,6 +206,24 @@ pub async fn agent_start_session(
     }
     // SessionStart hooks run once, before the first request.
     session.run_start_hook().await;
+    // A fork copies the source goal as a paused snapshot: the new branch owns
+    // the same objective but must not spend turns before the user looks at it
+    // (ZCode's fork contract). A copy failure never takes the session down.
+    if let Some(from) = fork_from {
+        let source_goal = {
+            let registry = state.sessions.lock().map_err(|e| e.to_string())?;
+            registry
+                .get(&from)
+                .and_then(|source| source.goal_snapshot())
+        };
+        if let Some(mut goal) = source_goal {
+            goal.pause("分叉自一个目标,已暂停;继续后才会计入续跑");
+            if let Err(e) = session.adopt_goal(goal) {
+                eprintln!("[agent] fork goal copy failed: {e}");
+            }
+        }
+    }
+    let goal = session.goal_snapshot();
     // The todo list this session resumed (it is loaded from disk at
     // construction): the panel shows it at once instead of waiting for the next
     // TodoWrite, and the `todos` event cannot be used here — it would race the
@@ -234,6 +253,9 @@ pub async fn agent_start_session(
         "model": resolved.snapshot(),
         "selection": resolved.selection(),
         "todos": todos,
+        // The goal this session resumed (or the forked snapshot); the panel
+        // shows it without waiting for an event, the same contract as todos.
+        "goal": goal,
     }))
 }
 

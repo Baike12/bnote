@@ -56,6 +56,7 @@ pub struct AgentForkSpec {
 
 pub(crate) mod config;
 pub(crate) mod creative;
+pub(crate) mod goal;
 pub(crate) mod preview_study;
 pub(crate) mod session;
 #[cfg(test)]
@@ -67,6 +68,7 @@ pub use config::{
     agent_trust_mcp_server,
 };
 pub(crate) use creative::wait_preview_shot;
+pub use goal::{agent_edit_goal, agent_goal_action, agent_set_goal};
 pub use session::{
     agent_abort, agent_compact, agent_context_breakdown, agent_edit_user_message,
     agent_get_history, agent_jobs, agent_permission_reply, agent_question_reply, agent_send,

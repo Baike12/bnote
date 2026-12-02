@@ -33,6 +33,7 @@ function makeConv(): Conv {
     usage: null,
     compacting: null,
     todos: [],
+    goal: null,
   };
 }
 

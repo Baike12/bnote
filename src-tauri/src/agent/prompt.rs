@@ -202,6 +202,11 @@ fn tool_rules(tools: &[String]) -> String {
             "- Maintain multi-step work with TodoWrite: plan before starting (one item = one step), keep exactly one item in_progress, mark items completed as soon as they are done. Skip the list for single-step tasks. TodoRead shows the current list again (after a compaction, or before you claim the work is done).\n",
         );
     }
+    if has("UpdateGoal") {
+        r.push_str(
+            "- A session goal may be active (the <session-goal> block in the request): pursue it across turns; ending one turn does not end the goal and the session continues automatically. Before claiming completion, audit every requirement in the objective against current evidence (files, command output, test results, artifacts), then call UpdateGoal with status \"complete\" and that evidence — an independent verification request checks the claim. Use status \"blocked\" only when the same blocker has persisted for three goal turns. Only the user can pause, resume or clear a goal.\n",
+        );
+    }
     if has("mcp") {
         r.push_str(
             "- An MCP server's tools are declared with the built-in tools; call one by its full name `mcp__<server>__<tool>` with that tool's own arguments.\n",

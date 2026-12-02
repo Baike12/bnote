@@ -323,7 +323,7 @@ impl Session {
 
     /// Emits the turn's terminal event (the one contract every entry point
     /// must keep).
-    async fn finish_turn(&self, result: Result<TurnOutcome, String>) {
+    pub(super) async fn finish_turn(&self, result: Result<TurnOutcome, String>) {
         match &result {
             Ok(outcome) if outcome.reason == "aborted" => {
                 crate::remote::recorder::record_error(self, "已中止");
@@ -331,6 +331,20 @@ impl Session {
             Err(e) => crate::remote::recorder::record_error(self, e),
             _ => {}
         }
+        // The goal epilogue runs before the terminal event: a completion claim
+        // is verified while the panel still shows the turn as running, so the
+        // verdict cannot race a new send. A user stop or a failed turn parks
+        // the goal here too (the guard's idle hook then has nothing to resume).
+        let end = match &result {
+            Ok(outcome) if outcome.reason == "aborted" => crate::agent::goal::TurnEnd::Aborted,
+            Ok(_) => crate::agent::goal::TurnEnd::Ended,
+            Err(_) => crate::agent::goal::TurnEnd::Failed,
+        };
+        let error = match &result {
+            Err(e) => Some(e.as_str()),
+            Ok(_) => None,
+        };
+        self.finish_goal_turn(end, error).await;
         let count = self.history().len();
         let event = match result {
             Ok(outcome) => AgentEvent::TurnEnd {

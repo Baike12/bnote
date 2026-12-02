@@ -187,6 +187,7 @@ impl Session {
                 let todos = self.todos.lock().map(|g| g.clone()).unwrap_or_default();
                 return ToolOutput::text(true, todo::text(&todos));
             }
+            "UpdateGoal" => return self.update_goal(input),
             "Bash" => {
                 return self.run_bash(input).await;
             }

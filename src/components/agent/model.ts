@@ -7,6 +7,7 @@
  */
 
 import type {
+  AgentGoal,
   AgentImage,
   AgentTodoItem,
   ModelSelection,
@@ -307,6 +308,8 @@ export interface Conv {
   errorKind?: "start" | "send";
   /** The todo tool's latest list (rendered above the composer; transient). */
   todos: AgentTodoItem[];
+  /** The session goal (backend state; null = none). Persisted by the backend. */
+  goal: AgentGoal | null;
   /** The MCP connection failures the backend reported at startup (an empty array = everything is fine). */
   mcpErrors: string[];
   /**

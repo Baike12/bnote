@@ -387,6 +387,14 @@ impl Session {
             prune_old_results(&mut history, KEEP_RECENT_RESULTS);
         }
         items.extend(history);
+        // The goal rides at the tail of the projection. It is not part of the
+        // stored history (a compaction would summarize it away, and a restored
+        // record cannot rebuild it) and not part of the frozen system prompt
+        // (the prefix cache). A tail block keeps the head byte-stable while the
+        // objective follows every request; see goal::prompt_block.
+        if let Some(block) = self.goal_context() {
+            items.push(ChatItem::user_text(&block));
+        }
         items
     }
 

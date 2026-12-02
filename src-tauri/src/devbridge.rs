@@ -652,6 +652,24 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         "agent_compact" => {
             json_ok!(agent::agent_compact(app.state(), arg_str(args, "sessionId")?).await)
         }
+        "agent_set_goal" => json_ok!(agent::agent_set_goal(
+            app.state(),
+            arg_str(args, "sessionId")?,
+            arg_str(args, "objective")?,
+            args.get("tokenBudget").and_then(Value::as_u64),
+            args.get("replace").and_then(Value::as_bool)
+        )),
+        "agent_edit_goal" => json_ok!(agent::agent_edit_goal(
+            app.state(),
+            arg_str(args, "sessionId")?,
+            arg_opt_str(args, "objective"),
+            args.get("tokenBudget").and_then(Value::as_u64)
+        )),
+        "agent_goal_action" => json_ok!(agent::agent_goal_action(
+            app.state(),
+            arg_str(args, "sessionId")?,
+            arg_str(args, "action")?
+        )),
         "agent_set_permission_mode" => json_ok!(agent::agent_set_permission_mode(
             app.state(),
             arg_str(args, "sessionId")?,

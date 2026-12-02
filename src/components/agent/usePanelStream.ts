@@ -141,6 +141,7 @@ export function usePanelStream(args: {
           usage: null,
           compacting: null,
           todos: [],
+          goal: null,
           agent: nextRun,
         };
         return [...withRow, child];

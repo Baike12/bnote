@@ -12,7 +12,7 @@ import { newSubagentRun, type SubagentRun } from "./subagents";
  * its own run or entries move, and an unchanged write wakes nobody.
  */
 
-function conv(key: string, extra: Partial<Conv> = {}): Conv {
+function conv(key: string, extra: Partial<Omit<Conv, "goal">> = {}): Conv {
   return {
     key,
     sessionId: null,
@@ -29,6 +29,7 @@ function conv(key: string, extra: Partial<Conv> = {}): Conv {
     usage: null,
     compacting: null,
     todos: [],
+    goal: null,
     ...extra,
   };
 }

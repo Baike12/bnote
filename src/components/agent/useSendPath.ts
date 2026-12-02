@@ -71,6 +71,13 @@ export type SendPathArgs = {
 };
 
 /**
+ * The backend's busy refusal, as a sentinel: a turn that claimed the session
+ * between the panel's idle check and this send is not a user-visible error —
+ * the message goes back to the queue and is sent when that turn ends.
+ */
+const SESSION_BUSY = "__session_busy__";
+
+/**
  * Sending: the plain message, the edit-and-resend path, the stop button and
  * the attachment queue. The built-in `/` panel commands are wired here because
  * only `send` routes them.
@@ -154,8 +161,36 @@ export function useSendPath(args: SendPathArgs) {
           ...c,
           entries: [...c.entries, { role: "notice", text, at: Date.now(), items: null }],
         })),
+      // `/goal` runs through the same backend commands as the strip. The
+      // slash form carries no budget; the editor is the place for one.
+      setGoal: async (objective: string, replace: boolean) => {
+        const sid = activeConv?.sessionId;
+        if (!sid) {
+          showToast("会话还没就绪，请稍后再试");
+          return;
+        }
+        try {
+          const goal = await agentApi.setGoal(sid, objective, null, replace);
+          updateConv(activeConv.key, (c) => ({ ...c, goal }));
+        } catch (e) {
+          showToast(String(e).replace(/^[A-Z_]+:\s*/, ""));
+        }
+      },
+      goalAction: async (action: "pause" | "resume" | "complete" | "clear") => {
+        const sid = activeConv?.sessionId;
+        if (!sid) {
+          showToast("会话还没就绪，请稍后再试");
+          return;
+        }
+        try {
+          const goal = await agentApi.goalAction(sid, action);
+          updateConv(activeConv.key, (c) => ({ ...c, goal }));
+        } catch (e) {
+          showToast(String(e).replace(/^[A-Z_]+:\s*/, ""));
+        }
+      },
     }),
-    [showToast, updateConv, markBusy, markIdle, setRestartNonce, busyRef],
+    [showToast, updateConv, markBusy, markIdle, setRestartNonce, busyRef, activeConv],
   );
 
   /** Queue the attachments (pasting and the file picker share this path): over the limit it refuses and says so, a failure only toasts and does not interrupt. */
@@ -352,15 +387,22 @@ export function useSendPath(args: SendPathArgs) {
       markIdle(info);
       const message = String(e).replace(/^[A-Z_]+:\s*/, "");
       // The backend did not receive this round: the ghost message that was just
-      // inserted into the UI is taken back; the reason stays on the error
-      // banner, or the UI would hang on a message that is never answered.
-      updateConv(conv.key, (c) => ({
-        ...c,
-        error: message,
-        errorKind: "send",
-        entries: c.entries.slice(0, -1),
-      }));
-      return message;
+      // inserted into the UI is taken back. A busy refusal is not an error —
+      // the caller queues the message and the next idle transition retries;
+      // anything else stays on the error banner, or the UI would hang on a
+      // message that is never answered.
+      const busy = String(e).includes("SESSION_BUSY");
+      updateConv(conv.key, (c) =>
+        busy
+          ? { ...c, entries: c.entries.slice(0, -1) }
+          : {
+              ...c,
+              error: message,
+              errorKind: "send",
+              entries: c.entries.slice(0, -1),
+            },
+      );
+      return busy ? SESSION_BUSY : message;
     }
   }
 
@@ -379,6 +421,26 @@ export function useSendPath(args: SendPathArgs) {
         showToast("会话已失效,已停止等待(重新发送会开启新会话)");
       })
       .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
+  }
+
+  /**
+   * User input outranks an autonomous goal. A message that arrives while the
+   * goal is moving pauses it first (the strip's 继续 resumes it): otherwise the
+   * user's send races the continuation turn, and a queued message could sit
+   * behind up to maxTurns goal turns. `verifying` is left alone: that state
+   * only exists inside the running turn, so the message queues normally and a
+   * completion claim is not thrown away. A pause failure never blocks the
+   * message (the busy branch of `deliver` handles a live turn).
+   */
+  async function pauseGoalForInput(conv: Conv): Promise<void> {
+    const sid = conv.sessionId;
+    if (!sid || conv.goal?.status !== "active") return;
+    try {
+      const goal = await agentApi.goalAction(sid, "pause");
+      updateConv(conv.key, (c) => ({ ...c, goal }));
+    } catch {
+      // The send is about to prove the session state anyway.
+    }
   }
 
   async function send() {
@@ -407,7 +469,7 @@ export function useSendPath(args: SendPathArgs) {
       const builtin = parseBuiltinCommand(text);
       if (builtin) {
         writeComposer("");
-        await runBuiltinCommand(builtin, conv, builtinContext);
+        await runBuiltinCommand(builtin.name, builtin.arg, conv, builtinContext);
         return;
       }
     }
@@ -422,6 +484,9 @@ export function useSendPath(args: SendPathArgs) {
       return;
     }
     const images = pendingImages;
+    // A user message is an explicit interruption of autonomy: pause a moving
+    // goal before this turn, so no continuation can claim the session behind it.
+    await pauseGoalForInput(conv);
     if (!editingThis && busyRef.current.has(info)) {
       // A turn is still generating, so the message cannot run now. It leaves
       // the box for this conversation's queue and goes out when the turn ends;
@@ -447,6 +512,15 @@ export function useSendPath(args: SendPathArgs) {
     writeComposer("");
     setPendingImages([]);
     const failure = await deliver(conv, text, modelText, images);
+    if (failure === SESSION_BUSY) {
+      // The backend claimed the session in the instant between the idle check
+      // and this send (a goal continuation or a wake turn). Keep the words in
+      // the conversation's queue, where the next idle transition sends them.
+      const item: QueuedMessage = { id: nextQueuedIdRef.current, text, images };
+      nextQueuedIdRef.current += 1;
+      setQueue(conv.key, queueEnqueue(queueRef.current.get(conv.key) ?? [], item, false));
+      return;
+    }
     if (failure) {
       // The backend did not take it: the words go back into the box, the
       // reason stays on the session's error banner (see `deliver`).
@@ -477,12 +551,20 @@ export function useSendPath(args: SendPathArgs) {
       }
       if (!conv.sessionId) continue;
       if (busyRef.current.has(conv.sessionId)) continue;
+      // A queued message is still user input: it pauses a moving goal before
+      // it is delivered, so the goal cannot claim the next turn first.
+      await pauseGoalForInput(conv);
       drainingRef.current.add(convKey);
       setQueue(convKey, queueRemove(list, head.id));
       try {
         const modelText = await expandSkill(head.text);
         const failure = await deliver(conv, head.text, modelText, head.images);
-        if (failure) {
+        if (failure === SESSION_BUSY) {
+          // A continuation claimed the session in this same instant; keep the
+          // message at the head, with no failure mark, for the next idle tick.
+          const rest = queueRef.current.get(convKey) ?? [];
+          setQueue(convKey, [head, ...rest]);
+        } else if (failure) {
           // The backend refused: the head goes back (FIFO holds) with the
           // reason, visible and retryable instead of vanishing.
           const rest = queueRef.current.get(convKey) ?? [];

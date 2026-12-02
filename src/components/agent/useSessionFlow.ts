@@ -264,6 +264,9 @@ export function useSessionFlow(args: SessionFlowArgs) {
                   // The list the backend loaded for this session record (a
                   // restored session shows the plan it was working through).
                   todos: info.todos ?? c.todos,
+                  // The goal the backend resumed or the fork copied (paused by
+                  // the loader when it was active).
+                  goal: info.goal ?? null,
                 }
               : c,
           ),
@@ -434,6 +437,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
           usage: null,
           compacting: null,
           todos: [],
+          goal: null,
         }));
       setConvs([...kept, ...additions]);
 
@@ -511,6 +515,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
           usage: null,
           compacting: null,
           todos: [],
+          goal: null,
           origin: "remote",
         };
         setConvs((prev) => [...keepRunning(prev), conv]);

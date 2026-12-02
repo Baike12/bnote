@@ -156,6 +156,7 @@ export function useEditPath(args: {
         usage: null,
         compacting: null,
         todos: [],
+        goal: null,
       };
       setConvs((prev) => [...prev, conv]);
       setActiveKey(conv.key);

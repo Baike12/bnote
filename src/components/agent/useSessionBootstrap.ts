@@ -308,6 +308,7 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
           usage: null,
           compacting: null,
           todos: [],
+          goal: null,
         };
         setConvs((prev) => [...keepRunning(prev), conv]);
         setActiveKey(conv.key);
@@ -368,6 +369,7 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
         usage: null,
         compacting: null,
         todos: [],
+        goal: null,
       };
       setConvs((prev) => [...keepRunning(prev), conv]);
       setActiveKey(conv.key);

@@ -174,6 +174,25 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
         json!({"type": "object", "properties": {}}),
     ),
     (
+        "UpdateGoal",
+        "Closes the user's session goal. The goal, its objective and its session context are shown in the <session-goal> block of every request; there is one goal per session and only the user creates, pauses, resumes or clears it. status \"complete\" records the completion claim — the session then runs an independent verification request against the objective, and the goal is only marked done when that check passes, so call it only after auditing every requirement against current evidence (files, command output, test results, artifacts). status \"blocked\" is for a genuine impasse after the same blocker persisted for three goal turns. evidence is mandatory either way.",
+        json!({
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["complete", "blocked"],
+                    "description": "complete = claim the objective is fully done; blocked = no progress is possible without the user"
+                },
+                "evidence": {
+                    "type": "string",
+                    "description": "Concrete evidence for completion, or the blocker and what the user must decide"
+                }
+            },
+            "required": ["status", "evidence"]
+        }),
+    ),
+    (
         "Agent",
         "Launch a new agent to handle complex, multi-step tasks autonomously. The agent has its own context window and returns a single final report, so it is the right tool for broad searches, independent sub-problems, or anything whose intermediate output would flood this conversation.\n\nWhen to use: research across many files, exploring a codebase for an answer, or independent work that can run while you continue. When NOT to use: a simple directed search (use Glob/Grep), or work that depends on what you are doing right now.\n\nUsage: launch every agent you need in ONE message (several Agent tool calls side by side) — they run in parallel. Calls beyond the user's concurrency setting queue and start as slots free up, so also give each agent a self-contained `description` (it is the row the user watches). To continue an agent you already launched (including one that stopped on an error), use SendMessage with its agentId instead of spawning a new one. Trust the report and do not duplicate the agent's work yourself. `run_in_background: true` returns immediately; you are notified when it finishes, and TaskStop with its agentId stops it. `fork: true` starts from this conversation's transcript instead of a fresh context.",
         json!({
