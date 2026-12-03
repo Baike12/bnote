@@ -176,11 +176,15 @@ describe("the injected script", () => {
     // Text annotations (the in-page annotation card) and the reading position.
     expect(script).toContain("bnote:web-position:v1:");
     expect(script).toContain("scheduleRestore");
-    // Cursor: a fixed pen shape over the whole page, but the pen is substituted by the native layer (in WKWebView an image cursor is
-    // rebuilt and reset on every mouse move, so the pointer flickers). The CSS only keeps a native keyword.
-    expect(script).toContain("installCursorSheet");
-    expect(script).toContain("cursor: crosshair !important");
+    // Cursor: the annotation mode puts the real pen image over the page in CSS
+    // (the native layer only deduplicates the instance, so it does not
+    // flicker); leaving the mode restores the page's own cursors.
+    expect(script).toContain("applyCursorSheet");
+    expect(script).toContain("cursorHighlight");
+    expect(script).toContain("cursorNote");
+    expect(script).toContain("12 22, crosshair");
     expect(script).toContain("cursor: inherit !important");
+    expect(script).toContain("adoptedStyleSheets");
     expect(script).not.toContain("cursorPen");
     expect(script).not.toContain("bnote-annotating");
     // The reading split (only a dimming, no dividing line) is always there: it exists as soon as the page is opened, it is not triggered by a page turn.

@@ -116,9 +116,6 @@ pub async fn show_study_preview(
         if !annotation_script.trim().is_empty() {
             let _ = existing.eval(annotation_script);
         }
-        // Pen cursor: the same webview may be reused, so attach it again
-        // (idempotent).
-        let _ = existing.with_webview(|platform| cursor::attach(platform.inner()));
         return Ok(());
     }
 
@@ -129,7 +126,7 @@ pub async fn show_study_preview(
     // result, so it may only be called from an async command (calling it
     // from a sync command or an event callback deadlocks; see tauri's
     // WebviewBuilder docs).
-    let webview = window
+    window
         .add_child(
             tauri::webview::WebviewBuilder::new(
                 STUDY_PREVIEW_LABEL,
@@ -291,9 +288,6 @@ pub async fn show_study_preview(
             bounds.size(),
         )
         .map_err(|e| format!("WEBVIEW_FAILED: {}", e))?;
-    // The pen cursor lives on the native view: the page CSS only keeps the
-    // native cursor keyword, the real pen is swapped in here.
-    let _ = webview.with_webview(|platform| cursor::attach(platform.inner()));
     Ok(())
 }
 
@@ -317,9 +311,6 @@ pub fn set_study_preview_annotation_mode(
                 arg
             ))
             .map_err(|e| format!("WEBVIEW_FAILED: {}", e))?;
-        // The native pen follows the tool (highlight = yellow pen, text note =
-        // blue pen); leaving annotation mode still uses the yellow pen.
-        cursor::set_mode(mode.as_deref() == Some("note"));
     }
     Ok(())
 }
@@ -503,9 +494,6 @@ pub fn set_study_preview_bounds(app: tauri::AppHandle, bounds: PreviewBounds) ->
         webview
             .set_bounds(bounds.rect())
             .map_err(|e| format!("WEBVIEW_FAILED: {}", e))?;
-        // The native view moved: the pen cursor's cached screen rectangle
-        // has to be recomputed.
-        cursor::refresh();
     }
     Ok(())
 }
@@ -522,11 +510,6 @@ pub fn set_study_preview_visible(app: tauri::AppHandle, visible: bool) -> CmdRes
             webview.hide()
         };
         result.map_err(|e| format!("WEBVIEW_FAILED: {}", e))?;
-        // Right after showing it again the mouse may not be moving, so draw
-        // the pen once immediately instead of waiting for the next move.
-        if visible {
-            cursor::refresh();
-        }
     }
     Ok(())
 }
@@ -546,9 +529,6 @@ pub fn close_study_preview(app: tauri::AppHandle) -> CmdResult<()> {
             .close()
             .map_err(|e| format!("WEBVIEW_FAILED: {}", e))?;
     }
-    // With the view gone: drop the pen takeover, so the main window's own
-    // cursor rules take effect immediately.
-    cursor::detach();
     Ok(())
 }
 

@@ -109,6 +109,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSBitmapImageRep",
   "NSCursor",
   "NSEvent",
+  "NSGraphicsContext",
   "NSImage",
   "NSImageRep",
   "NSTextInputContext",
@@ -145,8 +146,10 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 ] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = [
   "std",
+  "CGDataProvider",
   "CGEvent",
   "CGEventTypes",
+  "CGImage",
 ] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

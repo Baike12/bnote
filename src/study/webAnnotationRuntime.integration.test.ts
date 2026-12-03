@@ -41,6 +41,10 @@ function start(): AnnoApi {
     snapScrollTopToLine,
     parseBinding,
     eventKeyName,
+
+    cursorHighlight: "data:image/png;base64,AA==",
+
+    cursorNote: "data:image/png;base64,AA==",
   });
   const api = (window as unknown as { __bnoteAnno?: AnnoApi }).__bnoteAnno;
   if (!api) throw new Error("runtime did not expose __bnoteAnno");

@@ -31,6 +31,9 @@ interface RuntimeHelpers {
   snapScrollTopToLine: typeof snapScrollTopToLine;
   parseBinding: typeof parseBinding;
   eventKeyName: typeof eventKeyName;
+  /** The two pen cursors as data URLs (the same PNGs as the PDF reader). */
+  cursorHighlight: string;
+  cursorNote: string;
 }
 
 interface TextEntry {
@@ -1266,42 +1269,62 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
   }
 
   /**
-   * The cursor in the web page is fixed to a pen shape, but **the pen is not in
-   * the CSS**: every mouse move makes WKWebView send the whole cursor to the
-   * UI process over IPC, and `PageClientImpl::setCursor` only skips the set
-   * when "the newly created platform cursor is the current cursor". A native
-   * keyword returns the AppKit singleton, always identical; a `url(...)` image
-   * cursor creates a new NSCursor through `createCustomCursor` every time,
-   * never identical -> the cursor is reset on every mouse move and the pointer
-   * flickers (see the note in src-tauri/src/commands/cursor.rs).
+   * The cursor of the page **follows the annotation tool**, and it is decided
+   * here, in CSS, rather than by the native layer looking at the pointer's
+   * rectangle: the element under the pointer is the only owner of the cursor.
    *
-   * So only a native keyword is written here, which makes WebKit always get
-   * the same system cursor; the real pen is substituted by the native layer
-   * with an NSCursor of the same PNG over the area of this webview. crosshair
-   * is the fallback when the native layer does not kick in (debug pages /
-   * non-macOS): at least a crosshair, never back to an arrow.
+   * A `url(...)` image cursor makes WebKit build a new NSCursor on every mouse
+   * move (`createCustomCursor`), and WKWebView only skips the native `set`
+   * when the new platform cursor is the current object — so an image cursor
+   * flickers unless the platform cursor is deduplicated. That deduplication
+   * happens in `-[NSCursor set]` (src-tauri/src/commands/cursor.rs, keyed by
+   * the image's pixels); it keeps the pen's appearance from this CSS and never
+   * substitutes a different cursor for a region.
    *
-   * The style sheet is installed when the runtime starts and never changed
-   * afterwards (switching the annotation mode does not touch it). Its
-   * specificity is lifted to id level with `:not(#…)`, so even a
-   * page-authored `a:hover{cursor:pointer!important}` cannot override it.
+   * Leaving the annotation mode removes the sheet, so the page gets its own
+   * cursors back (links are hands, text is an I-beam) and a pointer moving
+   * between the page and the notes column changes shape immediately.
+   *
+   * The specificity is lifted to id level with `:not(#…)`, so even a
+   * page-authored `a:hover{cursor:pointer!important}` cannot override the pen.
    */
-  function installCursorSheet(): void {
+  let cursorSheet: CSSStyleSheet | null = null;
+
+  function applyCursorSheet(): void {
+    const pen =
+      mode === "note" ? helpers.cursorNote : mode === "highlight" ? helpers.cursorHighlight : null;
+    if (!pen) {
+      if (cursorSheet) {
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+          (sheet) => sheet !== cursorSheet,
+        );
+        cursorSheet = null;
+      }
+      document.documentElement.style.removeProperty("cursor");
+      return;
+    }
     // :not(#bnote-cursor) adds no selector semantics, it only borrows the weight of an id (twice = (2,1,0)).
     const guard = ":not(#bnote-cursor):not(#bnote-cursor)";
+    const value = `url("${pen}") 12 22, crosshair`;
     const css = [
-      `html${guard} { cursor: crosshair !important; }`,
+      `html${guard} { cursor: ${value} !important; }`,
       `html${guard} * { cursor: inherit !important; }`,
     ].join("\n");
+    if (cursorSheet) {
+      cursorSheet.replaceSync(css);
+      return;
+    }
     try {
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
+      cursorSheet = sheet;
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     } catch {
-      // Old WebKit has no constructable style sheet: fall back to an inline cursor on <html> (a cursor the page writes itself in a
-      // descendant still overrides it, but most of the page stays a crosshair).
+      // Old WebKit has no constructable style sheet: fall back to an inline
+      // cursor on <html> (a cursor the page writes itself in a descendant
+      // still overrides it, but most of the page stays a pen).
       try {
-        document.documentElement.style.setProperty("cursor", "crosshair", "important");
+        document.documentElement.style.setProperty("cursor", value, "important");
       } catch {
         // The page refuses style changes: the cursor looks bad, but the annotations still work.
       }
@@ -1313,6 +1336,7 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
       value === "note" ? "note" : value === true || value === "highlight" ? "highlight" : null;
     if (mode === next) return;
     mode = next;
+    applyCursorSheet();
     if (mode) {
       // Annotation mode wins: entering the annotation mode closes the translation card at once and voids the requests in flight.
       hideTranslation();
@@ -1441,7 +1465,6 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
     savePositionNow();
   });
   patchHistory();
-  installCursorSheet();
   ensureShade();
   scheduleRestore();
   document.addEventListener("DOMContentLoaded", () => {

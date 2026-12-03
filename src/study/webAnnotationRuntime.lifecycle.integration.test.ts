@@ -76,6 +76,8 @@ const HELPERS = {
   snapScrollTopToLine,
   parseBinding,
   eventKeyName,
+  cursorHighlight: "data:image/png;base64,AA==",
+  cursorNote: "data:image/png;base64,AA==",
 };
 
 function start(): AnnoApi {
