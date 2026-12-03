@@ -464,7 +464,8 @@
   background: var(--bg1);
   overflow-x: auto;
 }
-.agent-mermaid.is-zoomable { cursor: zoom-in; }
+.agent-mermaid.is-zoomable,
+.agent-mermaid.is-zoomable * { cursor: zoom-in !important; }
 .agent-mermaid.is-zoomable:hover { border-color: var(--text-faint); }
 .agent-mermaid:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .agent-mermaid-canvas svg {

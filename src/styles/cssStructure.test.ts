@@ -44,7 +44,7 @@ const CONTRACT: ReadonlyArray<readonly [file: string, important: number]> = [
   ["dialogs.css", 0],
   ["study.css", 0],
   ["agent-panel.css", 0],
-  ["agent-messages.css", 4],
+  ["agent-messages.css", 5],
   ["agent-work.css", 4],
   ["schedule.css", 0],
   ["study-content.css", 0],

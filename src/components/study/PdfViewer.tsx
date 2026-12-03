@@ -481,6 +481,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
         <span className="pdf-tool-sep" aria-hidden />
         <button
           className={`icon-btn pdf-tool-btn${tool === "highlight" ? " active" : ""}`}
+          data-pen={tool === "highlight" ? "highlight" : undefined}
           title={
             !annotationsLoaded
               ? "正在读取批注…"

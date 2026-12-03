@@ -311,6 +311,19 @@
     url("../assets/cursors/pdf-highlight.png") 12 22,
     crosshair;
 }
+/* The active annotation button keeps showing the selected tool. After the
+   click the pointer is still over the button; letting the generic button
+   cursor win there makes the state change look delayed. */
+[data-pen="highlight"] {
+  cursor:
+    url("../assets/cursors/pdf-highlight.png") 12 22,
+    crosshair;
+}
+[data-pen="note"] {
+  cursor:
+    url("../assets/cursors/pdf-note.png") 12 22,
+    crosshair;
+}
 .pdf-page canvas {
   position: absolute;
   inset: 0;

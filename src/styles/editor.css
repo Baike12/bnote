@@ -52,6 +52,14 @@
   border-left: 2px solid var(--accent) !important;
 }
 
+/* The editable surface owns the I-beam explicitly: contenteditable's native
+   `auto` cursor is platform-dependent, and a previous cursor must never carry
+   across from the PDF or agent pane. Widgets such as links and images still
+   override this locally. */
+.cm-content {
+  cursor: text;
+}
+
 /* The vim block cursor. The engine ships its own highest-precedence theme that
    paints #ff9696 (and an outline of the same pink when the editor is
    unfocused); !important plus one more specificity step (`:not(...)`, or the

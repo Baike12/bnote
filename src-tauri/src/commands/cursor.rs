@@ -13,12 +13,17 @@
 //! - `cursor: url(...) 12 22` -> a new `NSCursor` from `createCustomCursor`
 //!   each time (the PDF highlighter and the study web page's pen).
 //!
-//! The interceptor keeps **one instance per requested cursor identity**, so a
-//! repeated request reaches `-[NSCursor set]` with the instance that is already
-//! current and the set is skipped:
+//! The interceptor normalizes only the cursors bnote deliberately asks for:
 //!
-//! - WebKit core cursors expose `cursorType`: one instance per type.
-//! - Image cursors: one instance per (size, hot spot, pixel hash).
+//! - the two annotation pens, identified by their pixels;
+//! - WebKit's zoom-in / zoom-out cursors, mapped to AppKit's stable instances.
+//!
+//! Every other cursor goes back to WebKit unchanged. A generic cache keyed by
+//! `cursorType` or image data looks attractive, but it makes this process-wide
+//! layer a second cursor-state machine: one stale classification is enough to
+//! keep a pen on the notes column or a hand over the PDF page. Normalizing
+//! only known app cursors keeps the element under the pointer as the single
+//! owner of every other shape.
 //!
 //! It never changes **which** cursor the page asked for. The element under the
 //! pointer (and the CSS of that element) is the only owner of the cursor
@@ -49,18 +54,33 @@ mod mac {
     };
     use objc2_core_graphics::{CGDataProvider, CGImage};
     use objc2_foundation::{
-        NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize,
+        NSData, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize,
     };
 
     /// The original `-[NSCursor set]` implementation; 0 = not installed yet.
     static ORIGINAL_SET: AtomicUsize = AtomicUsize::new(0);
     static INSTALLED: AtomicBool = AtomicBool::new(false);
-    /// One cached platform cursor per WebKit core cursor type (`cursorType`).
-    /// Indexed by the type value WebKit reports (below 64), so the hot path is
-    /// a bounds check plus one atomic load.
-    const CORE_SLOTS: usize = 64;
-    static CORE_CURSORS: [AtomicPtr<NSCursor>; CORE_SLOTS] =
-        [const { AtomicPtr::new(std::ptr::null_mut()) }; CORE_SLOTS];
+    /// The same image as the PDF reader. The CSS owns which one is requested;
+    /// these instances only give that request a stable native identity.
+    const PEN_HIGHLIGHT_PNG: &[u8] =
+        include_bytes!("../../../src/assets/cursors/pdf-highlight.png");
+    const PEN_NOTE_PNG: &[u8] = include_bytes!("../../../src/assets/cursors/pdf-note.png");
+    const PEN_SIZE: f64 = 24.0;
+    const HOTSPOT_X: f64 = 12.0;
+    const HOTSPOT_Y: f64 = 22.0;
+
+    /// WebKit's CoreCursorType values for its two per-move cursors. They are
+    /// not exposed by AppKit's public headers; WebKit's HIServicesSPI.h fixes
+    /// the SPI contract at 41 and 42.
+    const CORE_CURSOR_ZOOM_IN: usize = 41;
+    const CORE_CURSOR_ZOOM_OUT: usize = 42;
+
+    static PEN_HIGHLIGHT: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
+    static PEN_NOTE: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
+    static PEN_HIGHLIGHT_HASH: AtomicU64 = AtomicU64::new(0);
+    static PEN_NOTE_HASH: AtomicU64 = AtomicU64::new(0);
+    static ZOOM_IN: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
+    static ZOOM_OUT: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
     /// The window that owned the last cursor request (see `remember`). Kept
     /// outside the hot path: it is written only when the painted cursor
     /// actually changes.
@@ -82,16 +102,7 @@ mod mac {
         pixels: u64,
     }
 
-    /// Bounded cache: the app uses two image cursors, a page could use a few
-    /// more. Old entries are dropped so an arbitrary web page cannot make the
-    /// cache grow forever.
-    const IMAGE_SLOTS: usize = 16;
-
     thread_local! {
-        /// Image cursors are only ever set on the main thread, so a thread
-        /// local keeps the retained NSCursor out of a Send bound.
-        static IMAGE_CURSORS: RefCell<Vec<(ImageKey, Retained<NSCursor>)>> =
-            const { RefCell::new(Vec::new()) };
         /// The cursor WebKit asked for last, retained so the pointer can be
         /// restored after app activation without waiting for a mouse move.
         static LAST_CURSOR: RefCell<Option<Retained<NSCursor>>> = const { RefCell::new(None) };
@@ -99,9 +110,8 @@ mod mac {
 
     /// The implementation installed on `-[NSCursor set]`.
     ///
-    /// The branches run from the cheapest and most specific to the generic
-    /// one. Each branch paints the same instance for repeated requests, which
-    /// is what stops the re-set flicker.
+    /// Unknown cursors are forwarded exactly as WebKit asked for them. Only
+    /// the two pens and zoom cursors need a stable native identity here.
     unsafe extern "C-unwind" fn bnote_cursor_set(receiver: *mut AnyObject, cmd: Sel) {
         let raw = ORIGINAL_SET.load(Ordering::Relaxed);
         if raw == 0 {
@@ -109,42 +119,32 @@ mod mac {
         }
         let original: SetFn = unsafe { std::mem::transmute(raw) };
 
-        // WebKit core cursors (zoom-in/out, resize, move, help, cell...):
-        // `cursorType` is WebKit's own accessor on `WebCustomCursor`, and every
-        // other NSCursor does not respond to it. That is exactly the
-        // discriminator for the cursors WebKit rebuilds on every mouse move.
         if let Some(type_) = core_cursor_type(receiver) {
-            if let Some(cached) = cached_core(type_) {
-                set_if_changed(original, cached, cmd);
-                return;
+            if let Some(normalized) = normalized_core_cursor(type_) {
+                paint_normalized(original, normalized, cmd);
+            } else {
+                paint_original(original, receiver, cmd);
             }
-            if let Some(cached) = cache_core(type_, receiver) {
-                set_if_changed(original, cached, cmd);
-                return;
-            }
-            paint(original, receiver, cmd);
             return;
         }
 
-        // `cursor: url(...)`: WebKit builds a plain NSCursor with the image,
-        // size and hot spot of the CSS value. Cache it by content, so the same
-        // pen keeps one identity while a different pen or a page cursor stays
-        // a different cursor.
+        // `cursor: url(...)`: WebKit rebuilds the NSCursor on every move. A
+        // matching bnote pen is replaced by the prebuilt instance; any other
+        // image cursor is left alone.
         let cursor = unsafe { &*(receiver as *const NSCursor) };
         if let Some(key) = image_key(cursor) {
-            if let Some(cached) = cached_image(key) {
-                set_if_changed(original, cached, cmd);
-                return;
+            if let Some(normalized) = normalized_pen(key) {
+                paint_normalized(original, normalized, cmd);
+            } else {
+                paint_original(original, receiver, cmd);
             }
-            cache_image(key, cursor);
+            return;
         }
-        paint(original, receiver, cmd);
+        paint_original(original, receiver, cmd);
     }
 
-    /// Paints a cursor unless it is already the current one. Every takeover
-    /// branch ends here: WebKit repeats the same request on every mouse move,
-    /// and only a real difference may reach the original implementation.
-    fn set_if_changed(original: SetFn, cursor: *mut NSCursor, cmd: Sel) {
+    /// Paints a normalized cursor unless it is already current.
+    fn paint_normalized(original: SetFn, cursor: *mut NSCursor, cmd: Sel) {
         if current_cursor() == cursor.cast() {
             return;
         }
@@ -152,7 +152,10 @@ mod mac {
         unsafe { original(cursor.cast(), cmd) };
     }
 
-    fn paint(original: SetFn, receiver: *mut AnyObject, cmd: Sel) {
+    /// Paints exactly what WebKit requested. PageClientImpl has already
+    /// compared the request with the current cursor before calling `set`, so
+    /// this branch must not reinterpret or suppress it.
+    fn paint_original(original: SetFn, receiver: *mut AnyObject, cmd: Sel) {
         if current_cursor() == receiver {
             return;
         }
@@ -193,45 +196,33 @@ mod mac {
         }
     }
 
-    fn cached_core(type_: usize) -> Option<*mut NSCursor> {
-        let cached = CORE_CURSORS.get(type_)?.load(Ordering::Relaxed);
-        (!cached.is_null()).then_some(cached)
-    }
-
-    /// Keeps the first instance WebKit hands us for this core type (image and
-    /// hot spot are WebKit's own; only the identity is ours to keep). One
-    /// instance per type lives for the whole process.
-    fn cache_core(type_: usize, cursor: *mut AnyObject) -> Option<*mut NSCursor> {
-        let slot = CORE_CURSORS.get(type_)?;
-        let retained = unsafe { Retained::retain(cursor.cast::<NSCursor>()) }?;
-        let raw = Retained::into_raw(retained);
-        slot.store(raw, Ordering::Relaxed);
-        Some(raw)
-    }
-
-    fn cached_image(key: ImageKey) -> Option<*mut NSCursor> {
-        IMAGE_CURSORS.with(|cache| {
-            cache
-                .borrow()
-                .iter()
-                .find(|(cached, _)| *cached == key)
-                .map(|(_, cursor)| Retained::as_ptr(cursor) as *mut NSCursor)
-        })
-    }
-
-    fn cache_image(key: ImageKey, cursor: &NSCursor) {
-        let Some(retained) =
-            (unsafe { Retained::retain(cursor as *const NSCursor as *mut NSCursor) })
-        else {
-            return;
+    fn normalized_core_cursor(type_: usize) -> Option<*mut NSCursor> {
+        let slot = match type_ {
+            CORE_CURSOR_ZOOM_IN => &ZOOM_IN,
+            CORE_CURSOR_ZOOM_OUT => &ZOOM_OUT,
+            _ => return None,
         };
-        IMAGE_CURSORS.with(|cache| {
-            let mut cache = cache.borrow_mut();
-            if cache.len() >= IMAGE_SLOTS {
-                cache.remove(0);
-            }
-            cache.push((key, retained));
-        });
+        let cursor = slot.load(Ordering::Relaxed);
+        (!cursor.is_null()).then_some(cursor)
+    }
+
+    fn normalized_pen(key: ImageKey) -> Option<*mut NSCursor> {
+        if key.width != PEN_SIZE.to_bits()
+            || key.height != PEN_SIZE.to_bits()
+            || key.hot_x != HOTSPOT_X.to_bits()
+            || key.hot_y != HOTSPOT_Y.to_bits()
+        {
+            return None;
+        }
+        let pen = if key.pixels == PEN_HIGHLIGHT_HASH.load(Ordering::Relaxed) {
+            &PEN_HIGHLIGHT
+        } else if key.pixels == PEN_NOTE_HASH.load(Ordering::Relaxed) {
+            &PEN_NOTE
+        } else {
+            return None;
+        };
+        let cursor = pen.load(Ordering::Relaxed);
+        (!cursor.is_null()).then_some(cursor)
     }
 
     /// Identifies the image cursor by the same properties CSS distinguishes:
@@ -311,6 +302,57 @@ mod mac {
         let replacement: Imp = unsafe { std::mem::transmute::<SetFn, Imp>(bnote_cursor_set) };
         let original = unsafe { method.set_implementation(replacement) };
         ORIGINAL_SET.store(original as usize, Ordering::SeqCst);
+    }
+
+    fn make_pen(png: &[u8]) -> Option<(Retained<NSCursor>, u64)> {
+        let data = NSData::with_bytes(png);
+        let image = NSImage::initWithData(NSImage::alloc(), &data)?;
+        image.setSize(NSSize::new(PEN_SIZE, PEN_SIZE));
+        let hash = image_hash(&image)?;
+        let cursor = NSCursor::initWithImage_hotSpot(
+            NSCursor::alloc(),
+            &image,
+            NSPoint::new(HOTSPOT_X, HOTSPOT_Y),
+        );
+        Some((cursor, hash))
+    }
+
+    fn stable_class_cursor(selector: &std::ffi::CStr) -> Option<Retained<NSCursor>> {
+        let cls = AnyClass::get(c"NSCursor")?;
+        let selector = Sel::register(selector);
+        unsafe {
+            let responds: Bool = msg_send![cls, respondsToSelector: selector];
+            if !responds.as_bool() {
+                return None;
+            }
+            let cursor: *mut NSCursor = msg_send![cls, performSelector: selector];
+            Retained::retain(cursor)
+        }
+    }
+
+    fn ensure_normalized_cursors() {
+        if PEN_HIGHLIGHT.load(Ordering::Relaxed).is_null() {
+            if let Some((pen, hash)) = make_pen(PEN_HIGHLIGHT_PNG) {
+                PEN_HIGHLIGHT_HASH.store(hash, Ordering::Relaxed);
+                PEN_HIGHLIGHT.store(Retained::into_raw(pen), Ordering::Relaxed);
+            }
+        }
+        if PEN_NOTE.load(Ordering::Relaxed).is_null() {
+            if let Some((pen, hash)) = make_pen(PEN_NOTE_PNG) {
+                PEN_NOTE_HASH.store(hash, Ordering::Relaxed);
+                PEN_NOTE.store(Retained::into_raw(pen), Ordering::Relaxed);
+            }
+        }
+        if ZOOM_IN.load(Ordering::Relaxed).is_null() {
+            if let Some(cursor) = stable_class_cursor(c"_zoomInCursor") {
+                ZOOM_IN.store(Retained::into_raw(cursor), Ordering::Relaxed);
+            }
+        }
+        if ZOOM_OUT.load(Ordering::Relaxed).is_null() {
+            if let Some(cursor) = stable_class_cursor(c"_zoomOutCursor") {
+                ZOOM_OUT.store(Retained::into_raw(cursor), Ordering::Relaxed);
+            }
+        }
     }
 
     /// Whether `-[NSCursor set]` currently points at this module (the swizzle
@@ -425,6 +467,7 @@ mod mac {
     /// in the mermaid card, the PDF pen).
     pub fn install() {
         install_once();
+        ensure_normalized_cursors();
         install_observers();
     }
 
@@ -433,6 +476,38 @@ mod mac {
         let data = objc2_foundation::NSData::with_bytes(png);
         let image = NSImage::initWithData(NSImage::alloc(), &data)?;
         image_hash(&image)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn normalized_cursors_for_test() -> (bool, bool, bool, bool) {
+        ensure_normalized_cursors();
+        (
+            !PEN_HIGHLIGHT.load(Ordering::Relaxed).is_null(),
+            !PEN_NOTE.load(Ordering::Relaxed).is_null(),
+            !ZOOM_IN.load(Ordering::Relaxed).is_null(),
+            !ZOOM_OUT.load(Ordering::Relaxed).is_null(),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn normalizes_pen_for_test(png: &[u8]) -> bool {
+        ensure_normalized_cursors();
+        let data = NSData::with_bytes(png);
+        let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
+            return false;
+        };
+        image.setSize(NSSize::new(PEN_SIZE, PEN_SIZE));
+        let Some(pixels) = image_hash(&image) else {
+            return false;
+        };
+        normalized_pen(ImageKey {
+            width: PEN_SIZE.to_bits(),
+            height: PEN_SIZE.to_bits(),
+            hot_x: HOTSPOT_X.to_bits(),
+            hot_y: HOTSPOT_Y.to_bits(),
+            pixels,
+        })
+        .is_some()
     }
 }
 
@@ -504,5 +579,34 @@ mod tests {
         assert!(other.is_some(), "the note pen did not hash");
         assert_eq!(first, second, "the same PNG hashed differently");
         assert_ne!(first, other, "the two pens share an image key");
+    }
+
+    #[test]
+    fn install_prepares_every_normalized_cursor() {
+        let _guard = INSTALL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        install();
+        assert_eq!(
+            mac::normalized_cursors_for_test(),
+            (true, true, true, true),
+            "a known bnote cursor would fall back to WebKit's per-move instance"
+        );
+    }
+
+    #[test]
+    fn both_annotation_pens_map_to_their_prebuilt_cursor() {
+        let _guard = INSTALL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        install();
+        assert!(
+            mac::normalizes_pen_for_test(include_bytes!(
+                "../../../src/assets/cursors/pdf-highlight.png"
+            )),
+            "the highlight pen would fall back to WebKit's per-move instance"
+        );
+        assert!(
+            mac::normalizes_pen_for_test(include_bytes!(
+                "../../../src/assets/cursors/pdf-note.png"
+            )),
+            "the note pen would fall back to WebKit's per-move instance"
+        );
     }
 }
