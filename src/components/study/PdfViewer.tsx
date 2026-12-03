@@ -2,15 +2,9 @@
 // evaluated, and WebKit on macOS 15 has no Iterator global yet.
 import "@/study/pdfjsCompat";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  getDocument,
-  GlobalWorkerOptions,
-  type PDFDocumentLoadingTask,
-  type PDFDocumentProxy,
-} from "pdfjs-dist";
-// Our worker entry (not pdf.js's own URL) so the worker global gets the shim.
-import PdfWorker from "@/study/pdfWorker?worker";
+import { type PDFDocumentProxy } from "pdfjs-dist";
 import "pdfjs-dist/web/pdf_viewer.css";
+import { openPdfDocument, type PdfDocumentSession } from "@/study/pdfDocument";
 import { api } from "@/lib/tauri";
 import { bindingsForCommand, formatBinding } from "@/commands/keys";
 import { useAppStore } from "@/state/appStore";
@@ -47,10 +41,6 @@ import { usePdfAutoFit, usePdfCropZoomOutline } from "./usePdfLayout";
  * canvas is re-rendered, and render tasks are cancelled when a page leaves the
  * window or the width changes mid-render.
  */
-
-// A dedicated port instead of `workerSrc`: Vite bundles our entry (shim +
-// pdf.js worker) and pdf.js talks to it directly.
-GlobalWorkerOptions.workerPort = new PdfWorker();
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
@@ -184,7 +174,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
   // --- load the document ---------------------------------------------------
   useEffect(() => {
     let cancelled = false;
-    let loaded: PDFDocumentLoadingTask | null = null;
+    let session: PdfDocumentSession | null = null;
     setLoading(true);
     setError(null);
     setDoc(null);
@@ -208,22 +198,10 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
         const base64 = await api.readFileBase64(path);
         if (cancelled) return;
         const bytes = base64ToBytes(base64);
-        const task = getDocument({
-          data: bytes,
-          cMapUrl: "/pdfjs-assets/cmaps/",
-          cMapPacked: true,
-          standardFontDataUrl: "/pdfjs-assets/standard_fonts/",
-          // pdf.js otherwise asks the canvas for `willReadFrequently: true`,
-          // which pins rasterization to the CPU. Every page render is a large
-          // fill of pixels, so the accelerated context is the cheaper default.
-          enableHWA: true,
-        });
-        loaded = task;
-        const doc = await task.promise;
-        if (cancelled) {
-          void task.destroy();
-          return;
-        }
+        const opened = openPdfDocument(bytes);
+        session = opened;
+        const doc = await opened.task.promise;
+        if (cancelled) return;
         const first = await doc.getPage(1);
         const viewport = first.getViewport({ scale: 1 });
         setRatio(viewport.height / viewport.width);
@@ -246,7 +224,9 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
 
     return () => {
       cancelled = true;
-      if (loaded) void loaded.destroy();
+      // The session owns its worker, so this destroy can never reach a
+      // document that is still loading.
+      if (session) void session.destroy();
     };
   }, [path, history]);
 
