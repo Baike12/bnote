@@ -462,4 +462,35 @@ describe("transcript writer: the compaction boundary", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(sink.appended).toHaveLength(0);
   });
+
+  it("every other write path is also a no-op once the origin is remote", async () => {
+    // Ownership moves to the backend exactly once (origin_changed); a desktop
+    // that kept writing would interleave lines with the recorder.
+    const writer = createTranscriptWriter({
+      pathOf: () => "/v/s1.jsonl",
+      homeOf: () => false,
+      modelOf: () => ({
+        provider: "anthropic",
+        model: "m",
+        baseUrl: "",
+        maxTokens: 1,
+        contextWindow: 1,
+      }),
+      originOf: () => "remote",
+      refreshSessions: () => {},
+    });
+    writer.persistUserLine("c1", { type: "user", at: 1, text: "问" });
+    writer.persistModelLine("c1", {
+      provider: "anthropic",
+      model: "m2",
+      baseUrl: "",
+      maxTokens: 1,
+      contextWindow: 1,
+    });
+    const turn = newTurn(0);
+    appendText(turn, "答");
+    writer.persistTurn("c1", turn);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sink.appended).toHaveLength(0);
+  });
 });

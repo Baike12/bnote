@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
+import type { ScheduledTask } from "@/lib/tauri";
 import {
   DEFAULT_REPEAT,
   defaultOneShot,
   formatDateTime,
   formatNextRun,
   fromDateTimeLocal,
+  nowLocalInput,
   parseRepeat,
   presetCron,
+  runStatusLabel,
   scheduleLabel,
+  statusLabel,
   toDateTimeLocal,
   WEEKDAY_LABELS,
 } from "./schedule";
@@ -34,6 +38,22 @@ describe("presetCron", () => {
     expect(presetCron({ ...DEFAULT_REPEAT, kind: "weekly", days: [] })).toBeNull();
   });
 
+  it("a preset that has no cron form returns null instead of an expression", () => {
+    expect(presetCron({ ...DEFAULT_REPEAT, kind: "once" })).toBeNull();
+    expect(presetCron({ ...DEFAULT_REPEAT, kind: "custom" })).toBeNull();
+  });
+
+  it("folds exactly the work week into 1-5 and lists any other five-day set", () => {
+    expect(presetCron({ ...DEFAULT_REPEAT, kind: "weekly", days: [1, 2, 3, 4, 5] })).toBe(
+      "0 9 * * 1-5",
+    );
+    // Five days that are not Monday-to-Friday must stay a list: the fold is
+    // for the work week, not for "any five days".
+    expect(presetCron({ ...DEFAULT_REPEAT, kind: "weekly", days: [0, 2, 3, 4, 5] })).toBe(
+      "0 9 * * 0,2,3,4,5",
+    );
+  });
+
   it("clamps out-of-range values instead of producing an invalid cron", () => {
     expect(presetCron({ ...DEFAULT_REPEAT, kind: "minutely", interval: 0 })).toBe("*/1 * * * *");
     expect(presetCron({ ...DEFAULT_REPEAT, kind: "daily", hour: 99, minute: -1 })).toBe(
@@ -57,6 +77,12 @@ describe("parseRepeat", () => {
     }
   });
 
+  it("a starred day field is the daily preset, not a weekly one", () => {
+    // The weekly preset emits `*` for a full week; it reads back as daily,
+    // which means the same thing and keeps the label honest ("每天 09:00").
+    expect(parseRepeat("0 9 * * *")).toMatchObject({ kind: "daily", hour: 9, minute: 0 });
+  });
+
   it("anything else is custom", () => {
     expect(parseRepeat("0 9 1 * *").kind).toBe("custom");
     expect(parseRepeat("0 9 * 6 1").kind).toBe("custom");
@@ -73,6 +99,27 @@ describe("labels", () => {
       `每${WEEKDAY_LABELS[2]}、${WEEKDAY_LABELS[4]} 08:00`,
     );
     expect(scheduleLabel({ kind: "cron", expr: "0 9 1 * *" })).toBe("cron 0 9 1 * *");
+  });
+
+  it("labels the task and run states", () => {
+    const task = (status: ScheduledTask["status"]): ScheduledTask => ({
+      id: "t1",
+      title: "t",
+      prompt: "p",
+      schedule: { kind: "cron", expr: "0 9 * * *" },
+      status,
+      runsDone: 0,
+      mode: "coding",
+      runs: [],
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    expect(statusLabel(task("active"))).toBe("进行中");
+    expect(statusLabel(task("paused"))).toBe("已暂停");
+    expect(statusLabel(task("completed"))).toBe("已完成");
+    expect(runStatusLabel("ok")).toBe("已运行");
+    expect(runStatusLabel("failed")).toBe("失败");
+    expect(runStatusLabel("skipped")).toBe("跳过");
   });
 
   it("formats a one-shot instant in local time", () => {
@@ -94,11 +141,23 @@ describe("formatting", () => {
     expect(formatNextRun(at, at)).toBe("2026-01-02 03:25");
   });
 
+  it("switches the relative hint to hours and then days on a long wait", () => {
+    const now = new Date(2026, 0, 2, 3, 0).getTime();
+    const inTwoHours = new Date(2026, 0, 2, 5, 0).getTime();
+    expect(formatNextRun(inTwoHours, now)).toBe("2026-01-02 05:00(2 小时后)");
+    const inThreeDays = new Date(2026, 0, 5, 3, 0).getTime();
+    expect(formatNextRun(inThreeDays, now)).toBe("2026-01-05 03:00(3 天后)");
+  });
+
   it("round-trips the datetime-local input value", () => {
     const at = new Date(2026, 5, 7, 18, 9).getTime();
     expect(toDateTimeLocal(at)).toBe("2026-06-07T18:09");
     expect(fromDateTimeLocal("2026-06-07T18:09")).toBe(at);
     expect(fromDateTimeLocal("not a date")).toBeNaN();
+  });
+
+  it("offers the current clock as a datetime-local value for the editor", () => {
+    expect(nowLocalInput()).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   });
 
   it("defaults a one-shot an hour ahead on the next minute", () => {

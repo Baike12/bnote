@@ -746,3 +746,20 @@ describe("cloning an entry", () => {
     expect(copy.turn?.tools).toEqual(turn.tools);
   });
 });
+
+describe("one record line as an entry", () => {
+  it("a user line and a compact line each map to their own entry shape", () => {
+    const user = entryFromLine({ type: "user", at: 1, text: "问题", images: [] });
+    expect(user).toMatchObject({ role: "user", text: "问题", at: 1 });
+    const compact = entryFromLine({
+      type: "compact",
+      at: 2,
+      auto: false,
+      before: 9,
+      after: 2,
+      summary: "摘要",
+    });
+    expect(compact.role).toBe("compact");
+    expect(compact.compact).toMatchObject({ auto: false, before: 9, after: 2 });
+  });
+});

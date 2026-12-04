@@ -72,7 +72,9 @@ const MINUTELY = /^\*\/(\d{1,2}) \* \* \* \*$/;
 const HOURLY = /^(\d{1,2}) \* \* \* \*$/;
 const DAILY = /^(\d{1,2}) (\d{1,2}) \* \* \*$/;
 const WEEKDAYS = /^(\d{1,2}) (\d{1,2}) \* \* 1-5$/;
-const WEEKLY = /^(\d{1,2}) (\d{1,2}) \* \* ([0-6](?:,[0-6])*|\*)$/;
+// The day list never carries `*`: a `*` day field is the daily preset, matched
+// above and returned before this one is tried.
+const WEEKLY = /^(\d{1,2}) (\d{1,2}) \* \* ([0-6](?:,[0-6])*)$/;
 
 /** Detects the preset a cron string is (custom when it is not one we emit). */
 export function parseRepeat(expr: string): Repeat {
@@ -101,8 +103,7 @@ export function parseRepeat(expr: string): Repeat {
   }
   const weekly = WEEKLY.exec(text);
   if (weekly) {
-    const days =
-      weekly[3] === "*" ? [0, 1, 2, 3, 4, 5, 6] : weekly[3].split(",").map((d) => Number(d));
+    const days = weekly[3].split(",").map((d) => Number(d));
     return {
       ...DEFAULT_REPEAT,
       kind: "weekly",
