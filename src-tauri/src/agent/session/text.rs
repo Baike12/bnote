@@ -88,19 +88,42 @@ pub(super) fn drop_incomplete_tail(items: &mut Vec<ChatItem>) {
     }
 }
 
-/// Removes the `<analysis>` drafting block the compaction prompt asks for —
-/// the scratchpad stays out of the continued history (Claude Code's
-/// formatCompactSummary).
-pub(super) fn strip_analysis(text: &str) -> String {
-    match (text.find("<analysis>"), text.find("</analysis>")) {
-        (Some(start), Some(end)) => {
-            let mut out = String::new();
-            out.push_str(&text[..start]);
-            out.push_str(text[end + "</analysis>".len()..].trim_start());
-            out.trim().to_string()
-        }
-        _ => text.trim().to_string(),
+/// Removes the `<analysis>` drafting block and unwraps a `<summary>` wrapper
+/// — the scratchpad and the echoed control tags stay out of the continued
+/// history (Claude Code's formatCompactSummary, grok-build's summary
+/// neutralization).
+pub(super) fn clean_summary(text: &str) -> String {
+    let mut out = text.to_string();
+    // One or more analysis blocks; a stray opening tag is dropped as well.
+    loop {
+        let Some(start) = out.find("<analysis>") else {
+            break;
+        };
+        let Some(relative_end) = out[start..].find("</analysis>") else {
+            out.replace_range(start..start + "<analysis>".len(), "");
+            continue;
+        };
+        let end = start + relative_end + "</analysis>".len();
+        out.replace_range(start..end, "");
     }
+    out = out.replace("<analysis>", "").replace("</analysis>", "");
+    if let (Some(start), Some(end)) = (out.find("<summary>"), out.rfind("</summary>")) {
+        if end > start {
+            out = out[start + "<summary>".len()..end].to_string();
+        }
+    }
+    out = out.replace("<summary>", "").replace("</summary>", "");
+    while out.contains("\n\n\n") {
+        out = out.replace("\n\n\n", "\n\n");
+    }
+    out.trim().to_string()
+}
+
+/// The old name: the summarizer now also unwraps `<summary>`, so callers use
+/// `clean_summary`; this alias keeps the existing tests honest.
+#[allow(dead_code)]
+pub(super) fn strip_analysis(text: &str) -> String {
+    clean_summary(text)
 }
 
 /// A file-friendly plan name from the plan's first heading or line.

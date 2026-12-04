@@ -456,6 +456,8 @@ impl Session {
         max_turns: u32,
     ) {
         self.ctx.abort.reset();
+        self.compacted_this_turn.store(false, Ordering::SeqCst);
+        self.lossy_drops.store(0, Ordering::SeqCst);
         let message = {
             let Ok(guard) = self.goal.lock() else {
                 return;
@@ -471,9 +473,7 @@ impl Session {
             drop(guard);
             return;
         };
-        if let Ok(mut items) = self.items.lock() {
-            items.push(ChatItem::user_text(&message));
-        }
+        self.push_history(ChatItem::user_text(&message));
         self.emit(AgentEvent::Notice {
             text: format!("目标续跑({turn_no}/{max_turns})"),
         });

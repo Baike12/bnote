@@ -16,9 +16,11 @@ mod compaction;
 mod context;
 mod dispatch;
 mod goal;
+mod history;
 mod loops;
 mod schedule;
 mod send;
+mod speculative;
 mod state;
 mod subagent;
 #[cfg(test)]
@@ -47,7 +49,7 @@ use crate::remote::Origin;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use tauri::Emitter;
 use tokio::sync::oneshot;
@@ -105,9 +107,10 @@ pub struct ContextBreakdown {
 }
 
 use super::compact::{
-    estimate_tokens, is_user_prompt, prune_old_results, split_before_last_round, trim_oldest_round,
-    KEEP_RECENT_RESULTS, MAX_SUMMARY_RETRIES,
+    estimate_tokens, is_user_prompt, split_before_last_round, trim_oldest_round,
+    MAX_SUMMARY_RETRIES,
 };
+use super::evict::{prune_old_results, KEEP_RECENT_RESULTS};
 use compaction::CompactTrigger;
 
 /// Session shape: which definition id seeds it. The definition itself lives
@@ -194,7 +197,49 @@ pub struct Session {
     /// snapshot.
     pub mode_root: Option<std::path::PathBuf>,
     pub def: Arc<AgentDefinition>,
+    /// The conversation history. **Every write goes through `history.rs`**:
+    /// replacement and truncation bump `history_rewrite`, appends only bump
+    /// `history_version`, and a speculative compaction candidate is adopted
+    /// only when the generation it was prepared from is still current.
     pub items: Mutex<Vec<ChatItem>>,
+    /// Bumped on every write, appended ones included.
+    history_version: AtomicU64,
+    /// Bumped only when the history is replaced or truncated (compaction
+    /// install, seed, rewind, rollback). An append never changes the prefix,
+    /// which is what lets a prepared summary stay adoptable.
+    history_rewrite: AtomicU64,
+    /// The absolute item index the eviction layer has cleared up to (0 = it
+    /// never ran). A boundary, not "keep the newest N": a count from the end
+    /// shifts with every appended result and rewrites the provider's prefix
+    /// cache on every request.
+    evict_before: AtomicUsize,
+    /// How many of the oldest rounds the overflow ladder is dropping from this
+    /// request's projection (never from the stored history). 0 = none.
+    lossy_drops: AtomicUsize,
+    /// Whether the "approaching the compaction threshold" notice already
+    /// fired at the current occupancy; reset once usage falls back.
+    compaction_warned: AtomicBool,
+    /// The compaction entry's lock. A manual `/compact`, the auto trigger and
+    /// the speculative preparation all take it, so exactly one summary request
+    /// runs at a time even when a turn ends while the user compacts manually.
+    compaction_lock: tokio::sync::Mutex<()>,
+    /// A summary prepared while the session was idle (see `speculative.rs`);
+    /// adopted at the threshold if the history only appended since.
+    speculative: Mutex<Option<speculative::SpeculativeCandidate>>,
+    /// Set when a turn ends above the speculation share; the guard's idle hook
+    /// spawns the preparation outside `Drop`.
+    spec_pending: AtomicBool,
+    spec_preparing: AtomicBool,
+    /// Consecutive failed preparations (2 stops the speculation; not the
+    /// auto-compaction breaker's budget).
+    spec_failures: AtomicU32,
+    /// Whether this turn already compacted (the auto trigger or the overflow
+    /// ladder); reset when a turn starts. A second compaction in one turn
+    /// summarizes the summary.
+    compacted_this_turn: AtomicBool,
+    /// The plan the user last approved (`ExitPlanMode`): re-injected after a
+    /// compaction so the model keeps the plan it is implementing.
+    approved_plan: Mutex<Option<std::path::PathBuf>>,
     /// Where the last real user prompt starts in `items`: the rewind anchor of
     /// "edit and resend" (everything from there on is the turn that gets
     /// thrown away).
@@ -489,9 +534,7 @@ impl Session {
     /// to. A live session records its own anchor in `send`.
     pub fn seed_history(&self, items: Vec<ChatItem>) {
         let anchor = seeded_prompt_anchor(&items);
-        if let Ok(mut guard) = self.items.lock() {
-            *guard = items;
-        }
+        self.replace_history(items);
         if let Ok(mut guard) = self.last_prompt.lock() {
             *guard = anchor;
         }
@@ -511,12 +554,14 @@ impl Session {
             let guard = self.last_prompt.lock().map_err(|e| e.to_string())?;
             *guard
         };
-        let kept = {
-            let mut items = self.items.lock().map_err(|e| e.to_string())?;
-            truncate_at_prompt(&mut items, anchor)?
-        };
+        let kept = self.truncate_history_at_prompt(anchor)?;
         if let Ok(mut guard) = self.last_prompt.lock() {
             *guard = None;
+        }
+        // The context just got smaller: the old occupancy would make the next
+        // turn compact immediately.
+        if let Ok(mut slot) = self.last_usage.lock() {
+            *slot = None;
         }
         Ok(kept)
     }
@@ -630,6 +675,18 @@ pub fn create_session(seed: SessionSeed) -> Session {
         mode_root,
         def: seed.def.clone(),
         items: Mutex::new(Vec::new()),
+        history_version: AtomicU64::new(0),
+        history_rewrite: AtomicU64::new(0),
+        evict_before: AtomicUsize::new(0),
+        lossy_drops: AtomicUsize::new(0),
+        compaction_warned: AtomicBool::new(false),
+        compaction_lock: tokio::sync::Mutex::new(()),
+        speculative: Mutex::new(None),
+        spec_pending: AtomicBool::new(false),
+        spec_preparing: AtomicBool::new(false),
+        spec_failures: AtomicU32::new(0),
+        compacted_this_turn: AtomicBool::new(false),
+        approved_plan: Mutex::new(None),
         // Empty until a turn is sent, or until `seed_history` derives it from
         // the restored record.
         last_prompt: Mutex::new(None),

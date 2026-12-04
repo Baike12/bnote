@@ -350,6 +350,7 @@ export function createStreamHandler(
           before: event.before,
           after: event.after,
           summary: event.summary,
+          history: event.history,
         };
         ctx.updateConv(conv.key, (c) => ({
           ...c,
@@ -369,6 +370,7 @@ export function createStreamHandler(
                 auto: boundary.auto,
                 before: boundary.before,
                 after: boundary.after,
+                history: boundary.history,
               },
             },
           ],

@@ -432,6 +432,24 @@ describe("transcript writer: the compaction boundary", () => {
     ]);
   });
 
+  it("writes the replacement history into the record line", async () => {
+    const writer = makeWriter();
+    writer.persistCompact("c1", {
+      auto: false,
+      before: 8,
+      after: 2,
+      summary: "摘要",
+      history: [
+        { type: "message", role: "user", content: [{ type: "text", text: "摘要" }] },
+        { type: "message", role: "assistant", content: [{ type: "text", text: "保留" }] },
+      ],
+    });
+    await vi.waitFor(() => expect(sink.appended).toHaveLength(1));
+    const [line] = lines(sink.appended[0].data);
+    expect(line).toMatchObject({ type: "compact", before: 8, after: 2, summary: "摘要" });
+    expect(line?.history).toHaveLength(2);
+  });
+
   it("a remotely recorded session writes nothing: the backend recorder owns that file", async () => {
     const writer = createTranscriptWriter({
       pathOf: () => "/v/s1.jsonl",

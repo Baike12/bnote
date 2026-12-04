@@ -309,8 +309,20 @@ export type AgentEvent =
   | { type: "notice"; text: string }
   /** Compaction began: the panel labels the generating state "正在压缩上下文…" instead of an unlabelled spinner. */
   | { type: "compact_start"; auto: boolean }
-  /** Compaction finished: the history went from `before` to `after` items; `summary` replaces the older rounds. */
-  | { type: "compact_end"; auto: boolean; before: number; after: number; summary: string }
+  /**
+   * Compaction finished: the history went from `before` to `after` items;
+   * `summary` replaces the older rounds. `history` is the replacement itself —
+   * the record line stores it so a restart continues from the compact form
+   * instead of replaying the transcript that overflowed.
+   */
+  | {
+      type: "compact_end";
+      auto: boolean;
+      before: number;
+      after: number;
+      summary: string;
+      history?: AgentChatItem[];
+    }
   /** Compaction failed; it always follows a `compact_start` so the state can never stick. */
   | { type: "compact_failed"; auto: boolean; message: string }
   /** The whole background-job table after a start/finish/stop (the panel's job strip is a view of it). */
@@ -601,10 +613,18 @@ export interface AgentChatItem {
 
 export type AgentContentBlock =
   | { type: "text"; text: string }
-  | { type: "thinking"; text: string; signature: string }
+  /** `redacted` is an Anthropic redacted-thinking block replayed verbatim. */
+  | { type: "thinking"; text: string; signature: string; redacted?: string }
   | { type: "image"; media_type: string; data: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; tool_use_id: string; content: string; is_error: boolean };
+  | {
+      type: "tool_result";
+      tool_use_id: string;
+      content: string;
+      is_error: boolean;
+      /** Screenshots handed to the model with the result (preview_html renders). */
+      images?: AgentImage[];
+    };
 
 /** The bblog blog service (the publishing target of creative mode). */
 export const bblogApi = {

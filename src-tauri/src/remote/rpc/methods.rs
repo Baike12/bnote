@@ -363,13 +363,13 @@ pub async fn dispatch(
             blocking(move || checkpoint::rollback(&workdir, &dir, &restore))
                 .await?
                 .map_err(|e| RpcError::new("INTERNAL", e))?;
-            if let Ok(mut items) = session.items.lock() {
-                let len = items.len();
-                items.truncate(cp.items_len.min(len));
-                items.push(crate::agent::types::ChatItem::user_text(
-                    "<system-reminder>本轮改动已回滚到检查点，相关文件回到回合开始前的状态。</system-reminder>",
-                ));
-            }
+            // A rollback is a history rewrite: it bumps the generation a
+            // speculative compaction candidate is validated against, so a
+            // summary prepared over the pre-rollback history cannot install.
+            session.truncate_history_to(cp.items_len);
+            session.push_history(crate::agent::types::ChatItem::user_text(
+                "<system-reminder>本轮改动已回滚到检查点，相关文件回到回合开始前的状态。</system-reminder>",
+            ));
             recorder::record_reset(&session, checkpoint_id);
             audit::append(&data_dir, device, "rollback", checkpoint_id);
             Ok(json!({"restored": true}))

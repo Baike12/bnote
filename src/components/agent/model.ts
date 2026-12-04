@@ -7,6 +7,7 @@
  */
 
 import type {
+  AgentChatItem,
   AgentGoal,
   AgentImage,
   AgentTodoItem,
@@ -252,7 +253,17 @@ export interface ChatEntry {
    * who asked for it. The entry's `text` is the summary the model continued
    * from; the row shows it on demand.
    */
-  compact?: { auto: boolean; before: number; after: number };
+  compact?: {
+    auto: boolean;
+    before: number;
+    after: number;
+    /**
+     * The replacement history the backend installed (summary message, kept
+     * round, restored context). A fork prefix writes it into the record, so
+     * the new session continues from the compact form too.
+     */
+    history?: AgentChatItem[];
+  };
   /**
    * The number of entries of the backend session history "up to and including
    * this one". user = the previous one + 1; assistant = the authoritative
@@ -274,6 +285,12 @@ export interface CompactBoundary {
   before: number;
   after: number;
   summary: string;
+  /**
+   * The replacement history (`compact_end.history`). The record line carries
+   * it so a restart continues from the summary instead of replaying the
+   * transcript that overflowed.
+   */
+  history?: AgentChatItem[];
 }
 
 /** One session inside the panel: the main session, or an auxiliary session forked from some message. */
@@ -409,7 +426,12 @@ function compactEntry(line: Extract<TranscriptLine, { type: "compact" }>): ChatE
     text: line.summary,
     at: line.at,
     items: null,
-    compact: { auto: line.auto, before: line.before, after: line.after },
+    compact: {
+      auto: line.auto,
+      before: line.before,
+      after: line.after,
+      history: line.history,
+    },
   };
 }
 
@@ -620,10 +642,26 @@ export function entriesToLines(entries: ChatEntry[]): TranscriptLine[] {
   return lines;
 }
 
+/** A model item copied deep enough that a fork prefix and its source never share mutable arrays. */
+function cloneChatItem(item: AgentChatItem): AgentChatItem {
+  return {
+    type: "message",
+    role: item.role,
+    content: item.content.map((block) =>
+      block.type === "tool_result" && block.images
+        ? { ...block, images: block.images.map((img) => ({ ...img })) }
+        : { ...block },
+    ),
+  };
+}
+
 export function cloneEntry(e: ChatEntry): ChatEntry {
   return {
     ...e,
     images: e.images?.map((img) => ({ ...img })),
+    compact: e.compact
+      ? { ...e.compact, history: e.compact.history?.map(cloneChatItem) }
+      : undefined,
     turn: e.turn
       ? {
           ...e.turn,

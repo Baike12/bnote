@@ -259,6 +259,19 @@ impl Session {
             mode_root: self.mode_root.clone(),
             def: child_def.clone(),
             items: Mutex::new(items),
+            history_version: AtomicU64::new(0),
+            history_rewrite: AtomicU64::new(0),
+            evict_before: AtomicUsize::new(0),
+            lossy_drops: AtomicUsize::new(0),
+            compaction_warned: AtomicBool::new(false),
+            compaction_lock: tokio::sync::Mutex::new(()),
+            speculative: Mutex::new(None),
+            spec_pending: AtomicBool::new(false),
+            spec_preparing: AtomicBool::new(false),
+            spec_failures: AtomicU32::new(0),
+            compacted_this_turn: AtomicBool::new(false),
+            // The plan the parent approved is the parent's to implement.
+            approved_plan: Mutex::new(None),
             // A subagent's transcript is read-only in the panel: no prompt of
             // it is ever edited and resent.
             last_prompt: Mutex::new(None),
@@ -614,9 +627,7 @@ impl Session {
             ));
             return ToolOutput::text(true, queued);
         };
-        if let Ok(mut items) = child.items.lock() {
-            items.push(ChatItem::user_text(&message));
-        }
+        child.push_history(ChatItem::user_text(&message));
         child.ctx.abort.reset();
         let parent = self
             .self_ref

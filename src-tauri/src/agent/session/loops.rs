@@ -69,25 +69,40 @@ impl Session {
             let turn = match turn {
                 Ok(t) => t,
                 Err(e) if e == ABORTED => return Ok(TurnOutcome::new("aborted")),
-                // The overflow ladder (grok-build's Verbatim → Fitted → Lossy):
-                // the provider refused a request the usage estimate had not
-                // seen coming. Evict first (no model call, the projection is
-                // rebuilt on the retry), summarize second, and only then
-                // surface the error. One pass per turn: a second refusal from
-                // the same request is the provider's answer, not a budget
-                // the loop can fix.
-                Err(e) if crate::agent::compact::is_context_overflow(&e) && overflow_stage < 2 => {
+                // The overflow ladder: the provider refused a request the
+                // usage had not seen coming. Evict first (no model call, the
+                // projection is rebuilt on the retry), summarize second, then
+                // drop the oldest rounds from this request's projection
+                // (grok-build's Verbatim → Fitted → Lossy), and only then
+                // surface the error. A compaction failure inside the ladder
+                // continues to lossy instead of failing the turn; the bound of
+                // five retries keeps a provider that always answers "too long"
+                // from spinning.
+                Err(e) if crate::agent::compact::is_context_overflow(&e) && overflow_stage < 5 => {
                     overflow_stage += 1;
-                    if overflow_stage == 1 {
-                        self.force_evict.store(true, Ordering::SeqCst);
-                    } else {
-                        self.compact(CompactTrigger::Auto).await?;
-                        self.force_evict.store(false, Ordering::SeqCst);
+                    match overflow_stage {
+                        1 => self.force_evict.store(true, Ordering::SeqCst),
+                        2 => {
+                            self.force_evict.store(false, Ordering::SeqCst);
+                            if self.compacted_this_turn.load(Ordering::SeqCst) {
+                                // Already summarized this turn: another pass
+                                // would summarize the summary.
+                                self.escalate_lossy();
+                            } else if let Err(failure) = self.compact(CompactTrigger::Auto).await {
+                                self.emit(AgentEvent::Notice {
+                                    text: format!("自动压缩失败,改用临时丢弃: {failure}"),
+                                });
+                            }
+                        }
+                        _ => self.escalate_lossy(),
                     }
                     continue;
                 }
                 Err(e) => return Err(e),
             };
+            // The request fit: whatever the ladder dropped is no longer needed,
+            // and the full history rides on the next request.
+            self.lossy_drops.store(0, Ordering::SeqCst);
             if let Some(usage) = turn.usage {
                 self.last_usage
                     .lock()
@@ -118,12 +133,10 @@ impl Session {
             // the vendor contract (MiniMax-M3.1) requires the full response —
             // thinking blocks included — back in the history each round.
             let content: Vec<Content> = turn.blocks.clone();
-            if let Ok(mut items) = self.items.lock() {
-                items.push(ChatItem::Message {
-                    role: "assistant".into(),
-                    content: content.clone(),
-                });
-            }
+            self.push_history(ChatItem::Message {
+                role: "assistant".into(),
+                content: content.clone(),
+            });
             // Output-token recovery: raise the ceiling once, then ask the model
             // to resume where it stopped. That partial round still belongs in
             // the remote record: every path out of this block ends or restarts
@@ -141,11 +154,9 @@ impl Session {
                 }
                 if recoveries < MAX_OUTPUT_TOKENS_RECOVERY {
                     recoveries += 1;
-                    if let Ok(mut items) = self.items.lock() {
-                        items.push(ChatItem::user_text(
-                            "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
-                        ));
-                    }
+                    self.push_history(ChatItem::user_text(
+                        "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
+                    ));
                     continue;
                 }
                 return Ok(TurnOutcome::new("max_tokens"));
@@ -195,12 +206,10 @@ impl Session {
                     let reason = stop.reason.unwrap_or_else(|| {
                         "The stop hook blocked the end of the turn; continue the work.".to_string()
                     });
-                    if let Ok(mut items) = self.items.lock() {
-                        items.push(ChatItem::user_text(&format!(
-                            "<system-reminder>{}</system-reminder>",
-                            reason
-                        )));
-                    }
+                    self.push_history(ChatItem::user_text(&format!(
+                        "<system-reminder>{}</system-reminder>",
+                        reason
+                    )));
                     continue;
                 }
                 return Ok(TurnOutcome::new("end"));
@@ -227,25 +236,18 @@ impl Session {
             let results = self.execute_calls(dispatch, &mut calls).await;
             crate::remote::recorder::record_round(self, &content, &results);
             if !results.is_empty() {
-                if let Ok(mut items) = self.items.lock() {
-                    items.push(ChatItem::Message {
-                        role: "user".into(),
-                        content: results,
-                    });
-                }
+                self.push_history(ChatItem::Message {
+                    role: "user".into(),
+                    content: results,
+                });
             }
             // Attachments go after the tool results: the API rejects a
             // tool_result message interleaved with ordinary user messages.
             let reminders = self.take_attachments();
             if !reminders.is_empty() {
-                if let Ok(mut items) = self.items.lock() {
-                    for reminder in reminders {
-                        items.push(ChatItem::user_text(&format!(
-                            "<system-reminder>{}</system-reminder>",
-                            reminder
-                        )));
-                    }
-                }
+                self.extend_history(reminders.into_iter().map(|reminder| {
+                    ChatItem::user_text(&format!("<system-reminder>{}</system-reminder>", reminder))
+                }));
             }
             if self.ctx.abort.is_aborted() {
                 return Ok(TurnOutcome::new("aborted"));
@@ -460,6 +462,22 @@ impl Session {
 }
 
 impl Session {
+    /// The overflow ladder's last resort: drop the oldest rounds from **this
+    /// request's projection** only. The stored history is untouched, so the
+    /// next request (and the transcript, and the rewind anchor) still has
+    /// everything; the notice says so.
+    fn escalate_lossy(&self) {
+        const MAX_LOSSY_ROUNDS: usize = 3;
+        let drops = (self.lossy_drops.load(Ordering::SeqCst) + 1).min(MAX_LOSSY_ROUNDS);
+        if drops == self.lossy_drops.load(Ordering::SeqCst) {
+            return;
+        }
+        self.lossy_drops.store(drops, Ordering::SeqCst);
+        self.emit(AgentEvent::Notice {
+            text: format!("上下文仍超出窗口,本次请求临时丢弃最旧 {drops} 轮(仅本次请求,历史保留)"),
+        });
+    }
+
     /// Moves pending background-task notices into the history. Returns true
     /// when something was injected (the caller keeps the turn alive).
     fn inject_pending_wakeups(&self) -> bool {
@@ -467,11 +485,11 @@ impl Session {
         if drained.is_empty() {
             return false;
         }
-        if let Ok(mut items) = self.items.lock() {
-            for notice in drained {
-                items.push(ChatItem::user_text(&notice));
-            }
-        }
+        self.extend_history(
+            drained
+                .into_iter()
+                .map(|notice| ChatItem::user_text(&notice)),
+        );
         true
     }
 }

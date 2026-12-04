@@ -81,8 +81,12 @@ struct ResetLine {
 }
 
 /// A compaction boundary: the summary the model continues from, the history
-/// length before and after it, and who asked. Display metadata only — the
-/// parser never feeds it back into the model history.
+/// length before and after it, who asked, and the replacement history.
+///
+/// `history` is what makes the compaction survive a restart: a restore takes
+/// the newest compact line's history as its base and replays only the record
+/// lines after it. Without it the restore replayed the whole pre-compaction
+/// transcript and the first request overflowed.
 #[derive(Serialize)]
 struct CompactLine<'a> {
     #[serde(rename = "type")]
@@ -92,6 +96,12 @@ struct CompactLine<'a> {
     before: usize,
     after: usize,
     summary: &'a str,
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    history: &'a [crate::agent::types::ChatItem],
+}
+
+fn slice_is_empty<T>(items: &[T]) -> bool {
+    items.is_empty()
 }
 
 fn now_ms() -> u64 {
@@ -289,7 +299,14 @@ pub fn record_model(session: &Session) {
 /// Records a compaction boundary. A local desktop writes the same line from
 /// the `compact_end` event; only the origin's writer is ever active, so the
 /// record never gets it twice.
-pub fn record_compact(session: &Session, auto: bool, before: usize, after: usize, summary: &str) {
+pub fn record_compact(
+    session: &Session,
+    auto: bool,
+    before: usize,
+    after: usize,
+    summary: &str,
+    history: &[crate::agent::types::ChatItem],
+) {
     if !owns(session) {
         return;
     }
@@ -300,6 +317,7 @@ pub fn record_compact(session: &Session, auto: bool, before: usize, after: usize
         before,
         after,
         summary,
+        history,
     };
     if let Ok(text) = serde_json::to_string(&line) {
         if let Err(e) = append(session, text + "\n") {
@@ -338,6 +356,7 @@ mod tests {
     use crate::agent::skills::SkillRegistry;
     use crate::agent::tools::ToolContext;
     use crate::agent::types::AgentEvent;
+    use crate::agent::types::ChatItem;
     use crate::remote::Origin;
     use serde_json::json;
     use std::path::{Path, PathBuf};
@@ -429,6 +448,32 @@ mod tests {
         text.lines()
             .map(|line| serde_json::from_str(line).expect("one JSON object per line"))
             .collect()
+    }
+
+    #[test]
+    fn a_compact_line_carries_the_replacement_history() {
+        let dir = temp_dir("compact");
+        let session = session("recorder-compact", &dir);
+        session.take_remote_origin();
+        let history = vec![
+            ChatItem::user_text("summary of the older rounds"),
+            ChatItem::user_message("the newest prompt", &[]),
+        ];
+        record_compact(&session, true, 42, 2, "the summary", &history);
+        let lines = transcript(&session);
+        let line = lines.last().expect("compact line");
+        assert_eq!(line["type"], "compact");
+        assert_eq!(line["auto"], true);
+        assert_eq!(line["before"], 42);
+        assert_eq!(line["after"], 2);
+        assert_eq!(line["summary"], "the summary");
+        // One JSON array of model items, each in the ChatItem shape the
+        // frontend's AgentChatItem mirrors.
+        let parsed: Vec<ChatItem> =
+            serde_json::from_value(line["history"].clone()).expect("history round-trips");
+        assert_eq!(parsed, history);
+        assert_eq!(line["history"][0]["type"], "message");
+        assert_eq!(line["history"][0]["role"], "user");
     }
 
     #[test]

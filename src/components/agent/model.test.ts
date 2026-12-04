@@ -83,7 +83,7 @@ describe("transcript round trip", () => {
     ]);
   });
 
-  it("a compaction boundary keeps its counts in the record and stays out of the model history", () => {
+  it("a compaction boundary keeps its counts in the record and rebases the model history", () => {
     const boundary: TranscriptLine = {
       type: "compact",
       at: 3,
@@ -106,10 +106,17 @@ describe("transcript round trip", () => {
     });
     // The record line round-trips, so a restore draws the same row.
     expect(entriesToLines(entries)).toContainEqual(boundary);
-    // The model-side rebuild is messages only: the boundary is display metadata.
+    // A record without `history` (written before the field existed) rebuilds
+    // the summary message and replays only the lines after the boundary: the
+    // pre-compaction question is not fed back to the model.
     const history = historyFromTranscript(entriesToLines(entries));
     expect(history).toHaveLength(2);
     expect(history.every((item) => item.type === "message")).toBe(true);
+    const first = history[0];
+    expect(first?.role).toBe("user");
+    expect(JSON.stringify(first)).toContain("This session is being continued");
+    expect(JSON.stringify(history[1])).toContain("继续");
+    expect(JSON.stringify(history)).not.toContain("问");
   });
 
   it("a clone shares no tool record with its source (the fork prefixes diverge later)", () => {

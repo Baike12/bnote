@@ -1,0 +1,161 @@
+//! History, compaction and restore rules.
+
+use super::*;
+
+/// The gateway's two counters separate the two kinds of history change: an
+/// append keeps the prefix (a prepared summary stays adoptable), a replacement
+/// or truncation moves the prefix (it does not).
+#[test]
+fn an_append_keeps_the_rewrite_generation_and_a_replacement_moves_it() {
+    let session = dispatch_session("s-history-gen");
+    session.push_history(ChatItem::user_text("a"));
+    let version = session.history_version();
+    let rewrite = session.history_rewrite();
+    session.push_history(ChatItem::user_text("b"));
+    assert!(
+        session.history_version() > version,
+        "a write moves the version"
+    );
+    assert_eq!(
+        session.history_rewrite(),
+        rewrite,
+        "an append never rewrites the prefix"
+    );
+    session.replace_history(vec![ChatItem::user_text("summary")]);
+    assert_eq!(session.history_rewrite(), rewrite + 1);
+    // A rewrite invalidates every index: the eviction boundary and the lossy
+    // ladder are reset inside the gateway so no caller can forget one.
+    session.evict_before.store(7, Ordering::SeqCst);
+    session.lossy_drops.store(2, Ordering::SeqCst);
+    session.replace_history(vec![ChatItem::user_text("again")]);
+    assert_eq!(session.evict_before.load(Ordering::SeqCst), 0);
+    assert_eq!(session.lossy_drops.load(Ordering::SeqCst), 0);
+}
+
+/// A speculative candidate installs only over the history it summarized:
+/// appends after the preparation are kept verbatim, a rewrite in between drops
+/// the candidate, and the checks happen under the `items` lock.
+#[test]
+fn a_prepared_summary_is_adopted_only_over_the_history_it_saw() {
+    let session = dispatch_session("s-history-adopt");
+    session.push_history(ChatItem::user_text("first"));
+    let rewrite = session.history_rewrite();
+    // The user appends while the summary is being prepared: the suffix must
+    // survive the adoption.
+    session.push_history(ChatItem::user_text("second"));
+    let summary = ChatItem::user_text("summary");
+    let installed = session
+        .adopt_history(rewrite, 1, vec![summary.clone()], None)
+        .expect("the append-only candidate is adoptable");
+    assert_eq!(
+        installed,
+        vec![summary.clone(), ChatItem::user_text("second")]
+    );
+    assert_eq!(session.history(), installed);
+
+    // A replacement between preparation and adoption drops the candidate: it
+    // summarized a history that no longer exists.
+    let stale = session.history_rewrite();
+    session.replace_history(vec![ChatItem::user_text("rewritten")]);
+    assert!(session
+        .adopt_history(stale, 1, vec![summary.clone()], None)
+        .is_none());
+    assert!(session
+        .adopt_history(rewrite, 0, vec![summary.clone()], None)
+        .is_none());
+    // A prefix longer than the history is the same failure.
+    let current = session.history_rewrite();
+    assert!(session
+        .adopt_history(current, 9, vec![summary], None)
+        .is_none());
+    assert_eq!(session.history(), vec![ChatItem::user_text("rewritten")]);
+}
+
+/// Injected reminders never delimit a round and never become the rewind
+/// anchor: the real prompt behind them is what a compaction summarizes and
+/// what "edit and resend" edits.
+#[test]
+fn an_injected_reminder_is_not_a_prompt() {
+    let items = vec![
+        ChatItem::user_text("the real request"),
+        ChatItem::user_text("<system-reminder>Today's date is ...</system-reminder>"),
+    ];
+    assert_eq!(seeded_prompt_anchor(&items), Some(0));
+    let mut rewound = items.clone();
+    assert!(
+        truncate_at_prompt(&mut rewound, Some(1)).is_err(),
+        "a reminder is not an editable message"
+    );
+    // The recovery prompt and the compaction summary are synthetic too.
+    assert!(!is_user_prompt(&ChatItem::user_text(
+        "Output token limit hit. Resume directly."
+    )));
+    assert!(!is_user_prompt(&ChatItem::user_text(&format!(
+        "{}. The conversation is summarized below:",
+        crate::agent::compact::SUMMARY_PREAMBLE
+    ))));
+}
+
+/// A rewind makes the context smaller: the stale occupancy would trigger a
+/// compaction immediately, and the item-index cursors no longer name anything.
+#[test]
+fn a_rewind_clears_the_occupancy_and_the_cursors() {
+    let session = dispatch_session("s-rewind-cursors");
+    session.seed_history(vec![
+        ChatItem::user_text("first"),
+        ChatItem::user_text("second"),
+    ]);
+    if let Ok(mut slot) = session.last_usage.lock() {
+        *slot = Some(crate::agent::types::TokenUsage {
+            input: 900,
+            output: 10,
+            cache_read: 0,
+        });
+    }
+    session.evict_before.store(4, Ordering::SeqCst);
+    session.lossy_drops.store(1, Ordering::SeqCst);
+    let kept = session.rewind_last_prompt().expect("a prompt to edit");
+    assert_eq!(kept, 1);
+    assert!(session.last_usage.lock().expect("usage").is_none());
+    assert_eq!(session.evict_before.load(Ordering::SeqCst), 0);
+    assert_eq!(session.lossy_drops.load(Ordering::SeqCst), 0);
+    assert_eq!(session.history(), vec![ChatItem::user_text("first")]);
+}
+
+/// A compaction keeps the two pieces of working state that live outside the
+/// message history: the todo list and the plan the user approved. Both are
+/// capped and ride in one `<system-reminder>` with the restored files.
+#[tokio::test]
+async fn a_compaction_restores_the_todo_list_and_the_approved_plan() {
+    let session = dispatch_session("s-restore-context");
+    if let Ok(mut todos) = session.todos.lock() {
+        *todos = vec![crate::agent::todo::TodoItem {
+            content: "write the regression test".into(),
+            status: "in_progress".into(),
+            active_form: "writing the regression test".into(),
+        }];
+    }
+    let plan_path = std::env::temp_dir().join(format!(
+        "bnote-plan-{}-{}.md",
+        std::process::id(),
+        session.history_version()
+    ));
+    std::fs::write(&plan_path, "# the plan\n\n1. do the thing\n").expect("plan file");
+    if let Ok(mut slot) = session.approved_plan.lock() {
+        *slot = Some(plan_path.clone());
+    }
+    let restored = session.restore_context().await.expect("context");
+    let ChatItem::Message { content, .. } = &restored else {
+        panic!("not a message");
+    };
+    let text = match &content[0] {
+        Content::Text { text } => text.clone(),
+        other => panic!("not text: {other:?}"),
+    };
+    assert!(text.starts_with("<system-reminder>"));
+    assert!(text.contains("write the regression test"), "{text}");
+    assert!(text.contains("<plan path="), "{text}");
+    assert!(text.contains("do the thing"), "{text}");
+    assert!(!text.contains("Plan mode is still on"));
+    let _ = std::fs::remove_file(&plan_path);
+}

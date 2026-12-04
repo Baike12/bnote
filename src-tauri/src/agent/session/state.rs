@@ -137,6 +137,10 @@ impl Drop for RunningGuard {
             // entry point can forget to continue the goal. Work is spawned,
             // not done in Drop.
             if let Some(session) = self.session.upgrade() {
+                // A turn that ended high up the window left a pending summary.
+                // Preparation is spawned, never done in Drop; it re-checks that
+                // the session is still idle after taking the compaction lock.
+                session.spawn_pending_speculation();
                 tauri::async_runtime::spawn(async move {
                     session.maybe_continue_goal();
                 });

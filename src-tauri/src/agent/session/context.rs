@@ -67,6 +67,17 @@ impl Session {
     /// history. All sizes are estimates (see estimate_tokens) — the real total
     /// comes from the provider's usage; these parts only proportion it.
     pub fn context_breakdown(&self) -> ContextBreakdown {
+        let (system, tools, mcp_tools) = self.fixed_context_parts();
+        let messages = crate::agent::compact::estimate_items(&self.projected_history());
+        ContextBreakdown {
+            system,
+            tools,
+            mcp_tools,
+            messages,
+        }
+    }
+
+    fn fixed_context_parts(&self) -> (u64, u64, u64) {
         let system = estimate_tokens(
             &self
                 .system_prompt
@@ -87,38 +98,35 @@ impl Session {
                 tools += size;
             }
         }
-        let mut messages = 0u64;
-        if let Ok(items) = self.items.lock() {
-            for item in items.iter() {
-                if let ChatItem::Message { content, .. } = item {
-                    for c in content {
-                        messages += match c {
-                            Content::Text { text } => estimate_tokens(text),
-                            // The thinking text occupies context just like the
-                            // reply text does (it is replayed each round).
-                            Content::Thinking { text, .. } => estimate_tokens(text),
-                            // An image's token cost comes from its pixel size,
-                            // not its base64 length; a screenshot lands around
-                            // this order. The card only needs the magnitude.
-                            Content::Image { .. } => 1500,
-                            Content::ToolUse { name, input, .. } => {
-                                estimate_tokens(name)
-                                    + serde_json::to_string(input)
-                                        .map(|s| estimate_tokens(&s))
-                                        .unwrap_or(0)
-                            }
-                            Content::ToolResult { content, .. } => estimate_tokens(content),
-                        };
-                    }
-                }
-            }
+        (system, tools, mcp_tools)
+    }
+
+    /// The parts of a request that compaction does not shrink: the system
+    /// prompt, the tool catalog and the frozen context message (instructions,
+    /// memory index, skills). Estimated, like every budget decision here.
+    pub(super) fn fixed_context_tokens(&self) -> u64 {
+        let (system, tools, mcp_tools) = self.fixed_context_parts();
+        let context = self
+            .user_context()
+            .map(|text| estimate_tokens(&text))
+            .unwrap_or(0);
+        system + tools + mcp_tools + context
+    }
+
+    /// The current context occupancy: the provider's reported input when there
+    /// is one, the estimate otherwise.
+    ///
+    /// The estimate branch covers the request the usage cannot: the first one
+    /// after a restore (the old session measured a history that is not this
+    /// one), and the first after a model swap to a smaller window. Without it
+    /// a restored long conversation sent its whole record unfiltered and the
+    /// provider answered with an overflow.
+    pub(super) fn occupancy(&self) -> u64 {
+        if let Some(usage) = self.last_usage.lock().map(|g| *g).unwrap_or(None) {
+            return usage.input;
         }
-        ContextBreakdown {
-            system,
-            tools,
-            mcp_tools,
-            messages,
-        }
+        self.fixed_context_tokens()
+            + crate::agent::compact::estimate_items(&self.projected_history())
     }
 
     /// The composer's permission mode.
@@ -208,6 +216,11 @@ impl Session {
                     feedback
                 )),
             );
+        }
+        // The plan is now the work; a compaction later re-injects it so the
+        // summary cannot erase what the model is implementing.
+        if let Ok(mut slot) = self.approved_plan.lock() {
+            *slot = Some(path.clone());
         }
         let previous = self
             .plan_previous
@@ -301,12 +314,10 @@ impl Session {
         if text.trim().is_empty() {
             return;
         }
-        if let Ok(mut items) = self.items.lock() {
-            items.push(ChatItem::user_text(&format!(
-                "<system-reminder>{}</system-reminder>",
-                text.trim()
-            )));
-        }
+        self.push_history(ChatItem::user_text(&format!(
+            "<system-reminder>{}</system-reminder>",
+            text.trim()
+        )));
     }
 
     /// Runs the SessionStart hook and feeds its context into the first request.
@@ -375,16 +386,84 @@ impl Session {
     /// The cheap eviction layer lives here, in the projection: clearing old
     /// tool results in the history itself would erase them from the transcript
     /// and from the edit-and-resend anchor, and a rewind would restore content
-    /// the model never saw. The projection is rebuilt per request, so the
-    /// eviction boundary advances one result at a time as new ones arrive.
+    /// the model never saw.
+    ///
+    /// The eviction boundary is **absolute** and advances in batches (see
+    /// `evict::advance_boundary`). Clearing "the newest five results" instead
+    /// shifted the cleared set by one result on every request, so the provider
+    /// prefix cache was rewritten every request; a batch moves the boundary a
+    /// whole band at a time and leaves the appended tail cached.
     pub(super) fn request_items(&self) -> Vec<ChatItem> {
+        let mut history = self.history();
+        self.advance_eviction(&history);
+        self.project(&mut history);
+        self.build_request(history)
+    }
+
+    /// The projection both a request and the context card see: the eviction
+    /// boundary applied, then the lossy ladder's dropped rounds. Read-only —
+    /// the boundary itself only moves in `advance_eviction`.
+    pub(super) fn projected_history(&self) -> Vec<ChatItem> {
+        let mut history = self.history();
+        self.project(&mut history);
+        history
+    }
+
+    /// Applies the projection in place (one clone per request, not two).
+    fn project(&self, history: &mut Vec<ChatItem>) {
+        let boundary = self.evict_before.load(Ordering::SeqCst);
+        if boundary > 0 {
+            prune_old_results(history, boundary);
+        }
+        // The lossy ladder trims rounds at prompt boundaries, after the
+        // eviction so the boundary keeps naming stored-history indices.
+        let drops = self.lossy_drops.load(Ordering::SeqCst);
+        if drops > 0 {
+            if let Some(trimmed) = crate::agent::evict::drop_oldest_rounds(history, drops) {
+                *history = trimmed;
+            }
+        }
+    }
+
+    /// Moves the eviction boundary for this request when the occupancy calls
+    /// for it: at the layer's share of the window, or always after the provider
+    /// has refused a request (`force_evict`). A batch clears down to the target
+    /// share, never into the newest results or the hot tail.
+    fn advance_eviction(&self, history: &[ChatItem]) {
+        let window = self.context_window();
+        if window == 0 {
+            return;
+        }
+        let input = self
+            .last_usage
+            .lock()
+            .map(|guard| guard.map(|usage| usage.input))
+            .unwrap_or(None);
+        let force = self.force_evict.load(Ordering::SeqCst);
+        let trigger = force
+            || input
+                .map(|input| crate::agent::evict::should_evict(input, window))
+                .unwrap_or(false);
+        if !trigger {
+            return;
+        }
+        let target_savings = match input {
+            Some(input) => input.saturating_sub(
+                window.saturating_mul(crate::agent::evict::EVICT_TARGET_PERCENT) / 100,
+            ),
+            None => u64::MAX,
+        };
+        let hot_tokens = window.saturating_mul(crate::agent::evict::HOT_TAIL_PERCENT) / 100;
+        let current = self.evict_before.load(Ordering::SeqCst);
+        let next =
+            crate::agent::evict::advance_boundary(history, current, target_savings, hot_tokens);
+        self.evict_before.store(next.max(current), Ordering::SeqCst);
+    }
+
+    fn build_request(&self, history: Vec<ChatItem>) -> Vec<ChatItem> {
         let mut items = Vec::new();
         if let Some(context) = self.user_context() {
             items.push(ChatItem::user_text(&context));
-        }
-        let mut history = self.history();
-        if self.evicting() {
-            prune_old_results(&mut history, KEEP_RECENT_RESULTS);
         }
         items.extend(history);
         // The goal rides at the tail of the projection. It is not part of the
@@ -396,23 +475,6 @@ impl Session {
             items.push(ChatItem::user_text(&block));
         }
         items
-    }
-
-    /// Whether the eviction layer runs for this request: at its share of the
-    /// window, or always once the provider has refused a request.
-    fn evicting(&self) -> bool {
-        if self.force_evict.load(Ordering::SeqCst) {
-            return true;
-        }
-        let input = self
-            .last_usage
-            .lock()
-            .map(|guard| guard.map(|usage| usage.input))
-            .unwrap_or(None);
-        match input {
-            Some(input) => crate::agent::compact::should_evict(input, self.context_window()),
-            None => false,
-        }
     }
 
     /// The opening context message, built once and then frozen. Empty (and

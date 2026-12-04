@@ -9,6 +9,8 @@ use super::text::{
     strip_analysis, subagent_session_id,
 };
 
+mod compaction;
+
 #[test]
 fn mcp_tools_are_declared_like_builtins_after_them() {
     let coding = crate::agent::defs::definition("coding").expect("coding");
@@ -614,30 +616,22 @@ fn the_context_breakdown_splits_prompt_tools_and_history() {
     assert_eq!(initial.mcp_tools, 0, "this session declares no MCP tools");
     assert_eq!(initial.messages, 0, "no history yet");
 
-    session
-        .items
-        .lock()
-        .expect("items")
-        .push(ChatItem::user_text("hello"));
-    session
-        .items
-        .lock()
-        .expect("items")
-        .push(ChatItem::Message {
-            role: "assistant".into(),
-            content: vec![
-                Content::Image {
-                    media_type: "image/png".into(),
-                    data: String::new(),
-                },
-                Content::ToolResult {
-                    tool_use_id: "t1".into(),
-                    content: "result body".into(),
-                    is_error: false,
-                    images: Vec::new(),
-                },
-            ],
-        });
+    session.push_history(ChatItem::user_text("hello"));
+    session.push_history(ChatItem::Message {
+        role: "assistant".into(),
+        content: vec![
+            Content::Image {
+                media_type: "image/png".into(),
+                data: String::new(),
+            },
+            Content::ToolResult {
+                tool_use_id: "t1".into(),
+                content: "result body".into(),
+                is_error: false,
+                images: Vec::new(),
+            },
+        ],
+    });
 
     let after = session.context_breakdown();
     assert_eq!(

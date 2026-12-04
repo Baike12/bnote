@@ -1,44 +1,43 @@
-//! Context compaction: budget arithmetic, the local eviction layer, and the
-//! shapes the replacement history can take.
+//! Context compaction: budget arithmetic and the shapes the replacement
+//! history can take.
 //!
 //! Three layers, in the order the four production agents this project measures
 //! against run them (Claude Code, Codex, grok-build, ZCode):
 //!
-//! 1. **Evict** old tool results locally, well below the window (grok-build
-//!    clears at 50%, ZCode at 0.9× its threshold). No model call, and the
-//!    model can re-read anything it still needs.
+//! 1. **Evict** old tool results locally, well below the window (see
+//!    [`super::evict`]). No model call, and the model can re-read anything it
+//!    still needs.
 //! 2. **Summarize** the history at the threshold, keeping the newest round
 //!    verbatim (ZCode, Codex) and re-reading the files the model was working
 //!    on (Claude Code, ZCode).
 //! 3. **Retry the ladder** when the provider rejects a request anyway: evict,
-//!    then summarize, then report (grok-build's Verbatim → Fitted → Lossy).
+//!    then summarize, then drop the oldest rounds (grok-build's Verbatim →
+//!    Fitted → Lossy).
 //!
 //! This module holds the pure rules only; the session owns the model call, the
 //! history write and the disk reads.
 
+use super::evict::EVICT_AT_PERCENT;
 use super::types::{ChatItem, Content};
 
 /// Output tokens held free below the window before an input threshold is
-/// computed. ZCode reserves `max(max_tokens, 21k)` and caps it at 8% of the
-/// window; the floor matters because the reply itself must fit after the
-/// input, and a configured `max_tokens` above it raises the reserve.
+/// computed. ZCode reserves `max(max_tokens, 21k)`; the floor matters because
+/// the reply itself must fit after the input, and a configured `max_tokens`
+/// above it raises the reserve.
 pub const OUTPUT_RESERVE_TOKENS: u64 = 21_000;
 
 /// Headroom kept between the threshold and the window's end (Claude Code's
-/// 13k, the same number its cache math uses).
+/// 13k, the same number its cache math uses). Scaled down for small windows.
 pub const BUFFER_TOKENS: u64 = 13_000;
 
-/// Tool results kept verbatim by the eviction layer (Claude Code and ZCode
-/// both keep five).
-pub const KEEP_RECENT_RESULTS: usize = 5;
+/// The lowest share of the window the arithmetic threshold may occupy. It
+/// must stay above the eviction line so the cheap layer always runs first; a
+/// 20k window used to compute a threshold of 0 and compact on every turn.
+const MIN_THRESHOLD_PERCENT: u64 = 60;
 
-/// What a cleared tool result reads as. Fixed text so a model that sees the
-/// same placeholder twice knows it was evicted, not that the tool returned it.
-pub const CLEARED_RESULT: &str = "[Old tool result content cleared]";
-
-/// Results shorter than this are not worth clearing: the placeholder costs
-/// nearly as much as the content it replaces.
-const MIN_EVICT_CHARS: usize = 400;
+/// The warning fires this many tokens before the threshold (Claude Code's
+/// warning buffer).
+pub const WARN_BEFORE_TOKENS: u64 = 20_000;
 
 /// Retries of a summary request that is itself too long for the window.
 pub const MAX_SUMMARY_RETRIES: u32 = 3;
@@ -54,18 +53,23 @@ pub const RESTORE_FILES: usize = 5;
 pub const RESTORE_FILE_TOKENS: u64 = 5_000;
 /// Total budget of the restored batch, in estimated tokens.
 pub const RESTORE_TOTAL_TOKENS: u64 = 50_000;
-
-/// The input occupancy at which the eviction layer starts, in percent. Above
-/// grok-build's 50% (it prunes with no summary to fall back on) and below every
-/// agent's summary threshold, so the cheap layer always runs first. Integer
-/// percent: a float comparison at the boundary disagrees with its own test.
-pub const EVICT_AT_PERCENT: u64 = 55;
+/// Budget of each non-file block restored after a compaction (the todo list and
+/// the approved plan), in estimated tokens.
+pub const RESTORE_CONTEXT_TOKENS: u64 = 5_000;
 
 /// The token count auto-compact triggers at.
 ///
+/// The reserve keeps the reply inside the window; the buffer keeps headroom
+/// between the trigger and the end. Both scale down with the window, and the
+/// threshold never falls below 60% of it: the arithmetic path must stay above
+/// the 55% eviction line, otherwise a small window compacts on every turn
+/// (20k used to compute 0).
+///
 /// `ratio` (a definition's `compaction.threshold`) replaces the arithmetic
 /// when set; it is clamped so a misconfiguration cannot disable the trigger or
-/// make it fire on an empty history.
+/// make it fire on an empty history. A deliberate ratio below the eviction
+/// line is the user asking for earlier compaction, like Claude Code's
+/// percentage override.
 pub fn auto_compact_threshold(window: u64, max_tokens: u32, ratio: f64) -> u64 {
     if window == 0 {
         return 0;
@@ -76,51 +80,20 @@ pub fn auto_compact_threshold(window: u64, max_tokens: u32, ratio: f64) -> u64 {
     let reserve = u64::from(max_tokens)
         .max(OUTPUT_RESERVE_TOKENS)
         .min(window / 2);
-    window.saturating_sub(reserve).saturating_sub(BUFFER_TOKENS)
+    let buffer = BUFFER_TOKENS.min(window / 10);
+    window
+        .saturating_sub(reserve)
+        .saturating_sub(buffer)
+        .max(window.saturating_mul(MIN_THRESHOLD_PERCENT) / 100)
 }
 
-/// Whether the eviction layer should run for an occupancy of `input` tokens.
-pub fn should_evict(input: u64, window: u64) -> bool {
-    if window == 0 {
-        return false;
-    }
-    input.saturating_mul(100) >= window.saturating_mul(EVICT_AT_PERCENT)
-}
-
-/// Clears every tool result except the newest `keep` candidates, in place, and
-/// returns how many were cleared.
-///
-/// Left alone: error results (the model must read them in full to recover) and
-/// results carrying images (only the live result has the pixels; a cleared one
-/// cannot be re-read). Idempotent — a cleared result is not a candidate again.
-pub fn prune_old_results(items: &mut [ChatItem], keep: usize) -> usize {
-    let mut candidates = 0usize;
-    let mut cleared = 0usize;
-    for item in items.iter_mut().rev() {
-        let ChatItem::Message { content, .. } = item;
-        for block in content.iter_mut().rev() {
-            let Content::ToolResult {
-                content,
-                is_error,
-                images,
-                ..
-            } = block
-            else {
-                continue;
-            };
-            if *is_error || !images.is_empty() || content == CLEARED_RESULT {
-                continue;
-            }
-            candidates += 1;
-            if candidates <= keep || content.chars().count() <= MIN_EVICT_CHARS {
-                continue;
-            }
-            content.clear();
-            content.push_str(CLEARED_RESULT);
-            cleared += 1;
-        }
-    }
-    cleared
+/// The occupancy a "context is running low" notice fires at: the warning
+/// buffer before the threshold, but never below the eviction line (a small
+/// window would otherwise warn at zero).
+pub fn warn_threshold(window: u64, max_tokens: u32, ratio: f64) -> u64 {
+    auto_compact_threshold(window, max_tokens, ratio)
+        .saturating_sub(WARN_BEFORE_TOKENS)
+        .max(window.saturating_mul(EVICT_AT_PERCENT) / 100)
 }
 
 /// The opening of the synthetic message a compaction leaves behind. It is a
@@ -130,8 +103,28 @@ pub fn prune_old_results(items: &mut [ChatItem], keep: usize) -> usize {
 pub const SUMMARY_PREAMBLE: &str =
     "This session is being continued from a previous conversation that ran out of context";
 
+/// Whether a user message is the compaction summary.
+pub fn is_summary_message(item: &ChatItem) -> bool {
+    match item {
+        ChatItem::Message { content, .. } => content.iter().any(
+            |c| matches!(c, Content::Text { text } if text.trim_start().starts_with(SUMMARY_PREAMBLE)),
+        ),
+    }
+}
+
+/// Text the loop injected as a user message: compaction summaries, injected
+/// reminders (`<system-reminder>`) and the output-token recovery prompt. None
+/// of them starts a round; a boundary that lands on one summarizes the real
+/// prompt and keeps only the synthetic line.
+fn is_synthetic_text(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    trimmed.starts_with(SUMMARY_PREAMBLE)
+        || trimmed.starts_with("<system-reminder>")
+        || trimmed.starts_with("Output token limit hit.")
+}
+
 /// Whether an item is a prompt the user typed (a user role without a tool
-/// result, and not a compaction summary). Rounds are delimited by these; tool
+/// result, and not a synthetic message). Rounds are delimited by these; tool
 /// results ride in user-role messages as well, so the role alone says nothing.
 pub fn is_user_prompt(item: &ChatItem) -> bool {
     match item {
@@ -140,9 +133,9 @@ pub fn is_user_prompt(item: &ChatItem) -> bool {
                 && !content
                     .iter()
                     .any(|c| matches!(c, Content::ToolResult { .. }))
-                && !content.iter().any(
-                    |c| matches!(c, Content::Text { text } if text.starts_with(SUMMARY_PREAMBLE)),
-                )
+                && !content
+                    .iter()
+                    .any(|c| matches!(c, Content::Text { text } if is_synthetic_text(text)))
         }
     }
 }
@@ -150,15 +143,17 @@ pub fn is_user_prompt(item: &ChatItem) -> bool {
 /// Splits the history into the part to summarize and the newest round, which
 /// stays verbatim.
 ///
-/// A history with a single round has nothing older to summarize: both halves
-/// are empty-ish and the caller must not compact (summarizing the only round
-/// would delete the work in progress in exchange for a paraphrase of it).
+/// A history with a single round has nothing older to summarize: the older
+/// half is empty and the newest round is the whole history, so the caller's
+/// "nothing older" check skips. (Returning the whole history as *older* made
+/// a single round look like an over-budget round, and the caller summarized
+/// the only prompt away.)
 pub fn split_before_last_round(items: &[ChatItem], keep_budget: u64) -> (&[ChatItem], &[ChatItem]) {
     let Some(index) = items.iter().rposition(is_user_prompt) else {
-        return (items, &[]);
+        return (&[], items);
     };
     if index == 0 {
-        return (items, &[]);
+        return (&[], items);
     }
     let kept = &items[index..];
     // A long tool loop makes "the newest round" the whole turn: keeping it
@@ -315,15 +310,35 @@ mod tests {
         // A configured ceiling above the floor raises the reserve: the reply
         // must still fit after the input.
         assert_eq!(auto_compact_threshold(200_000, 64_000, 0.0), 123_000);
-        // A tiny window caps the reserve at half of it, and the buffer still
-        // applies: the threshold floors at zero instead of going negative.
-        assert_eq!(auto_compact_threshold(20_000, 8_192, 0.0), 0);
+        // A 128k window keeps the same reserve and scales the buffer to 10%.
+        assert_eq!(auto_compact_threshold(128_000, 8_192, 0.0), 94_200);
+        // Small windows no longer collapse to zero: the floor is 60%, above
+        // the 55% eviction line.
+        assert_eq!(auto_compact_threshold(20_000, 8_192, 0.0), 12_000);
+        assert_eq!(auto_compact_threshold(32_000, 8_192, 0.0), 19_200);
+        assert_eq!(auto_compact_threshold(1_000_000, 8_192, 0.0), 966_000);
+    }
+
+    #[test]
+    fn the_arithmetic_threshold_always_sits_above_the_eviction_line() {
+        for window in [10_000, 20_000, 32_000, 64_000, 128_000, 200_000, 1_000_000] {
+            let threshold = auto_compact_threshold(window, 8_192, 0.0);
+            assert!(
+                threshold * 100 > window * 55,
+                "{window}: {threshold} must stay above the eviction line"
+            );
+            assert!(
+                threshold < window,
+                "{window}: the threshold leaves headroom"
+            );
+        }
     }
 
     #[test]
     fn a_ratio_replaces_the_arithmetic() {
         assert_eq!(auto_compact_threshold(200_000, 8_192, 0.7), 140_000);
-        // Out of range ratios are clamped, never disabling the trigger.
+        // Out of range ratios are clamped, never disabling the trigger. An
+        // explicit ratio below the eviction line is the user's own choice.
         assert_eq!(auto_compact_threshold(200_000, 8_192, 0.01), 60_000);
         assert_eq!(auto_compact_threshold(200_000, 8_192, 9.0), 200_000);
     }
@@ -331,65 +346,37 @@ mod tests {
     #[test]
     fn an_empty_window_never_triggers() {
         assert_eq!(auto_compact_threshold(0, 8_192, 0.0), 0);
-        assert!(!should_evict(1_000, 0));
     }
 
     #[test]
-    fn eviction_starts_at_its_share_of_the_window() {
-        assert!(!should_evict(109_999, 200_000));
-        assert!(should_evict(110_000, 200_000));
+    fn the_warning_fires_before_the_threshold_but_not_at_zero() {
+        assert_eq!(warn_threshold(200_000, 8_192, 0.0), 146_000);
+        // A 20k window warns at the eviction line (11k), just below its 12k
+        // threshold, instead of at a negative number.
+        assert_eq!(warn_threshold(20_000, 8_192, 0.0), 11_000);
     }
 
     #[test]
-    fn eviction_keeps_the_newest_results_and_clears_the_rest() {
-        let mut items = tool_results(7, 4_000);
-        assert_eq!(prune_old_results(&mut items, 5), 2);
-        let texts: Vec<String> = items
-            .iter()
-            .map(|item| match item {
-                ChatItem::Message { content, .. } => match &content[0] {
-                    Content::ToolResult { content, .. } => content.clone(),
-                    _ => panic!("not a tool result"),
-                },
-            })
-            .collect();
-        assert_eq!(texts[0], CLEARED_RESULT);
-        assert_eq!(texts[1], CLEARED_RESULT);
-        assert_eq!(texts[2].len(), 4_000);
-        // Idempotent: the cleared ones are not candidates again.
-        assert_eq!(prune_old_results(&mut items, 5), 0);
-    }
-
-    #[test]
-    fn eviction_keeps_errors_images_and_small_results() {
-        let mut items = vec![
-            ChatItem::Message {
-                role: "user".into(),
-                content: vec![Content::ToolResult {
-                    tool_use_id: "e".into(),
-                    content: "x".repeat(4_000),
-                    is_error: true,
-                    images: Vec::new(),
-                }],
-            },
-            ChatItem::Message {
-                role: "user".into(),
-                content: vec![Content::ToolResult {
-                    tool_use_id: "i".into(),
-                    content: "x".repeat(4_000),
-                    is_error: false,
-                    images: vec![super::super::types::InlineImage {
-                        media_type: "image/png".into(),
-                        data: "AA".into(),
-                    }],
-                }],
-            },
-            ChatItem::Message {
-                role: "user".into(),
-                content: vec![result("short")],
-            },
+    fn injected_messages_are_not_round_boundaries() {
+        let items = vec![
+            prompt("the real request"),
+            ChatItem::user_text("<system-reminder>Today's date is ...</system-reminder>"),
         ];
-        assert_eq!(prune_old_results(&mut items, 0), 0);
+        let (older, newest) = split_before_last_round(&items, KEEP_ROUND_TOKENS);
+        assert!(older.is_empty());
+        assert_eq!(newest.len(), 2);
+
+        let recovery =
+            ChatItem::user_text("Output token limit hit. Resume directly — no apology, no recap.");
+        assert!(!is_user_prompt(&recovery));
+        assert!(!is_user_prompt(&ChatItem::user_text(&format!(
+            "{SUMMARY_PREAMBLE}."
+        ))));
+        assert!(!is_user_prompt(&ChatItem::Message {
+            role: "user".into(),
+            content: vec![result("tool output")],
+        }));
+        assert!(is_user_prompt(&prompt("typed")));
     }
 
     #[test]
@@ -424,8 +411,8 @@ mod tests {
             },
         ];
         let (older, newest) = split_before_last_round(&items, KEEP_ROUND_TOKENS);
-        assert_eq!(older.len(), 2);
-        assert!(newest.is_empty());
+        assert!(older.is_empty());
+        assert_eq!(newest.len(), 2);
     }
 
     #[test]

@@ -60,11 +60,11 @@ export type TranscriptLine = TranscriptUserLine | TranscriptAssistantLine | Tran
  * the newest round), so the older messages above it are what the model no
  * longer carries verbatim.
  *
- * Display metadata: `historyFromTranscript` skips it, a restore still rebuilds
- * the whole conversation from the record. It survives restarts so the reader
- * can see where the context was cut and read the summary that replaced it —
- * Claude Code's "Conversation compacted" line and grok's "earlier context
- * (summarized)" section do the same.
+ * It survives restarts for two reasons: the reader can see where the context
+ * was cut and read the summary that replaced it (Claude Code's "Conversation
+ * compacted" line, grok's "earlier context (summarized)" section), and the
+ * restore starts its rebuild from this line's `history` — the lines above it
+ * are the transcript the summary replaced.
  */
 export interface TranscriptCompactLine {
   type: "compact";
@@ -75,6 +75,14 @@ export interface TranscriptCompactLine {
   before: number;
   after: number;
   summary: string;
+  /**
+   * The replacement history the backend installed: the summary message, the
+   * retained round and the restored context. A restore takes the newest
+   * compact line's history as its base — replaying the earlier lines would feed
+   * the model the transcript that overflowed. Lines written before this field
+   * existed rebuild the summary message from `summary` instead.
+   */
+  history?: AgentChatItem[];
 }
 
 /**
@@ -318,6 +326,62 @@ export function assistantRoundLine(input: {
   return line;
 }
 
+/**
+ * The opening of the synthetic summary message a compaction leaves at the head
+ * of the model history. Byte-identical to `SUMMARY_PREAMBLE` in
+ * `src-tauri/src/agent/compact.rs`: the backend recognizes the message (and
+ * refuses to treat it as a round boundary) by this prefix, so a synthesized
+ * restore must produce the same string.
+ */
+export const SUMMARY_PREAMBLE =
+  "This session is being continued from a previous conversation that ran out of context";
+
+/** The summary message, worded exactly like the backend's `summary_message`. */
+export function summaryMessage(summary: string): AgentChatItem {
+  return {
+    type: "message",
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: `${SUMMARY_PREAMBLE}. The conversation is summarized below:\n\n${summary}\n\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.`,
+      },
+    ],
+  };
+}
+
+/**
+ * The `history` field of a compact line: model items from the backend, narrow
+ * checked at the record edge. Anything malformed is dropped, the way one bad
+ * line never makes the record unopenable; an empty result makes the restore
+ * fall back to the summary text.
+ */
+function chatItems(value: unknown): AgentChatItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: AgentChatItem[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const v = item as Record<string, unknown>;
+    if (v.type !== "message") continue;
+    if (v.role !== "user" && v.role !== "assistant") continue;
+    if (!Array.isArray(v.content)) continue;
+    const blocks = v.content.filter((block): block is AgentContentBlock => {
+      if (!block || typeof block !== "object") return false;
+      const type = (block as { type?: unknown }).type;
+      return (
+        type === "text" ||
+        type === "thinking" ||
+        type === "image" ||
+        type === "tool_use" ||
+        type === "tool_result"
+      );
+    });
+    if (blocks.length === 0) continue;
+    out.push({ type: "message", role: v.role, content: blocks });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** The line one compaction appends: the boundary the UI draws, with the summary it replaced the older rounds with. */
 export function compactLine(input: {
   at: number;
@@ -325,8 +389,9 @@ export function compactLine(input: {
   before: number;
   after: number;
   summary: string;
+  history?: AgentChatItem[];
 }): TranscriptCompactLine {
-  return {
+  const line: TranscriptCompactLine = {
     type: "compact",
     at: input.at,
     auto: input.auto,
@@ -334,6 +399,8 @@ export function compactLine(input: {
     after: input.after,
     summary: input.summary,
   };
+  if (input.history && input.history.length > 0) line.history = input.history;
+  return line;
 }
 
 /** Fault-tolerant parsing: bad lines are dropped one by one (a manual edit or an interrupted write must not make the whole history unopenable). */
@@ -394,6 +461,7 @@ export function parseTranscript(raw: string | null): TranscriptLine[] {
         before,
         after,
         summary: typeof v.summary === "string" ? v.summary : "",
+        history: chatItems(v.history),
       });
     }
   }
@@ -415,13 +483,27 @@ export function parseTranscript(raw: string | null): TranscriptLine[] {
  * - A turn that errored: the backend pushes no assistant message before the
  *   provider returns an error, so nothing is rebuilt here (otherwise the
  *   model would see a half reply that never existed in the history).
- * - A compaction boundary is display metadata: the record keeps every message
- *   it narrated, and the restore reseeds the whole conversation. Dropping the
- *   boundary keeps the rebuilt history byte-compatible with the record.
+ * - **The newest compaction is the base.** Its `history` is exactly what the
+ *   backend installed, so the rebuild starts there and replays only the lines
+ *   after it. Replaying the whole record instead restores the pre-compaction
+ *   transcript — the one that overflowed, which is why the summary was paid
+ *   for — and the first request after a restart overflows again. A record from
+ *   before the field existed rebuilds the summary message from its text.
  */
 export function historyFromTranscript(lines: TranscriptLine[]): AgentChatItem[] {
   const out: AgentChatItem[] = [];
-  for (const line of lines) {
+  let start = 0;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (line.type !== "compact") continue;
+    out.push(
+      ...(line.history && line.history.length > 0 ? line.history : [summaryMessage(line.summary)]),
+    );
+    start = i + 1;
+    break;
+  }
+  for (let index = start; index < lines.length; index += 1) {
+    const line = lines[index];
     if (line.type === "compact") continue;
     if (line.type === "user") {
       const content: AgentContentBlock[] = [];

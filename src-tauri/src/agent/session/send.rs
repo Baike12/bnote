@@ -60,6 +60,9 @@ impl Session {
         // that lands during the final stream must not be cleared by the loop),
         // so resetting it happens here and only here.
         self.ctx.abort.reset();
+        // A new turn may compact again (the previous one already did).
+        self.compacted_this_turn.store(false, Ordering::SeqCst);
+        self.lossy_drops.store(0, Ordering::SeqCst);
         if text.trim().is_empty() && images.is_empty() {
             // The provider would answer an empty content with a 400, so fail here
             // instead — but never return silently, or the front end waits forever
@@ -94,24 +97,16 @@ impl Session {
         // The anchor of "edit and resend": the prompt's own index, recorded
         // before any reminder joins the history behind it. A poisoned history
         // leaves no anchor rather than one that names the previous prompt.
-        let prompt_index = self.items.lock().ok().map(|mut items| {
-            let index = items.len();
-            items.push(ChatItem::user_message(text, &images));
-            index
-        });
+        let prompt_index = self.push_history(ChatItem::user_message(text, &images));
         if let Ok(mut anchor) = self.last_prompt.lock() {
             *anchor = prompt_index;
         }
         // A turn that runs no tool never reaches the attachment flush inside the
         // loop; the first request still needs the date. Appended after the user
         // message, so the cached prefix stays untouched.
-        for reminder in self.take_attachments() {
-            if let Ok(mut items) = self.items.lock() {
-                items.push(ChatItem::user_text(&format!(
-                    "<system-reminder>{reminder}</system-reminder>"
-                )));
-            }
-        }
+        self.extend_history(self.take_attachments().into_iter().map(|reminder| {
+            ChatItem::user_text(&format!("<system-reminder>{reminder}</system-reminder>"))
+        }));
         self.emit(AgentEvent::UserMessage {
             text: text.to_string(),
             client_id: client_id.to_string(),
@@ -297,9 +292,9 @@ impl Session {
     /// The wake turn for a caller that already owns the claim.
     pub async fn run_wakeup_claimed(&self, notice: String, _guard: RunningGuard) {
         self.ctx.abort.reset();
-        if let Ok(mut items) = self.items.lock() {
-            items.push(ChatItem::user_text(&notice));
-        }
+        self.compacted_this_turn.store(false, Ordering::SeqCst);
+        self.lossy_drops.store(0, Ordering::SeqCst);
+        self.push_history(ChatItem::user_text(&notice));
         self.emit(AgentEvent::Notice {
             text: "后台任务完成,继续处理".into(),
         });
@@ -345,6 +340,11 @@ impl Session {
             Ok(_) => None,
         };
         self.finish_goal_turn(end, error).await;
+        // A turn above the speculation share leaves a pending preparation; the
+        // guard's release (after this function) is the only point that runs it.
+        if matches!(&result, Ok(outcome) if outcome.reason != "aborted") {
+            self.request_speculation();
+        }
         let count = self.history().len();
         let event = match result {
             Ok(outcome) => AgentEvent::TurnEnd {

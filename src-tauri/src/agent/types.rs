@@ -187,12 +187,21 @@ pub enum AgentEvent {
     /// Compaction finished. `before`/`after` are history lengths (items), and
     /// `summary` is what the model now carries in place of the older rounds.
     /// The desktop draws a boundary row, shows the summary on demand, and
-    /// records the line; it is display metadata, not a history item.
+    /// records the line.
+    ///
+    /// `history` is the replacement history itself: the summary message, the
+    /// retained round, the restored context. The record line carries it so a
+    /// restored session continues from the compact form instead of replaying
+    /// the whole pre-compaction transcript into a context that would then
+    /// overflow before the first request (the summary was paid for because the
+    /// history crossed the threshold; replaying it crosses it again).
     CompactEnd {
         auto: bool,
         before: usize,
         after: usize,
         summary: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        history: Vec<ChatItem>,
     },
     /// Compaction failed (the summarizer errored or was aborted). It always
     /// follows a `CompactStart` so no view is left showing a dead operation.

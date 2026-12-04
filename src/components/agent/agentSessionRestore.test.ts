@@ -220,3 +220,19 @@ describe("title: the session's own first message, generated once by the model an
     );
   });
 });
+
+describe("restore: a compact boundary rebases the model history", () => {
+  it("the restore seeds through historyFromTranscript, never a raw line map", () => {
+    // `historyFromTranscript` starts at the newest compact line's history (see
+    // src/study/transcriptCompact.test.ts). Mapping the record lines directly
+    // would replay the pre-compaction transcript, which is exactly what
+    // overflowed before the summary was written.
+    const flow = readFileSync("src/components/agent/useSessionFlow.ts", "utf8");
+    expect(flow).toMatch(/history: historyFromTranscript\(lines\)/);
+    expect(flow).not.toMatch(/history:\s*lines\.map/);
+    // The fork prefix goes through the same rebuild, so a fork taken after a
+    // compaction also starts from the summary.
+    const edit = readFileSync("src/components/agent/useEditPath.ts", "utf8");
+    expect(edit).toMatch(/history: historyFromTranscript\(seedLines\)/);
+  });
+});
