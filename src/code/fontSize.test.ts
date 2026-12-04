@@ -72,3 +72,29 @@ describe("the project / session rail follows the code font size", () => {
     expect(rows).not.toMatch(/font-size/);
   });
 });
+
+/**
+ * The file tree is read beside the code too. The failure this locks: its
+ * labels sat on a fixed 12.5px (and the virtual rows on a fixed 22px) while
+ * the rail beside it scaled, so the slider left the tree behind. The row
+ * height is a variable because FileTree's virtual window does arithmetic with
+ * the same number (see treeMetrics.test.ts).
+ */
+describe("the file tree follows the code font size", () => {
+  it("takes its base size from the shared code-pane variable", () => {
+    expect(rule(".code-tree-drawer")).toContain("font-size: var(--code-pane-font-size");
+  });
+
+  it("sizes rows and icons from the grid variables, not fixed px", () => {
+    expect(rule(".code-tree-row")).toMatch(/height:\s*var\(--code-tree-row-h/);
+    expect(rule(".code-tree-row")).toContain("font-size: inherit");
+    expect(rule(".tree-icon")).toMatch(/width:\s*[\d.]+em/);
+    expect(rule(".tree-icon")).toMatch(/height:\s*[\d.]+em/);
+  });
+
+  it("keeps the secondary tree text relative to that base", () => {
+    for (const selector of [".code-tree-status", ".code-tree-empty", ".code-tree-note"]) {
+      expect(rule(selector), selector).toMatch(/font-size: [\d.]+em/);
+    }
+  });
+});

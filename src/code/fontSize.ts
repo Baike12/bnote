@@ -2,8 +2,8 @@
  * The font size of the code pane.
  *
  * One value drives the code editor, the JSON editor (both the standalone pane
- * and the settings' code area), the integrated terminal and the project /
- * session rail beside them. The note editor's own font size
+ * and the settings' code area), the integrated terminal, the file tree and the
+ * project / session rail beside them. The note editor's own font size
  * (`settings.fontSize`) is independent: the two panes are read at different
  * viewing distances, so they own separate preferences.
  *

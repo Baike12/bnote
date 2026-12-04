@@ -2,15 +2,19 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { buildTree, pruneToChanges, visibleRows, type TreeNode } from "../tree";
 import { changesForSource } from "../changes";
 import { treeKeyAction } from "../treeKeys";
+import { treeRowHeight, treeScrollTopForRow } from "../treeMetrics";
 import { useCodeStore } from "../store";
+import { useAppStore } from "@/state/appStore";
 import { activeCodeEditor } from "../editor/registry";
 import { FileTypeIcon, FolderTypeIcon } from "./FileIcon";
 
@@ -25,12 +29,6 @@ const STATUS_LABEL: Record<string, string> = {
   "?": "?",
 };
 
-/**
- * The row height in px. The virtual scroll window is computed from it — it
- * **must match the CSS of `.code-tree-row`**, a difference of 1px makes the
- * scroll drift more and more.
- */
-const ROW_HEIGHT = 22;
 /** How many extra rows to render above and below the viewport, so a fast scroll never shows blanks. */
 const OVERSCAN = 12;
 /** The padding above and below the list in px, matching the top of `.code-tree-window`. */
@@ -99,6 +97,13 @@ export const FileTree = memo(function FileTree({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
+  // The row grid follows the code pane's font size: one number drives the CSS
+  // height (`--code-tree-row-h`) and this component's arithmetic, so the
+  // rendered rows and the virtual window stay in step (see ../treeMetrics).
+  const rowHeight = treeRowHeight(useAppStore((s) => s.settings.codeFontSize));
+  const rowHeightRef = useRef(rowHeight);
+  /** The last scrollTop the browser applied, before a re-layout could clamp it. */
+  const scrollTopRef = useRef(0);
   /** The row the keyboard is on (a different thing from "which file is open in the editor"). */
   const [focusPath, setFocusPath] = useState<string | null>(null);
   /** Increments on every "reveal" request: pressing the shortcut on the same row has to scroll it into view again. */
@@ -116,6 +121,21 @@ export const FileTree = memo(function FileTree({
     observer.observe(host);
     return () => observer.disconnect();
   }, []);
+
+  // A font-size change re-flows every row. scrollTop is in pixels, so without
+  // this the reader lands on whatever file now covers the same offset; map the
+  // offset through the two row heights instead. Before paint, and from the
+  // last applied scroll position, so a shrink's browser clamp cannot skew it.
+  useLayoutEffect(() => {
+    const previous = rowHeightRef.current;
+    rowHeightRef.current = rowHeight;
+    if (previous === rowHeight) return;
+    const host = hostRef.current;
+    if (!host) return;
+    host.scrollTop = treeScrollTopForRow(scrollTopRef.current, previous, rowHeight, PAD);
+    scrollTopRef.current = host.scrollTop;
+    setScrollTop(host.scrollTop);
+  }, [rowHeight]);
 
   const gitMap = useMemo(() => {
     const map = new Map<string, NonNullable<typeof git>["files"][number]>();
@@ -190,14 +210,14 @@ export const FileTree = memo(function FileTree({
       ? 0
       : Math.min(
           rows.length - 1,
-          Math.max(0, Math.floor((scrollTop - PAD) / ROW_HEIGHT) - OVERSCAN),
+          Math.max(0, Math.floor((scrollTop - PAD) / rowHeight) - OVERSCAN),
         );
   const last =
     rows.length === 0
       ? 0
       : Math.min(
           rows.length,
-          Math.max(0, Math.ceil((scrollTop - PAD + viewportHeight) / ROW_HEIGHT) + OVERSCAN),
+          Math.max(0, Math.ceil((scrollTop - PAD + viewportHeight) / rowHeight) + OVERSCAN),
         );
 
   /** Move the keyboard focus to a row and make sure it is scrolled into the viewport. */
@@ -235,13 +255,14 @@ export const FileTree = memo(function FileTree({
     if (!host) return;
     const index = rowIndex.get(focusPath);
     if (index === undefined) return;
-    const top = PAD + index * ROW_HEIGHT;
-    const bottom = top + ROW_HEIGHT;
+    const top = PAD + index * rowHeight;
+    const bottom = top + rowHeight;
     if (top < host.scrollTop || bottom > host.scrollTop + host.clientHeight) {
-      host.scrollTop = Math.max(0, Math.round(top - (host.clientHeight - ROW_HEIGHT) / 2));
+      host.scrollTop = Math.max(0, Math.round(top - (host.clientHeight - rowHeight) / 2));
+      scrollTopRef.current = host.scrollTop;
       setScrollTop(host.scrollTop);
     }
-  }, [focusPath, revealTick, rowIndex]);
+  }, [focusPath, revealTick, rowIndex, rowHeight]);
 
   if (roots.length === 0) {
     return (
@@ -351,13 +372,17 @@ export const FileTree = memo(function FileTree({
       className="code-tree"
       ref={hostRef}
       tabIndex={-1}
-      onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      style={{ "--code-tree-row-h": `${rowHeight}px` } as CSSProperties}
+      onScroll={(e) => {
+        scrollTopRef.current = e.currentTarget.scrollTop;
+        setScrollTop(e.currentTarget.scrollTop);
+      }}
       onKeyDown={handleKeyDown}
     >
-      <div className="code-tree-spacer" style={{ height: PAD * 2 + rows.length * ROW_HEIGHT }}>
+      <div className="code-tree-spacer" style={{ height: PAD * 2 + rows.length * rowHeight }}>
         <div
           className="code-tree-window"
-          style={{ transform: `translateY(${first * ROW_HEIGHT}px)` }}
+          style={{ transform: `translateY(${first * rowHeight}px)` }}
         >
           {rows.slice(first, last).map((row) => (
             <TreeRow
