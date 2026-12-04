@@ -1,6 +1,7 @@
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,6 +11,15 @@ import { createPortal } from "react-dom";
 import type { MermaidConfig } from "mermaid";
 import { holdViewOverBlock } from "./panelScroll";
 import {
+  mermaidCacheKey,
+  nextMermaidId,
+  readMermaidSvg,
+  storeMermaidSvg,
+  type MermaidTheme,
+} from "./mermaidCache";
+import { perfEnd, perfFields, perfStart } from "@/perf/trace";
+import { enqueueMermaidRender, whenScrollIdle } from "./mermaidQueue";
+import {
   ZOOM_STEP,
   parseViewBox,
   zoomAround,
@@ -17,8 +27,7 @@ import {
   type DiagramView,
 } from "./mermaidView";
 
-/** Render ids must be unique per mounted diagram, including across remounts. */
-let renderSeq = 0;
+const MERMAID_FIELDS = perfFields("chars");
 
 /**
  * The scroll container a diagram lives in: the agent transcript, a subagent
@@ -44,7 +53,7 @@ function CloseIcon() {
 }
 
 /** Dark is the default; light is the [data-theme="light"] override (see agent-messages.css). */
-function currentTheme(): "light" | "dark" {
+function currentTheme(): MermaidTheme {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
@@ -270,9 +279,11 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
   const [svg, setSvg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  /** This mount's SVG id (see mermaidCache): unique even for cached markup. */
+  const [renderId] = useState(nextMermaidId);
   /** The block has come near the transcript's viewport and may render. */
   const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
-  const [theme, setTheme] = useState<"light" | "dark">(currentTheme);
+  const [theme, setTheme] = useState<MermaidTheme>(currentTheme);
   /** Bumped when the panel's --agent-fs changes, so the diagram font is re-measured. */
   const [fontRevision, setFontRevision] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -383,23 +394,52 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
     return () => observer.disconnect();
   }, []);
 
+  // A diagram rebuilt by the virtualizer (the unit scrolled back into the
+  // window) paints its cached SVG in the same frame: the placeholder has no
+  // height, so waiting for the async render would collapse the block and then
+  // grow the content under the reader.
+  useLayoutEffect(() => {
+    const fontSize = measureFontSize(figureRef.current?.closest(".agent-md") ?? null);
+    const cached = readMermaidSvg(mermaidCacheKey(code, theme, fontSize), renderId);
+    if (cached === null) return;
+    setSvg(cached);
+    setError("");
+    setLoading(false);
+  }, [code, theme, fontRevision, renderId]);
+
   useEffect(() => {
     if (!near) return;
     const fontSize = measureFontSize(figureRef.current?.closest(".agent-md") ?? null);
-    const id = `bnote-mermaid-${(renderSeq += 1)}`;
+    const key = mermaidCacheKey(code, theme, fontSize);
+    const cached = readMermaidSvg(key, renderId);
+    if (cached !== null) {
+      setSvg(cached);
+      setError("");
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError("");
 
     void (async () => {
       try {
-        const { default: mermaid } = await import("mermaid");
+        // Rendering while the reader scrolls is a dropped frame (see
+        // mermaidQueue); the diagram appears as soon as the scroll pauses.
+        await whenScrollIdle(figureRef.current?.closest(SCROLL_ROOT) ?? null);
         if (cancelled) return;
-        mermaid.initialize(buildConfig(theme, fontSize));
-        const result = await mermaid.render(id, code);
-        if (cancelled) return;
-        setSvg(result.svg);
-        setLoading(false);
+        await enqueueMermaidRender(async () => {
+          const { default: mermaid } = await import("mermaid");
+          if (cancelled) return;
+          mermaid.initialize(buildConfig(theme, fontSize));
+          const started = perfStart();
+          const result = await mermaid.render(renderId, code);
+          perfEnd(started, "mermaid.render", MERMAID_FIELDS, code.length);
+          if (cancelled) return;
+          storeMermaidSvg(key, result.svg, renderId);
+          setSvg(result.svg);
+          setLoading(false);
+        });
       } catch (err) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : String(err));
@@ -410,7 +450,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
     return () => {
       cancelled = true;
     };
-  }, [code, theme, fontRevision, near]);
+  }, [code, theme, fontRevision, near, renderId]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;

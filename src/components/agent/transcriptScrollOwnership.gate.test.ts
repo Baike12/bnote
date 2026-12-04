@@ -31,6 +31,15 @@ describe("the transcript is the only writer of the reading position", () => {
     expect(transcriptSource).toContain("scrollTopForAnchor(");
   });
 
+  it("marks its own follow scroll so a deferred diagram render is not starved", () => {
+    // The streaming tail scrolls on every chunk. mermaidQueue ignores those
+    // writes only when they are marked; an unmarked one would keep resetting
+    // the idle window and the reply's diagram would never render.
+    expect(transcriptSource).toMatch(
+      /markProgrammaticScroll\(scroller\);\s*scroller\.scrollTop = bottom;/,
+    );
+  });
+
   it("the scroll hook owns gestures and the follow flag, never the placement", () => {
     // The page-turn command resolves the middle column and scrolls it.
     expect(scrollHook).toContain("setAgentPageTurn({");

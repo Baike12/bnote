@@ -162,8 +162,10 @@ describe("a unit growing above the viewport pays its height in scrollTop", () =>
     // unit that sat entirely above the reader's viewport before the growth
     // moved every row they see.
     expect(transcript).toMatch(/const oldBottom = rect\.bottom - \(rect\.height - previous\);/);
+    // The correction is marked as the app's own scroll: it must not look like
+    // the reader scrolling and postpone a deferred diagram render.
     expect(transcript).toMatch(
-      /if \(oldBottom <= viewportTop\) scroller\.scrollTop \+= rect\.height - previous;/,
+      /if \(oldBottom <= viewportTop\) \{\s*markProgrammaticScroll\(scroller\);\s*scroller\.scrollTop \+= rect\.height - previous;/,
     );
   });
 });

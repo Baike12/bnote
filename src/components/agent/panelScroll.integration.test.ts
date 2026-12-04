@@ -161,6 +161,12 @@ describe("holdViewOverBlock", () => {
   function box(top: number, height: number) {
     let rect = { top, height };
     const el = document.createElement("div");
+    // jsdom has no layout: the viewport height the compensation reads must be
+    // the fixture's own height, not jsdom's 0.
+    Object.defineProperty(el, "clientHeight", {
+      configurable: true,
+      get: () => rect.height,
+    });
     Object.defineProperty(el, "getBoundingClientRect", {
       configurable: true,
       value: () => ({
@@ -203,11 +209,27 @@ describe("holdViewOverBlock", () => {
     expect(scroller.el.scrollTop).toBe(1200);
   });
 
-  it("leaves the scroll alone when the block grows below the viewport's top edge", () => {
+  it("pays a growth inside the viewport, so the rows under the reader stay put", () => {
+    // A diagram that renders after a scroll pause is already on screen; its
+    // placeholder height growing into the real diagram would shove the text
+    // below it down under the reader's eyes.
     vi.stubGlobal("ResizeObserver", FakeObserver);
     const scroller = box(0, 800);
     scroller.el.scrollTop = 1000;
     const block = box(300, 34);
+
+    holdViewOverBlock(scroller.el, block.el);
+    block.grow(200);
+    FakeObserver.all[0].trigger();
+
+    expect(scroller.el.scrollTop).toBe(1200);
+  });
+
+  it("leaves the scroll alone when the block grows entirely below the viewport", () => {
+    vi.stubGlobal("ResizeObserver", FakeObserver);
+    const scroller = box(0, 800);
+    scroller.el.scrollTop = 1000;
+    const block = box(900, 34);
 
     holdViewOverBlock(scroller.el, block.el);
     block.grow(200);

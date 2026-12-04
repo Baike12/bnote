@@ -16,6 +16,7 @@ import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
 import { EntryRow } from "./transcriptTurn";
 import { NO_EDIT } from "./transcriptTools";
+import { markProgrammaticScroll } from "./panelScroll";
 import { buildTranscriptUnits } from "./transcriptUnits";
 import {
   UNIT_GAP,
@@ -215,7 +216,10 @@ export function AgentTranscript({
         // growth. Growth inside a unit that straddles the top edge may sit on
         // either side and is left to the block-level observer (MermaidBlock).
         const oldBottom = rect.bottom - (rect.height - previous);
-        if (oldBottom <= viewportTop) scroller.scrollTop += rect.height - previous;
+        if (oldBottom <= viewportTop) {
+          markProgrammaticScroll(scroller);
+          scroller.scrollTop += rect.height - previous;
+        }
       }
       heights.set(start, rect.height);
     }
@@ -255,12 +259,14 @@ export function AgentTranscript({
       if (el !== null) {
         const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
         const next = scroller.scrollTop + (delta - anchor.delta);
+        markProgrammaticScroll(scroller);
         scroller.scrollTop = next;
         setScrollTop(next);
         return;
       }
       const target = scrollTopForAnchor(units, geometry, anchor, padTop);
       if (target !== null) {
+        markProgrammaticScroll(scroller);
         scroller.scrollTop = target;
         setScrollTop(target);
       }
@@ -282,6 +288,7 @@ export function AgentTranscript({
     if (atEnd.current) {
       const bottom = scroller.scrollHeight - scroller.clientHeight;
       if (Math.abs(scroller.scrollTop - bottom) > 0.5) {
+        markProgrammaticScroll(scroller);
         scroller.scrollTop = bottom;
         setScrollTop(scroller.scrollTop);
       }
@@ -310,6 +317,7 @@ export function AgentTranscript({
       saved && !saved.atEnd ? scrollTopForAnchor(units, geometry, saved, padTop) : null;
     if (saved && !saved.atEnd && target !== null) {
       atEnd.current = false;
+      markProgrammaticScroll(scroller);
       scroller.scrollTop = target;
       setScrollTop(scroller.scrollTop);
       pendingAnchor.current = saved;
@@ -317,6 +325,7 @@ export function AgentTranscript({
     }
     atEnd.current = true;
     pendingAnchor.current = null;
+    markProgrammaticScroll(scroller);
     scroller.scrollTop = scroller.scrollHeight;
     setScrollTop(scroller.scrollTop);
   }, [conversationKey, entries.length, units, geometry, padTop, memory, atEnd, scrollRef]);
@@ -337,6 +346,7 @@ export function AgentTranscript({
     if (saved.atEnd) {
       atEnd.current = true;
       pendingAnchor.current = null;
+      markProgrammaticScroll(scroller);
       scroller.scrollTop = scroller.scrollHeight;
       setScrollTop(scroller.scrollTop);
       return;
@@ -344,6 +354,7 @@ export function AgentTranscript({
     const target = scrollTopForAnchor(units, geometry, saved, padTop);
     if (target === null) return;
     atEnd.current = false;
+    markProgrammaticScroll(scroller);
     scroller.scrollTop = target;
     setScrollTop(scroller.scrollTop);
     pendingAnchor.current = saved;

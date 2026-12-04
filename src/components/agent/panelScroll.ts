@@ -35,9 +35,28 @@ export function measureTurnCap(scroller: HTMLDivElement): number | null {
  * behind is recorded so the scroll listener can tell the user's upward
  * scrolls (always a decrease from the last auto position) from its own.
  */
+/**
+ * A scroll the app made for the reader: following the tail, restoring a place,
+ * paying a measurement. Only the reader's own gestures may interrupt a diagram
+ * render (see mermaidQueue), so these writes must not look like the reader
+ * taking over.
+ */
+const programmaticAt = new WeakMap<HTMLElement, number>();
+
+export function markProgrammaticScroll(scroller: Element | null): void {
+  if (scroller instanceof HTMLElement) programmaticAt.set(scroller, performance.now());
+}
+
+/** The scroller moved because of a `markProgrammaticScroll` write just now. */
+export function isProgrammaticScroll(scroller: HTMLElement, withinMs = 100): boolean {
+  const at = programmaticAt.get(scroller);
+  return at !== undefined && performance.now() - at <= withinMs;
+}
+
 export function followTranscript(scroller: HTMLDivElement, cap: number | null): number | null {
   const target = Math.min(scroller.scrollHeight - scroller.clientHeight, cap ?? Infinity);
   if (target > scroller.scrollTop) {
+    markProgrammaticScroll(scroller);
     scroller.scrollTo({ top: target });
     return target;
   }
@@ -71,9 +90,15 @@ export function holdViewOverBlock(scroller: HTMLElement, block: HTMLElement): ()
     height = next;
     if (delta === 0) return;
     const scrollerTop = scroller.getBoundingClientRect().top;
-    if (block.getBoundingClientRect().top >= scrollerTop) return;
+    // Growth entirely below the viewport moves nothing the reader sees. Inside
+    // the viewport (a diagram rendering after a scroll pause, an image
+    // decoding) it pushes the rows under the reader down, which is the same
+    // disturbance as growth above — pay it in scrollTop so the text below the
+    // block stays where the reader's eyes are.
+    if (block.getBoundingClientRect().top >= scrollerTop + scroller.clientHeight) return;
     const unit = block.closest(".agent-unit");
     if (unit !== null && unit.getBoundingClientRect().bottom - delta <= scrollerTop) return;
+    markProgrammaticScroll(scroller);
     scroller.scrollTop += delta;
   });
   observer.observe(block);
