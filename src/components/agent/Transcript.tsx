@@ -27,6 +27,7 @@ import {
   visibleUnitRange,
   type UnitAnchor,
 } from "./transcriptVirtual";
+import { planScrollFrame } from "./transcriptFrame";
 import { createDisclosureStore, DisclosureContext } from "./transcriptDisclosure";
 import { agentTranscriptViews, type TranscriptViewMemory } from "./transcriptView";
 
@@ -440,49 +441,37 @@ export function AgentTranscript({
     scheduleScrollSync();
   };
 
-  // After every commit: pin the tail when the reader follows it, then align
-  // the mounted window with the current offset. No dependency list on
-  // purpose — a measurement or a window change moves the bottom without
-  // changing any prop. The writes are guarded (bottom reached, range equal),
-  // so the effect settles on the next commit instead of looping.
+  // After every commit: mount the window the committed offset covers, then
+  // pin the tail when the reader follows it or put a pending restore back.
+  // No dependency list on purpose — a measurement or a window change moves the
+  // bottom without changing any prop. The decision (including the order: the
+  // window is chosen from the offset before this frame's write) is the pure
+  // `planScrollFrame`, where convergence is simulated and tested.
   useLayoutEffect(() => {
     const scroller = scrollerOf(scrollRef);
     if (!scroller) return;
-    scrollTopRef.current = scroller.scrollTop;
     const restore = restoreAnchor.current;
-    if (restore !== null) {
-      // The anchor unit's own top is the one truth: the geometry guess carries
-      // the height error of every unmeasured unit above it, the DOM does not.
-      // Re-aligned on every commit until the reader scrolls: units above mount
-      // and measure over several frames, and each of those shifts the anchor.
-      const el = scroller.querySelector<HTMLElement>(
-        `.agent-unit[data-unit-start="${restore.start}"]`,
-      );
-      if (el !== null) {
-        const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-        const next = scroller.scrollTop + (delta - restore.delta);
-        if (Math.abs(next - scroller.scrollTop) > 0.5) writeScrollTop(scroller, next);
-      } else {
-        // Not mounted yet (the first render has no window): keep the guess
-        // current against the geometry measured so far, so the next render
-        // mounts the unit. Give up if the unit left the conversation.
-        const target = scrollTopForAnchor(
-          unitsRef.current,
-          geometryRef.current,
-          restore,
-          padTopRef.current,
-        );
-        if (target !== null && Math.abs(target - scroller.scrollTop) > 1) {
-          writeScrollTop(scroller, target);
-        } else if (unitIndexRef.current.get(restore.start) === undefined) {
-          restoreAnchor.current = null;
-        }
-      }
-    } else if (atEnd.current) {
-      const bottom = scroller.scrollHeight - scroller.clientHeight;
-      if (Math.abs(scroller.scrollTop - bottom) > 0.5) writeScrollTop(scroller, bottom);
-    }
-    syncRange();
+    const anchorEl =
+      restore === null
+        ? null
+        : scroller.querySelector<HTMLElement>(`.agent-unit[data-unit-start="${restore.start}"]`);
+    const plan = planScrollFrame({
+      scrollTop: scroller.scrollTop,
+      scrollHeight: scroller.scrollHeight,
+      clientHeight: scroller.clientHeight,
+      scrollerTop: scroller.getBoundingClientRect().top,
+      anchorTop: anchorEl?.getBoundingClientRect().top ?? null,
+      restore,
+      atEnd: atEnd.current,
+      units: unitsRef.current,
+      geometry: geometryRef.current,
+      padTop: padTopRef.current,
+      viewport: viewportRef.current,
+    });
+    scrollTopRef.current = scroller.scrollTop;
+    applyRange(plan.range.first, plan.range.last);
+    if (plan.dropRestore) restoreAnchor.current = null;
+    if (plan.write !== null) writeScrollTop(scroller, plan.write);
   });
 
   const first = entries.length === 0 ? 0 : Math.min(range.first, units.length - 1);

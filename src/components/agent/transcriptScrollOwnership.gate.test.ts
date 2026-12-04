@@ -58,6 +58,26 @@ describe("the transcript is the only writer of the reading position", () => {
     expect(transcriptSource).toContain("anchorFromDom(");
   });
 
+  it("decides the window and the write together, from the committed offset", () => {
+    // Reproduced 2026-12-04 in the browser (a parked panel returning into the
+    // study column): deriving the window from the offset the restore had just
+    // written made the two feed each other — a unit the new window mounted
+    // still held its estimate in the spacer, so the anchor sat elsewhere in
+    // the two windows — and React aborted the nested updates with #185. The
+    // decision is the pure `planScrollFrame`: the window comes from the
+    // committed offset and the write is applied after it.
+    // `transcriptFrame.test.ts` simulates the loop and keeps the pre-fix order
+    // as a control that must fail.
+    const effect = transcriptSource.slice(transcriptSource.indexOf("// After every commit"));
+    expect(effect).toContain("planScrollFrame({");
+    const windowFirst = effect.indexOf("applyRange(plan.range.first");
+    const write = effect.indexOf("writeScrollTop(scroller, plan.write)");
+    expect(windowFirst).toBeGreaterThan(-1);
+    expect(write).toBeGreaterThan(windowFirst);
+    // The window is never re-derived in the effect after the write.
+    expect(effect).not.toContain("syncRange();");
+  });
+
   it("pays a unit's first measurement so scrolling up does not lurch", () => {
     // A unit mounted at its real height while the spacer above still held the
     // estimate moved every visible row; the correction is the model's.
