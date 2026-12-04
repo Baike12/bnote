@@ -28,23 +28,37 @@ export function measureTurnCap(scroller: HTMLDivElement): number | null {
 }
 
 /**
- * One stream event's auto-scroll: keep the newest content visible, but never
- * past the turn cap — at the cap the newest line sits on the shade line and
- * the view freezes; what grows below is reached by scrolling manually.
- * Never scrolls up, so a manual scroll down sticks. The position it leaves
- * behind is recorded so the scroll listener can tell the user's upward
- * scrolls (always a decrease from the last auto position) from its own.
- */
-/**
  * A scroll the app made for the reader: following the tail, restoring a place,
  * paying a measurement. Only the reader's own gestures may interrupt a diagram
  * render (see mermaidQueue), so these writes must not look like the reader
  * taking over.
  */
 const programmaticAt = new WeakMap<HTMLElement, number>();
+/**
+ * Where each scroller was last sent on purpose, as the browser applied it
+ * (clamped). A scroll event that reports exactly this position is our write
+ * landing, not the reader moving — and while the content grows under it the
+ * reader is still at the tail.
+ */
+const appliedTarget = new WeakMap<HTMLElement, number>();
 
 export function markProgrammaticScroll(scroller: Element | null): void {
   if (scroller instanceof HTMLElement) programmaticAt.set(scroller, performance.now());
+}
+
+/**
+ * The one way the transcript writes its scroll position: mark the write as the
+ * app's (mermaidQueue) and remember the applied top (the follow flag's rule).
+ */
+export function setScrollTop(scroller: HTMLElement, top: number): void {
+  markProgrammaticScroll(scroller);
+  scroller.scrollTop = top;
+  appliedTarget.set(scroller, scroller.scrollTop);
+}
+
+/** The top the app last scrolled to on purpose (as applied), or null. */
+export function lastProgrammaticTop(scroller: Element | null): number | null {
+  return scroller instanceof HTMLElement ? (appliedTarget.get(scroller) ?? null) : null;
 }
 
 /** The scroller moved because of a `markProgrammaticScroll` write just now. */
@@ -53,11 +67,34 @@ export function isProgrammaticScroll(scroller: HTMLElement, withinMs = 100): boo
   return at !== undefined && performance.now() - at <= withinMs;
 }
 
+/**
+ * The follow flag after one scroll event: true when the reader is at the tail,
+ * null to keep the current flag, false when the reader left it.
+ *
+ * A position equal to the app's last write is that write landing; the content
+ * may have grown below since (the measurement of the newest row is exactly the
+ * case), and the bottom moved without the reader moving — following must
+ * survive it. Any other position away from the bottom is the reader's own.
+ */
+export function atEndAfterScroll(
+  scrollTop: number,
+  scrollHeight: number,
+  clientHeight: number,
+  lastTarget: number | null,
+): boolean | null {
+  if (scrollHeight - clientHeight - scrollTop <= 2) return true;
+  if (lastTarget !== null && Math.abs(scrollTop - lastTarget) <= 2) return null;
+  return false;
+}
+
+/**
+ * One stream event's auto-scroll: move down to the bottom or to the turn cap,
+ * whichever comes first, and never up — so a manual scroll down sticks.
+ */
 export function followTranscript(scroller: HTMLDivElement, cap: number | null): number | null {
   const target = Math.min(scroller.scrollHeight - scroller.clientHeight, cap ?? Infinity);
   if (target > scroller.scrollTop) {
-    markProgrammaticScroll(scroller);
-    scroller.scrollTo({ top: target });
+    setScrollTop(scroller, target);
     return target;
   }
   return null;
@@ -98,8 +135,7 @@ export function holdViewOverBlock(scroller: HTMLElement, block: HTMLElement): ()
     if (block.getBoundingClientRect().top >= scrollerTop + scroller.clientHeight) return;
     const unit = block.closest(".agent-unit");
     if (unit !== null && unit.getBoundingClientRect().bottom - delta <= scrollerTop) return;
-    markProgrammaticScroll(scroller);
-    scroller.scrollTop += delta;
+    setScrollTop(scroller, scroller.scrollTop + delta);
   });
   observer.observe(block);
   return () => observer.disconnect();

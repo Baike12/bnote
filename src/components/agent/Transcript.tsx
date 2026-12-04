@@ -16,10 +16,12 @@ import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
 import { EntryRow } from "./transcriptTurn";
 import { NO_EDIT } from "./transcriptTools";
-import { markProgrammaticScroll } from "./panelScroll";
+import { atEndAfterScroll, lastProgrammaticTop, setScrollTop } from "./panelScroll";
 import { buildTranscriptUnits } from "./transcriptUnits";
 import {
+  UNIT_ESTIMATE,
   UNIT_GAP,
+  measurementShift,
   scrollTopForAnchor,
   unitGeometry,
   visibleUnitRange,
@@ -37,6 +39,11 @@ function scrollerOf(ref: Ref<HTMLDivElement>): HTMLDivElement | null {
 /**
  * The unit under the viewport top: the reader's place as (unit, delta), which
  * survives the conversation's rows unmounting.
+ *
+ * Read from the mounted units themselves, not from the estimated geometry:
+ * the estimate error of the unmeasured units above would name the wrong unit,
+ * and a place recorded against the wrong unit restores the reader somewhere
+ * else. It runs once per frame from the scroll sync, never per scroll event.
  */
 function anchorFromDom(scroller: HTMLElement): UnitAnchor | null {
   const units = scroller.querySelectorAll<HTMLElement>(":scope > .agent-unit");
@@ -66,6 +73,12 @@ function anchorFromDom(scroller: HTMLElement): UnitAnchor | null {
  * The scroller is the only scroll owner: the top/bottom spacers reproduce the
  * exact content height, the live tail stays in the window, and following the
  * newest row pins the bottom whenever a measured unit grows.
+ *
+ * Scroll is not React state. A scroll event lands 60–120 times a second, and
+ * re-rendering the window on each one rebuilds every mounted row at that
+ * rate; the window (`range`) changes only when a unit boundary is crossed.
+ * The position itself lives in `scrollTopRef`, and a rAF coalesces the events
+ * of one frame into at most one window update.
  */
 export function AgentTranscript({
   conversationKey = "default",
@@ -141,6 +154,10 @@ export function AgentTranscript({
   );
 
   const units = useMemo(() => buildTranscriptUnits(entries), [entries]);
+  const unitIndexByStart = useMemo(
+    () => new Map(units.map((unit, index) => [unit.start, index])),
+    [units],
+  );
   // Measured unit heights per conversation (start index → px).
   const heightsByConv = useRef(new Map<string, Map<number, number>>());
   const knownHeights = heightsByConv.current.get(conversationKey);
@@ -156,11 +173,89 @@ export function AgentTranscript({
     [units, heights, version],
   );
 
-  const [scrollTop, setScrollTop] = useState(0);
+  // Read by the scroll path without waiting for a render: the last committed
+  // geometry, the unit list and its indices, and the scroll offset.
+  const geometryRef = useRef(geometry);
+  geometryRef.current = geometry;
+  const unitsRef = useRef(units);
+  unitsRef.current = units;
+  const unitIndexRef = useRef(unitIndexByStart);
+  unitIndexRef.current = unitIndexByStart;
+  const scrollTopRef = useRef(0);
+  /**
+   * A place waiting to be put back exactly (a conversation switch, a re-parented
+   * mount): the anchor unit may not be mounted on the committing render, and the
+   * geometry guess is off by the height error of every unit above it, so the
+   * view is aligned to the unit's own DOM position as soon as it is.
+   */
+  const restoreAnchor = useRef<UnitAnchor | null>(null);
+
+  // Only the mounted window is state; the position is a ref (see the header).
+  const [range, setRange] = useState<{ first: number; last: number }>({ first: 0, last: -1 });
+  const rangeRef = useRef(range);
   const [viewport, setViewport] = useState(0);
   const [padTop, setPadTop] = useState(0);
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  const padTopRef = useRef(padTop);
+  padTopRef.current = padTop;
 
-  const pendingAnchor = useRef<UnitAnchor | null>(null);
+  const applyRange = useCallback((first: number, last: number) => {
+    const current = rangeRef.current;
+    if (current.first === first && current.last === last) return;
+    rangeRef.current = { first, last };
+    setRange({ first, last });
+  }, []);
+
+  /** Align the mounted window with the scroller's current offset (pure arithmetic). */
+  const syncRange = useCallback(() => {
+    const next = visibleUnitRange(
+      geometryRef.current,
+      scrollTopRef.current - padTopRef.current,
+      viewportRef.current,
+    );
+    applyRange(next.first, next.last);
+  }, [applyRange]);
+
+  // One window update and one recorded place per frame at most: several
+  // scroll events in a frame describe one position anyway.
+  const rangeFrame = useRef<number | null>(null);
+  const scheduleScrollSync = useCallback(() => {
+    const run = () => {
+      rangeFrame.current = null;
+      const scroller = scrollerOf(scrollRef);
+      if (scroller === null) return;
+      scrollTopRef.current = scroller.scrollTop;
+      // While a restore is pending the memory is the authority: the view is
+      // on its way to that anchor, and what it passes through is not the
+      // reader's place (a scroll event from the guess would overwrite it).
+      if (visible && restoreAnchor.current === null) {
+        const anchor = anchorFromDom(scroller);
+        if (anchor !== null) {
+          memory.set(conversationKey, { ...anchor, atEnd: atEnd.current });
+        }
+      }
+      syncRange();
+    };
+    if (typeof requestAnimationFrame !== "function") {
+      run();
+      return;
+    }
+    if (rangeFrame.current !== null) return;
+    rangeFrame.current = requestAnimationFrame(run);
+  }, [syncRange, scrollRef, visible, memory, conversationKey, atEnd]);
+  useEffect(
+    () => () => {
+      if (rangeFrame.current !== null) cancelAnimationFrame(rangeFrame.current);
+    },
+    [],
+  );
+
+  /** The app's own scroll write: the applied top and the ref stay in step. */
+  const writeScrollTop = useCallback((scroller: HTMLElement, top: number) => {
+    setScrollTop(scroller, top);
+    scrollTopRef.current = scroller.scrollTop;
+  }, []);
 
   // Viewport geometry: the scroller's height and its top padding (the content
   // offsets start after it). Both feed the window calculation.
@@ -185,10 +280,9 @@ export function AgentTranscript({
   const onResizeRef = useRef<(records: ResizeObserverEntry[]) => void>(() => {});
   onResizeRef.current = (records) => {
     const scroller = scrollerOf(scrollRef);
-    const viewportTop = scroller?.getBoundingClientRect().top ?? 0;
+    if (scroller === null) return;
+    const viewportTop = scroller.getBoundingClientRect().top;
     let changed = false;
-    /** A unit mounted above the reader and still holds its estimate in the spacers. */
-    let remountAbove = false;
     for (const record of records) {
       const el = record.target as HTMLElement;
       const start = Number(el.dataset.unitStart);
@@ -197,36 +291,34 @@ export function AgentTranscript({
       if (rect.height <= 0) continue;
       const previous = heights.get(start);
       if (previous !== undefined && Math.abs(previous - rect.height) <= 0.5) continue;
-      changed = true;
-      if (previous === undefined) {
-        // First measurement: the unit is in the DOM at its real height while
-        // the spacer above still holds the estimate. The re-render that
-        // replaces it shifts every row; hold the reader's place across that
-        // commit (the anchor below).
-        if (!atEnd.current && rect.top < viewportTop - 1) remountAbove = true;
-      } else if (!atEnd.current && scroller !== null) {
-        // A mounted unit changed height after it was measured — a diagram, an
-        // image, KaTeX, a tool diff finishing its render. The layout already
-        // shoved the rows below it by the difference and WebKit has no CSS
-        // scroll anchoring, so the view pays the difference back here, before
-        // the frame paints (the callback runs after layout, before paint).
-        // Only when the unit sat ENTIRELY above the viewport before it grew:
-        // then the rows under the reader all moved. The unit's top is fixed
-        // by the content above it, so its old bottom is the new one minus the
-        // growth. Growth inside a unit that straddles the top edge may sit on
-        // either side and is left to the block-level observer (MermaidBlock).
-        const oldBottom = rect.bottom - (rect.height - previous);
-        if (oldBottom <= viewportTop) {
-          markProgrammaticScroll(scroller);
-          scroller.scrollTop += rect.height - previous;
-        }
-      }
+      // The height the last render's spacers used for this unit: its previous
+      // measurement, or the estimate a never-measured unit contributed.
+      const index = unitIndexRef.current.get(start);
+      const before =
+        previous ??
+        (index === undefined
+          ? UNIT_ESTIMATE
+          : (geometryRef.current.heights[index] ?? UNIT_ESTIMATE));
+      const delta = rect.height - before;
       heights.set(start, rect.height);
+      changed = true;
+      // A unit built at its real height while the spacer above still held
+      // `before` moved every row below it by `delta`; measurementShift pays
+      // that back before the frame paints when the moved rows are the ones
+      // the reader sees (see its contract). At the tail the follow pin owns
+      // the view instead.
+      if (!atEnd.current) {
+        const shift = measurementShift(
+          rect.top,
+          before,
+          viewportTop,
+          delta,
+          previous === undefined,
+        );
+        if (shift !== 0) writeScrollTop(scroller, scroller.scrollTop + shift);
+      }
     }
     if (!changed) return;
-    // Captured after the direct corrections above: the anchor describes the
-    // view as it stands, so the pending re-render only pays the spacer change.
-    if (remountAbove && scroller !== null) pendingAnchor.current = anchorFromDom(scroller);
     bump();
   };
 
@@ -251,55 +343,6 @@ export function AgentTranscript({
     // A conversation switch remounts every unit; the new observer sees them.
   }, [conversationKey, scrollRef]);
 
-  const applyAnchor = useCallback(
-    (scroller: HTMLElement, anchor: UnitAnchor) => {
-      const el = scroller.querySelector<HTMLElement>(
-        `.agent-unit[data-unit-start="${anchor.start}"]`,
-      );
-      if (el !== null) {
-        const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-        const next = scroller.scrollTop + (delta - anchor.delta);
-        markProgrammaticScroll(scroller);
-        scroller.scrollTop = next;
-        setScrollTop(next);
-        return;
-      }
-      const target = scrollTopForAnchor(units, geometry, anchor, padTop);
-      if (target !== null) {
-        markProgrammaticScroll(scroller);
-        scroller.scrollTop = target;
-        setScrollTop(target);
-      }
-    },
-    [units, geometry, padTop],
-  );
-
-  // Following the tail: whenever a measured unit grows (or the window shifts),
-  // pin the bottom. A reader who scrolled up has `atEnd` false and is left
-  // alone; a first measurement above them is corrected instead.
-  //
-  // Runs after every commit on purpose: a measurement or a window change can
-  // move the bottom/anchor without changing any prop. The writes are guarded
-  // (bottom reached / anchor consumed), so they settle on the next commit.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
-    const scroller = scrollerOf(scrollRef);
-    if (!scroller) return;
-    if (atEnd.current) {
-      const bottom = scroller.scrollHeight - scroller.clientHeight;
-      if (Math.abs(scroller.scrollTop - bottom) > 0.5) {
-        markProgrammaticScroll(scroller);
-        scroller.scrollTop = bottom;
-        setScrollTop(scroller.scrollTop);
-      }
-      return;
-    }
-    const anchor = pendingAnchor.current;
-    if (anchor === null) return;
-    pendingAnchor.current = null;
-    applyAnchor(scroller, anchor);
-  });
-
   // The reader's place: restored on a conversation switch (or when a restored
   // record fills an empty conversation). A conversation that was following its
   // tail opens at the tail again.
@@ -308,27 +351,37 @@ export function AgentTranscript({
     const scroller = scrollerOf(scrollRef);
     const previous = landed.current;
     landed.current = { key: conversationKey, count: entries.length };
-    if (!scroller || entries.length === 0) return;
     const switched = previous.key !== conversationKey;
     const filled = previous.count === 0;
     if (!switched && !filled) return;
+    // The old conversation's pending restore is not this conversation's: its
+    // unit indices name different rows here, and a missing entry list (the
+    // record still loading) must not leave it armed.
+    restoreAnchor.current = null;
+    if (!scroller || entries.length === 0) return;
     const saved = memory.get(conversationKey);
     const target =
       saved && !saved.atEnd ? scrollTopForAnchor(units, geometry, saved, padTop) : null;
     if (saved && !saved.atEnd && target !== null) {
       atEnd.current = false;
-      markProgrammaticScroll(scroller);
-      scroller.scrollTop = target;
-      setScrollTop(scroller.scrollTop);
-      pendingAnchor.current = saved;
+      restoreAnchor.current = saved;
+      writeScrollTop(scroller, target);
       return;
     }
     atEnd.current = true;
-    pendingAnchor.current = null;
-    markProgrammaticScroll(scroller);
-    scroller.scrollTop = scroller.scrollHeight;
-    setScrollTop(scroller.scrollTop);
-  }, [conversationKey, entries.length, units, geometry, padTop, memory, atEnd, scrollRef]);
+    restoreAnchor.current = null;
+    writeScrollTop(scroller, scroller.scrollHeight);
+  }, [
+    conversationKey,
+    entries.length,
+    units,
+    geometry,
+    padTop,
+    memory,
+    atEnd,
+    scrollRef,
+    writeScrollTop,
+  ]);
 
   // The workspace re-parents the panel's mount when the reader leaves this
   // scope and when they come back (`agentPanelHost`). The React tree survives
@@ -336,7 +389,6 @@ export function AgentTranscript({
   // memory is the authority for the reader's place (it is what a conversation
   // switch restores), so the moved view gets it back here, before the next
   // paint and before any scroll from the reset position can be recorded.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (hostMoves === 0) return;
     const scroller = scrollerOf(scrollRef);
@@ -345,39 +397,94 @@ export function AgentTranscript({
     if (saved === undefined) return;
     if (saved.atEnd) {
       atEnd.current = true;
-      pendingAnchor.current = null;
-      markProgrammaticScroll(scroller);
-      scroller.scrollTop = scroller.scrollHeight;
-      setScrollTop(scroller.scrollTop);
+      restoreAnchor.current = null;
+      writeScrollTop(scroller, scroller.scrollHeight);
       return;
     }
     const target = scrollTopForAnchor(units, geometry, saved, padTop);
     if (target === null) return;
     atEnd.current = false;
-    markProgrammaticScroll(scroller);
-    scroller.scrollTop = target;
-    setScrollTop(scroller.scrollTop);
-    pendingAnchor.current = saved;
+    restoreAnchor.current = saved;
+    writeScrollTop(scroller, target);
+    // Only a move re-runs this; a measurement must not restore the place again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostMoves]);
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const scroller = event.currentTarget;
-    const next = scroller.scrollTop;
-    setScrollTop(next);
+    scrollTopRef.current = scroller.scrollTop;
     // A background panel is parked in the hidden host: its DOM scroll is the
     // browser's bookkeeping (the move reset the offset), not the reader's — the
     // memory keeps the place from when the reader left, and the move effect
-    // below puts it back on return.
+    // above puts it back on return.
     if (!visible) return;
-    atEnd.current = scroller.scrollHeight - next - scroller.clientHeight <= 2;
-    const anchor = anchorFromDom(scroller);
-    if (anchor !== null) {
-      memory.set(conversationKey, { ...anchor, atEnd: atEnd.current });
+    const placed = lastProgrammaticTop(scroller);
+    const tail = atEndAfterScroll(
+      scroller.scrollTop,
+      scroller.scrollHeight,
+      scroller.clientHeight,
+      placed,
+    );
+    if (tail !== null) atEnd.current = tail;
+    // A position that is not the app's own write is the reader taking over:
+    // the pending restore is theirs to end (until then the view is held on the
+    // anchor, however much the geometry around it settles).
+    if (
+      restoreAnchor.current !== null &&
+      (placed === null || Math.abs(scroller.scrollTop - placed) > 2)
+    ) {
+      restoreAnchor.current = null;
     }
+    // The window and the recorded place follow in a rAF: the handler itself
+    // stays free of layout reads and state writes.
+    scheduleScrollSync();
   };
 
-  const contentTop = Math.max(0, scrollTop - padTop);
-  const range = visibleUnitRange(geometry, contentTop, viewport);
+  // After every commit: pin the tail when the reader follows it, then align
+  // the mounted window with the current offset. No dependency list on
+  // purpose — a measurement or a window change moves the bottom without
+  // changing any prop. The writes are guarded (bottom reached, range equal),
+  // so the effect settles on the next commit instead of looping.
+  useLayoutEffect(() => {
+    const scroller = scrollerOf(scrollRef);
+    if (!scroller) return;
+    scrollTopRef.current = scroller.scrollTop;
+    const restore = restoreAnchor.current;
+    if (restore !== null) {
+      // The anchor unit's own top is the one truth: the geometry guess carries
+      // the height error of every unmeasured unit above it, the DOM does not.
+      // Re-aligned on every commit until the reader scrolls: units above mount
+      // and measure over several frames, and each of those shifts the anchor.
+      const el = scroller.querySelector<HTMLElement>(
+        `.agent-unit[data-unit-start="${restore.start}"]`,
+      );
+      if (el !== null) {
+        const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+        const next = scroller.scrollTop + (delta - restore.delta);
+        if (Math.abs(next - scroller.scrollTop) > 0.5) writeScrollTop(scroller, next);
+      } else {
+        // Not mounted yet (the first render has no window): keep the guess
+        // current against the geometry measured so far, so the next render
+        // mounts the unit. Give up if the unit left the conversation.
+        const target = scrollTopForAnchor(
+          unitsRef.current,
+          geometryRef.current,
+          restore,
+          padTopRef.current,
+        );
+        if (target !== null && Math.abs(target - scroller.scrollTop) > 1) {
+          writeScrollTop(scroller, target);
+        } else if (unitIndexRef.current.get(restore.start) === undefined) {
+          restoreAnchor.current = null;
+        }
+      }
+    } else if (atEnd.current) {
+      const bottom = scroller.scrollHeight - scroller.clientHeight;
+      if (Math.abs(scroller.scrollTop - bottom) > 0.5) writeScrollTop(scroller, bottom);
+    }
+    syncRange();
+  });
+
   const first = entries.length === 0 ? 0 : Math.min(range.first, units.length - 1);
   const last = entries.length === 0 ? -1 : Math.min(range.last, units.length - 1);
   const topSpacer = first > 0 ? geometry.starts[first] : 0;

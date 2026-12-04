@@ -138,35 +138,31 @@ describe("a send while the previous turn is still generating", () => {
 /**
  * The virtualizer holds the reader's place through late layout growth.
  *
- * Regression (2026-12-01): the anchor was captured only for a unit being
- * measured for the first time. A mounted unit keeps growing after that (a
- * diagram, images, KaTeX, a tool diff rendering), and WebKit has no CSS
- * scroll anchoring — while scrolling up a long session the content under the
- * eye jumped by the growth of each block above it. Any height change of a
- * unit above the viewport now pays itself in scrollTop.
+ * Regression (2026-12-01): a unit is built at its real height while the spacer
+ * above still holds the estimate, so every row below it moves by the estimate's
+ * error; the first-measurement anchor was captured *after* that move, so it
+ * preserved the shifted view. Scrolling up a long session jumped by the error
+ * of every turn mounted above the reader. `measurementShift` now pays that
+ * difference in scrollTop before the frame paints, for the first measurement
+ * and for any later growth of the same unit.
  */
 describe("a unit growing above the viewport pays its height in scrollTop", () => {
-  it("a unit measured for the first time above the viewport anchors across the spacer re-render", () => {
+  it("pays a unit measured for the first time above the viewport", () => {
+    // `before` is the height the last render's spacer used: the previous
+    // measurement, or the estimate for a unit that had never been mounted.
+    expect(transcript).toMatch(/const before =\s*previous \?\?/);
     expect(transcript).toMatch(
-      /if \(!atEnd\.current && rect\.top < viewportTop - 1\) remountAbove = true;/,
+      /measurementShift\(\s*rect\.top,\s*before,\s*viewportTop,\s*delta,\s*previous === undefined,/,
     );
-    expect(transcript).toMatch(
-      /if \(remountAbove && scroller !== null\) pendingAnchor\.current = anchorFromDom\(scroller\);/,
-    );
+    // Through the one scroll writer: marked as the app's own (a deferred
+    // diagram render must not starve) and recorded as the applied target.
+    expect(transcript).toMatch(/writeScrollTop\(scroller, scroller\.scrollTop \+ shift\)/);
+    // No anchor taken after the shift: it would freeze the shifted view.
+    expect(transcript).not.toContain("pendingAnchor");
   });
 
-  it("a unit that grows after its first measurement pays its own difference", () => {
-    // The layout has already moved the rows below it; the callback runs after
-    // layout and before paint, so the correction never flashes. The unit's
-    // top is fixed, so its old bottom is the new one minus the growth: only a
-    // unit that sat entirely above the reader's viewport before the growth
-    // moved every row they see.
-    expect(transcript).toMatch(/const oldBottom = rect\.bottom - \(rect\.height - previous\);/);
-    // The correction is marked as the app's own scroll: it must not look like
-    // the reader scrolling and postpone a deferred diagram render.
-    expect(transcript).toMatch(
-      /if \(oldBottom <= viewportTop\) \{\s*markProgrammaticScroll\(scroller\);\s*scroller\.scrollTop \+= rect\.height - previous;/,
-    );
+  it("skips the correction at the tail, where the follow pin owns the view", () => {
+    expect(transcript).toMatch(/if \(!atEnd\.current\) \{/);
   });
 });
 
@@ -197,13 +193,12 @@ describe("a re-parented mount keeps the reader's place", () => {
     const effect = transcriptSource.slice(moved);
     expect(effect).toContain("const saved = memory.get(conversationKey);");
     // Not at the tail: the anchor goes back through the same geometry lookup
-    // the conversation switch uses, and the pending anchor refines it once the
-    // units around it are measured.
+    // the conversation switch uses; the measurements that follow keep it.
     expect(effect).toMatch(/scrollTopForAnchor\(units, geometry, saved, padTop\)/);
-    expect(effect).toMatch(/pendingAnchor\.current = saved;/);
+    expect(effect).toMatch(/writeScrollTop\(scroller, target\)/);
     // Following the tail: the end is the place.
     expect(effect).toMatch(
-      /if \(saved\.atEnd\) \{[\s\S]*?scroller\.scrollTop = scroller\.scrollHeight;/,
+      /if \(saved\.atEnd\) \{[\s\S]*?writeScrollTop\(scroller, scroller\.scrollHeight\);/,
     );
   });
 

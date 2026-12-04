@@ -4,6 +4,7 @@ import {
   UNIT_GAP,
   UNIT_OVERSCAN,
   anchorAt,
+  measurementShift,
   scrollTopForAnchor,
   unitGeometry,
   visibleUnitRange,
@@ -99,6 +100,12 @@ describe("anchorAt / scrollTopForAnchor", () => {
     expect(scrollTopForAnchor(units, geometry, anchor!, padTop)).toBe(padTop);
   });
 
+  it("anchors inside the top padding too, so a restore keeps the exact offset", () => {
+    const anchor = anchorAt(units, geometry, -10);
+    expect(anchor).toEqual({ start: 0, delta: 10 });
+    expect(scrollTopForAnchor(units, geometry, anchor!, padTop)).toBe(padTop - 10);
+  });
+
   it("returns null when the anchored unit no longer exists", () => {
     expect(scrollTopForAnchor(units, geometry, { start: 99, delta: 0 }, padTop)).toBeNull();
   });
@@ -109,5 +116,48 @@ describe("anchorAt / scrollTopForAnchor", () => {
 
   it("has no anchor for an empty transcript", () => {
     expect(anchorAt([], unitGeometry([], new Map()), 0)).toBeNull();
+  });
+});
+
+describe("measurementShift", () => {
+  // The viewport top is 0. `before` is the height the last render assumed
+  // (measurement, or the estimate for a unit that had never been mounted).
+  // (rectTop, before, viewportTop, delta, first)
+
+  it("pays the first measurement of a unit above the viewport", () => {
+    // Top -1000, estimate 220 → its estimated bottom was -780, above the top.
+    // It measured 700 → the rows below moved down by 480.
+    expect(measurementShift(-1000, 220, 0, 480, true)).toBe(480);
+  });
+
+  it("pays a first measurement that straddles the top edge", () => {
+    // The estimate placed it above; its real top is still above the viewport
+    // top while its bottom is not. Its own content is new, so paying the
+    // delta keeps the rows the reader was reading below it in place.
+    expect(measurementShift(-300, 220, 0, 900, true)).toBe(900);
+  });
+
+  it("leaves a first measurement at or below the viewport top alone", () => {
+    expect(measurementShift(0, 220, 0, 300, true)).toBe(0);
+    expect(measurementShift(120, 220, 0, 300, true)).toBe(0);
+  });
+
+  it("pays a re-measured unit that sat entirely above the viewport", () => {
+    // Old bottom = top + previous height: -300 + 220 = -80 ≤ 0.
+    expect(measurementShift(-300, 220, 0, 900, false)).toBe(900);
+  });
+
+  it("leaves a re-measured unit that straddles the top edge to the block observer", () => {
+    // Old bottom = -300 + 500 = 200 > 0: growth may sit on either side of the
+    // reader's eyes.
+    expect(measurementShift(-300, 500, 0, 400, false)).toBe(0);
+  });
+
+  it("pays a shrink the same way as growth", () => {
+    expect(measurementShift(-1000, 800, 0, -500, true)).toBe(-500);
+  });
+
+  it("does nothing when the measurement is unchanged", () => {
+    expect(measurementShift(-1000, 800, 0, 0, true)).toBe(0);
   });
 });

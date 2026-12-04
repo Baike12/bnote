@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followTranscript, holdViewOverBlock, measureTurnCap } from "./panelScroll";
+import {
+  atEndAfterScroll,
+  followTranscript,
+  holdViewOverBlock,
+  lastProgrammaticTop,
+  measureTurnCap,
+} from "./panelScroll";
 
 /**
  * The transcript scroller's two rules:
@@ -101,37 +107,52 @@ describe("followTranscript", () => {
     Object.defineProperty(el, "scrollHeight", { configurable: true, value: scrollHeight });
     Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
     el.scrollTop = scrollTop;
-    const scrollTo = vi.fn(({ top }: ScrollToOptions) => {
-      el.scrollTop = top ?? 0;
-    });
-    Object.defineProperty(el, "scrollTo", { configurable: true, value: scrollTo });
-    return { el, scrollTo };
+    return el;
   }
 
   it("scrolls to the bottom while the cap is beyond the content", () => {
-    const { el, scrollTo } = scrollable(100);
+    const el = scrollable(100);
     expect(followTranscript(el, null)).toBe(600);
-    expect(scrollTo).toHaveBeenCalledWith({ top: 600 });
     expect(el.scrollTop).toBe(600);
+    expect(lastProgrammaticTop(el)).toBe(600);
   });
 
   it("stops at the cap when the cap is above the bottom", () => {
-    const { el, scrollTo } = scrollable(100);
+    const el = scrollable(100);
     expect(followTranscript(el, 300)).toBe(300);
-    expect(scrollTo).toHaveBeenCalledWith({ top: 300 });
+    expect(el.scrollTop).toBe(300);
+    expect(lastProgrammaticTop(el)).toBe(300);
   });
 
   it("does not scroll once the cap is reached", () => {
-    const { el, scrollTo } = scrollable(600);
+    const el = scrollable(600);
     expect(followTranscript(el, 300)).toBeNull();
-    expect(scrollTo).not.toHaveBeenCalled();
+    expect(el.scrollTop).toBe(600);
+    expect(lastProgrammaticTop(el)).toBeNull();
   });
 
   it("never scrolls up, even if the view is below the target", () => {
-    const { el, scrollTo } = scrollable(800);
+    const el = scrollable(800);
     expect(followTranscript(el, null)).toBeNull();
-    expect(scrollTo).not.toHaveBeenCalled();
     expect(el.scrollTop).toBe(800);
+  });
+});
+
+describe("atEndAfterScroll", () => {
+  it("follows the tail when the reader is at the bottom", () => {
+    expect(atEndAfterScroll(600, 1000, 400, null)).toBe(true);
+    expect(atEndAfterScroll(598.5, 1000, 400, null)).toBe(true);
+  });
+
+  it("keeps the flag when the app's own write landed and the content grew under it", () => {
+    // The pin wrote 600, then the newest row was measured and the bottom moved
+    // to 900. The reader did not move; following must continue.
+    expect(atEndAfterScroll(600, 1300, 400, 600)).toBeNull();
+  });
+
+  it("clears the flag when the reader leaves the tail", () => {
+    expect(atEndAfterScroll(540, 1300, 400, 600)).toBe(false);
+    expect(atEndAfterScroll(600, 1300, 400, null)).toBe(false);
   });
 });
 

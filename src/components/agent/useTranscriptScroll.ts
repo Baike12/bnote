@@ -2,17 +2,20 @@ import { useEffect, useRef, type RefObject } from "react";
 import { useAppStore } from "@/state/appStore";
 import { setAgentPageTurn } from "@/study/pageTurn";
 import type { Conv } from "./model";
+import { setScrollTop } from "./panelScroll";
 import { transcriptViewKey, type TranscriptViewMemory } from "./transcriptView";
 
 /**
  * The transcript's scroll ownership: the user's take-over, the page-turn key,
  * and the follow flag the streaming path reads.
  *
- * Where the reader is (and whether they follow the tail) lives in the
+ * Where the reader is — and whether they are at the tail — lives in the
  * transcript's own view memory: the virtualizer restores it per conversation
- * before paint and keeps it current while scrolling. This hook only wires
- * gestures and the commands to those values — it never positions the view on
- * a conversation switch (that would race the virtualizer's measurement).
+ * before paint, records it while scrolling and owns `atEnd` (a programmatic
+ * write landing while the content grew below is not the reader leaving the
+ * tail). This hook only wires gestures and the commands to those values — it
+ * never positions the view on a conversation switch (that would race the
+ * virtualizer's measurement) and never writes `atEnd`.
  */
 export function useTranscriptScroll(args: {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -37,14 +40,11 @@ export function useTranscriptScroll(args: {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const atEnd = () => el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
     const onScroll = () => {
       // An off-screen panel is parked in the workspace's hidden host, where a
       // re-parented mount resets the scroller to 0. That is not the reader
-      // leaving the tail: the transcript puts the place back on the move, and
-      // the follow state keeps the value from when the panel went off screen.
+      // leaving the tail: the transcript puts the place back on the move.
       if (!activeRef.current) return;
-      atEndRef.current = atEnd();
       if (followRef.current && el.scrollTop < (lastFollowPosRef.current ?? 0) - 1) {
         followRef.current = false;
       }
@@ -62,9 +62,8 @@ export function useTranscriptScroll(args: {
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
-            if (atEndRef.current) el.scrollTop = el.scrollHeight;
+            if (atEndRef.current) setScrollTop(el, el.scrollHeight);
           });
-    atEndRef.current = atEnd();
     resized?.observe(el);
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: true });

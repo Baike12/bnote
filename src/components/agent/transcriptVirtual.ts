@@ -112,18 +112,56 @@ export interface UnitAnchor {
   delta: number;
 }
 
-/** The anchor for a content-space offset (0 = top of the unit list). */
+/**
+ * The anchor for a content-space offset (0 = top of the unit list). A
+ * negative offset is the scroller's top padding above the first unit: the
+ * anchor is the first unit with its offset positive, which is what puts the
+ * view back at scrollTop 0..padTop rather than snapping it to padTop.
+ */
 export function anchorAt(
   units: readonly TranscriptUnit[],
   geometry: UnitGeometry,
   contentOffset: number,
 ): UnitAnchor | null {
   if (units.length === 0) return null;
-  const offset = Math.max(0, contentOffset);
+  const offset = contentOffset;
   let index = lastStartingBefore(geometry, offset + 1);
   if (index < 0) index = 0;
   if (index >= units.length) index = units.length - 1;
   return { start: units[index].start, delta: geometry.starts[index] - offset };
+}
+
+/**
+ * The scrollTop correction one measurement needs, or 0 when it moved nothing
+ * the reader can see.
+ *
+ * A unit is laid out at its real height while the spacer above still holds the
+ * height the last render assumed (`before`), so every row below it moves by
+ * `delta`.
+ *
+ * - **First measurement** (`first`): the unit's own content was not on screen
+ *   before (its space was an estimated gap), so as long as the unit starts
+ *   above the viewport top, everything the reader was looking at is below it
+ *   and the whole delta is paid back. This includes a unit whose real position
+ *   straddles the top edge while the estimate placed it above — the case that
+ *   made restoring a place and scrolling up lurch by the estimate's error.
+ * - **Re-measurement**: the unit was already painted. Only when its old bottom
+ *   (its fixed top plus `previous`) sat entirely above the viewport top did
+ *   all the rows below move; growth inside a unit that straddles the top may
+ *   sit on either side of the reader's eyes and is the block observer's job.
+ */
+export function measurementShift(
+  rectTop: number,
+  before: number,
+  viewportTop: number,
+  delta: number,
+  first: boolean,
+): number {
+  if (delta === 0) return 0;
+  if (first) return rectTop < viewportTop ? delta : 0;
+  // The unit's top is fixed by the content above it, so its old bottom is its
+  // fixed top plus the height it had: `rectTop + before`.
+  return rectTop + before <= viewportTop ? delta : 0;
 }
 
 /** The scrollTop that puts `anchor` back where it was, or null when its unit is gone. */

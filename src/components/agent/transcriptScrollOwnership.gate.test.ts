@@ -34,10 +34,34 @@ describe("the transcript is the only writer of the reading position", () => {
   it("marks its own follow scroll so a deferred diagram render is not starved", () => {
     // The streaming tail scrolls on every chunk. mermaidQueue ignores those
     // writes only when they are marked; an unmarked one would keep resetting
-    // the idle window and the reply's diagram would never render.
-    expect(transcriptSource).toMatch(
-      /markProgrammaticScroll\(scroller\);\s*scroller\.scrollTop = bottom;/,
+    // the idle window and the reply's diagram would never render. Every write
+    // goes through `setScrollTop`, which marks it and records the applied top
+    // (the follow flag tells our own landing from the reader taking over).
+    expect(transcriptSource).toContain("setScrollTop(");
+    expect(transcriptSource).not.toMatch(/scroller\.scrollTop\s*(\+=|=)/);
+  });
+
+  it("never re-renders per scroll event: the window follows in a rAF", () => {
+    // A scroll event fires 60–120 times a second; a state write there would
+    // rebuild every mounted row at that rate. The handler only keeps refs and
+    // schedules one window sync for the frame.
+    const handler = transcriptSource.slice(
+      transcriptSource.indexOf("const handleScroll"),
+      transcriptSource.indexOf("// After every commit"),
     );
+    expect(handler).toContain("scheduleScrollSync()");
+    expect(handler).not.toContain("setRange(");
+    expect(handler).not.toContain("setScrollTop(");
+    expect(handler).not.toContain("getBoundingClientRect(");
+    // The place is recorded from the mounted rows, once per frame — the
+    // estimated geometry would name the wrong unit while heights are unknown.
+    expect(transcriptSource).toContain("anchorFromDom(");
+  });
+
+  it("pays a unit's first measurement so scrolling up does not lurch", () => {
+    // A unit mounted at its real height while the spacer above still held the
+    // estimate moved every visible row; the correction is the model's.
+    expect(transcriptSource).toContain("measurementShift(");
   });
 
   it("the scroll hook owns gestures and the follow flag, never the placement", () => {
@@ -47,9 +71,12 @@ describe("the transcript is the only writer of the reading position", () => {
     expect(scrollHook).toContain('el.addEventListener("wheel"');
     expect(scrollHook).toContain("followRef.current = false");
     // Placement on a conversation switch races the virtualizer's measurement;
-    // it belongs to the transcript, which restores before paint.
+    // it belongs to the transcript, which restores before paint. `atEnd` has
+    // one writer too: our own write landing while the content grew under it
+    // is not the reader leaving the tail.
     expect(scrollHook).not.toContain("scrollTopForAnchor");
     expect(scrollHook).not.toContain(".set(");
+    expect(scrollHook).not.toContain("atEndRef.current =");
   });
 
   it("the panel hands the same memory and refs to the hook and the transcript", () => {

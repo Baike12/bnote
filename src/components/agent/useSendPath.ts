@@ -12,7 +12,7 @@ import type { CodeProjectRef, Settings } from "@/state/appStore";
 import { forkLabel } from "@/study/agentFork";
 import { MAX_IMAGES_PER_MESSAGE, fileToAgentImage, type AgentImage } from "@/study/agentImages";
 import { buildSkillPrompt } from "@/agent/suggest";
-import { markProgrammaticScroll, measureTurnCap } from "./panelScroll";
+import { measureTurnCap, setScrollTop } from "./panelScroll";
 import { parseBuiltinCommand, runBuiltinCommand } from "./builtinCommands";
 import { rewindKeep, rewindPrefix } from "./editResend";
 import {
@@ -228,8 +228,7 @@ export function useSendPath(args: SendPathArgs) {
       followRef.current = true;
       lastFollowPosRef.current = null;
       turnCapRef.current = measureTurnCap(scroller);
-      markProgrammaticScroll(scroller);
-      scroller.scrollTo({ top: scroller.scrollHeight });
+      setScrollTop(scroller, scroller.scrollHeight);
     });
   }
 
