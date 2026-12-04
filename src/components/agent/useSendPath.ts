@@ -68,6 +68,8 @@ export type SendPathArgs = {
   setRestartNonce: Dispatch<SetStateAction<number>>;
   writeComposer: (text: string, caret?: number) => void;
   writer: TranscriptWriter;
+  /** Drop a session's not-yet-revealed stream (the branch an edit rewinds). */
+  dropStream: (sessionId: string) => void;
 };
 
 /**
@@ -115,6 +117,7 @@ export function useSendPath(args: SendPathArgs) {
     setRestartNonce,
     writeComposer,
     writer,
+    dropStream,
   } = args;
 
   /**
@@ -260,6 +263,10 @@ export function useSendPath(args: SendPathArgs) {
     editSubmittingRef.current = true;
     try {
       const { keptItems } = await agentApi.editUserMessage(info, modelText, images);
+      // The rewind is confirmed: whatever the stopped turn had not revealed
+      // yet is part of the cut branch, and must not paint (or persist) after
+      // the rewritten message.
+      dropStream(info);
       // Re-read the list: the streaming turn may have appended a draft row
       // since the render this click belongs to.
       const live = args.convsRef.current.find((c) => c.key === conv.key);

@@ -1,9 +1,10 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { flushSync } from "react-dom";
 import { listen } from "@tauri-apps/api/event";
 import type { AgentEvent } from "@/lib/tauri";
 import { agentConvKey, applyEnd, applyStart, newSubagentRun } from "./subagents";
 import { followTranscript } from "./panelScroll";
-import { createStreamBatcher, type StreamBatcher } from "./streamBatcher";
+import { createStreamPacer, type StreamPacer } from "./streamPacer";
 import type { ApprovalRequest } from "./ApprovalCard";
 import type { PendingQuestion } from "./QuestionCard";
 import type { Conv, Turn } from "./model";
@@ -108,43 +109,54 @@ export function usePanelStream(args: {
       // The child's own deltas are routed by its session id, so the panel
       // first gives it a conv of its own; the row in the parent's strip and
       // that conv are written in the same update (one owner each).
+      //
+      // The update is flushed synchronously and `convsRef` is written inside
+      // it: the child's first delta can be dispatched on the very next frame,
+      // and `findConvBySession` reads that ref — a passive effect copying the
+      // state afterwards is one render too late for it.
       const now = Date.now();
-      setConvs((prev) => {
-        const owner = prev.find((c) => c.sessionId === parentSessionId);
-        if (!owner) return prev;
-        const childKey = agentConvKey(owner.key, event.agentId);
-        const nextRun = newSubagentRun(event, owner.key, now);
-        const withRow = prev.map((c) =>
-          c.key === owner.key
-            ? { ...c, agents: applyStart(c.agents ?? [], event, owner.key, now) }
-            : c,
-        );
-        const existing = withRow.find((c) => c.key === childKey);
-        if (existing) {
-          // SendMessage resumed an agent that already ran: keep its
-          // transcript and flip its row back to running.
-          return withRow.map((c) => (c.key === childKey ? { ...c, agent: nextRun } : c));
-        }
-        const child: Conv = {
-          key: childKey,
-          sessionId: event.agentId,
-          entries: [],
-          label: nextRun.label,
-          parent: owner.key,
-          basedOn: nextRun.label,
-          forkAt: 0,
-          titleSource: "first-message",
-          mcpErrors: [],
-          transcriptPath: null,
-          sessionFileId: null,
-          model: null,
-          usage: null,
-          compacting: null,
-          todos: [],
-          goal: null,
-          agent: nextRun,
-        };
-        return [...withRow, child];
+      flushSync(() => {
+        setConvs((prev) => {
+          const owner = prev.find((c) => c.sessionId === parentSessionId);
+          if (!owner) return prev;
+          const childKey = agentConvKey(owner.key, event.agentId);
+          const nextRun = newSubagentRun(event, owner.key, now);
+          const withRow = prev.map((c) =>
+            c.key === owner.key
+              ? { ...c, agents: applyStart(c.agents ?? [], event, owner.key, now) }
+              : c,
+          );
+          const existing = withRow.find((c) => c.key === childKey);
+          let next: Conv[];
+          if (existing) {
+            // SendMessage resumed an agent that already ran: keep its
+            // transcript and flip its row back to running.
+            next = withRow.map((c) => (c.key === childKey ? { ...c, agent: nextRun } : c));
+          } else {
+            const child: Conv = {
+              key: childKey,
+              sessionId: event.agentId,
+              entries: [],
+              label: nextRun.label,
+              parent: owner.key,
+              basedOn: nextRun.label,
+              forkAt: 0,
+              titleSource: "first-message",
+              mcpErrors: [],
+              transcriptPath: null,
+              sessionFileId: null,
+              model: null,
+              usage: null,
+              compacting: null,
+              todos: [],
+              goal: null,
+              agent: nextRun,
+            };
+            next = [...withRow, child];
+          }
+          convsRef.current = next;
+          return next;
+        });
       });
     },
     onSubagentEnd: (parentSessionId, event) => {
@@ -185,20 +197,22 @@ export function usePanelStream(args: {
     discarding: (convKey) => discardingRef.current.has(convKey),
   });
 
-  // The provider streams far more deltas than the display can paint: merging
-  // them into one dispatch per frame keeps every markdown parse, KaTeX run and
-  // scroll measurement off the per-token path (see `./streamBatcher`). The
-  // reducer itself stays untouched — a merged delta carries the same text.
-  const batcherRef = useRef<StreamBatcher | null>(null);
-  if (!batcherRef.current) {
-    batcherRef.current = createStreamBatcher(
+  // The provider delivers chunks in bursts (a chunk can hold tens of
+  // characters, and a burst lands in one JS task); painting them directly made
+  // the display granularity equal to the arrival granularity. The pacer keeps
+  // the reducer synchronous in content but reveals the queued text one frame
+  // at a time (see `./streamPacer`), so the screen never jumps by a whole
+  // chunk.
+  const pacerRef = useRef<StreamPacer | null>(null);
+  if (!pacerRef.current) {
+    pacerRef.current = createStreamPacer(
       (sessionId, event) => handleAgentEvent(sessionId, event),
       typeof requestAnimationFrame === "function"
-        ? (flush) => requestAnimationFrame(flush)
+        ? { schedule: (frame) => requestAnimationFrame(frame) }
         : undefined,
     );
   }
-  useEffect(() => () => batcherRef.current?.dispose(), []);
+  useEffect(() => () => pacerRef.current?.dispose(), []);
 
   useEffect(() => {
     let off: (() => void) | undefined;
@@ -208,13 +222,44 @@ export function usePanelStream(args: {
     void (async () => {
       try {
         off = await listen<{ sessionId: string; event: AgentEvent }>("agent-event", (event) => {
-          batcherRef.current?.accept(event.payload.sessionId, event.payload.event);
+          pacerRef.current?.accept(event.payload.sessionId, event.payload.event);
         });
       } catch {
         // No stream events in this environment.
       }
     })();
     return () => off?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The reveal clock is rAF: a hidden/occluded webview pauses it, and the
+  // whole tail (and its `turn_end`, the only event that writes the last round
+  // to disk) would sit unpublished while the network keeps sending. Reveal
+  // everything when the page hides or goes away — the reader is not watching,
+  // so a jump costs nothing and the record stays durable.
+  useEffect(() => {
+    const flush = () => pacerRef.current?.flush();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+    };
+  }, []);
+
+  return {
+    /**
+     * Cut a session's unshown branch away ("edit and resend" rewound it): the
+     * queued tail must not land after the rewrite, and a card parked for the
+     * stopped branch must not survive it.
+     */
+    dropStream: (sessionId: string) => {
+      pacerRef.current?.dropSession(sessionId);
+      clearSessionInteractions(sessionId);
+    },
+  };
 }

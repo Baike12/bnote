@@ -251,6 +251,9 @@ export function createStreamHandler(
         break;
       }
       case "thinking_delta": {
+        // A branch being edited away draws and records nothing; letting the
+        // delta open a turn here would resurrect it after the rewind lifts.
+        if (discarded(conv.key)) break;
         const turn = ensureTurn(conv.key);
         // A delta after a finished tool batch opens the next provider round:
         // what came before is complete, write it before the tail grows.
@@ -270,6 +273,7 @@ export function createStreamHandler(
         break;
       }
       case "text_delta": {
+        if (discarded(conv.key)) break;
         const turn = ensureTurn(conv.key);
         flush(conv.key, turn);
         // The model moved from thinking to writing: the block's duration is
@@ -282,6 +286,7 @@ export function createStreamHandler(
         break;
       }
       case "tool_start": {
+        if (discarded(conv.key)) break;
         const turn = ensureTurn(conv.key);
         // The new call belongs to the next assistant message: the previous
         // round's outputs are all in (the backend runs a batch to completion
@@ -293,6 +298,7 @@ export function createStreamHandler(
         break;
       }
       case "tool_end": {
+        if (discarded(conv.key)) break;
         const turn = ctx.turns.get(conv.key);
         if (!turn) break;
         const tool = turn.tools.find((t) => t.id === event.id);

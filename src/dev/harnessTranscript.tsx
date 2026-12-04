@@ -1,11 +1,14 @@
-import { createElement, createRef } from "react";
+import { createElement, createRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { renderAgentMarkdown } from "@/study/agentMarkdown";
 import { HtmlPreview } from "@/components/agent/HtmlPreview";
 import { AgentTranscript } from "@/components/agent/Transcript";
 import { createAgentCards } from "@/components/agent/agentCards";
 import { AgentTodos } from "@/components/agent/TodoPanel";
 import { SubagentRun } from "@/components/agent/subagents";
+import { createStreamHandler, type StreamContext } from "@/components/agent/streamEvents";
+import { createStreamPacer } from "@/components/agent/streamPacer";
 import {
   appendText,
   appendThinking,
@@ -14,6 +17,8 @@ import {
   newTurn,
   pushToolStep,
   type ChatEntry,
+  type Conv,
+  type Turn,
 } from "@/components/agent/model";
 
 window.__renderAgentMd = renderAgentMarkdown;
@@ -199,6 +204,167 @@ window.__mountAgentTranscript = (spec) => {
   return () => {
     root.unmount();
     host.remove();
+  };
+};
+
+/**
+ * The streaming pipeline probe: the real transcript and reducer behind the
+ * stream pacer.
+ *
+ * The clock is manual — `run` paints one frame at a time — so the measurement
+ * does not depend on rAF. A BrowserOS tab opens in the background, where rAF is
+ * throttled, and a wall-clock probe would measure the tab rather than the
+ * pipeline. `flushSync` makes each frame's React commit readable immediately,
+ * which is exactly what "how many characters did this frame paint" means.
+ */
+window.__mountStreamProbe = (spec) => {
+  const bursts = spec.bursts ?? 20;
+  const burstSize = spec.burstSize ?? 30;
+  const intervalMs = spec.intervalMs ?? 100;
+  const width = spec.width ?? 520;
+  for (const stale of document.querySelectorAll("#stream-probe-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "stream-probe-host";
+  host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:100vh;z-index:9999;display:flex;background:var(--bg1)`;
+  document.body.appendChild(host);
+
+  const cards = createAgentCards();
+  const scrollRef = createRef<HTMLDivElement>();
+  const makeConv = (): Conv => ({
+    key: "c1",
+    sessionId: "s1",
+    entries: [],
+    label: "探针",
+    parent: null,
+    basedOn: "",
+    forkAt: 0,
+    titleSource: "first-message",
+    mcpErrors: [],
+    transcriptPath: null,
+    sessionFileId: null,
+    model: null,
+    usage: null,
+    compacting: null,
+    todos: [],
+    goal: null,
+  });
+  let convs: Conv[] = [makeConv()];
+  const turns = new Map<string, Turn>();
+  const sessionIndex = new Map<string, { convKey: string; path: string | null; home: boolean }>();
+  let setEntries: Dispatch<SetStateAction<ChatEntry[]>> = () => {};
+
+  function Probe() {
+    const [entries, set] = useState<ChatEntry[]>([]);
+    setEntries = set;
+    return createElement(AgentTranscript, {
+      scrollRef,
+      entries,
+      busy: true,
+      welcome: null,
+      onFork: () => {},
+      agents: cards,
+      onOpenAgent: () => {},
+      onStopAgent: () => {},
+    });
+  }
+
+  const root = createRoot(host);
+  flushSync(() => root.render(createElement(Probe)));
+
+  const ctx: StreamContext = {
+    convs: () => convs,
+    turns,
+    sessionIndex,
+    patchConvs: (patch) => {
+      convs = patch(convs);
+      setEntries(convs[0]?.entries ?? []);
+    },
+    updateConv: (key, patch) => {
+      convs = convs.map((c) => (c.key === key ? patch(c) : c));
+      setEntries(convs[0]?.entries ?? []);
+    },
+    persistTurn: () => {},
+    clearBusy: () => {},
+    setApproval: () => {},
+    setPendingQuestion: () => {},
+    setPlanActive: () => {},
+    afterEvent: () => {},
+  };
+  const handle = createStreamHandler(ctx);
+
+  let clock = 0;
+  let pendingFrame: ((time: number) => void) | null = null;
+  const pacer = createStreamPacer(handle, {
+    schedule: (frame) => {
+      pendingFrame = frame;
+      return 1;
+    },
+    cancel: () => {
+      pendingFrame = null;
+    },
+    now: () => clock,
+  });
+
+  const run = () => {
+    const total = bursts * burstSize;
+    const sentence = "这是一段流式输出的文字，用来观察每一帧画出了多少字符。";
+    const samples: { t: number; len: number }[] = [];
+    const visible = () => {
+      const nodes = host.querySelectorAll<HTMLElement>(".agent-md");
+      return nodes.length === 0 ? 0 : (nodes[nodes.length - 1].textContent ?? "").length;
+    };
+    const frameMs = 16;
+    const lastBurstAt = (bursts - 1) * intervalMs;
+    let nextBurst = 0;
+    let lastArrival = 0;
+    for (let t = 0; t <= lastBurstAt + 800; t += frameMs) {
+      clock = t;
+      if (pendingFrame !== null) {
+        const frame = pendingFrame;
+        pendingFrame = null;
+        flushSync(() => frame(t));
+      }
+      while (nextBurst < bursts && nextBurst * intervalMs <= t) {
+        const piece = sentence
+          .repeat(Math.ceil(burstSize / sentence.length) + 1)
+          .slice(0, burstSize);
+        clock = t;
+        flushSync(() => pacer.accept("s1", { type: "text_delta", text: piece }));
+        lastArrival = t;
+        nextBurst += 1;
+        if (nextBurst === bursts) {
+          flushSync(() => pacer.accept("s1", { type: "turn_end", reason: "end_turn", items: 1 }));
+        }
+      }
+      samples.push({ t, len: visible() });
+    }
+    let maxJump = 0;
+    let frames = 0;
+    let previous = 0;
+    for (const sample of samples) {
+      const jump = sample.len - previous;
+      if (jump > 0) frames += 1;
+      if (jump > maxJump) maxJump = jump;
+      previous = sample.len;
+    }
+    const final = samples.find((sample) => sample.len >= total);
+    return {
+      pipeline: "pacer" as const,
+      total,
+      frames,
+      maxJump,
+      timeToFinal: final === undefined ? -1 : final.t - lastArrival,
+      samples,
+    };
+  };
+
+  return {
+    run,
+    unmount: () => {
+      pacer.dispose();
+      root.unmount();
+      host.remove();
+    },
   };
 };
 

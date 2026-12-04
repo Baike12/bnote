@@ -497,7 +497,7 @@ export function AgentPanel({
    * delta wakes that one card instead of the whole conversation.
    */
   const agentCards = useRef(createAgentCards()).current;
-  usePanelStream({
+  const { dropStream } = usePanelStream({
     convsRef,
     turnsRef,
     sessionIndexRef,
@@ -590,6 +590,7 @@ export function AgentPanel({
     setRestartNonce,
     writeComposer: prompt.writeComposer,
     writer: flow.writer,
+    dropStream,
   });
 
   /**
@@ -598,7 +599,6 @@ export function AgentPanel({
    * or switching away would lose the message.
    */
   const queuedCount = Object.keys(sendPath.queues).length;
-  const drainQueues = sendPath.drainQueues;
   useEffect(() => {
     onActivityRef.current(
       busySessions.size > 0 || starting || Object.keys(interactions).length > 0 || queuedCount > 0,
@@ -612,8 +612,8 @@ export function AgentPanel({
    * changes on each transition, which is what wakes this effect.
    */
   useEffect(() => {
-    drainQueues();
-  }, [busySessions, drainQueues]);
+    sendPath.drainQueues();
+  }, [busySessions, sendPath.drainQueues]);
 
   const editPath = useEditPath({
     activeConv,

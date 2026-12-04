@@ -264,6 +264,32 @@ declare global {
       },
     ) => () => void;
     /**
+     * The streaming pipeline probe: mounts the real transcript and reducer and
+     * feeds them a scripted bursty stream through the chosen pipeline, using
+     * manual frames (no rAF, so a background tab measures honestly). `run`
+     * returns the per-frame reveal picture: the largest jump in visible
+     * characters, the frame count and the time to the full text.
+     */
+    __mountStreamProbe: (spec: {
+      /** How many bursts to send (default 20). */
+      bursts?: number;
+      /** Characters per burst (default 30). */
+      burstSize?: number;
+      /** Milliseconds between bursts (default 100). */
+      intervalMs?: number;
+      width?: number;
+    }) => {
+      run: () => {
+        pipeline: string;
+        total: number;
+        frames: number;
+        maxJump: number;
+        timeToFinal: number;
+        samples: { t: number; len: number }[];
+      };
+      unmount: () => void;
+    };
+    /**
      * The todo panel above the composer: the real AgentTodos with a fake list.
      * The click lands in the host's dataset.lastAction (`toggle:open` /
      * `toggle:closed`).

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { fakeVault } from "@/test/fakeVault";
+import type { AgentEvent } from "@/lib/tauri";
 import { parseTranscript, type TranscriptLine } from "@/study/transcript";
 import { createStreamHandler, type StreamContext } from "./streamEvents";
 import { createTranscriptWriter } from "./transcriptWriter";
+import { createStreamPacer } from "./streamPacer";
 import { finalText, findConvBySession, type ChatEntry, type Conv, type Turn } from "./model";
 
 /**
@@ -174,5 +176,71 @@ describe("one streamed turn through the record writer", () => {
     const lines = assistantLines();
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ text: "答", thinking: "想" });
+  });
+});
+
+/**
+ * The display layer must not change what reaches disk. The same event stream
+ * through the pacer (manual frames) must produce the same lines as the direct
+ * path: every character, every round boundary, the tools once.
+ */
+describe("the pacer does not change the record", () => {
+  /** The line fields that are not wall-clock stamps. */
+  function stableLines(): Record<string, unknown>[] {
+    return rawLines().map((line) => ({
+      type: line.type,
+      text: line.text,
+      thinking: line.thinking,
+      tools: line.tools,
+      error: line.error,
+      keep: line.keep,
+    }));
+  }
+
+  it("writes the same rounds through the display clock", async () => {
+    const events: AgentEvent[] = [
+      { type: "thinking_delta", text: "先看结构" },
+      { type: "tool_start", id: "t1", name: "Read", input: { file_path: "a.md" } },
+      { type: "tool_end", id: "t1", ok: true, output: "内容" },
+      { type: "text_delta", text: "读完" },
+      { type: "text_delta", text: "了" },
+      { type: "turn_end", reason: "end_turn", items: 3 },
+    ];
+    fakeVault.reset();
+    const direct = makeHarness();
+    direct.writer.persistUserLine("c1", { type: "user", at: 1, text: "看下" });
+    for (const event of events) direct.send(event);
+    await until(() => expect(rawLines()).toHaveLength(4));
+    const expected = stableLines();
+
+    fakeVault.reset();
+    const paced = makeHarness();
+    paced.writer.persistUserLine("c1", { type: "user", at: 1, text: "看下" });
+    let clock = 0;
+    const frames: ((time: number) => void)[] = [];
+    const pacer = createStreamPacer((_sessionId, event) => paced.send(event), {
+      schedule: (frame) => {
+        frames.push(frame);
+        return frames.length;
+      },
+      cancel: () => {
+        frames.length = 0;
+      },
+      now: () => clock,
+    });
+    const fire = () => {
+      const frame = frames.shift();
+      if (frame === undefined) return;
+      clock += 16;
+      frame(clock);
+    };
+    for (const event of events) {
+      clock += 16;
+      pacer.accept("s1", event);
+      fire();
+    }
+    while (frames.length > 0) fire();
+    await until(() => expect(rawLines()).toHaveLength(4));
+    expect(stableLines()).toEqual(expected);
   });
 });
