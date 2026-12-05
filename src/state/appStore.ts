@@ -13,6 +13,7 @@ import {
   type StudyUrlEntry,
   type WereadBookEntry,
 } from "@/study/history";
+import { resolveRestoredStudyContent } from "@/study/studyContent";
 import {
   Settings,
   DEFAULT_SETTINGS,
@@ -362,21 +363,46 @@ export const useAppStore = create<AppState>((set, get) => ({
   // side already holds three columns, and one more tree would be too crowded.
   // It is collapsed only at this moment; the user can expand it as usual
   // inside the mode afterwards. Leaving does not expand it back.
-  setMode: (mode) => set(mode === "notes" ? { mode } : { mode, sidebarOpen: false }),
-  toggleMode: (target) =>
-    set(get().mode === target ? { mode: "notes" } : { mode: target, sidebarOpen: false }),
+  //
+  // Entering study mode reopens the material left in the middle column. It is
+  // done here, not at startup, so the app start pays nothing for a material
+  // the user may never reopen this session (the code project restores in the
+  // background because its tree is cheap; a PDF parse and a web page load are
+  // not). Both store writes land in one React batch, so the material opens
+  // without a frame of the empty state.
+  setMode: (mode) => {
+    if (mode === "study" && get().mode !== "study") restoreStudyContentIfNeeded();
+    set(mode === "notes" ? { mode } : { mode, sidebarOpen: false });
+  },
+  toggleMode: (target) => {
+    const leaving = get().mode === target;
+    if (target === "study" && !leaving) restoreStudyContentIfNeeded();
+    set(leaving ? { mode: "notes" } : { mode: target, sidebarOpen: false });
+  },
   setCodeProject: (codeProject) => {
     set({ codeProject });
     persistConfig({ ...getConfigSnapshot(), codeProject });
   },
   setCreativeMode: (active) => set({ creativeMode: active }),
-  setStudyContent: (content) => set({ studyContent: content, studyWereadBook: null }),
+  setStudyContent: (content) => {
+    set({ studyContent: content, studyWereadBook: null });
+    // The book belongs to the previous material: write both fields in one
+    // save so the config never holds "new material + old book".
+    persistConfig({ ...getConfigSnapshot(), studyContent: content, studyWereadBook: null });
+  },
   setRecentCodeProjects: (recentCodeProjects: string[]) => {
     set({ recentCodeProjects });
     persistConfig({ ...getConfigSnapshot(), recentCodeProjects });
   },
   setStudyHistory: (studyHistory) => set({ studyHistory }),
-  setStudyWereadBook: (studyWereadBook) => set({ studyWereadBook }),
+  // Only a real route is persisted. The content-change reset (the pane is
+  // mounted with no material at startup and clears the live book) must not
+  // erase the book saved for the material that is about to be restored;
+  // opening another material clears it explicitly in setStudyContent.
+  setStudyWereadBook: (studyWereadBook) => {
+    set({ studyWereadBook });
+    if (studyWereadBook) persistConfig({ ...getConfigSnapshot(), studyWereadBook });
+  },
   recordStudyPdf: (entry) => {
     const studyHistory = pushPdfEntry(get().studyHistory, entry);
     set({ studyHistory });
@@ -396,7 +422,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const content = get().studyContent;
     const entry = studyHistory.urls.find((e) => e.url === url);
     if (content?.kind === "url" && content.url === url && entry) {
-      set({ studyContent: { ...content, title: urlTitle(entry) } });
+      const renamed = { ...content, title: urlTitle(entry) };
+      set({ studyContent: renamed });
+      rememberStudyContent(renamed);
     }
   },
   deleteStudyUrl: (url) => {
@@ -406,7 +434,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     // The page in the middle column is gone from disk: leaving it open would
     // keep a deleted material on screen and write into it again.
     const content = get().studyContent;
-    if (content?.kind === "url" && content.url === url) set({ studyContent: null });
+    if (content?.kind === "url" && content.url === url) {
+      set({ studyContent: null });
+      rememberStudyContent(null);
+    }
   },
   recordWereadBook: (entry) => {
     const studyHistory = pushWereadBook(get().studyHistory, entry);
@@ -434,6 +465,29 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().mainColumn !== column) set({ mainColumn: column });
   },
 }));
+
+/** The single writer of the persisted "material open in study mode". */
+function rememberStudyContent(studyContent: StudyContent | null): void {
+  persistConfig({ ...getConfigSnapshot(), studyContent });
+}
+
+/**
+ * Reopens the material left in the middle column when study mode is entered.
+ * A missing/corrupt config value is a no-op (the empty state offers the
+ * material history), and a PDF from another vault is skipped — it could not be
+ * read through the vault-confined reader anyway (see resolveRestoredStudyContent).
+ */
+function restoreStudyContentIfNeeded(): void {
+  const store = useAppStore.getState();
+  if (store.studyContent) return;
+  const config = getConfigSnapshot();
+  const restored = resolveRestoredStudyContent(
+    config.studyContent,
+    config.studyWereadBook,
+    store.vaultPath,
+  );
+  if (restored) store.setStudyContent(restored);
+}
 
 export function toggleStudyMode() {
   useAppStore.getState().toggleMode("study");

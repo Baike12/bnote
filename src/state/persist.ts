@@ -1,4 +1,4 @@
-import { api } from "@/lib/tauri";
+import { api, type StudyContent } from "@/lib/tauri";
 import type { TimerState as FocusTimerState } from "@/focus/timer";
 import { type StudyHistory } from "@/study/history";
 import { FocusSchedule } from "@/focus/schedule";
@@ -19,6 +19,19 @@ export interface PersistedConfig {
   cursorPositions?: Record<string, { pos: number; scroll: number }>;
   /** The PDFs / web pages opened in study mode (two separate lists, see study/history.ts). */
   studyHistory?: StudyHistory;
+  /**
+   * The material left open in study mode's middle column. Reopened when the
+   * mode comes on screen after a restart (the app still starts on the note,
+   * like the code project); the reading position, annotations and the
+   * material's sessions restore from their own stores once it is open.
+   */
+  studyContent?: StudyContent | null;
+  /**
+   * The WeRead book being read (the reader route, not the shelf entry). The
+   * material's sessions and annotations are scoped to the book, so a restart
+   * restores the book rather than the shelf it was opened from.
+   */
+  studyWereadBook?: { url: string; title: string } | null;
   /** The most recently opened code projects (MRU, newest first). */
   recentCodeProjects?: string[];
   /** The project restored on startup when code mode was the last active mode. */

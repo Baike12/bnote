@@ -384,8 +384,11 @@ const defs: CommandDef[] = [
     category: "视图",
     run: () => {
       const store = useAppStore.getState();
-      if (store.mode !== "study") store.setMode("study");
+      // The shelf comes first: entering study mode reopens the material left
+      // in the middle column, and the explicit shelf must not be replaced by
+      // that restore (both writes land in one batch, so only the shelf shows).
       store.setStudyContent({ kind: "url", url: WEREAD_HOME_URL, title: "微信读书" });
+      if (store.mode !== "study") store.setMode("study");
     },
   },
   // Turn the page of the column that sits in the middle (study/pageTurn.ts:

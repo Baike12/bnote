@@ -102,6 +102,17 @@ describe("switching modes", () => {
     expect(useAppStore.getState().mode).toBe("notes");
     expect(useAppStore.getState().sidebarOpen).toBe(false);
   });
+
+  it("entering study mode reopens the material left in the middle column", () => {
+    const material = { kind: "pdf" as const, path: "/v/paper.pdf", title: "论文" };
+    useAppStore.setState({ vaultPath: "/v" });
+    setConfigSnapshot({ studyContent: material });
+
+    runCommand("view.toggle-study-mode");
+
+    expect(useAppStore.getState().mode).toBe("study");
+    expect(useAppStore.getState().studyContent).toEqual(material);
+  });
 });
 
 describe("the sidebar commands", () => {

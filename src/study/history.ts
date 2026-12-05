@@ -216,7 +216,7 @@ export function pushWereadBook(
 
 // `unknown` on purpose: a hand-edited config.json is normalized at startup,
 // but one malformed entry must never take the whole study pane down.
-const isUnder = (path: unknown, root: string) =>
+export const isUnderVault = (path: unknown, root: string) =>
   typeof path === "string" &&
   (path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`));
 
@@ -229,5 +229,5 @@ export function pdfHistoryForVault(
   vaultPath: string | null,
 ): StudyPdfEntry[] {
   if (!vaultPath) return history.pdfs;
-  return history.pdfs.filter((e) => isUnder(e.path, vaultPath));
+  return history.pdfs.filter((e) => isUnderVault(e.path, vaultPath));
 }
