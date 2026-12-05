@@ -1226,6 +1226,12 @@
 .agent-meta-ctx {
   flex-shrink: 0;
 }
+/* The decode speed leads the footnote: the one reading that moves while a
+   reply streams, so it gets the left edge where the eye lands first. */
+.agent-meta-speed {
+  flex-shrink: 0;
+  color: var(--text-dim);
+}
 
 /* The context ring + its hover card (ZCode's composer context indicator). */
 .agent-ctx {

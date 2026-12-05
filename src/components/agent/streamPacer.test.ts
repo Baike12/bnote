@@ -293,6 +293,7 @@ describe("createStreamPacer", () => {
       sessionInput: 1,
       sessionCacheRead: 0,
       sessionRequests: 1,
+      decodeMs: null,
     });
     h.fire(16); // one char
     h.fire(32); // the second char drains the run; the usage goes with it

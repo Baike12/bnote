@@ -3,34 +3,43 @@ import {
   cacheHitRate,
   contextLabel,
   contextOccupancy,
+  decodeSpeed,
   formatPercent,
   formatTokenCount,
+  formatTokensPerSecond,
   occupancyPercent,
   sessionHitRate,
+  speedLabel,
   usageTitle,
   type AgentUsage,
 } from "./agentUsage";
 
 /** One request's usage; the session totals default to that same request. */
-const usage = (input: number, output: number, cacheRead = 0): AgentUsage => ({
+const usage = (
+  input: number,
+  output: number,
+  cacheRead = 0,
+  decodeMs: number | null = null,
+): AgentUsage => ({
   input,
   output,
   cacheRead,
   sessionInput: input,
   sessionCacheRead: cacheRead,
   sessionRequests: 1,
+  decodeMs,
 });
 
 describe("formatTokenCount", () => {
-  it("below a wan it is kept as is, above it uses the zh wan/unit with one decimal and drops .0", () => {
+  it("counts in decimal units: exact below 1k, one decimal below 100, then whole", () => {
     expect(formatTokenCount(0)).toBe("0");
     expect(formatTokenCount(999)).toBe("999");
-    expect(formatTokenCount(9_999)).toBe("9999");
-    expect(formatTokenCount(10_000)).toBe("1万");
-    expect(formatTokenCount(195_000)).toBe("19.5万");
-    expect(formatTokenCount(420_000)).toBe("42万");
-    expect(formatTokenCount(1_500_000)).toBe("150万");
-    expect(formatTokenCount(150_000_000)).toBe("1.5亿");
+    expect(formatTokenCount(9_999)).toBe("10k");
+    expect(formatTokenCount(3_055)).toBe("3.1k");
+    expect(formatTokenCount(195_000)).toBe("195k");
+    expect(formatTokenCount(420_000)).toBe("420k");
+    expect(formatTokenCount(1_500_000)).toBe("1.5M");
+    expect(formatTokenCount(150_000_000)).toBe("150M");
   });
 
   it("bad data yields a placeholder", () => {
@@ -41,8 +50,8 @@ describe("formatTokenCount", () => {
 
 describe("contextLabel / occupancyPercent", () => {
   it("used = input + output, shown next to the limit", () => {
-    expect(contextLabel(usage(61_800, 10_000), 420_000)).toBe("7.2万/42万");
-    expect(contextLabel(null, 128_000)).toBe("—/12.8万");
+    expect(contextLabel(usage(61_800, 10_000), 420_000)).toBe("71.8k/420k");
+    expect(contextLabel(null, 128_000)).toBe("—/128k");
   });
 
   it("the occupancy rate is computed from the latest request and capped at 999", () => {
@@ -82,9 +91,9 @@ describe("usageTitle", () => {
 
   it("with usage it reports the full input, output and occupancy rate", () => {
     const title = usageTitle(usage(61_800, 10_000), 420_000, "MiniMax");
-    expect(title).toContain("7.2万 / 42万");
-    expect(title).toContain("输入 6.2万");
-    expect(title).toContain("输出 1万");
+    expect(title).toContain("71.8k / 420k");
+    expect(title).toContain("输入 61.8k");
+    expect(title).toContain("输出 10k");
   });
 
   it("with cache reads it reports the hit rate", () => {
@@ -104,6 +113,7 @@ describe("sessionHitRate", () => {
     sessionInput,
     sessionCacheRead,
     sessionRequests: requests,
+    decodeMs: null,
   });
 
   it("divides the summed cache reads by the summed input", () => {
@@ -133,7 +143,7 @@ describe("sessionHitRate", () => {
 /**
  * The context card's numbers: the provider's usage when a request has reported
  * it, the backend's estimate when it has not (a session restored from disk has
- * messages but no usage). Without the fallback the card printed "—/42万" over
+ * messages but no usage). Without the fallback the card printed "—/420k" over
  * an empty bar even though the breakdown it had just fetched was complete
  * (observed).
  */
@@ -165,5 +175,34 @@ describe("contextOccupancy", () => {
       estimated: false,
       percent: null,
     });
+  });
+});
+
+/**
+ * The composer's speed reading: the provider's output tokens over the
+ * backend-measured decode window. Both inputs are reported facts, so the
+ * figure is quotable; without a window (a restored session, a tool-only
+ * round) there is nothing to show instead of a guess.
+ */
+describe("decodeSpeed / speedLabel", () => {
+  it("divides the request's output tokens by its decode seconds", () => {
+    expect(decodeSpeed(usage(2_000, 700, 0, 5_000))).toBeCloseTo(140);
+    expect(speedLabel(usage(2_000, 700, 0, 5_000))).toBe("140 tok/s");
+  });
+
+  it("shows nothing without a measured window or real output", () => {
+    expect(decodeSpeed(null)).toBeNull();
+    expect(decodeSpeed(usage(1_000, 500, 0, null))).toBeNull();
+    expect(decodeSpeed(usage(1_000, 500, 0, 0))).toBeNull();
+    expect(decodeSpeed(usage(1_000, 0, 0, 1_000))).toBeNull();
+    expect(speedLabel(usage(1_000, 500, 0, null))).toBeNull();
+  });
+
+  it("rounds to whole tokens from ten up and keeps one decimal below", () => {
+    expect(formatTokensPerSecond(166.4)).toBe("166");
+    expect(formatTokensPerSecond(10)).toBe("10");
+    expect(formatTokensPerSecond(9.94)).toBe("9.9");
+    expect(formatTokensPerSecond(0.04)).toBe("0");
+    expect(formatTokensPerSecond(-3)).toBe("0");
   });
 });

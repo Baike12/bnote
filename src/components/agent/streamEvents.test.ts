@@ -44,8 +44,8 @@ function makeConv(key: string, sessionId: string | null): Conv {
   };
 }
 
-function makeHarness() {
-  let convs: Conv[] = [makeConv("c1", "s1")];
+function makeHarness(liveSpeed?: number) {
+  let convs: Conv[] = [{ ...makeConv("c1", "s1"), liveSpeed }];
   const turns = new Map<string, Turn>();
   const sessionIndex = new Map<string, { convKey: string; path: string | null; home: boolean }>();
   const persisted: { convKey: string; turn: Turn; path?: string; force: boolean }[] = [];
@@ -221,13 +221,14 @@ describe("stream events: the work rows keep the stream order", () => {
   });
 
   it("a stopped turn keeps the reason, so the row reads 已停止 instead of 已工作", () => {
-    const h = makeHarness();
+    const h = makeHarness(90);
     h.send({ type: "thinking_delta", text: "working" });
     h.send({ type: "tool_start", id: "t1", name: "Bash", input: {} });
     h.send({ type: "turn_end", reason: "aborted", items: 2 });
 
     const turn = h.entry()?.turn;
     expect(turn?.stopReason).toBe("aborted");
+    expect(h.convs()[0]?.liveSpeed).toBeUndefined();
     expect(h.cleared).toEqual(["s1"]);
   });
 });
@@ -383,24 +384,19 @@ describe("stream events: subagent lifecycle stays out of the transcript", () => 
 
 describe("stream events: event kinds that never touch the transcript", () => {
   it("usage replaces the conv's token counters", () => {
-    const h = makeHarness();
-    h.send({
-      type: "usage",
+    const h = makeHarness(90);
+    const usage = {
       input: 100,
       output: 20,
       cacheRead: 30,
       sessionInput: 400,
       sessionCacheRead: 90,
       sessionRequests: 2,
-    });
-    expect(h.convs()[0]?.usage).toEqual({
-      input: 100,
-      output: 20,
-      cacheRead: 30,
-      sessionInput: 400,
-      sessionCacheRead: 90,
-      sessionRequests: 2,
-    });
+      decodeMs: 4_200,
+    };
+    h.send({ type: "usage", ...usage });
+    expect(h.convs()[0]?.usage).toEqual(usage);
+    expect(h.convs()[0]?.liveSpeed).toBeUndefined();
     expect(h.convs()[0]?.entries).toHaveLength(0);
   });
 
@@ -500,11 +496,12 @@ describe("stream events: the docked cards", () => {
 
 describe("stream events: a turn that fails without streaming", () => {
   it("an error with no live turn becomes an assistant entry that is written to the record", () => {
-    const h = makeHarness();
+    const h = makeHarness(90);
     h.send({ type: "error", message: "连接失败", items: 0 });
     const entry = h.convs()[0]?.entries[0];
     expect(entry).toMatchObject({ role: "assistant", text: "", items: null });
     expect(entry?.turn?.error).toBe("连接失败");
+    expect(h.convs()[0]?.liveSpeed).toBeUndefined();
     expect(h.persisted).toHaveLength(1);
     expect(h.persisted[0]?.turn.error).toBe("连接失败");
     expect(h.persisted[0]?.force).toBe(true);

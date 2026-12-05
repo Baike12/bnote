@@ -7,7 +7,9 @@ import {
   contextOccupancy,
   formatPercent,
   formatTokenCount,
+  formatTokensPerSecond,
   occupancyPercent,
+  speedLabel,
   type AgentUsage,
 } from "@/study/agentUsage";
 import { PERMISSION_MODES, ShieldIcon } from "./permissionModes";
@@ -275,6 +277,7 @@ function AgentContextBadge({
  */
 export function AgentMeta({
   usage,
+  liveSpeed,
   contextLimit,
   compacting = false,
   modelControl,
@@ -286,6 +289,8 @@ export function AgentMeta({
   onStop,
 }: {
   usage: AgentUsage | null;
+  /** The streaming request's live estimate; the last request's measured speed takes over when it ends. */
+  liveSpeed: number | null;
   contextLimit: number;
   /** A compaction is running: the footnote says so instead of showing the stale occupancy. */
   compacting?: boolean;
@@ -297,8 +302,16 @@ export function AgentMeta({
   onSend: () => void;
   onStop: () => void;
 }) {
+  // Streaming: the live estimate leads. Settled: the last request's measured
+  // figure. A compaction hides both, like it hides the occupancy.
+  const speed = compacting
+    ? null
+    : liveSpeed !== null
+      ? `${formatTokensPerSecond(liveSpeed)} tok/s`
+      : speedLabel(usage);
   return (
     <span className="agent-meta">
+      {speed !== null && <span className="agent-meta-speed">{speed}</span>}
       {/* Generating replaces the ring with a spinner: the ring would read as
           "idle" while the usage is a turn behind anyway. */}
       {busy ? (
@@ -306,10 +319,10 @@ export function AgentMeta({
       ) : (
         <AgentContextBadge usage={usage} contextLimit={contextLimit} sessionId={sessionId} />
       )}
-      {modelControl}
       <span className="agent-meta-ctx">
         {compacting ? "正在压缩上下文…" : contextLabel(usage, contextLimit)}
       </span>
+      {modelControl}
       {busy ? (
         <button className="agent-send stop" onClick={onStop} title="停止生成">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

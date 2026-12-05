@@ -357,6 +357,12 @@ export interface Conv {
   /** The token usage of the last model request (the context usage = input + output). */
   usage: AgentUsage | null;
   /**
+   * Live decode speed of the request streaming now (tokens/second), written by
+   * the panel's raw-event meter at most every 500 ms. The request's `usage`
+   * clears it: from then on the exact measured figure is the one shown.
+   */
+  liveSpeed?: number;
+  /**
    * The compaction that is running right now (null = none). `auto` decides the
    * strip's copy: the threshold/overflow asked for it, or the user typed
    * /compact. Set by `compact_start`, always cleared by `compact_end`,

@@ -2,6 +2,59 @@
 
 use super::wire::*;
 use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+/// Times one request's decode phase: from the first content delta to the
+/// provider returning.
+///
+/// It lives here because this is where the bytes actually arrive: the UI's
+/// stream pacer queues deltas behind a display clock (a ~120 ms lag), so a
+/// timestamp taken in the panel would report the painter's rate, not the
+/// model's. The clock is lock-free — the first delta only ever wins one
+/// compare-exchange, every later event just reads an atomic.
+pub(super) struct DecodeClock {
+    started: Instant,
+    /// The first delta's offset + 1 in milliseconds; 0 = no delta yet, so
+    /// the encoding is unambiguous (a delta at t=0 is still a delta).
+    first_ms: AtomicU64,
+}
+
+impl DecodeClock {
+    pub(super) fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            first_ms: AtomicU64::new(0),
+        }
+    }
+
+    /// Opens the window on the first text or thinking delta; anything else
+    /// (tool starts, notices) and every later delta is ignored.
+    pub(super) fn observe(&self, event: &AgentEvent) {
+        if !matches!(
+            event,
+            AgentEvent::TextDelta { .. } | AgentEvent::ThinkingDelta { .. }
+        ) {
+            return;
+        }
+        let _ = self.first_ms.compare_exchange(
+            0,
+            self.offset_ms() + 1,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
+    }
+
+    /// The window so far; `None` while no content delta has arrived.
+    pub(super) fn decode_ms(&self) -> Option<u64> {
+        let first = self.first_ms.load(Ordering::Relaxed);
+        (first > 0).then(|| self.offset_ms().saturating_sub(first - 1))
+    }
+
+    fn offset_ms(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+}
 
 impl Provider {
     /// Builds a client for one resolved catalog entry.
@@ -125,12 +178,21 @@ impl Provider {
         sink: &(dyn Fn(AgentEvent) + Send + Sync),
         opts: &TurnOptions,
     ) -> Result<TurnResult, String> {
-        if self.kind == "anthropic" {
-            self.stream_anthropic(system, items, tools, sink, opts)
+        let clock = DecodeClock::new();
+        let timed_sink = |event: AgentEvent| {
+            clock.observe(&event);
+            sink(event);
+        };
+        let provider = if self.kind == "anthropic" {
+            self.stream_anthropic(system, items, tools, &timed_sink, opts)
                 .await
         } else {
-            self.stream_openai(system, items, tools, sink, opts).await
-        }
+            self.stream_openai(system, items, tools, &timed_sink, opts)
+                .await
+        };
+        let mut turn = provider?;
+        turn.decode_ms = clock.decode_ms();
+        Ok(turn)
     }
 
     /// POSTs the request, retrying transport failures and 429/5xx with backoff.

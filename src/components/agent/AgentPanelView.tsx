@@ -588,6 +588,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           </div>
           <AgentMeta
             usage={activeUsage}
+            liveSpeed={activeConv?.liveSpeed ?? null}
             contextLimit={contextLimit}
             compacting={activeCompacting !== null}
             modelControl={

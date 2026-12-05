@@ -323,7 +323,11 @@ export function createStreamHandler(
             sessionInput: event.sessionInput,
             sessionCacheRead: event.sessionCacheRead,
             sessionRequests: event.sessionRequests,
+            decodeMs: event.decodeMs,
           },
+          // The request ended: its exact measured speed replaces the live
+          // estimate in the same render, so the footer never shows both.
+          liveSpeed: undefined,
         }));
         break;
       }
@@ -449,7 +453,11 @@ export function createStreamHandler(
         // The title is seeded from the message this turn answered: a turn being
         // edited away never names the session.
         if (!discarded(conv.key)) ctx.onTurnClosed?.(conv.key);
-        ctx.updateConv(conv.key, (c) => (c.compacting ? { ...c, compacting: null } : c));
+        ctx.updateConv(conv.key, (c) =>
+          c.compacting || c.liveSpeed !== undefined
+            ? { ...c, compacting: null, liveSpeed: undefined }
+            : c,
+        );
         ctx.clearBusy(sessionId);
         break;
       }
@@ -475,7 +483,11 @@ export function createStreamHandler(
           }));
           ctx.persistTurn(conv.key, failed);
         }
-        ctx.updateConv(conv.key, (c) => (c.compacting ? { ...c, compacting: null } : c));
+        ctx.updateConv(conv.key, (c) =>
+          c.compacting || c.liveSpeed !== undefined
+            ? { ...c, compacting: null, liveSpeed: undefined }
+            : c,
+        );
         ctx.clearBusy(sessionId);
         break;
       }

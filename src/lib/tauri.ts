@@ -281,6 +281,8 @@ export type AgentEvent =
       sessionInput: number;
       sessionCacheRead: number;
       sessionRequests: number;
+      /** Decode window of this request (first content delta → the provider returning), ms; null when nothing streamed. */
+      decodeMs: number | null;
     }
   /** A subagent started (its deltas then arrive under that agent's own session id). `label` is the user-visible name; `agentId` is routing only and must never be rendered. */
   | {

@@ -767,3 +767,28 @@ async fn a_stop_cancels_a_request_that_is_waiting_for_its_head() {
         started.elapsed()
     );
 }
+
+/// The decode clock opens on the first *content* delta, not on the request
+/// head or a tool event: that is the window the footer divides output tokens
+/// by, and the frontend cannot time it (the stream pacer delays display).
+#[test]
+fn the_decode_clock_opens_on_the_first_content_delta() {
+    let clock = super::turn::DecodeClock::new();
+    assert_eq!(clock.decode_ms(), None, "nothing has streamed yet");
+    clock.observe(&AgentEvent::ToolStart {
+        id: "t1".into(),
+        name: "Read".into(),
+        input: json!({}),
+    });
+    assert_eq!(clock.decode_ms(), None, "a tool start is not a token");
+    std::thread::sleep(Duration::from_millis(20));
+    clock.observe(&AgentEvent::ThinkingDelta { text: "…".into() });
+    std::thread::sleep(Duration::from_millis(40));
+    // A later delta must not reopen the window: the first one wins.
+    clock.observe(&AgentEvent::TextDelta { text: "x".into() });
+    let window = clock.decode_ms().expect("the window is open");
+    assert!(
+        window >= 30,
+        "the window starts at the first delta, not the last: {window}ms"
+    );
+}

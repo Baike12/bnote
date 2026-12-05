@@ -5,6 +5,7 @@ import type { AgentEvent } from "@/lib/tauri";
 import { agentConvKey, applyEnd, applyStart, newSubagentRun } from "./subagents";
 import { followTranscript } from "./panelScroll";
 import { createStreamPacer, type StreamPacer } from "./streamPacer";
+import { createLiveSpeedMeter, type LiveSpeedMeter } from "./liveSpeed";
 import type { ApprovalRequest } from "./ApprovalCard";
 import type { PendingQuestion } from "./QuestionCard";
 import type { Conv, Turn } from "./model";
@@ -214,6 +215,11 @@ export function usePanelStream(args: {
   }
   useEffect(() => () => pacerRef.current?.dispose(), []);
 
+  // The footer's live speed reads the raw arrivals, not the paced ones: the
+  // pacer's display clock is ~120 ms behind the network.
+  const meterRef = useRef<LiveSpeedMeter | null>(null);
+  if (!meterRef.current) meterRef.current = createLiveSpeedMeter();
+
   useEffect(() => {
     let off: (() => void) | undefined;
     // Wrapped in try/catch: the browser harness has no Tauri event bridge and
@@ -222,14 +228,20 @@ export function usePanelStream(args: {
     void (async () => {
       try {
         off = await listen<{ sessionId: string; event: AgentEvent }>("agent-event", (event) => {
-          pacerRef.current?.accept(event.payload.sessionId, event.payload.event);
+          const { sessionId, event: payload } = event.payload;
+          const live = meterRef.current?.observe(sessionId, payload) ?? null;
+          if (live !== null) {
+            const conv = convsRef.current.find((c) => c.sessionId === sessionId);
+            if (conv) updateConv(conv.key, (c) => ({ ...c, liveSpeed: live }));
+          }
+          pacerRef.current?.accept(sessionId, payload);
         });
       } catch {
         // No stream events in this environment.
       }
     })();
     return () => off?.();
-  }, []);
+  }, [convsRef, updateConv]);
 
   // The reveal clock is rAF: a hidden/occluded webview pauses it, and the
   // whole tail (and its `turn_end`, the only event that writes the last round

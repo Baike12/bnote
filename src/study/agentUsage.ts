@@ -23,23 +23,55 @@ export interface AgentUsage {
   sessionInput: number;
   sessionCacheRead: number;
   sessionRequests: number;
+  /**
+   * The decode window of that request, measured by the backend where the
+   * bytes arrive (first content delta → stream end). The frontend cannot time
+   * it: the stream pacer delays display events behind a display clock.
+   */
+  decodeMs: number | null;
 }
 
-/** Human-readable token count, zh style: 999 -> "999", 195_000 -> "19.5万", 420_000 -> "42万". */
+/**
+ * Compact token count, decimal units: 517 / 3.1k / 380k / 1.2M. Whole numbers
+ * from 100 units up, one decimal below; the context footer, its hover card
+ * and the title all read in the same unit.
+ */
 export function formatTokenCount(n: number): string {
   if (!Number.isFinite(n) || n < 0) return "—";
-  if (n < 10_000) return String(Math.round(n));
-  if (n < 100_000_000) {
-    const v = n / 10_000;
-    return `${v >= 100 ? String(Math.round(v)) : v.toFixed(1).replace(/\.0$/, "")}万`;
-  }
-  return `${(n / 100_000_000).toFixed(1).replace(/\.0$/, "")}亿`;
+  if (n < 1_000) return String(Math.round(n));
+  const scaled = (v: number) =>
+    v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  if (n < 1_000_000) return `${scaled(n / 1_000)}k`;
+  return `${scaled(n / 1_000_000)}M`;
 }
 
-/** Used / limit, e.g. "19.5万/42万"; without usage the used part shows "—". */
+/** Used / limit, e.g. "71.8k/420k"; without usage the used part shows "—". */
 export function contextLabel(usage: AgentUsage | null, limit: number): string {
   const used = usage ? usage.input + usage.output : null;
   return `${used === null ? "—" : formatTokenCount(used)}/${limit > 0 ? formatTokenCount(limit) : "—"}`;
+}
+
+/**
+ * The last request's decode speed in tokens/second, or null when the request
+ * recorded no window (a restored session, a tool-only round) or streamed no
+ * content. Decode time is the backend's measurement; `output` is the
+ * provider's count, so the figure is reported, never estimated.
+ */
+export function decodeSpeed(usage: AgentUsage | null): number | null {
+  if (!usage || usage.decodeMs === null || usage.decodeMs <= 0 || usage.output <= 0) return null;
+  return usage.output / (usage.decodeMs / 1000);
+}
+
+/** Whole tokens from ten up, one decimal below (the harness's reading). */
+export function formatTokensPerSecond(tps: number): string {
+  const clamped = Math.max(0, tps);
+  return clamped >= 10 ? String(Math.round(clamped)) : String(Math.round(clamped * 10) / 10);
+}
+
+/** The footer's speed reading, e.g. "166 tok/s"; null when there is nothing measured. */
+export function speedLabel(usage: AgentUsage | null): string | null {
+  const tps = decodeSpeed(usage);
+  return tps === null ? null : `${formatTokensPerSecond(tps)} tok/s`;
 }
 
 /** Occupancy percentage (0..999); null when there is no usage or the limit is invalid. */
@@ -53,7 +85,7 @@ export function occupancyPercent(usage: AgentUsage | null, limit: number): numbe
  *
  * The provider's number (input + output of the last request) is the truth, but
  * it only exists after a request: a session restored from disk has messages
- * and no usage. The card then printed "—/42万" over an empty bar, although the
+ * and no usage. The card then printed "—/420k" over an empty bar, although the
  * breakdown it had just fetched names every part of the context. In that state
  * it falls back to the backend's estimate (the sum of the parts), marked as an
  * estimate.

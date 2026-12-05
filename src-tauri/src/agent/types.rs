@@ -174,6 +174,11 @@ pub enum AgentEvent {
         session_cache_read: u64,
         #[serde(rename = "sessionRequests")]
         session_requests: u64,
+        /// Decode window of this request in milliseconds (first content delta →
+        /// the provider returning), the denominator of the footer's tok/s
+        /// reading. `None` when the request streamed no content delta.
+        #[serde(rename = "decodeMs")]
+        decode_ms: Option<u64>,
     },
     /// A system-level notice the panel renders as a dim status line:
     /// a subagent started/finished, a background task completed. Never enters
@@ -364,6 +369,10 @@ pub struct TurnResult {
     pub blocks: Vec<Content>,
     pub stop_reason: String,
     pub usage: Option<TokenUsage>,
+    /// The request's decode window (first content delta → the provider
+    /// returning), measured where the bytes arrive. The stream pacer delays
+    /// display events, so the frontend cannot time this honestly.
+    pub decode_ms: Option<u64>,
     /// The model's output hit the token ceiling: the loop may raise the ceiling
     /// once, then hand the model a "resume" message (see session.rs).
     pub hit_max_tokens: bool,
