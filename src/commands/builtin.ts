@@ -479,6 +479,24 @@ const defs: CommandDef[] = [
     run: () => useAppStore.getState().patchSettings({ studyWebZoom: DEFAULT_WEB_ZOOM }),
   },
   {
+    id: "study.switch-material",
+    title: "切换学习资料",
+    category: "内容区",
+    // The list lives in the content pane's header; the creative preview
+    // replaces that pane, so there is nothing to open there.
+    when: () => {
+      const store = useAppStore.getState();
+      return store.mode === "study" && !store.creativeMode;
+    },
+    // The pane owns `historyOpen` (single writer); the command only asks it to
+    // toggle. The same chord closes the open list.
+    // Not `keepsPageFocus`: opening the list needs the keyboard in the main
+    // window, and the web page's forwarded key pulls it back first.
+    run: () => {
+      window.dispatchEvent(new CustomEvent("bnote:study-materials"));
+    },
+  },
+  {
     id: "agent.switch-session",
     title: "切换主会话/辅助会话(⌘⇧Y)",
     category: "Agent区",

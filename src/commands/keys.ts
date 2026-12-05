@@ -197,6 +197,13 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   "study.web-zoom-in": ["Mod-=", "Mod-Shift-="],
   "study.web-zoom-out": "Mod--",
   "study.web-zoom-reset": "Mod-0",
+  // The content region's "switch what I am reading" chord, the counterpart of
+  // the Agent region's ⌘S (sessions) and the notes/code regions' file
+  // switchers. M = materials; the key is free in the reading region and in
+  // the global layer (the notes region's ⌘⇧M inserts inline math, a different
+  // region). The list itself is the title dropdown, so the chord and the
+  // click open the same thing.
+  "study.switch-material": "Mod-Shift-m",
 
   // Turning the page of the column in the middle: the study content column
   // (PDF / web page) or the assistant conversation while it holds the middle
@@ -364,7 +371,10 @@ const REGION_EXACT: Record<string, KeyRegion> = {
 };
 
 const REGION_PREFIXES: [string, KeyRegion][] = [
-  ["study.web-", "reading"],
+  // Every study command acts on the content column: zoom, the screenshot and
+  // the materials switch. `study.pdf-snap-to-agent` adds its other regions
+  // through REGION_PLACEMENT.
+  ["study.", "reading"],
   ["region.", "reading"],
   ["agent.", "agent"],
   ["project.", "project"],

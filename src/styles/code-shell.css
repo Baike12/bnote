@@ -208,6 +208,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The title line carries the kind tag (or "当前"): the list mixes PDFs, pages
+   and books, so the row has to say what it is without a tab. */
+.study-history-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.study-history-heading .study-history-title {
+  flex: 1;
+  min-width: 0;
+}
+.study-history-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  color: var(--text-faint);
+  background: var(--bg3);
+}
+.study-history-tag.is-current {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
 .study-history-empty {
   margin: 0;
   padding: 14px 10px;

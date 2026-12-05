@@ -218,6 +218,12 @@ describe("region dispatch", () => {
     expect(defaultRegionOf("agent.switch-session")).toBe("agent");
     expect(defaultRegionOf("nav.command-palette")).toBe("global");
     expect(defaultRegionOf("view.toggle-study-mode")).toBe("global");
+    // Switching the study material acts on the middle column, like the web
+    // zoom and the snapshot next to it.
+    expect(defaultRegionOf("study.switch-material")).toBe("reading");
+    expect(commandsForKey("Mod-Shift-m", "reading")).toEqual(["study.switch-material"]);
+    // The global layer stays free: the chord dies outside the content region.
+    expect(commandsForKey("Mod-Shift-m", "global")).toEqual([]);
   });
 
   it("⌘O jumps to notes inside the notes region, and the code region keeps its own file open", () => {

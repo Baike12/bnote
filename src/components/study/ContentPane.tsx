@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type StudyContent } from "@/lib/tauri";
 import { getKeymapRevision, subscribeKeymap } from "@/commands/keybindingOverrides";
 import { useAppStore } from "@/state/appStore";
-import { pdfHistoryForVault } from "@/study/history";
+import { materialKeyOf, recentMaterials } from "@/study/history";
 import { normalizePageStep } from "@/study/reading";
 import { formatWebZoom, stepWebZoom } from "@/study/webZoom";
 import { isWereadUrl, type WereadRoutePayload } from "@/study/weread";
@@ -52,7 +52,31 @@ export function ContentPane() {
    */
   const [activeWeread, setActiveWeread] = useState<WereadRoutePayload | null>(null);
   const previewUrl = content?.kind === "url" ? content.url : null;
-  const pdfs = pdfHistoryForVault(studyHistory, vaultPath);
+  const materials = useMemo(
+    () => recentMaterials(studyHistory, vaultPath),
+    [studyHistory, vaultPath],
+  );
+  // The same identity the list uses: a PDF is its path, a page or book its
+  // URL. While a book is open from the shelf, content.url stays the shelf, so
+  // the route the page reported is the identity of the book on screen.
+  const currentKey =
+    content?.kind === "pdf"
+      ? materialKeyOf("pdf", content.path)
+      : content?.kind === "url"
+        ? materialKeyOf(
+            "url",
+            isWereadUrl(content.url) && activeWeread ? activeWeread.url : content.url,
+          )
+        : null;
+  // The reading region's switch shortcut (study.switch-material) runs outside
+  // the React tree. The pane owns `historyOpen`, so the chord only asks for a
+  // toggle and every path — chord, title button, row click — meets in this one
+  // state.
+  useEffect(() => {
+    const onSwitch = () => setHistoryOpen((open) => !open);
+    window.addEventListener("bnote:study-materials", onSwitch);
+    return () => window.removeEventListener("bnote:study-materials", onSwitch);
+  }, []);
   /**
    * Study mode is the shape on screen. The pane itself stays mounted while
    * another shape owns the window (parked, see StudyLayout), so the mode — not
@@ -102,9 +126,7 @@ export function ContentPane() {
     openPreview,
     pickPdf,
     pickHtml,
-    openHistoryPdf,
-    openHistoryUrl,
-    openHistoryBook,
+    openMaterial,
     deleteHistoryUrl,
     openWereadShelf,
   } = useStudyLibrary({
@@ -148,15 +170,9 @@ export function ContentPane() {
                   : content.title
                 : "学习模式"
           }
-          initialTab={
-            content?.kind === "url" ? (isWereadUrl(content.url) ? "weread" : "url") : "pdf"
-          }
-          pdfs={pdfs}
-          urls={studyHistory.urls}
-          books={studyHistory.weread}
-          onOpenPdf={openHistoryPdf}
-          onOpenUrl={openHistoryUrl}
-          onOpenBook={openHistoryBook}
+          materials={materials}
+          currentKey={currentKey}
+          onOpen={openMaterial}
           onRenameUrl={(entry, name) => renameStudyUrl(entry.url, name)}
           onDeleteUrl={(entry) => void deleteHistoryUrl(entry)}
           onOpenShelf={openWereadShelf}

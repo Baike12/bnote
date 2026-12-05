@@ -1,27 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  urlTitle,
-  type StudyPdfEntry,
-  type StudyUrlEntry,
-  type WereadBookEntry,
-} from "@/study/history";
+import { materialKey, urlTitle, type StudyMaterial, type StudyUrlEntry } from "@/study/history";
+import { bindingLabel } from "@/study/previewScript";
 import { RenameInput } from "@/components/RenameInput";
-
-type Tab = "pdf" | "url" | "weread";
 
 interface StudyHistoryMenuProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The title is the dropdown trigger: clicking the file name expands the materials list. */
   title: string;
-  /** Tab shown when the menu opens (follows the content currently open). */
-  initialTab: Tab;
-  pdfs: StudyPdfEntry[];
-  urls: StudyUrlEntry[];
-  books: WereadBookEntry[];
-  onOpenPdf: (entry: StudyPdfEntry) => void;
-  onOpenUrl: (entry: StudyUrlEntry) => void;
-  onOpenBook: (entry: WereadBookEntry) => void;
+  /** The three kinds in one list, newest first (see recentMaterials). */
+  materials: StudyMaterial[];
+  /** The identity of the material in the middle column, marked "当前". */
+  currentKey: string | null;
+  onOpen: (material: StudyMaterial) => void;
   onRenameUrl: (entry: StudyUrlEntry, name: string) => void;
   /** Deletes the page and everything saved with it (annotations, sessions). */
   onDeleteUrl: (entry: StudyUrlEntry) => void;
@@ -43,42 +34,72 @@ function formatWhen(at: number): string {
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 }
 
+const KIND_LABEL: Record<StudyMaterial["kind"], string> = {
+  pdf: "PDF",
+  url: "网页",
+  weread: "微信读书",
+};
+
+/** The second line: where the material lives, or when a book was last read. */
+function materialDetail(material: StudyMaterial): string {
+  if (material.kind === "pdf") return material.relPath;
+  if (material.kind === "url") return material.url;
+  return formatWhen(material.at);
+}
+
 /**
  * Middle column header: the file name itself is the "materials" dropdown.
  *
- * PDFs, web pages and weread books are separate *buttons* (tabs), not one
- * mixed list: a PDF is a file inside the vault, a page is a URL that may be
- * gone tomorrow, and a book lives in the weread account — mixing them makes
- * all three harder to scan. Code projects are their own mode and do not
- * appear here.
+ * One list ordered by the last open, whatever the kind — the user returns to
+ * "the thing I read before", which may be a PDF, a page or a book. The kind is
+ * a tag on the row, not a tab: a tab would have to be guessed first and would
+ * hide the very row the user came back for. The current material is pinned at
+ * the top and tagged, the same shape as the code project switcher.
+ *
+ * The list is reachable from the keyboard: the reading region's switch
+ * shortcut opens it and puts the focus on the first row, ↑/↓ walk the rows,
+ * Enter opens one, Escape closes and hands the focus back to the title button.
  */
 export function StudyHistoryMenu({
   open,
   onOpenChange,
   title,
-  initialTab,
-  pdfs,
-  urls,
-  books,
-  onOpenPdf,
-  onOpenUrl,
-  onOpenBook,
+  materials,
+  currentKey,
+  onOpen,
   onRenameUrl,
   onDeleteUrl,
   onOpenShelf,
   onImportPdf,
 }: StudyHistoryMenuProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   /** The web page whose title is being edited (its URL); null when nothing is. */
   const [renaming, setRenaming] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) setTab(initialTab);
-  }, [open, initialTab]);
+  const current = currentKey
+    ? (materials.find((m) => materialKey(m) === currentKey) ?? null)
+    : null;
+  // The current material leads the list even if its record is older than the
+  // newest one (a hand-edited config): the row the user is on is the anchor.
+  const rows = current ? [current, ...materials.filter((m) => m !== current)] : materials;
 
-  // Click outside / Escape closes. `pointerdown` (not `click`) so the menu is
-  // gone before the click lands on whatever is underneath.
+  // Opening the list puts the keyboard on it: a row is a menu item, not a
+  // mouse target. With nothing to switch to, the import action takes the
+  // focus instead, so Escape still reaches the list's own handler.
+  useEffect(() => {
+    if (!open) return;
+    popRef.current
+      ?.querySelector<HTMLElement>("[data-material-row], .study-history-action")
+      ?.focus();
+  }, [open]);
+
+  // Closing by pointer and by Escape. `pointerdown` (not `click`) so the list
+  // is gone before the click lands on whatever is underneath. Escape is
+  // handled here as well as on the list itself: the list's handler also hands
+  // the focus back, and this one covers the case where the focus left the
+  // list (the chord opened it while the caret sat elsewhere).
   useEffect(() => {
     if (!open) return;
     const onDown = (event: PointerEvent) => {
@@ -96,19 +117,132 @@ export function StudyHistoryMenu({
     };
   }, [open, onOpenChange]);
 
-  const list = tab === "pdf" ? pdfs : tab === "url" ? urls : books;
-  const emptyHint =
-    tab === "pdf"
-      ? "还没有打开过 PDF"
-      : tab === "url"
-        ? "还没有打开过网页"
-        : "还没有读过微信读书的书";
+  const moveFocus = (direction: 1 | -1) => {
+    const items = Array.from(
+      popRef.current?.querySelectorAll<HTMLElement>("[data-material-row]") ?? [],
+    );
+    if (items.length === 0) return;
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      at < 0
+        ? direction > 0
+          ? 0
+          : items.length - 1
+        : (at + direction + items.length) % items.length;
+    items[next].focus();
+    // jsdom has no layout: the optional call keeps the keyboard test from
+    // depending on a scrolling implementation it does not need.
+    items[next].scrollIntoView?.({ block: "nearest" });
+  };
+
+  const closeAndRefocus = () => {
+    onOpenChange(false);
+    triggerRef.current?.focus();
+  };
+
+  const choose = (material: StudyMaterial) => {
+    // Choosing the material already open would reload its page for nothing.
+    if (currentKey !== null && materialKey(material) === currentKey) {
+      closeAndRefocus();
+      return;
+    }
+    onOpen(material);
+    triggerRef.current?.focus();
+  };
+
+  const row = (material: StudyMaterial) => {
+    const isCurrent = currentKey !== null && materialKey(material) === currentKey;
+    const tag = isCurrent ? "当前" : KIND_LABEL[material.kind];
+    if (material.kind === "url") {
+      const entry = material;
+      return (
+        <div key={materialKey(material)} className="study-history-row">
+          {renaming === entry.url ? (
+            <div className="study-history-item is-editing">
+              <RenameInput
+                initial={urlTitle(entry)}
+                onCommit={(name) => {
+                  setRenaming(null);
+                  // An empty value means cancel (Escape / nothing typed).
+                  if (name) onRenameUrl(entry, name);
+                }}
+              />
+              <span className="study-history-sub" title={entry.url}>
+                {entry.url}
+              </span>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-material-row=""
+                className="study-history-item"
+                onClick={() => choose(entry)}
+                title={entry.url}
+              >
+                <span className="study-history-heading">
+                  <span className="study-history-title" title={urlTitle(entry)}>
+                    {urlTitle(entry)}
+                  </span>
+                  <span className={`study-history-tag${isCurrent ? " is-current" : ""}`}>
+                    {tag}
+                  </span>
+                </span>
+                <span className="study-history-sub">{entry.url}</span>
+              </button>
+              <button
+                className="study-history-rename"
+                title="重命名这个网页"
+                aria-label={`重命名 ${urlTitle(entry)}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRenaming(entry.url);
+                }}
+              >
+                ✎
+              </button>
+              <button
+                className="study-history-delete"
+                title="删除这个网页,以及它的批注和助手会话(移到废纸篓)"
+                aria-label={`删除 ${urlTitle(entry)}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteUrl(entry);
+                }}
+              >
+                ✕
+              </button>
+            </>
+          )}
+        </div>
+      );
+    }
+    return (
+      <button
+        type="button"
+        key={materialKey(material)}
+        data-material-row=""
+        className="study-history-item"
+        onClick={() => choose(material)}
+        title={material.kind === "pdf" ? material.path : material.url}
+      >
+        <span className="study-history-heading">
+          <span className="study-history-title" title={material.title}>
+            {material.title}
+          </span>
+          <span className={`study-history-tag${isCurrent ? " is-current" : ""}`}>{tag}</span>
+        </span>
+        <span className="study-history-sub">{materialDetail(material)}</span>
+      </button>
+    );
+  };
 
   return (
     <div className="study-history" ref={rootRef}>
       <button
+        ref={triggerRef}
         className={`content-title-btn${open ? " open" : ""}`}
-        title="学习材料:点击展开 PDF / 网页 / 微信读书列表"
+        title={`学习资料:最近打开的材料(${bindingLabel("study.switch-material")})`}
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
       >
@@ -118,118 +252,31 @@ export function StudyHistoryMenu({
         <span className="content-history-caret">▾</span>
       </button>
       {open && (
-        <div className="study-history-pop" role="dialog" aria-label="学习材料历史">
-          <div className="study-history-tabs">
-            <button
-              className={`study-history-tab${tab === "pdf" ? " active" : ""}`}
-              onClick={() => setTab("pdf")}
-            >
-              PDF <span className="study-history-count">{pdfs.length}</span>
-            </button>
-            <button
-              className={`study-history-tab${tab === "url" ? " active" : ""}`}
-              onClick={() => setTab("url")}
-            >
-              网页 <span className="study-history-count">{urls.length}</span>
-            </button>
-            <button
-              className={`study-history-tab${tab === "weread" ? " active" : ""}`}
-              onClick={() => setTab("weread")}
-            >
-              微信读书 <span className="study-history-count">{books.length}</span>
-            </button>
-          </div>
+        <div
+          ref={popRef}
+          className="study-history-pop"
+          role="dialog"
+          aria-label="学习资料"
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              moveFocus(e.key === "ArrowDown" ? 1 : -1);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              closeAndRefocus();
+            }
+          }}
+        >
           <div className="study-history-list">
-            {list.length === 0 && <p className="study-history-empty">{emptyHint}</p>}
-            {tab === "pdf" &&
-              pdfs.map((entry) => (
-                <button
-                  key={entry.path}
-                  className="study-history-item"
-                  onClick={() => onOpenPdf(entry)}
-                  title={entry.path}
-                >
-                  <span className="study-history-title">{entry.title}</span>
-                  <span className="study-history-sub">{entry.relPath}</span>
-                </button>
-              ))}
-            {tab === "url" &&
-              urls.map((entry) => (
-                <div key={entry.url} className="study-history-row">
-                  {renaming === entry.url ? (
-                    <div className="study-history-item is-editing">
-                      <RenameInput
-                        initial={urlTitle(entry)}
-                        onCommit={(name) => {
-                          setRenaming(null);
-                          // An empty value means cancel (Escape / nothing typed).
-                          if (name) onRenameUrl(entry, name);
-                        }}
-                      />
-                      <span className="study-history-sub" title={entry.url}>
-                        {entry.url}
-                      </span>
-                    </div>
-                  ) : (
-                    <>
-                      <button
-                        className="study-history-item"
-                        onClick={() => onOpenUrl(entry)}
-                        title={entry.url}
-                      >
-                        <span className="study-history-title" title={urlTitle(entry)}>
-                          {urlTitle(entry)}
-                        </span>
-                        <span className="study-history-sub">{entry.url}</span>
-                      </button>
-                      <button
-                        className="study-history-rename"
-                        title="重命名这个网页"
-                        aria-label={`重命名 ${urlTitle(entry)}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRenaming(entry.url);
-                        }}
-                      >
-                        ✎
-                      </button>
-                      <button
-                        className="study-history-delete"
-                        title="删除这个网页,以及它的批注和助手会话(移到废纸篓)"
-                        aria-label={`删除 ${urlTitle(entry)}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteUrl(entry);
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </>
-                  )}
-                </div>
-              ))}
-            {tab === "weread" &&
-              books.map((entry) => (
-                <button
-                  key={entry.url}
-                  className="study-history-item"
-                  onClick={() => onOpenBook(entry)}
-                  title={entry.url}
-                >
-                  <span className="study-history-title">{entry.title}</span>
-                  <span className="study-history-sub">{formatWhen(entry.at)}</span>
-                </button>
-              ))}
-            {tab === "pdf" && (
-              <button className="study-history-action" onClick={onImportPdf}>
-                ＋ 导入 PDF 到 vault/pdfs
-              </button>
-            )}
-            {tab === "weread" && (
-              <button className="study-history-action" onClick={onOpenShelf}>
-                打开微信读书(书架 / 商城)
-              </button>
-            )}
+            {rows.length === 0 && <p className="study-history-empty">还没有打开过学习资料</p>}
+            {rows.map(row)}
+            <button className="study-history-action" onClick={onImportPdf}>
+              ＋ 导入 PDF 到 vault/pdfs
+            </button>
+            <button className="study-history-action" onClick={onOpenShelf}>
+              打开微信读书(书架 / 商城)
+            </button>
           </div>
         </div>
       )}

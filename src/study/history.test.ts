@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   emptyStudyHistory,
+  materialKey,
+  materialKeyOf,
   normalizeStudyHistory,
   pdfHistoryForVault,
   pushPdfEntry,
   pushUrlEntry,
   pushWereadBook,
+  recentMaterials,
   removeUrlEntry,
   renameUrlEntry,
   STUDY_HISTORY_LIMIT,
@@ -228,5 +231,57 @@ describe("pdfHistoryForVault", () => {
       urls: [],
     } as unknown as Parameters<typeof pdfHistoryForVault>[0];
     expect(pdfHistoryForVault(bad, "/v1")).toEqual([]);
+  });
+});
+
+describe("recentMaterials: the switcher's one list, ordered by the last open", () => {
+  const history = {
+    pdfs: [{ path: "/v/pdfs/a.pdf", relPath: "pdfs/a.pdf", title: "A", at: 10 }],
+    urls: [{ url: "https://b.dev", title: "B", at: 30 }],
+    weread: [{ url: "https://weread.qq.com/web/reader/c", title: "C", at: 20 }],
+  };
+
+  it("mixes the three kinds, newest first", () => {
+    const rows = recentMaterials(history, "/v");
+    expect(rows.map((m) => m.title)).toEqual(["B", "C", "A"]);
+    expect(rows.map((m) => m.kind)).toEqual(["url", "weread", "pdf"]);
+  });
+
+  it("drops the PDFs of another vault, keeping the vault-independent rows", () => {
+    expect(recentMaterials(history, "/other").map((m) => m.title)).toEqual(["B", "C"]);
+    expect(recentMaterials(history, null).map((m) => m.title)).toEqual(["B", "C", "A"]);
+  });
+
+  it("a URL an old config left in both lists appears once, with its newest record", () => {
+    const legacy = {
+      ...history,
+      urls: [{ url: "https://weread.qq.com/web/reader/c", title: "C(旧)", at: 5 }],
+    };
+    const rows = recentMaterials(legacy, "/v");
+    const book = rows.filter(
+      (m) => m.kind !== "pdf" && m.url === "https://weread.qq.com/web/reader/c",
+    );
+    expect(book).toHaveLength(1);
+    expect(book[0]?.kind).toBe("weread");
+  });
+
+  it("equal timestamps keep pdf → url → weread order instead of shuffling between renders", () => {
+    const tied = {
+      pdfs: [{ path: "/v/a.pdf", relPath: "a.pdf", title: "A", at: 1 }],
+      urls: [{ url: "https://b.dev", title: "B", at: 1 }],
+      weread: [{ url: "https://weread.qq.com/web/reader/c", title: "C", at: 1 }],
+    };
+    expect(recentMaterials(tied, "/v").map((m) => m.kind)).toEqual(["pdf", "url", "weread"]);
+  });
+
+  it("material keys keep a path and a URL apart, and name the same row on every open", () => {
+    expect(materialKeyOf("pdf", "/v/a.pdf")).toBe("pdf:/v/a.pdf");
+    expect(materialKeyOf("url", "/v/a.pdf")).toBe("url:/v/a.pdf");
+    expect(
+      materialKey({ kind: "pdf", path: "/v/a.pdf", relPath: "a.pdf", title: "A", at: 0 }),
+    ).toBe("pdf:/v/a.pdf");
+    expect(materialKey({ kind: "weread", url: "https://w.dev", title: "W", at: 0 })).toBe(
+      "url:https://w.dev",
+    );
   });
 });

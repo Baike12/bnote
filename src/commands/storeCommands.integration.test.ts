@@ -181,6 +181,28 @@ describe("region signals", () => {
     expect(useAppStore.getState().agentPanelCommand?.kind).toBe("history");
   });
 
+  it("the reading region's materials switch asks the content pane to toggle its list", () => {
+    const heard = vi.fn();
+    window.addEventListener("bnote:study-materials", heard);
+    try {
+      // Outside study mode there is no content pane to open.
+      useAppStore.setState({ mode: "notes", creativeMode: false });
+      runCommand("study.switch-material");
+      expect(heard).not.toHaveBeenCalled();
+
+      useAppStore.setState({ mode: "study", creativeMode: false });
+      runCommand("study.switch-material");
+      expect(heard).toHaveBeenCalledTimes(1);
+
+      // The creative preview replaces the pane: no list to open.
+      useAppStore.setState({ creativeMode: true });
+      runCommand("study.switch-material");
+      expect(heard).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("bnote:study-materials", heard);
+    }
+  });
+
   it("switching the assistant session bumps the signal the panel watches", () => {
     const before = useAppStore.getState().agentSwitchSessionSignal;
     runCommand("agent.switch-session");

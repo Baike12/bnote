@@ -5,6 +5,7 @@ import { agentApi, type StudyContent } from "@/lib/tauri";
 import {
   urlTitle,
   type StudyHistory,
+  type StudyMaterial,
   type StudyPdfEntry,
   type StudyUrlEntry,
   type WereadBookEntry,
@@ -169,6 +170,13 @@ export function useStudyLibrary(args: {
     recordWereadBook({ url: entry.url, title: entry.title });
   }
 
+  /** Open one row of the materials switcher, whatever its kind. */
+  function openMaterial(material: StudyMaterial) {
+    if (material.kind === "pdf") openHistoryPdf(material);
+    else if (material.kind === "url") openHistoryUrl(material);
+    else openHistoryBook(material);
+  }
+
   /**
    * Deletes a page from the materials list. The backend owns the material
    * directory (annotations + agent sessions under `.bnote/materials/`), so the
@@ -244,9 +252,7 @@ export function useStudyLibrary(args: {
     openPreview,
     pickPdf,
     pickHtml,
-    openHistoryPdf,
-    openHistoryUrl,
-    openHistoryBook,
+    openMaterial,
     deleteHistoryUrl,
     openWereadShelf,
   };

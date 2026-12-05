@@ -231,3 +231,52 @@ export function pdfHistoryForVault(
   if (!vaultPath) return history.pdfs;
   return history.pdfs.filter((e) => isUnderVault(e.path, vaultPath));
 }
+
+/**
+ * One row of the materials switcher: a PDF, a web page or a book, in the one
+ * list the user actually switches through. It carries its own kind instead of
+ * being wrapped, so the caller can open it with the same function the history
+ * menu used.
+ */
+export type StudyMaterial =
+  | ({ kind: "pdf" } & StudyPdfEntry)
+  | ({ kind: "url" } & StudyUrlEntry)
+  | ({ kind: "weread" } & WereadBookEntry);
+
+/**
+ * The identity of a material: opening it again must land on the same row. The
+ * kind belongs to the key because a path and a URL never share a namespace.
+ */
+export function materialKeyOf(kind: StudyMaterial["kind"], id: string): string {
+  return kind === "pdf" ? `pdf:${id}` : `url:${id}`;
+}
+
+export function materialKey(material: StudyMaterial): string {
+  return materialKeyOf(material.kind, material.kind === "pdf" ? material.path : material.url);
+}
+
+/**
+ * The three lists as the switcher shows them: one list ordered by the last
+ * open, newest first, whatever the kind. A kind is not a section — the user
+ * returns to "the thing I read before", and that thing may well be another
+ * kind. PDFs are filtered by the open vault first (see
+ * `pdfHistoryForVault`); a URL that an old configuration left in both the web
+ * and the weread list appears once, with its newest record.
+ */
+export function recentMaterials(history: StudyHistory, vaultPath: string | null): StudyMaterial[] {
+  const rows: StudyMaterial[] = [
+    ...pdfHistoryForVault(history, vaultPath).map((entry) => ({ kind: "pdf" as const, ...entry })),
+    ...history.urls.map((entry) => ({ kind: "url" as const, ...entry })),
+    ...history.weread.map((entry) => ({ kind: "weread" as const, ...entry })),
+  ];
+  // Newest first; Array#sort is stable, so equal timestamps keep pdf → url →
+  // weread order instead of shuffling between renders.
+  rows.sort((a, b) => b.at - a.at);
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const key = materialKey(row);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
