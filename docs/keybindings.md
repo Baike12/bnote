@@ -86,8 +86,8 @@ Active while the content region has focus: PDF, web page, WeRead, and the middle
 | `Cmd+Alt+A` | 内容区：切换到 Agent 输入框 — `region.focus-agent` |
 | `Cmd+Alt+N` | 内容区：切换到笔记区 — `region.focus-notes` |
 | `Cmd+Alt+R` | 内容区：切换到内容区 — `region.focus-reading` |
+| `Cmd+S` | 内容区：切换学习资料 — `study.switch-material` |
 | `Cmd+Shift+E` | 内容区：截取内容区可见内容到 Agent(⌘⇧E) — `study.pdf-snap-to-agent` |
-| `Cmd+Shift+M` | 内容区：切换学习资料 — `study.switch-material` |
 
 ## Agent区 (`agent`)
 

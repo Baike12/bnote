@@ -280,3 +280,22 @@ export function recentMaterials(history: StudyHistory, vaultPath: string | null)
     return true;
   });
 }
+
+/**
+ * The switcher's search: terms must all appear in the title, the location
+ * (vault path / URL) or the kind's id. The order stays the MRU order — a
+ * query narrows the list, it does not re-rank it, so "the newest match" is
+ * still the first row.
+ */
+export function filterMaterials(
+  materials: readonly StudyMaterial[],
+  query: string,
+): StudyMaterial[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [...materials];
+  return materials.filter((material) => {
+    const location = material.kind === "pdf" ? material.relPath : material.url;
+    const haystack = `${material.title} ${location} ${material.kind}`.toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+}

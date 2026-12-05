@@ -482,19 +482,17 @@ const defs: CommandDef[] = [
     id: "study.switch-material",
     title: "切换学习资料",
     category: "内容区",
-    // The list lives in the content pane's header; the creative preview
-    // replaces that pane, so there is nothing to open there.
+    // The switcher lists what the content column can show; the creative
+    // preview replaces that column, so there is nothing to switch there.
     when: () => {
       const store = useAppStore.getState();
       return store.mode === "study" && !store.creativeMode;
     },
-    // The pane owns `historyOpen` (single writer); the command only asks it to
-    // toggle. The same chord closes the open list.
-    // Not `keepsPageFocus`: opening the list needs the keyboard in the main
-    // window, and the web page's forwarded key pulls it back first.
-    run: () => {
-      window.dispatchEvent(new CustomEvent("bnote:study-materials"));
-    },
+    // The overlay is the app's switcher shape (QuickSwitcher / SessionSwitcher):
+    // its own chord repeats walk the rows and releasing the modifier opens the
+    // selection. Not `keepsPageFocus`: the keyboard must come back to the main
+    // window before the overlay can take it.
+    run: () => useAppStore.getState().setModal("study-materials"),
   },
   {
     id: "agent.switch-session",

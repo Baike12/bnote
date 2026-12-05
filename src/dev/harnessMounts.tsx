@@ -16,6 +16,7 @@ import { applyOverrides, normalizeOverrides } from "@/commands/keys";
 import { installEditingChords } from "@/lib/editingChords";
 import { setClipboardOverrides } from "@/lib/clipboard";
 import { StudyLayout } from "@/components/study/StudyLayout";
+import { StudyMaterialsSwitcher } from "@/components/study/StudyMaterialsSwitcher";
 import { CodeLayout } from "@/components/code/CodeLayout";
 import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
 import { AgentHeader } from "@/components/agent/AgentHeader";
@@ -442,6 +443,23 @@ window.__mountStudyLayout = () => {
   root.render(
     createElement(Fragment, null, createElement(StudyLayout), createElement(AgentWorkspace)),
   );
+  return () => {
+    root.unmount();
+    host.remove();
+  };
+};
+
+/**
+ * The materials switcher overlay (the reading region's ⌘S): a store-driven
+ * modal like QuickSwitcher, so it mounts on its own — the harness's layout
+ * does not include App, where the app mounts it.
+ */
+window.__mountStudyMaterialsSwitcher = () => {
+  const host = document.createElement("div");
+  host.id = "study-materials-host";
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  root.render(createElement(StudyMaterialsSwitcher));
   return () => {
     root.unmount();
     host.remove();

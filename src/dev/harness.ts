@@ -155,6 +155,8 @@ declare global {
     __mountStudyLayout: () => () => void;
     /** Mount the code mode layout (agent | code project | notes), returns the unmount function. */
     __mountCodeLayout: () => () => void;
+    /** Mount the materials switcher overlay (the reading region's ⌘S), returns the unmount function. */
+    __mountStudyMaterialsSwitcher: () => () => void;
     /** Mount the study assistant header (a pure presentational component with fake session data), to verify the dropdown/auxiliary bar geometry. */
     __mountAgentHeader: (spec: {
       convs: {

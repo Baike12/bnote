@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { materialKey, urlTitle, type StudyMaterial, type StudyUrlEntry } from "@/study/history";
-import { bindingLabel } from "@/study/previewScript";
 import { RenameInput } from "@/components/RenameInput";
+import { MATERIAL_KIND_LABEL, materialDetail } from "./materialLabels";
 
 interface StudyHistoryMenuProps {
   open: boolean;
@@ -20,33 +20,6 @@ interface StudyHistoryMenuProps {
   onImportPdf: () => void;
 }
 
-/** The subtitle of a book shows only the time: the tail of a reader URL is a hash and carries no information for a human. */
-function formatWhen(at: number): string {
-  if (!at) return "";
-  const d = new Date(at);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) {
-    const hh = String(d.getHours()).padStart(2, "0");
-    const mm = String(d.getMinutes()).padStart(2, "0");
-    return `${hh}:${mm}`;
-  }
-  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
-  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
-}
-
-const KIND_LABEL: Record<StudyMaterial["kind"], string> = {
-  pdf: "PDF",
-  url: "网页",
-  weread: "微信读书",
-};
-
-/** The second line: where the material lives, or when a book was last read. */
-function materialDetail(material: StudyMaterial): string {
-  if (material.kind === "pdf") return material.relPath;
-  if (material.kind === "url") return material.url;
-  return formatWhen(material.at);
-}
-
 /**
  * Middle column header: the file name itself is the "materials" dropdown.
  *
@@ -56,9 +29,11 @@ function materialDetail(material: StudyMaterial): string {
  * hide the very row the user came back for. The current material is pinned at
  * the top and tagged, the same shape as the code project switcher.
  *
- * The list is reachable from the keyboard: the reading region's switch
- * shortcut opens it and puts the focus on the first row, ↑/↓ walk the rows,
- * Enter opens one, Escape closes and hands the focus back to the title button.
+ * This dropdown is the materials' home — open one, rename / delete a page,
+ * import a PDF, reach the weread shelf. The keyboard switch is the reading
+ * region's ⌘S overlay (StudyMaterialsSwitcher); here the list also takes the
+ * keyboard when it is open: ↑/↓ walk the rows, Enter opens one, Escape closes
+ * and hands the focus back to the title button.
  */
 export function StudyHistoryMenu({
   open,
@@ -152,7 +127,7 @@ export function StudyHistoryMenu({
 
   const row = (material: StudyMaterial) => {
     const isCurrent = currentKey !== null && materialKey(material) === currentKey;
-    const tag = isCurrent ? "当前" : KIND_LABEL[material.kind];
+    const tag = isCurrent ? "当前" : MATERIAL_KIND_LABEL[material.kind];
     if (material.kind === "url") {
       const entry = material;
       return (
@@ -242,7 +217,7 @@ export function StudyHistoryMenu({
       <button
         ref={triggerRef}
         className={`content-title-btn${open ? " open" : ""}`}
-        title={`学习资料:最近打开的材料(${bindingLabel("study.switch-material")})`}
+        title="学习资料:最近打开的材料;点击展开列表"
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
       >

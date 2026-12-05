@@ -197,13 +197,12 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   "study.web-zoom-in": ["Mod-=", "Mod-Shift-="],
   "study.web-zoom-out": "Mod--",
   "study.web-zoom-reset": "Mod-0",
-  // The content region's "switch what I am reading" chord, the counterpart of
-  // the Agent region's ⌘S (sessions) and the notes/code regions' file
-  // switchers. M = materials; the key is free in the reading region and in
-  // the global layer (the notes region's ⌘⇧M inserts inline math, a different
-  // region). The list itself is the title dropdown, so the chord and the
-  // click open the same thing.
-  "study.switch-material": "Mod-Shift-m",
+  // ⌘S in the content region: the same "switch what I am working on" chord
+  // the notes, Agent and code regions use (a file / a session). Here it opens
+  // the materials switcher; keeping the modifier down and pressing S again
+  // walks the list (see useSwitcherChord). The global layer keeps no ⌘S, so
+  // the two key sets stay disjoint.
+  "study.switch-material": "Mod-s",
 
   // Turning the page of the column in the middle: the study content column
   // (PDF / web page) or the assistant conversation while it holds the middle

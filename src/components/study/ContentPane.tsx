@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } fr
 import { type StudyContent } from "@/lib/tauri";
 import { getKeymapRevision, subscribeKeymap } from "@/commands/keybindingOverrides";
 import { useAppStore } from "@/state/appStore";
-import { materialKeyOf, recentMaterials } from "@/study/history";
+import { recentMaterials } from "@/study/history";
+import { currentMaterialKey } from "@/study/studyContent";
 import { normalizePageStep } from "@/study/reading";
 import { formatWebZoom, stepWebZoom } from "@/study/webZoom";
 import { isWereadUrl, type WereadRoutePayload } from "@/study/weread";
@@ -30,17 +31,16 @@ export function ContentPane() {
   const content = useAppStore((s) => s.studyContent);
   const setStudyContent = useAppStore((s) => s.setStudyContent);
   const studyHistory = useAppStore((s) => s.studyHistory);
-  const recordStudyPdf = useAppStore((s) => s.recordStudyPdf);
   const recordStudyUrl = useAppStore((s) => s.recordStudyUrl);
   const renameStudyUrl = useAppStore((s) => s.renameStudyUrl);
   const deleteStudyUrl = useAppStore((s) => s.deleteStudyUrl);
-  const recordWereadBook = useAppStore((s) => s.recordWereadBook);
   const vaultPath = useAppStore((s) => s.vaultPath);
   const settings = useAppStore((s) => s.settings);
   const patchSettings = useAppStore((s) => s.patchSettings);
   const showToast = useAppStore((s) => s.showToast);
   const modal = useAppStore((s) => s.modal);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const studyWereadBook = useAppStore((s) => s.studyWereadBook);
   // When the keybinding override table changes, the new forwarded keys have to be pushed to the in-page runtime.
   const keymapRev = useSyncExternalStore(subscribeKeymap, getKeymapRevision, getKeymapRevision);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -56,27 +56,8 @@ export function ContentPane() {
     () => recentMaterials(studyHistory, vaultPath),
     [studyHistory, vaultPath],
   );
-  // The same identity the list uses: a PDF is its path, a page or book its
-  // URL. While a book is open from the shelf, content.url stays the shelf, so
-  // the route the page reported is the identity of the book on screen.
-  const currentKey =
-    content?.kind === "pdf"
-      ? materialKeyOf("pdf", content.path)
-      : content?.kind === "url"
-        ? materialKeyOf(
-            "url",
-            isWereadUrl(content.url) && activeWeread ? activeWeread.url : content.url,
-          )
-        : null;
-  // The reading region's switch shortcut (study.switch-material) runs outside
-  // the React tree. The pane owns `historyOpen`, so the chord only asks for a
-  // toggle and every path — chord, title button, row click — meets in this one
-  // state.
-  useEffect(() => {
-    const onSwitch = () => setHistoryOpen((open) => !open);
-    window.addEventListener("bnote:study-materials", onSwitch);
-    return () => window.removeEventListener("bnote:study-materials", onSwitch);
-  }, []);
+  // The identity the materials list uses to mark the open row.
+  const currentKey = currentMaterialKey(content, studyWereadBook);
   /**
    * Study mode is the shape on screen. The pane itself stays mounted while
    * another shape owns the window (parked, see StudyLayout), so the mode — not
@@ -131,10 +112,8 @@ export function ContentPane() {
     openWereadShelf,
   } = useStudyLibrary({
     setStudyContent,
-    recordStudyPdf,
     recordStudyUrl,
     deleteStudyUrl,
-    recordWereadBook,
     showToast,
     studyHistory,
     setHistoryOpen,

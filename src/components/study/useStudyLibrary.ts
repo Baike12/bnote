@@ -6,10 +6,9 @@ import {
   urlTitle,
   type StudyHistory,
   type StudyMaterial,
-  type StudyPdfEntry,
   type StudyUrlEntry,
-  type WereadBookEntry,
 } from "@/study/history";
+import { openStudyMaterial } from "@/study/openMaterial";
 import { fileUrlFromPath, normalizeStudyUrl, studyUrlName } from "@/study/webUrl";
 import { isWereadUrl, WEREAD_HOME_URL } from "@/study/weread";
 
@@ -23,20 +22,16 @@ import { isWereadUrl, WEREAD_HOME_URL } from "@/study/weread";
  */
 export function useStudyLibrary(args: {
   setStudyContent: (content: StudyContent | null) => void;
-  recordStudyPdf: (entry: Omit<StudyPdfEntry, "at">) => void;
   recordStudyUrl: (entry: Omit<StudyUrlEntry, "at">) => void;
   deleteStudyUrl: (url: string) => void;
-  recordWereadBook: (entry: Omit<WereadBookEntry, "at">) => void;
   showToast: (message: string) => void;
   studyHistory: StudyHistory;
   setHistoryOpen: (open: boolean) => void;
 }) {
   const {
     setStudyContent,
-    recordStudyPdf,
     recordStudyUrl,
     deleteStudyUrl,
-    recordWereadBook,
     showToast,
     studyHistory,
     setHistoryOpen,
@@ -91,17 +86,18 @@ export function useStudyLibrary(args: {
     showToast("请拖入 PDF 或本地 HTML 文件");
   }
 
-  function openPdf(entry: { path: string; relPath: string; title: string }) {
-    setStudyContent({ kind: "pdf", path: entry.path, title: entry.title });
-    recordStudyPdf(entry);
-  }
-
   async function importAndOpen(pdfPath: string) {
     setImporting(true);
     try {
       // The original file goes into its own material directory (next to the annotations and the sessions).
       const result = await agentApi.importPdf(pdfPath);
-      openPdf({ path: result.pdfPath, relPath: result.relPath, title: result.title });
+      openStudyMaterial({
+        kind: "pdf",
+        path: result.pdfPath,
+        relPath: result.relPath,
+        title: result.title,
+        at: Date.now(),
+      });
       showToast(`已收进 vault/${result.relPath}`);
     } catch (e) {
       showToast(`导入 PDF 失败: ${String(e).replace(/^[A-Z_]+:\s*/, "")}`);
@@ -150,31 +146,10 @@ export function useStudyLibrary(args: {
     if (!isWereadUrl(url)) recordStudyUrl({ url, title: derived });
   }
 
-  function openHistoryPdf(entry: StudyPdfEntry) {
-    setHistoryOpen(false);
-    openPdf(entry);
-  }
-
-  function openHistoryUrl(entry: StudyUrlEntry) {
-    setHistoryOpen(false);
-    setStudyContent({ kind: "url", url: entry.url, title: urlTitle(entry) });
-    // A weread URL belongs to the "weread" tab (there may be leftovers in an old configuration): it no longer enters the web page history.
-    if (!isWereadUrl(entry.url)) recordStudyUrl({ url: entry.url, title: entry.title });
-  }
-
-  function openHistoryBook(entry: WereadBookEntry) {
-    setHistoryOpen(false);
-    setStudyContent({ kind: "url", url: entry.url, title: entry.title });
-    // Reopening an old book has to move it to the top as well; the in-page
-    // route event records it once more later, deduplicated by url.
-    recordWereadBook({ url: entry.url, title: entry.title });
-  }
-
-  /** Open one row of the materials switcher, whatever its kind. */
+  /** Open one row of the materials list (see openStudyMaterial for the writes). */
   function openMaterial(material: StudyMaterial) {
-    if (material.kind === "pdf") openHistoryPdf(material);
-    else if (material.kind === "url") openHistoryUrl(material);
-    else openHistoryBook(material);
+    setHistoryOpen(false);
+    openStudyMaterial(material);
   }
 
   /**

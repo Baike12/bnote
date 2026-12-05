@@ -111,12 +111,6 @@ export const LAYER_FAMILIES: LayerFamily[] = [
     note: "an overlay opened by hotkey over the file index",
   },
   {
-    prefix: "src/components/useSwitcherChord.ts",
-    layer: "deployed",
-    target: "Quick switcher opens a note",
-    note: "hold-the-chord cycling shared by both switchers; the file switcher exercises it",
-  },
-  {
     prefix: "src/components/agent/SessionSwitcher.tsx",
     layer: "deployed",
     target: "Session switcher lists project sessions",

@@ -63,6 +63,7 @@ import { ProjectsLayout } from "@/components/projects/ProjectsLayout";
 import { InvestLayout } from "@/components/invest/InvestLayout";
 import { QuickSwitcher } from "@/components/QuickSwitcher";
 import { SessionSwitcher } from "@/components/agent/SessionSwitcher";
+import { StudyMaterialsSwitcher } from "@/components/study/StudyMaterialsSwitcher";
 import { LinkSuggest } from "@/components/study/LinkSuggest";
 import { CommandPalette } from "@/components/CommandPalette";
 import { installCodeEvents } from "@/code/events";
@@ -525,6 +526,7 @@ export default function App() {
       <LinkSuggest />
       <QuickSwitcher />
       <SessionSwitcher />
+      <StudyMaterialsSwitcher />
       <CommandPalette />
       <QuickAddModal />
       <QuickTodoModal />

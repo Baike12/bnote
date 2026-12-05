@@ -1,14 +1,24 @@
 import { describe, expect, it } from "vitest";
+import type { StudyContent } from "@/lib/tauri";
 import {
+  currentMaterialKey,
   normalizePersistedStudyContent,
   normalizePersistedWereadBook,
   resolveRestoredStudyContent,
 } from "./studyContent";
 
 const VAULT = "/Users/me/vault";
-const PDF = { kind: "pdf", path: `${VAULT}/.bnote/materials/pdfs/paper/paper.pdf`, title: "论文" };
-const URL_CONTENT = { kind: "url", url: "https://example.dev/a", title: "example.dev" };
-const SHELF = { kind: "url", url: "https://weread.qq.com/", title: "微信读书" };
+const PDF: StudyContent = {
+  kind: "pdf",
+  path: `${VAULT}/.bnote/materials/pdfs/paper/paper.pdf`,
+  title: "论文",
+};
+const URL_CONTENT: StudyContent = {
+  kind: "url",
+  url: "https://example.dev/a",
+  title: "example.dev",
+};
+const SHELF: StudyContent = { kind: "url", url: "https://weread.qq.com/", title: "微信读书" };
 const BOOK = { url: "https://weread.qq.com/web/reader/abc123", title: "一本书" };
 
 describe("normalizePersistedStudyContent", () => {
@@ -97,5 +107,27 @@ describe("resolveRestoredStudyContent", () => {
 
   it("returns null for a corrupt material", () => {
     expect(resolveRestoredStudyContent({ kind: "pdf" }, BOOK, VAULT)).toBeNull();
+  });
+});
+
+describe("currentMaterialKey", () => {
+  it("names a PDF by its path, in the list's key shape", () => {
+    expect(currentMaterialKey(PDF, null)).toBe(`pdf:${PDF.path}`);
+  });
+
+  it("names a page by its URL", () => {
+    expect(currentMaterialKey(URL_CONTENT, null)).toBe(`url:${URL_CONTENT.url}`);
+  });
+
+  it("uses the book's reader route while the column shows the shelf", () => {
+    // The middle column holds the shelf URL; the book on screen is the route
+    // the page reported, and the weread history keys the book, not the shelf.
+    expect(currentMaterialKey(SHELF, BOOK)).toBe(`url:${BOOK.url}`);
+    // The shelf itself is not a list entry: without a route it is just a URL.
+    expect(currentMaterialKey(SHELF, null)).toBe(`url:${SHELF.url}`);
+  });
+
+  it("has no identity without content (the empty state)", () => {
+    expect(currentMaterialKey(null, null)).toBeNull();
   });
 });

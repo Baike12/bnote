@@ -1,5 +1,5 @@
 import type { StudyContent } from "@/lib/tauri";
-import { isUnderVault } from "./history";
+import { isUnderVault, materialKeyOf } from "./history";
 import { isWereadReaderUrl, isWereadUrl } from "./weread";
 
 /**
@@ -90,4 +90,22 @@ export function resolveRestoredStudyContent(
   if (!isWereadUrl(content.url)) return content;
   const book = normalizePersistedWereadBook(rawBook);
   return book ? { kind: "url", url: book.url, title: book.title } : content;
+}
+
+/**
+ * The identity of the material in the middle column, in the same shape the
+ * materials list uses (`history.materialKeyOf`). While a book is open from the
+ * bookshelf, content.url stays the shelf; the route the page reported is the
+ * identity of the book on screen.
+ */
+export function currentMaterialKey(
+  content: StudyContent | null,
+  wereadBook: { url: string } | null,
+): string | null {
+  if (content?.kind === "pdf") return materialKeyOf("pdf", content.path);
+  if (content?.kind === "url") {
+    const id = isWereadUrl(content.url) && wereadBook ? wereadBook.url : content.url;
+    return materialKeyOf("url", id);
+  }
+  return null;
 }

@@ -34,6 +34,10 @@ export function useSwitcherChord(
     const modKey = isMac ? "Meta" : "Control";
     let cycled = false;
     const onKeyDown = (e: KeyboardEvent) => {
+      // A key another window-capture handler already consumed is not a repeat:
+      // with ⌘S opening the materials list, ⇧⌘S is still the global workspace
+      // toggle, and the dispatcher (registered first) must win it alone.
+      if (e.defaultPrevented) return;
       const dir = switcherRepeatDir(e, chord);
       if (dir === null) return;
       // Capture + stop: the global dispatcher must not also see the chord.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   emptyStudyHistory,
+  filterMaterials,
   materialKey,
   materialKeyOf,
   normalizeStudyHistory,
@@ -283,5 +284,45 @@ describe("recentMaterials: the switcher's one list, ordered by the last open", (
     expect(materialKey({ kind: "weread", url: "https://w.dev", title: "W", at: 0 })).toBe(
       "url:https://w.dev",
     );
+  });
+});
+
+describe("filterMaterials: the switcher's search", () => {
+  const rows = [
+    { kind: "url" as const, url: "https://b.dev/agents", title: "Agent 记忆", at: 30 },
+    {
+      kind: "pdf" as const,
+      path: "/v/pdfs/rag.pdf",
+      relPath: "pdfs/rag.pdf",
+      title: "RAG 综述",
+      at: 20,
+    },
+    {
+      kind: "weread" as const,
+      url: "https://weread.qq.com/web/reader/c",
+      title: "Rust 程序设计",
+      at: 10,
+    },
+  ];
+
+  it("narrows without re-ranking: the MRU order survives the filter", () => {
+    expect(filterMaterials(rows, "e").map((m) => m.title)).toEqual(["Agent 记忆", "Rust 程序设计"]);
+  });
+
+  it("searches the title, the location and the kind's id", () => {
+    expect(filterMaterials(rows, "rag.pdf").map((m) => m.title)).toEqual(["RAG 综述"]);
+    expect(filterMaterials(rows, "b.dev").map((m) => m.title)).toEqual(["Agent 记忆"]);
+    expect(filterMaterials(rows, "weread").map((m) => m.title)).toEqual(["Rust 程序设计"]);
+  });
+
+  it("every term must match, and case does not matter", () => {
+    expect(filterMaterials(rows, "AGENT 记忆").map((m) => m.title)).toEqual(["Agent 记忆"]);
+    expect(filterMaterials(rows, "agent rust")).toEqual([]);
+  });
+
+  it("an empty or blank query returns the list unchanged (a copy, not the same array)", () => {
+    expect(filterMaterials(rows, "   ").map((m) => m.title)).toEqual(rows.map((m) => m.title));
+    const copy = filterMaterials(rows, "");
+    expect(copy).not.toBe(rows);
   });
 });

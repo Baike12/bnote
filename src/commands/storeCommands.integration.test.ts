@@ -181,26 +181,20 @@ describe("region signals", () => {
     expect(useAppStore.getState().agentPanelCommand?.kind).toBe("history");
   });
 
-  it("the reading region's materials switch asks the content pane to toggle its list", () => {
-    const heard = vi.fn();
-    window.addEventListener("bnote:study-materials", heard);
-    try {
-      // Outside study mode there is no content pane to open.
-      useAppStore.setState({ mode: "notes", creativeMode: false });
-      runCommand("study.switch-material");
-      expect(heard).not.toHaveBeenCalled();
+  it("the reading region's materials switch opens the materials overlay, only in study mode", () => {
+    // Outside study mode there is no content column to switch.
+    useAppStore.setState({ mode: "notes", creativeMode: false, modal: null });
+    runCommand("study.switch-material");
+    expect(useAppStore.getState().modal).toBeNull();
 
-      useAppStore.setState({ mode: "study", creativeMode: false });
-      runCommand("study.switch-material");
-      expect(heard).toHaveBeenCalledTimes(1);
+    useAppStore.setState({ mode: "study", creativeMode: false });
+    runCommand("study.switch-material");
+    expect(useAppStore.getState().modal).toBe("study-materials");
 
-      // The creative preview replaces the pane: no list to open.
-      useAppStore.setState({ creativeMode: true });
-      runCommand("study.switch-material");
-      expect(heard).toHaveBeenCalledTimes(1);
-    } finally {
-      window.removeEventListener("bnote:study-materials", heard);
-    }
+    // The creative preview replaces the content column: nothing to switch.
+    useAppStore.setState({ modal: null, creativeMode: true });
+    runCommand("study.switch-material");
+    expect(useAppStore.getState().modal).toBeNull();
   });
 
   it("switching the assistant session bumps the signal the panel watches", () => {

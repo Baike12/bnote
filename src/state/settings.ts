@@ -290,6 +290,7 @@ export const DEFAULT_SETTINGS: Settings = {
 export type ModalKind =
   | "switcher"
   | "session-switcher"
+  | "study-materials"
   | "palette"
   | "settings"
   | "quickadd"
