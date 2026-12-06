@@ -15,7 +15,11 @@
 //!    `stationary` -- switching Spaces or fullscreening another app still leaves
 //!    bnote on top of that Space.
 //! 3. **Focus steal-back**: whenever the app loses focus it is pulled back, so
-//!    the app the user switched to never gets input.
+//!    the app the user switched to never gets input. Taking the lock also
+//!    claims activation at once: a scheduled block can start while another app
+//!    is active, and an unkeyed window would keep the keyboard there and make
+//!    WebKit drop every cursor request (`isViewWindowActive`). The steal-back
+//!    listener only answers a focus loss, never that initial gap.
 //!
 //! On top of that sits a **hard lock**: a CGEventTap swallows the chords macOS
 //! acts on before any app sees them (⌘Tab / ⌘Space / Mission Control / Spaces),

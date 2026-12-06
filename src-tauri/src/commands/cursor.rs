@@ -39,6 +39,15 @@
 //! see it. The last request is retained and painted again when the app becomes
 //! active or the same window becomes key, so the pointer never stays an arrow
 //! while it sits still over a pen, a zoom card or the editor.
+//!
+//! A window that moves or resizes under a stationary pointer needs one more
+//! step: WebKit re-hit-tests the cursor only on a mouse move or a change of the
+//! hovered element's own `cursor` property (`EventHandler::scheduleCursorUpdate`
+//! is called from `RenderElement::styleDidChange`), so the focus lock's fake
+//! fullscreen would leave the pre-lock shape on screen. `refresh_at_pointer`
+//! posts the same synthetic move WebKit itself sends after entering fullscreen
+//! (`WKFullScreenWindowController.mm`, FIXME 53342) at the real pointer
+//! location.
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -50,7 +59,8 @@ mod mac {
     use objc2::{class, define_class, msg_send, sel, AnyThread, MainThreadMarker};
     use objc2_app_kit::{
         NSApplication, NSApplicationDidBecomeActiveNotification, NSBitmapImageRep, NSCursor,
-        NSGraphicsContext, NSImage, NSWindowDidBecomeKeyNotification,
+        NSEvent, NSEventModifierFlags, NSEventType, NSGraphicsContext, NSImage, NSWindow,
+        NSWindowDidBecomeKeyNotification,
     };
     use objc2_core_graphics::{CGDataProvider, CGImage};
     use objc2_foundation::{
@@ -410,6 +420,77 @@ mod mac {
         }
     }
 
+    /// Re-hit-tests the cursor at the pointer's current location.
+    ///
+    /// WebKit recomputes the cursor on a mouse move and when the hovered
+    /// element's own `cursor` property changes
+    /// (`RenderElement::styleDidChange` -> `EventHandler::scheduleCursorUpdate`).
+    /// A programmatic window change does neither: the focus lock's fake
+    /// fullscreen (and its restore) puts a different element under a
+    /// stationary pointer, so the previous shape stays until the user moves
+    /// the mouse. WebKit works around the same gap after entering fullscreen
+    /// by sending a synthetic mouse move at the current pointer location
+    /// (`WKFullScreenWindowController.mm`, FIXME 53342); this is that nudge,
+    /// queued through the app's event loop so it hits the page exactly like a
+    /// real move.
+    ///
+    /// Only a window that owns the screen and the pointer may do this: WebKit
+    /// drops cursor requests from an inactive or unkeyed window
+    /// (`PageClientImpl::setCursor` checks `isViewWindowActive`) and from a
+    /// window that is not the topmost one under the mouse.
+    pub fn refresh_at_pointer() {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        if !app.isActive() {
+            return;
+        }
+        let Some(window) = app.keyWindow() else {
+            return;
+        };
+        let mouse = NSEvent::mouseLocation();
+        if !pointer_inside(window.frame(), mouse) {
+            return;
+        }
+        let number = window.windowNumber();
+        if NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0, mtm) != number {
+            return;
+        }
+        // The event carries window coordinates; `mouseLocation` is in screen
+        // coordinates (the frame check above owns the containment decision).
+        let location = window.convertPointFromScreen(mouse);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let Some(event) = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::MouseMoved,
+            location,
+            NSEventModifierFlags::empty(),
+            now,
+            number,
+            None,
+            0,
+            0,
+            0.0,
+        ) else {
+            return;
+        };
+        app.postEvent_atStart(&event, false);
+    }
+
+    /// Whether the pointer is inside a window frame. Both are in screen
+    /// coordinates. A pointer outside the window belongs to whatever is under
+    /// it (another window, another app, another screen) and must not be
+    /// re-hit-tested here.
+    fn pointer_inside(frame: NSRect, point: NSPoint) -> bool {
+        point.x >= frame.origin.x
+            && point.x <= frame.origin.x + frame.size.width
+            && point.y >= frame.origin.y
+            && point.y <= frame.origin.y + frame.size.height
+    }
+
     define_class!(
         // SAFETY: the observer only calls apply_now() and holds no other UI
         // state.
@@ -421,7 +502,13 @@ mod mac {
         impl CursorKeeper {
             #[unsafe(method(cursorRefresh:))]
             fn cursor_refresh(&self, _note: &NSNotification) {
+                // Activation is when macOS may have replaced the cursor with
+                // an arrow without telling this process. Replay the last
+                // request, then re-derive the shape from the element under
+                // the pointer: the window may have moved under it while the
+                // app was inactive (the focus lock does exactly that).
                 apply_now();
+                refresh_at_pointer();
             }
         }
     );
@@ -472,6 +559,11 @@ mod mac {
     }
 
     #[cfg(test)]
+    pub(crate) fn pointer_inside_for_test(frame: NSRect, point: NSPoint) -> bool {
+        pointer_inside(frame, point)
+    }
+
+    #[cfg(test)]
     pub(crate) fn image_hash_for_test(png: &[u8]) -> Option<u64> {
         let data = objc2_foundation::NSData::with_bytes(png);
         let image = NSImage::initWithData(NSImage::alloc(), &data)?;
@@ -512,10 +604,13 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::install;
+pub use mac::{install, refresh_at_pointer};
 
 #[cfg(not(target_os = "macos"))]
 pub fn install() {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn refresh_at_pointer() {}
 
 /// The interceptor has no UI to look at and no JS caller: it lives entirely in
 /// the UI process's `-[NSCursor set]`, and its only observable effect is drawn
@@ -524,6 +619,7 @@ pub fn install() {}
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
     use std::sync::Mutex;
 
     /// `install` swaps INSTALLED before it writes ORIGINAL_SET; two tests
@@ -590,6 +686,36 @@ mod tests {
             (true, true, true, true),
             "a known bnote cursor would fall back to WebKit's per-move instance"
         );
+    }
+
+    /// A synthetic move must only be posted while the pointer is inside the
+    /// window it targets: a pointer on another screen or over another app's
+    /// window must be left to the window that owns it, or the re-hit-test would
+    /// decide the cursor for the wrong window.
+    #[test]
+    fn pointer_inside_uses_the_window_frame() {
+        let frame = NSRect::new(NSPoint::new(100.0, 200.0), NSSize::new(800.0, 600.0));
+        assert!(mac::pointer_inside_for_test(
+            frame,
+            NSPoint::new(500.0, 400.0)
+        ));
+        // The two corners the frame includes.
+        assert!(mac::pointer_inside_for_test(
+            frame,
+            NSPoint::new(100.0, 200.0)
+        ));
+        assert!(mac::pointer_inside_for_test(
+            frame,
+            NSPoint::new(900.0, 800.0)
+        ));
+        assert!(!mac::pointer_inside_for_test(
+            frame,
+            NSPoint::new(99.0, 400.0)
+        ));
+        assert!(!mac::pointer_inside_for_test(
+            frame,
+            NSPoint::new(500.0, 801.0)
+        ));
     }
 
     #[test]

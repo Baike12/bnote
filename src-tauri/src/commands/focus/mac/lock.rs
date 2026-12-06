@@ -78,7 +78,32 @@ pub fn lock(app: &AppHandle) -> Result<(), String> {
             snap.behavior | CAN_JOIN_ALL_SPACES | STATIONARY | FULLSCREEN_AUXILIARY,
         );
 
+        // The lock owns the screen, so it claims activation too. A scheduled
+        // block can start while another app is active; without this the window
+        // covers the screen but is neither key nor active, so keystrokes still
+        // go to the app behind it and WebKit drops every cursor request
+        // (`PageClientImpl::setCursor` requires `isViewWindowActive`). The
+        // focus guard only answers a focus loss, never this initial gap.
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            let application = NSApplication::sharedApplication(mtm);
+            if application.modalWindow().is_none() {
+                let _: () =
+                    unsafe { msg_send![ns, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()] };
+                // `activate()` is best effort ("if possible", with no guarantee
+                // that the app becomes active); a focus lock cannot be denied,
+                // so use the forcing variant the window stack itself uses
+                // (tao's `set_focus`). The replacement's cooperative rules are
+                // exactly what a lock has to override.
+                #[allow(deprecated)]
+                application.activateIgnoringOtherApps(true);
+            }
+        }
+
         *SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(snap);
+        // The window just moved and resized under a stationary pointer; WebKit
+        // recomputes the cursor only on a mouse move or a cursor style change,
+        // so ask for the hit test again.
+        crate::commands::cursor::refresh_at_pointer();
         Ok(())
     })
 }
@@ -151,6 +176,10 @@ pub fn unlock(app: &AppHandle) -> Result<(), String> {
 
         restore(&guard_app, &win, ns)?;
         *SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // The restore puts the old frame back under a stationary pointer (the
+        // break between two cycles, or the end of a stretch): the element under
+        // it changed without a mouse move, so the cursor must be re-hit-tested.
+        crate::commands::cursor::refresh_at_pointer();
         Ok(())
     })
 }

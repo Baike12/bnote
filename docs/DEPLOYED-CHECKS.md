@@ -16,6 +16,7 @@ that 3,300+ green tests did not see.
 |---|---|---|---|
 | Pomodoro focus lock takes over the screen | start a focus session | window sits above everything; timer visible; the event tap hard-locks input | — |
 | Focus unlock restores the world | end the session / Escape | previous windows, level and cursor restored | — |
+| Focus entry re-derives the cursor | start a focus session with the pointer resting over a control and do not move it; repeat from a background window and at a scheduled start | the pointer takes the shape of the element under it in the locked window immediately (no hand or I-beam stuck from the pre-lock element); the locked window is active and key | — |
 | IME context switch follows editor focus | click across markdown, code and zh text | the system IME matches the context; a switch deferred by a busy context lands once the context is ready (no stuck Latin/zh state) | — |
 | Native pen cursor on stylus hover | hover drawing canvas with the pen | custom cursor bitmap tracks the pen without visible lag | — |
 | Cursor holds still on repeated moves | move the pointer slowly across a mermaid zoom card (agent transcript, code preview) and over a PDF with the highlighter tool active | `zoom-in` and the pen stay steady — no per-move re-set flicker, no arrow flashing between moves (identity deduplication in commands/cursor.rs) | — |
