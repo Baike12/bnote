@@ -3,6 +3,8 @@ import {
   applyRestSelection,
   blockId,
   blockStart,
+  breakBlockAt,
+  cycleId,
   dayKey,
   emptySchedule,
   focusBlockAt,
@@ -150,9 +152,11 @@ describe("block geometry", () => {
     expect(blockStart("2026-02-31", 9)).toBeNull();
   });
 
-  it("focuses every hour that is not marked as rest", () => {
+  it("puts two pomodoro cycles in every hour that is not marked as rest", () => {
     const empty = emptySchedule();
-    expect(focusBlockAt(empty, at(DAY, 9))?.end).toBe(at(DAY, 9, 50));
+    expect(focusBlockAt(empty, at(DAY, 9))?.end).toBe(at(DAY, 9, 25));
+    expect(focusBlockAt(empty, at(DAY, 9, 30))?.end).toBe(at(DAY, 9, 55));
+    expect(focusBlockAt(empty, at(DAY, 9, 30))?.cycle).toBe(1);
     expect(focusBlockAt(empty, at(DAY, 3, 10))?.cell).toEqual({ day: DAY, hour: 3 });
     expect(focusBlockAt(schedule({ [DAY]: [9] }), at(DAY, 9))).toBeNull();
     expect(focusBlockAt(schedule({ [DAY]: [9] }), at(DAY, 10))?.cell).toEqual({
@@ -161,17 +165,34 @@ describe("block geometry", () => {
     });
   });
 
-  it("is active from the hour's :00 until :50, and not during the break", () => {
+  it("is active only inside the 25-minute focus windows", () => {
     const empty = emptySchedule();
     expect(focusBlockAt(empty, at(DAY, 8, 59, 59))).toBeNull();
-    expect(focusBlockAt(empty, at(DAY, 9, 49, 59))).not.toBeNull();
-    // The last ten minutes are the break: no focus window, no lock.
-    expect(focusBlockAt(empty, at(DAY, 9, 50))).toBeNull();
+    expect(focusBlockAt(empty, at(DAY, 9, 24, 59))).not.toBeNull();
+    expect(focusBlockAt(empty, at(DAY, 9, 25))).toBeNull();
+    expect(focusBlockAt(empty, at(DAY, 9, 29, 59))).toBeNull();
+    expect(focusBlockAt(empty, at(DAY, 9, 30))?.end).toBe(at(DAY, 9, 55));
+    expect(focusBlockAt(empty, at(DAY, 9, 55))).toBeNull();
     expect(isRestHour(schedule({ [DAY]: [9] }), DAY, 9)).toBe(true);
     expect(isRestHour(empty, DAY, 9)).toBe(false);
   });
 
-  it("identifies a block by day and hour", () => {
+  it("reports the break between the two windows with the cycle's end", () => {
+    const empty = emptySchedule();
+    expect(breakBlockAt(empty, at(DAY, 9, 10))).toBeNull();
+    expect(breakBlockAt(empty, at(DAY, 9, 25))?.cycleEnd).toBe(at(DAY, 9, 30));
+    expect(breakBlockAt(empty, at(DAY, 9, 29, 59))?.cycleEnd).toBe(at(DAY, 9, 30));
+    expect(breakBlockAt(empty, at(DAY, 9, 55))?.cycleEnd).toBe(at(DAY, 10));
+    // A rest hour has no cycles at all, so no break either.
+    expect(breakBlockAt(schedule({ [DAY]: [9] }), at(DAY, 9, 26))).toBeNull();
+  });
+
+  it("identifies an hour and its cycles", () => {
+    const empty = emptySchedule();
+    const first = focusBlockAt(empty, at(DAY, 9));
+    const second = focusBlockAt(empty, at(DAY, 9, 30));
     expect(blockId({ day: DAY, hour: 9 })).toBe("2026-11-07:9");
+    expect(first === null ? null : cycleId(first)).toBe("2026-11-07:9:0");
+    expect(second === null ? null : cycleId(second)).toBe("2026-11-07:9:1");
   });
 });

@@ -72,7 +72,8 @@ vi.mock("@/lib/tauri", async (importOriginal) => {
   };
 });
 
-const { ACCESSIBILITY_PANEL, openAccessibilitySettings, useFocusStore } = await import("./store");
+const { ACCESSIBILITY_PANEL, breakCountdown, openAccessibilitySettings, useFocusStore } =
+  await import("./store");
 
 const T0 = 1_700_000_000_000;
 
@@ -152,10 +153,11 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  // Let a stretch that may still be running finish: applyTimer(stop) clears the
-  // internal tick handle, otherwise the next case would inherit a timer of the
-  // previous fake clock that never fires.
-  vi.setSystemTime(Date.now() + 2 * 60 * 60_000);
+  // Let a stretch that may still be running (or a break countdown) finish, at a
+  // moment inside a focus window: applyTimer(stop) clears the internal tick
+  // handle, otherwise the next case would inherit a timer of the previous fake
+  // clock that never fires.
+  vi.setSystemTime(new Date(2026, 10, 7, 12, 10).getTime());
   await vi.advanceTimersByTimeAsync(2_000);
   vi.useRealTimers();
 });
@@ -314,12 +316,60 @@ describe("the countdown is running", () => {
   });
 });
 
+describe("the plan's break between two cycles", () => {
+  /** A local date and hour, independent of T0's wall clock. */
+  function local(hour: number, minute: number): number {
+    return new Date(2026, 10, 7, hour, minute).getTime();
+  }
+
+  it("reports the break window and its end, and omits an exited hour", () => {
+    const block = breakCountdown(emptySchedule(), null, local(9, 26));
+    expect(block?.cycleEnd).toBe(local(9, 30));
+    expect(breakCountdown(emptySchedule(), "2026-11-07:9", local(9, 26))).toBeNull();
+    expect(breakCountdown(emptySchedule(), null, local(9, 10))).toBeNull();
+  });
+
+  it("counts down while no stretch is running", async () => {
+    vi.setSystemTime(local(9, 26));
+    useFocusStore.setState({ now: local(9, 26) });
+
+    useFocusStore.getState().syncNow();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(useFocusStore.getState().timer.phase).toBe("idle");
+    expect(useFocusStore.getState().now).toBe(local(9, 26) + 3000);
+  });
+
+  it("does not count down an hour the user exited", async () => {
+    vi.setSystemTime(local(9, 26));
+    useFocusStore.setState({ now: local(9, 26), exitedBlock: "2026-11-07:9" });
+
+    useFocusStore.getState().syncNow();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(useFocusStore.getState().now).toBe(local(9, 26));
+  });
+
+  it("does not count down a rest hour", async () => {
+    vi.setSystemTime(local(9, 26));
+    useFocusStore.setState({
+      now: local(9, 26),
+      schedule: { rest: { "2026-11-07": [9] } },
+    });
+
+    useFocusStore.getState().syncNow();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(useFocusStore.getState().now).toBe(local(9, 26));
+  });
+});
+
 describe("scheduled blocks: an absolute deadline and the rest plan", () => {
-  it("startScheduled ends on the block's deadline rather than now + a configured duration", async () => {
-    await useFocusStore.getState().startScheduled(T0 + 50 * 60_000);
+  it("startScheduled ends on the cycle's deadline rather than now + a configured duration", async () => {
+    await useFocusStore.getState().startScheduled(T0 + 25 * 60_000);
 
     expect(useFocusStore.getState().timer.phase).toBe("focus");
-    expect(useFocusStore.getState().timer.endsAt).toBe(T0 + 50 * 60_000);
+    expect(useFocusStore.getState().timer.endsAt).toBe(T0 + 25 * 60_000);
     expect(focusMock.lock).toHaveBeenCalledTimes(1);
     expect(useFocusStore.getState().hardActive).toBe(true);
   });

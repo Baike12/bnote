@@ -14,8 +14,8 @@
  *
  * **Scheduled blocks** (schedule.ts) enter through `startScheduled`, and the
  * scheduler is the only caller. A scheduled stretch names its absolute end, so a
- * tick that arrives a few seconds late still ends at :50 instead of shifting the
- * block.
+ * tick that arrives a few seconds late still ends at :25 / :55 instead of
+ * shifting the cycle.
  *
  * **Starting is a promise**: pressing start takes effect as "own the screen + hard
  * lock + timing" all at once, and there is no pause and no early end. The only
@@ -52,11 +52,13 @@ import {
 import {
   applyRestSelection,
   blockId,
+  breakBlockAt,
   dayKey,
   emptySchedule,
   normalizeSchedule,
   pruneBefore,
   type DayKey,
+  type FocusBlock,
   type FocusSchedule,
   type GridCell,
 } from "./schedule";
@@ -72,7 +74,12 @@ export interface FocusStore {
    * next hour focuses as usual.
    */
   exitedBlock: string | null;
-  /** Moment of the last tick - the display uses it to show the remaining time instead of taking Date.now itself. */
+  /**
+   * Moment of the last display tick - the display uses it to show the
+   * remaining time instead of taking Date.now itself. The stretch's chain
+   * refreshes it while a stretch runs; during a plan break the scheduler
+   * (`syncNow`) does, so the break counts down as well.
+   */
   now: number;
   /** Whether the pseudo fullscreen lock is on (the native side is the truth here). */
   locked: boolean;
@@ -192,6 +199,25 @@ function stopTicking() {
 }
 
 /**
+ * The break the status bar is counting down, or null. A break of an hour the
+ * user exited is not counted: nothing will start after it.
+ */
+export function breakCountdown(
+  schedule: FocusSchedule,
+  exitedBlock: string | null,
+  now: number,
+): FocusBlock | null {
+  const block = breakBlockAt(schedule, now);
+  if (block === null || blockId(block.cell) === exitedBlock) return null;
+  return block;
+}
+
+/** Something on the status bar ticks: a running stretch, or a plan break. */
+function countingDown(state: FocusStore, now: number): boolean {
+  return isRunning(state.timer) || breakCountdown(state.schedule, state.exitedBlock, now) !== null;
+}
+
+/**
  * The next tick.
  *
  * A **self-rescheduling setTimeout chain** instead of setInterval: after the window
@@ -212,7 +238,9 @@ function tickOnce() {
     return;
   }
   useFocusStore.setState({ now });
-  ensureTicking();
+  // The same chain carries the break countdown; once neither a stretch nor a
+  // break is on the status bar it stops instead of waking up all day.
+  if (countingDown(state, now)) ensureTicking();
 }
 
 function ensureTicking() {
@@ -342,7 +370,9 @@ async function applyTimer(next: TimerState): Promise<void> {
   revision += 1;
   useFocusStore.setState({ timer: next, now: Date.now() });
   persistTimer(next);
-  if (isRunning(next)) ensureTicking();
+  // A stretch that just ran out may land in a break: the chain then keeps
+  // running for the countdown instead of stopping with the stretch.
+  if (countingDown(useFocusStore.getState(), Date.now())) ensureTicking();
   else stopTicking();
 
   if (isActive(next)) {
@@ -429,6 +459,10 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
     if (schedule === get().schedule) return rest;
     set({ schedule });
     persistConfig({ ...getConfigSnapshot(), focusRest: schedule });
+    // The edit can put the current hour into rest (the break countdown leaves
+    // the status bar) or take it out again.
+    if (countingDown(get(), Date.now())) ensureTicking();
+    else stopTicking();
     return rest;
   },
 
@@ -462,14 +496,13 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
 
   syncNow: () => {
     const timer = get().timer;
-    if (timer.phase !== "focus") return;
     const now = Date.now();
     if (isExpired(timer, now)) {
       void applyTimer(stopTimer(timer));
       return;
     }
     set({ now });
-    if (isRunning(timer)) ensureTicking();
+    if (countingDown(get(), now)) ensureTicking();
   },
 
   refreshStatus: async () => {

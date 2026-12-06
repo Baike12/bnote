@@ -7,9 +7,10 @@
  * page writes the two visible days as one selection, so a mark is cancelled by
  * saving a selection without it.
  *
- * One block is one local hour: focus from :00 to :50, then ten minutes with
- * the lock off. Only the first fifty minutes form a focus window, so a rest
- * hour and the ten-minute break both report no window.
+ * One block is one local hour and holds whole pomodoro cycles: focus the
+ * first 25 minutes, then 5 minutes with the lock off, twice per hour. Only
+ * the focus stretch of a cycle is a focus window, so a rest hour and the
+ * breaks both report no window.
  *
  * Dates are local (`YYYY-MM-DD`) and every row is derived from the wall clock
  * through `new Date(y, m, d)` instead of millisecond arithmetic: the window
@@ -26,11 +27,21 @@ export const HOURS_PER_DAY = 24;
 /** A block is one hour. */
 export const BLOCK_MINUTES = 60;
 
-/** The focus stretch of a block; the remaining ten minutes are the break. */
-export const BLOCK_FOCUS_MINUTES = 50;
+/** The focus stretch of a cycle (the pomodoro length). */
+export const BLOCK_FOCUS_MINUTES = 25;
 
-/** The last ten minutes of a block: the lock is off. */
-export const BLOCK_BREAK_MINUTES = BLOCK_MINUTES - BLOCK_FOCUS_MINUTES;
+/** The break after a focus stretch: the lock is off. */
+export const BLOCK_BREAK_MINUTES = 5;
+
+/** One pomodoro: the focus stretch plus the break after it. */
+export const CYCLE_MINUTES = BLOCK_FOCUS_MINUTES + BLOCK_BREAK_MINUTES;
+
+/**
+ * Cycles in one block. The hour stays the grid's unit (one cell per hour) and
+ * holds whole cycles, so the last break ends on the hour — exactly what the
+ * grid column promises.
+ */
+export const CYCLES_PER_HOUR = BLOCK_MINUTES / CYCLE_MINUTES;
 
 /** A local date `YYYY-MM-DD`. */
 export type DayKey = string;
@@ -45,13 +56,17 @@ export interface GridCell {
   hour: number;
 }
 
-/** One focus window: the first fifty minutes of a non-rest hour. */
+/** One cycle of a non-rest hour: the focus window and the break after it. */
 export interface FocusBlock {
   cell: GridCell;
-  /** Epoch ms of the hour's start. */
+  /** Which cycle of the hour (0 … `CYCLES_PER_HOUR` - 1). */
+  cycle: number;
+  /** Epoch ms of the cycle's start (the focus window's start). */
   start: number;
-  /** Epoch ms of the focus window's end (`start` + 50 minutes). */
+  /** Epoch ms of the focus window's end (`start` + 25 minutes). */
   end: number;
+  /** Epoch ms of the cycle's end: the break ends and the next cycle starts. */
+  cycleEnd: number;
 }
 
 export function emptySchedule(): FocusSchedule {
@@ -205,9 +220,38 @@ export function blockStart(day: DayKey, hour: number): number | null {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour).getTime();
 }
 
-/** The identity of a block across restarts and scheduler ticks. */
+/** The identity of an hour across restarts and scheduler ticks. */
 export function blockId(cell: GridCell): string {
   return `${cell.day}:${cell.hour}`;
+}
+
+/**
+ * The identity of one cycle. The scheduler observes a cycle once; the exit is
+ * still hour-grained (`blockId`), so leaving early covers every cycle of the
+ * hour.
+ */
+export function cycleId(block: FocusBlock): string {
+  return `${blockId(block.cell)}:${block.cycle}`;
+}
+
+/** The cycle `now` falls into, or null for a rest hour. */
+function cycleBlockAt(schedule: FocusSchedule, now: number): FocusBlock | null {
+  const at = new Date(now);
+  const day = dayKey(at);
+  const hour = at.getHours();
+  if (isRestHour(schedule, day, hour)) return null;
+  const hourStart = blockStart(day, hour);
+  if (hourStart === null) return null;
+  const cycle = Math.floor((now - hourStart) / (CYCLE_MINUTES * 60_000));
+  if (cycle < 0 || cycle >= CYCLES_PER_HOUR) return null;
+  const start = hourStart + cycle * CYCLE_MINUTES * 60_000;
+  return {
+    cell: { day, hour },
+    cycle,
+    start,
+    end: start + BLOCK_FOCUS_MINUTES * 60_000,
+    cycleEnd: start + CYCLE_MINUTES * 60_000,
+  };
 }
 
 /**
@@ -215,13 +259,15 @@ export function blockId(cell: GridCell): string {
  * was marked as rest, so a plain clock with an empty plan focuses all day.
  */
 export function focusBlockAt(schedule: FocusSchedule, now: number): FocusBlock | null {
-  const at = new Date(now);
-  const day = dayKey(at);
-  const hour = at.getHours();
-  if (isRestHour(schedule, day, hour)) return null;
-  const start = blockStart(day, hour);
-  if (start === null) return null;
-  const end = start + BLOCK_FOCUS_MINUTES * 60_000;
-  if (now < start || now >= end) return null;
-  return { cell: { day, hour }, start, end };
+  const block = cycleBlockAt(schedule, now);
+  return block !== null && now < block.end ? block : null;
+}
+
+/**
+ * The break of `now`, or null when it is inside a focus window (or in a rest
+ * hour). The status bar counts it down to `cycleEnd`.
+ */
+export function breakBlockAt(schedule: FocusSchedule, now: number): FocusBlock | null {
+  const block = cycleBlockAt(schedule, now);
+  return block !== null && now >= block.end ? block : null;
 }

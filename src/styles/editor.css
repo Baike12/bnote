@@ -847,6 +847,15 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
+/* The plan's break between two cycles: a status read-out, not a control. */
+.focus-chip.rest {
+  color: var(--text-faint);
+  cursor: default;
+}
+.focus-chip.rest:hover {
+  background: transparent;
+  color: var(--text-faint);
+}
 .focus-chip .focus-time {
   font-variant-numeric: tabular-nums;
 }

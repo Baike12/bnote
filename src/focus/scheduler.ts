@@ -8,19 +8,24 @@
  *
  * The rules are deliberately small:
  *
- * - Every hour focuses unless the plan marks it as rest, and only its first
- *   fifty minutes can start a stretch; the end comes from the block itself
- *   (see `schedule.ts`), so even a start observed thirty minutes late ends at
- *   :50 and the remaining ten minutes stay unlocked.
- * - A block is observed **once**. A running stretch (manual or scheduled)
- *   already is the focus for that hour, a failed start leaves its toast as the
- *   evidence instead of retrying every second, and an hour the user exited
- *   through the settings page never starts again.
- * - The store stays the single writer: this module only calls
- *   `startScheduled` and never touches the timer or the native locks itself.
+ * - Every hour focuses unless the plan marks it as rest, and each of its two
+ *   cycles can start a stretch in its 25-minute focus window; the end comes
+ *   from the cycle itself (see `schedule.ts`), so even a start observed
+ *   twenty minutes late ends at :25 / :55 and the rest of the window stays
+ *   unlocked.
+ * - A cycle is observed **once**. A running stretch (manual or scheduled)
+ *   already is the focus for that cycle, a failed start leaves its toast as
+ *   the evidence instead of retrying every second, and an hour the user
+ *   exited through the settings page never starts again.
+ * - The store stays the single writer: this module calls `startScheduled`
+ *   for a start and `syncNow` for the display clock, never touching the timer
+ *   or the native locks itself.
+ * - During a break the status bar counts down to the next cycle; this 1 s
+ *   tick is the plan's observer, so it refreshes the display clock instead of
+ *   the store keeping a chain alive all day.
  */
 
-import { blockId, focusBlockAt } from "./schedule";
+import { blockId, breakBlockAt, cycleId, focusBlockAt } from "./schedule";
 import { isActive, isExpired } from "./timer";
 import { useFocusStore } from "./store";
 
@@ -52,16 +57,17 @@ export function installFocusScheduler(): () => void {
     const block = focusBlockAt(state.schedule, now);
     if (block !== null) {
       // Ids are day-scoped: yesterday's observations can never match today's
-      // block and would only grow this set for the lifetime of the process.
+      // cycle and would only grow this set for the lifetime of the process.
       for (const id of handled) {
         if (!id.startsWith(`${block.cell.day}:`)) handled.delete(id);
       }
-      const id = blockId(block.cell);
-      if (id !== state.exitedBlock && !handled.has(id)) {
+      const id = cycleId(block);
+      // The exit is hour-grained: leaving early covers both cycles.
+      if (blockId(block.cell) !== state.exitedBlock && !handled.has(id)) {
         const timer = state.timer;
         const running = isActive(timer) && !isExpired(timer, now);
         if (running) {
-          // A running stretch is this block's focus; do not queue a late start.
+          // A running stretch is this cycle's focus; do not queue a late start.
           handled.add(id);
         } else if (!isActive(timer)) {
           handled.add(id);
@@ -70,9 +76,15 @@ export function installFocusScheduler(): () => void {
           void useFocusStore.getState().startScheduled(block.end);
         }
         // Active but already expired: the store's expiry tick has not folded it
-        // back to idle yet. It is not this block's focus anymore, so leave the
-        // block unobserved and decide on the next tick.
+        // back to idle yet. It is not this cycle's focus anymore, so leave the
+        // cycle unobserved and decide on the next tick.
       }
+    } else {
+      // The break between two cycles: the status bar counts it down. The store
+      // has no tick of its own outside a stretch, so this observer refreshes
+      // the display clock; from there the store's chain keeps it going.
+      const brk = breakBlockAt(state.schedule, now);
+      if (brk !== null && blockId(brk.cell) !== state.exitedBlock) state.syncNow();
     }
     tickHandle = setTimeout(loop, TICK_MS);
   };
