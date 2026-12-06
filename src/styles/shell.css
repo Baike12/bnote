@@ -197,10 +197,10 @@
   color: var(--text);
 }
 .tree-row.current {
-  background: var(--accent-soft);
+  background: var(--selected-bg);
 }
 .tree-row.current .tree-name {
-  color: var(--accent);
+  color: var(--selected-ink);
 }
 
 /* The vault tree draws no expand arrow either: the folder icon carries the

@@ -25,8 +25,16 @@
   --text-dim: #9a9aa0;
   --text-faint: #67676d;
   --accent: #f5a83c;
-  --accent-bright: #ffb04d; /* the logo amber one step brighter: vim block cursor fill */
-  --on-accent-bright: #17110a; /* the glyph inside the block cursor: amber is bright, the ink is near-black */
+  /* Vim's block cursor (normal mode): a solid fluorescent green, the ink
+     inside it near-black so the glyph stays legible on the bright fill. */
+  --vim-cursor: #8fffa0;
+  --vim-cursor-ink: #17110a;
+  /* A selected row of a sidebar or list (the vault tree, the settings nav). */
+  --selected-bg: #2f5a96;
+  --selected-ink: #eaf2ff;
+  /* The caret while typing (insert mode and vim off): the platform caret
+     would sit on the themed surface, so it is painted from this token. */
+  --caret: #7fb0ff;
   --accent-dim: #c07d24;
   --accent-soft: #3a2c16; /* weak amber base: current file row, keybinding recording row */
   --danger: #e06c75;
@@ -184,24 +192,28 @@
 }
 
 /* Light: every variable of the same name must be given here (the
-   theme.test.ts gate catches omissions). Panel colors lean towards One
-   Light/GitHub Light, the accent deepens into an amber that reads well on
-   white, and every syntax/heading color is darkened into the same hue family
-   until it meets the contrast requirement on white. */
+   theme.test.ts gate catches omissions). The neutral surfaces are a
+   fluorescent blue family (the window backdrop, the rails, the hover and the
+   hairlines) with white content cards; the accent stays amber, every
+   syntax/heading color is darkened into the same hue family until it meets
+   the contrast requirement on white. */
 [data-theme="light"] {
   color-scheme: light;
   --bg0: #ffffff; /* editor */
-  --bg-chrome: #f2f2f4; /* window behind the pane cards (also the list rails) */
-  --bg1: #f7f7f8; /* sidebar */
+  --bg-chrome: #cddffd; /* window behind the pane cards (also the list rails) */
+  --bg1: #e7efff; /* sidebar */
   --bg2: #ffffff; /* elevated (told apart from bg0 by border + shadow) */
-  --bg3: #ececee; /* hover */
-  --border: #e3e3e7;
+  --bg3: #bfd5f8; /* hover */
+  --border: #b6cbea;
   --text: #23262b;
-  --text-dim: #6c7078;
-  --text-faint: #9a9ea6;
+  --text-dim: #596069;
+  --text-faint: #787f8a;
   --accent: #a3670d;
-  --accent-bright: #f79400; /* the logo amber one step brighter: vim block cursor fill */
-  --on-accent-bright: #17110a; /* the glyph inside the block cursor: amber is bright, the ink is near-black */
+  --vim-cursor: #8fffa0;
+  --vim-cursor-ink: #17110a;
+  --selected-bg: #9ec0f9;
+  --selected-ink: #1b2330;
+  --caret: #4f86e8;
   --accent-dim: #8a570b;
   --accent-soft: #f3e7cd;
   --danger: #c93636;
@@ -239,11 +251,12 @@
   --tok-num: #098658;
   --tok-invalid: #cd3131;
   --tok-number: #b76b01;
-  /* Completion popup — the light half of the same VSCode defaults (light_vs
-     widget surface, list selection, highlight and symbol colors). */
-  --sug-bg: #f3f3f3;
+  /* Completion popup — VSCode's light widget roles (list selection, highlight
+     and symbol colors), with the surface and border tinted into the theme's
+     blue instead of VSCode's neutral gray. */
+  --sug-bg: #f2f7ff;
   --sug-fg: #000000;
-  --sug-border: #c8c8c8;
+  --sug-border: #b6cbea;
   --sug-shadow: #00000029; /* widget.shadow: black at 16% */
   --sug-sel-bg: #0060c0;
   --sug-sel-fg: #ffffff;
@@ -253,10 +266,10 @@
   --sug-icon-func: #652d90;
   --sug-icon-class: #d67e00;
   --sug-icon-var: #007acc;
-  --sel: rgba(0, 0, 0, 0.16);
+  --sel: rgba(35, 95, 200, 0.2);
   --code-font: var(--font-mono);
   --code-font-size: 12.5px;
-  --code-active-line: rgb(0 0 0 / 4%);
+  --code-active-line: rgb(35 95 200 / 6%);
   --code-selection: var(--sel);
   /* Integrated terminal, One Light family: every hue darkened to read on the
      white page; the surface stays the editor background. */
@@ -281,13 +294,13 @@
   --term-bright-magenta: #a626a4;
   --term-bright-cyan: #0184bc;
   --term-bright-white: #000000;
-  --sel-hint: rgba(0, 0, 0, 0.07);
+  --sel-hint: rgba(35, 95, 200, 0.1);
   --search-match: #e8c66a80;
   --search-match-active: #d9a83f90;
-  --code-inline-bg: #ececef;
-  --code-block-bg: #f6f6f8;
-  --scrollbar-thumb: #c9c9ce;
-  --hover-strong: #dcdcdf;
+  --code-inline-bg: #e2ecfd;
+  --code-block-bg: #f2f7ff;
+  --scrollbar-thumb: #a8c3e9;
+  --hover-strong: #aecbf7;
   --toggle-knob: #ffffff;
   --on-accent: #ffffff;
   --on-accent-muted: #ffffffcc;

@@ -67,8 +67,8 @@
   color: var(--text);
 }
 .settings-nav-item.active {
-  background: var(--bg3);
-  color: var(--text);
+  background: var(--selected-bg);
+  color: var(--selected-ink);
   font-weight: 500;
 }
 

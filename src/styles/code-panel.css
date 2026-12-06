@@ -1185,8 +1185,8 @@
   color: var(--text);
 }
 .code-tree-file.is-active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--selected-bg);
+  color: var(--selected-ink);
 }
 /* The keyboard focus (after ⌘⇧E focuses the file tree the whole tree is
    walked with the arrow keys): an inset ring, kept apart from the base color
