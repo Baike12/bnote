@@ -452,6 +452,14 @@ describe("turn boundaries refresh the sidebar's live overlay", () => {
     });
   }
 
+  /**
+   * The backend's `agent-event` payload is the `{ sessionId, event }` envelope
+   * (agent/session/send.rs `emit`). The test used to emit the bare event, which
+   * is why the handler narrowed the wrong field and the subscription never
+   * fired: a turn that ended while the sidebar was unmounted kept its spinner.
+   */
+  const turn = (eventType: string) => ({ sessionId: "s1", event: { type: eventType } });
+
   it("coalesces turn events into one debounced live read, ignoring other event types", async () => {
     vi.useFakeTimers();
     stubWindowTimers();
@@ -459,10 +467,12 @@ describe("turn boundaries refresh the sidebar's live overlay", () => {
       await installCodeEvents();
       mocks.refreshLive.mockClear();
 
-      emit("agent-event", { type: "turn_start" });
+      emit("agent-event", turn("turn_start"));
+      emit("agent-event", turn("turn_end"));
+      emit("agent-event", turn("origin_changed"));
+      emit("agent-event", turn("message"));
+      // The bare event (no envelope) is not a payload the backend ever sends.
       emit("agent-event", { type: "turn_end" });
-      emit("agent-event", { type: "origin_changed" });
-      emit("agent-event", { type: "message" });
       emit("remote-event", { type: "status", status: "online" });
       emit("remote-event", { type: "status", status: "offline" });
       emit("remote-event", { type: "log" });
@@ -491,9 +501,31 @@ describe("turn boundaries refresh the sidebar's live overlay", () => {
       await vi.advanceTimersByTimeAsync(300);
       expect(mocks.refreshLive).toHaveBeenCalledTimes(1);
 
-      emit("agent-event", { type: "turn_end" });
+      emit("agent-event", turn("turn_end"));
       await vi.advanceTimersByTimeAsync(300);
       expect(mocks.refreshLive).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("regaining focus reconciles the overlay after a missed terminal event", async () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, () => void>();
+    vi.stubGlobal("window", {
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      clearTimeout: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      addEventListener: (name: string, fn: () => void) => void listeners.set(name, fn),
+      removeEventListener: (name: string) => void listeners.delete(name),
+    });
+    try {
+      await installCodeEvents();
+      mocks.refreshLive.mockClear();
+
+      listeners.get("focus")?.();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mocks.refreshLive).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

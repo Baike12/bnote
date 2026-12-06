@@ -237,7 +237,11 @@ export async function installCodeEvents(): Promise<() => void> {
 
   // A turn boundary (local or phone-driven) is when the backend registry's
   // running flag flips; re-reading it keeps the sidebar's per-row spinner and
-  // the remote badge honest without polling.
+  // the remote badge honest without polling. The payload is the backend's
+  // `{ sessionId, event }` envelope (agent/session/send.rs `emit`), not the
+  // bare event: narrowing it wrong here made this subscription a silent no-op,
+  // so a turn that ended while the sidebar was unmounted left its cached
+  // "running" forever.
   let liveTimer: number | null = null;
   const scheduleLiveRefresh = () => {
     if (liveTimer !== null) return;
@@ -246,12 +250,25 @@ export async function installCodeEvents(): Promise<() => void> {
       void useProjectSidebarStore.getState().refreshLive();
     }, 300);
   };
+  const STATUS_EVENTS = new Set([
+    "turn_start",
+    "turn_end",
+    "error",
+    "origin_changed",
+    "permission_request",
+    "permission_resolved",
+    "question",
+    "question_resolved",
+  ]);
   await add("agent-event", (payload) => {
-    const type = (payload as { type?: unknown } | null)?.type;
-    if (type === "turn_start" || type === "turn_end" || type === "origin_changed") {
-      scheduleLiveRefresh();
-    }
+    const type = (payload as { event?: { type?: unknown } } | null)?.event?.type;
+    if (typeof type === "string" && STATUS_EVENTS.has(type)) scheduleLiveRefresh();
   });
+  // A terminal event can be missed while the webview is throttled (the window
+  // occluded, the machine asleep); regaining focus is the reconciliation
+  // point, so a stale spinner cannot outlive the turn it announced.
+  const onFocus = () => scheduleLiveRefresh();
+  if (typeof window !== "undefined") window.addEventListener?.("focus", onFocus);
   await add("remote-event", (payload) => {
     const data = payload as { type?: unknown; status?: unknown } | null;
     if (data?.type === "status" && data.status === "online") scheduleLiveRefresh();
@@ -275,6 +292,7 @@ export async function installCodeEvents(): Promise<() => void> {
   });
 
   return () => {
+    if (typeof window !== "undefined") window.removeEventListener?.("focus", onFocus);
     for (const off of offs) off();
     offs.length = 0;
   };

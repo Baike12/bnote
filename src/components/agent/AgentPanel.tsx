@@ -10,7 +10,7 @@ import { useAppStore } from "@/state/appStore";
 import { imeBeginSkillSearch, imeEndSkillSearch } from "@/editor/imeSwitch";
 import type { CodeSessionScope } from "@/code/sessionScope";
 import { useActiveSessionReport } from "@/components/agent/useActiveSessionReport";
-import { useProjectSidebarStore } from "@/code/projectSidebarStore";
+import { useRunningSessionReport } from "@/components/agent/useRunningSessionReport";
 import { agentEditedPath } from "@/code/agentEdits";
 import { useCodeStore } from "@/code/store";
 import type { SuggestTrigger } from "@/agent/suggest";
@@ -341,28 +341,13 @@ export function AgentPanel({
   const activeSessionFileId = activeConv?.sessionFileId ?? null;
   // The sidebar's highlight and the switcher's order follow what is on screen.
   useActiveSessionReport(active, mode, codeProject, activeSessionFileId);
-  /**
-   * The sidebar's running indicator for the session on screen. The store
-   * holds one local mark; the backend's live-session overlay carries every
-   * other running session of the project, so this only needs to publish the
-   * visible one (the immediate spinner before the next overlay read).
-   */
+  // The sidebar's running indicator for the session on screen (the immediate
+  // spinner before the backend's live-session overlay read lands).
   const runningFileId =
     activeConv?.sessionId != null && busySessions.has(activeConv.sessionId)
       ? activeConv.sessionFileId
       : null;
-  useEffect(() => {
-    // A background panel must not speak for the row: the visible project's
-    // panel publishes the local busy mark, and the backend's live-session
-    // overlay carries every other running session.
-    if (!active) return;
-    const sidebar = useProjectSidebarStore.getState();
-    if (mode !== "code" || !codeProject || runningFileId === null) {
-      sidebar.setRunningSession(null);
-      return;
-    }
-    sidebar.setRunningSession({ workdir: codeProject.path, id: runningFileId });
-  }, [active, mode, codeProject, runningFileId]);
+  useRunningSessionReport(active, mode, codeProject, runningFileId);
   // Only a non-empty sessionId counts as "generating": while the session is
   // not up yet (or the start failed) it is not in the busy set.
   // A subagent's own transcript streams while its row is running — it is not

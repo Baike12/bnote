@@ -102,6 +102,12 @@ interface ProjectSidebarState {
   showMore: (key: string) => void;
   setActiveSession: (workdir: string, id: string | null) => void;
   setRunningSession: (session: RunningSession | null) => void;
+  /**
+   * Retract `session` as the local running mark, but only while it is still
+   * that mark. A panel that stopped speaking for the row (it went inactive or
+   * unmounted) must not erase the mark the active panel just published.
+   */
+  clearRunningSession: (session: RunningSession) => void;
   /** Open the create-worktree dialog; `root` targets a project other than the open one. */
   openWorktreeModal: (root?: string) => void;
   closeWorktreeModal: () => void;
@@ -387,6 +393,14 @@ export const useProjectSidebarStore = create<ProjectSidebarState>((set, get) => 
         sessions: orderSessions(group.sessions, session),
       })),
     }));
+  },
+
+  clearRunningSession: (session) => {
+    const current = get().running;
+    if (!current || current.workdir !== session.workdir || current.id !== session.id) return;
+    // The same path a stop takes: the row falls back to its time position
+    // without another disk read.
+    get().setRunningSession(null);
   },
 
   openWorktreeModal: (root) => set({ worktreeOpen: true, worktreeRoot: root ?? null }),

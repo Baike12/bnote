@@ -521,6 +521,19 @@ describe("the highlighted and streaming rows", () => {
     ]);
   });
 
+  it("a panel retracts only the mark it published", () => {
+    const store = useProjectSidebarStore.getState();
+    store.setRunningSession({ workdir: "/a", id: "y" });
+    // A panel that went inactive or was disposed clears its own mark; it must
+    // not erase the mark another (active) panel published in the meantime.
+    store.clearRunningSession({ workdir: "/a", id: "x" });
+    store.clearRunningSession({ workdir: "/b", id: "y" });
+    expect(useProjectSidebarStore.getState().running).toEqual({ workdir: "/a", id: "y" });
+
+    useProjectSidebarStore.getState().clearRunningSession({ workdir: "/a", id: "y" });
+    expect(useProjectSidebarStore.getState().running).toBeNull();
+  });
+
   it("a live-session read failure keeps the last overlay", async () => {
     const overlay: LiveSessionOverlay[] = [
       { transcriptId: "t1", running: true, attention: null, origin: "local" },
