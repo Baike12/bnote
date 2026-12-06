@@ -376,6 +376,9 @@ describe("mainColumn", () => {
     useAppStore.getState().setMainColumn("agent");
     expect(writes).toBe(1);
     expect(useAppStore.getState().mainColumn).toBe("agent");
+    useAppStore.getState().setMainColumn("notes");
+    expect(writes).toBe(2);
+    expect(useAppStore.getState().mainColumn).toBe("notes");
     unsub();
   });
 });

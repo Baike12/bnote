@@ -14,6 +14,7 @@ import {
   type WereadBookEntry,
 } from "@/study/history";
 import { resolveRestoredStudyContent } from "@/study/studyContent";
+import type { MainColumn } from "@/study/layoutModel";
 import {
   Settings,
   DEFAULT_SETTINGS,
@@ -146,13 +147,17 @@ interface AppState {
   agentPanelCommand: AgentPanelCommandRequest | null;
   /**
    * Which column sits in the middle of the three-column layout: the content
-   * column by default, the assistant column once the user works in it. The
-   * swap is **sticky** — it follows explicit actions (a click inside a column
-   * or a focus-region command), never "where the focus happens to be", so
-   * switching to the notes column does not undo it. The page-turn command
-   * scrolls the column that sits in the middle.
+   * column by default, the assistant or the notes column once the user works
+   * in it. It is the only arrangement state the layouts keep — the rest
+   * (which column is left, which is right) is derived from it, because the
+   * three panes have exactly one legal order per middle occupant (the
+   * assistant never goes right, the notes never go left; see
+   * `focusedClass`). Sticky: it follows explicit actions (a click inside a
+   * column, a focus region command), never "where the focus happens to be",
+   * and switching shapes does not reset it. The page-turn command scrolls the
+   * column that sits in the middle.
    */
-  mainColumn: "agent" | "content";
+  mainColumn: MainColumn;
 
   setVault: (info: VaultInfo) => void;
   closeVault: () => void;
@@ -215,7 +220,7 @@ interface AppState {
   /** The study assistant panel command (see agentPanelCommand). */
   runAgentPanelCommand: (kind: AgentPanelCommand, payload?: AgentPanelPayload) => void;
   /** Put one column in the middle (see mainColumn). */
-  setMainColumn: (column: "agent" | "content") => void;
+  setMainColumn: (column: MainColumn) => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({

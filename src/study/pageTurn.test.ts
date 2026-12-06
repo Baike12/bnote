@@ -8,6 +8,7 @@ import {
   turnPage,
 } from "./pageTurn";
 import { useAppStore, type AppMode } from "@/state/appStore";
+import type { MainColumn } from "@/study/layoutModel";
 
 /**
  * The page-turn command scrolls the middle column of the three-column layout.
@@ -15,7 +16,7 @@ import { useAppStore, type AppMode } from "@/state/appStore";
  * middle"; the reader slots only say "I can turn", so the visible column and
  * the key target cannot disagree.
  */
-function mode(next: AppMode, mainColumn: "agent" | "content"): void {
+function mode(next: AppMode, mainColumn: MainColumn): void {
   useAppStore.setState({ mode: next, mainColumn });
 }
 
@@ -37,10 +38,19 @@ describe("pageTurnTarget", () => {
     expect(pageTurnTarget()).toBe("agent");
   });
 
+  it("study mode: the notes column in the middle is the editor, which pages itself", () => {
+    // The reader (PDF / web page) is on the right now; paging is not its key,
+    // and the notes editor scrolls with the key natively.
+    mode("study", "notes");
+    expect(pageTurnTarget()).toBeNull();
+  });
+
   it("code mode: the assistant is a target when it is in the middle, the code editor never is", () => {
     mode("code", "agent");
     expect(pageTurnTarget()).toBe("agent");
     mode("code", "content");
+    expect(pageTurnTarget()).toBeNull();
+    mode("code", "notes");
     expect(pageTurnTarget()).toBeNull();
   });
 

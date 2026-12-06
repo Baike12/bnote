@@ -7,8 +7,9 @@ import { EditorPane } from "../EditorPane";
 import { JsonFilePane } from "../JsonFilePane";
 import { DEFAULT_SETTINGS, useAppStore } from "@/state/appStore";
 import { fileName, isJsonPath } from "@/lib/path";
-import { leftDividerWidths, middleDividerWidth } from "@/study/layoutModel";
+import { focusedClass, leftDividerWidths, middleDividerWidth } from "@/study/layoutModel";
 import { projectsDividerWidth } from "@/code/projectsWidth";
+import { columnsInOrder } from "../layoutColumns";
 import { startSplitDrag } from "../splitDrag";
 
 /**
@@ -32,7 +33,7 @@ export function CodeLayout() {
   const patchSettings = useAppStore((s) => s.patchSettings);
   const mainColumn = useAppStore((s) => s.mainColumn);
   const setMainColumn = useAppStore((s) => s.setMainColumn);
-  const swapped = mainColumn === "agent";
+  const focused = focusedClass(mainColumn);
   const currentFile = useAppStore((s) => s.currentFile);
   const hostRef = useRef<HTMLDivElement>(null);
   const noteTitle = currentFile
@@ -85,15 +86,15 @@ export function CodeLayout() {
   function startAgentDrag(event: React.PointerEvent<HTMLDivElement>) {
     const host = hostRef.current;
     if (!host) return;
-    const hostRect = host.getBoundingClientRect();
-    const left = host.querySelector(".study-left");
-    const content = host.querySelector(".content-pane");
-    if (!left || !content) return;
     // The widths belong to the columns, so the divider always edits
-    // left | middle; only the occupants change when the panes swap. The
-    // projects column is not adjacent here and stays put.
-    const leftWidth = (swapped ? content : left).getBoundingClientRect().width;
-    const rightWidth = (swapped ? left : content).getBoundingClientRect().width;
+    // left | middle; only the occupants change with the focused arrangement
+    // (CSS `order` decides it — measured, never derived from mainColumn, see
+    // columnsInOrder). The projects column is not adjacent here and stays put.
+    const [leftPane, middlePane] = columnsInOrder(host);
+    if (!leftPane || !middlePane) return;
+    const hostRect = host.getBoundingClientRect();
+    const leftWidth = leftPane.getBoundingClientRect().width;
+    const rightWidth = middlePane.getBoundingClientRect().width;
     startDrag(
       event,
       ["--agent-src", "--content-src"],
@@ -116,12 +117,14 @@ export function CodeLayout() {
   function startContentDrag(event: React.PointerEvent<HTMLDivElement>) {
     const host = hostRef.current;
     if (!host) return;
+    // The middle column is the second of the three; it never moves while
+    // dragging (see startAgentDrag).
+    const middle = columnsInOrder(host)[1];
+    if (!middle) return;
     const hostRect = host.getBoundingClientRect();
-    const subject = host.querySelector(swapped ? ".study-left" : ".content-pane");
-    if (!subject) return;
-    const subjectRect = subject.getBoundingClientRect();
-    const subjectLeft = subjectRect.left - hostRect.left;
-    const subjectWidth = subjectRect.width;
+    const middleRect = middle.getBoundingClientRect();
+    const subjectLeft = middleRect.left - hostRect.left;
+    const subjectWidth = middleRect.width;
     startDrag(
       event,
       ["--content-src"],
@@ -138,19 +141,20 @@ export function CodeLayout() {
 
   return (
     <div
-      className={`study-layout code-layout${swapped ? " agent-focused" : ""}${
+      className={`study-layout code-layout${focused ? ` ${focused}` : ""}${
         projectsOpen ? " with-projects" : ""
       }`}
       ref={hostRef}
-      // The swap follows a COMPLETED click, not the press: reordering the
-      // columns on pointerdown moves the pressed row (the file tree's) out
-      // from under the pointer before mouseup, so the click never reaches it
-      // — "click a file while the assistant is in the middle" swapped the
+      // The arrangement follows a COMPLETED click, not the press: reordering
+      // the columns on pointerdown moves the pressed row (the file tree's)
+      // out from under the pointer before mouseup, so the click never reaches
+      // it — "click a file while the assistant is in the middle" swapped the
       // column and opened nothing. A click capture runs before the row's own
       // handler and the DOM only moves after the event, so both happen.
       onClickCapture={(event) => {
         const target = event.target as HTMLElement;
         if (target.closest(".content-pane")) setMainColumn("content");
+        else if (target.closest(".study-right")) setMainColumn("notes");
       }}
       style={
         {

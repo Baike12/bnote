@@ -3,6 +3,7 @@ import { pageForwardKeys } from "@/commands/keys";
 import { agentApi, type StudyContent } from "@/lib/tauri";
 import { type ModalKind, type Settings, useAppStore } from "@/state/appStore";
 import { setWebPageTurn } from "@/study/pageTurn";
+import type { MainColumn } from "@/study/layoutModel";
 import { normalizePageStep } from "@/study/reading";
 import { normalizeWebZoom } from "@/study/webZoom";
 import {
@@ -30,7 +31,7 @@ export function useStudyPreview(args: {
   canvasOpen: boolean;
   historyOpen: boolean;
   studyOnScreen: boolean;
-  mainColumn: "agent" | "content";
+  mainColumn: MainColumn;
   keymapRev: number;
 }) {
   const {
@@ -165,9 +166,9 @@ export function useStudyPreview(args: {
   // the load event pushes them once more.
   //
   // `mainColumn` and the mode are what make the page the page-turn target (or
-  // take that away: the assistant in the middle, or study mode parked behind
-  // another shape). From that moment the page is pushed empty key lists and
-  // the keys are forwarded instead (the next effect).
+  // take that away: the assistant or the notes column in the middle, or study
+  // mode parked behind another shape). From that moment the page is pushed
+  // empty key lists and the keys are forwarded instead (the next effect).
   useEffect(() => {
     if (!previewUrl || modal !== null) return;
     const keys = readPageKeyBindings();

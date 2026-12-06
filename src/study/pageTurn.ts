@@ -3,10 +3,9 @@
  * three-column layout.
  *
  * The middle column is the appStore's `mainColumn` — the pane the user works
- * in takes it (a click inside a column or the assistant's focusin), and it is
- * sticky, so moving to the notes column does not undo it. The same state
- * decides the layout's geometry and the key target, which is why they cannot
- * disagree.
+ * in takes it (a click inside a column, the assistant's focusin, or a focus
+ * region command), and it is sticky. The same state decides the layout's
+ * geometry and the key target, which is why they cannot disagree.
  *
  * Each pane registers its own handler slot here and withdraws it on unmount;
  * the command layer only asks "can it turn" and "turn it", never which reader
@@ -27,13 +26,15 @@ export interface PageTurnHandlers {
 
 /**
  * The column in the middle right now. Null when the middle column is not a
- * page-turn target: no three-column layout is on screen, or the code editor
- * (which pages itself) or the invest chart holds it.
+ * page-turn target: no three-column layout is on screen, the notes editor
+ * holds it (CodeMirror pages itself, so the key must pass through), or the
+ * code editor (which pages itself) / the invest chart holds it.
  */
 export function pageTurnTarget(): "agent" | "content" | null {
   const { mode, mainColumn } = useAppStore.getState();
   if (!hasThreeColumnLayout(mode)) return null;
   if (mainColumn === "agent") return "agent";
+  if (mainColumn === "notes") return null;
   return mode === "study" ? "content" : null;
 }
 

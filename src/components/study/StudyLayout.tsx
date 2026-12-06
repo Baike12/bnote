@@ -6,7 +6,8 @@ import { EditorPane } from "../EditorPane";
 import { JsonFilePane } from "../JsonFilePane";
 import { DEFAULT_SETTINGS, useAppStore } from "@/state/appStore";
 import { fileName, isJsonPath } from "@/lib/path";
-import { leftDividerWidths, middleDividerWidth } from "@/study/layoutModel";
+import { focusedClass, leftDividerWidths, middleDividerWidth } from "@/study/layoutModel";
+import { columnsInOrder } from "../layoutColumns";
 import { startSplitDrag } from "../splitDrag";
 
 /**
@@ -22,11 +23,11 @@ import { startSplitDrag } from "../splitDrag";
  * first two columns (see --agent-w / --content-w in study.css) without
  * touching the stored preference.
  *
- * Because the widths belong to the columns, the focused swap (assistant and
- * content trade places) resizes both panes to the column they move into: the
- * three columns keep exactly the widths they had. Dragging a divider follows
- * the same rule — a divider always edits the columns it separates, whichever
- * pane is currently sitting there.
+ * Because the widths belong to the columns, the focused arrangement (the pane
+ * the user works in takes the middle, see mainColumn) resizes every pane to
+ * the column it moved into: the three columns keep exactly the widths they
+ * had. Dragging a divider follows the same rule — a divider always edits the
+ * columns it separates, whichever pane is currently sitting there.
  *
  * Dragging a divider only moves the two adjacent columns: the width is
  * transferred between them, the column that is not adjacent stays put
@@ -56,9 +57,10 @@ import { startSplitDrag } from "../splitDrag";
  * so the buttons in the header stay clickable.
  *
  * The macOS traffic lights sit on top of the leftmost header, and the focused
- * swap changes which column that is: the clearance is `--study-lead` and is
- * applied to the agent header by default, to the content header (PDF toolbar
- * or code toolbar) while `.agent-focused` moves the content column to the far
+ * arrangement changes which column that is: the clearance is `--study-lead`
+ * and is applied to the agent header by default (and while the notes hold the
+ * middle, the agent is still leftmost), to the content header (PDF toolbar or
+ * code toolbar) while `.agent-focused` moves the content column to the far
  * left. It must travel with the order, never stay on a fixed column.
  *
  * **`parked`**: while another shape owns the window the layout is not
@@ -97,18 +99,17 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
   const patchSettings = useAppStore((s) => s.patchSettings);
   const mainColumn = useAppStore((s) => s.mainColumn);
   const setMainColumn = useAppStore((s) => s.setMainColumn);
-  const swapped = mainColumn === "agent";
+  const focused = focusedClass(mainColumn);
   const creativeMode = useAppStore((s) => s.creativeMode);
   const hostRef = useRef<HTMLDivElement>(null);
 
   // The native web preview is a child webview mounted above the DOM: it only
-  // follows layout changes it is told about. The focused swap moves the
-  // content pane into the left column and resizes it to that column's width,
-  // so the signal is the only way it learns the new bounds (same channel as a
-  // split drag).
+  // follows layout changes it is told about. Every focused arrangement moves
+  // or resizes the content pane, so the signal is the only way it learns the
+  // new bounds (same channel as a split drag).
   useEffect(() => {
     window.dispatchEvent(new Event("bnote:study-layout-resize"));
-  }, [swapped]);
+  }, [mainColumn]);
 
   /**
    * Shared drag skeleton for one divider: `compute(dx)` turns the "pointer
@@ -140,29 +141,24 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
   }
 
   /**
-   * agent|content: the width is transferred between the first (left) and the
-   * middle column, the notes column stays.
+   * left|middle: the width is transferred between the two adjacent columns,
+   * the notes column stays.
    * The origin measures the **real column widths on screen** (CSS may have
    * clamped them), and the offset is taken from the divider's current
    * position.
    *
-   * The stored widths belong to the columns, not to the panes: while the
-   * assistant column is focused the two panes trade places (see
-   * .agent-focused in study.css) but the left column and the middle column
-   * keep their own widths, so this divider always edits "left | middle" —
-   * the panes are only the occupants.
+   * The stored widths belong to the columns, not to the panes: the focused
+   * arrangement only changes `order` (see study.css), so this divider always
+   * edits "left | middle" — the panes are only the occupants.
    */
   function startAgentDrag(event: React.PointerEvent<HTMLDivElement>) {
     const host = hostRef.current;
     if (!host) return;
+    // The two columns this divider separates, in visual order (see
+    // columnsInOrder: CSS `order` decides the arrangement).
+    const [leftPane, middlePane] = columnsInOrder(host);
+    if (!leftPane || !middlePane) return;
     const hostRect = host.getBoundingClientRect();
-    const left = host.querySelector(".study-left");
-    const content = host.querySelector(".content-pane");
-    if (!left || !content) return;
-    // Whichever pane sits on the left is the left column; the divider's left
-    // neighbour is that one.
-    const leftPane = swapped ? content : left;
-    const middlePane = swapped ? left : content;
     const leftWidth = leftPane.getBoundingClientRect().width;
     const rightWidth = middlePane.getBoundingClientRect().width;
     startDrag(
@@ -184,19 +180,18 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
     );
   }
 
-  /** content|notes: the width is transferred between the middle column and the notes column, the left column stays. */
+  /** middle|right: the width is transferred between the middle column and the right column, the left column stays. */
   function startContentDrag(event: React.PointerEvent<HTMLDivElement>) {
     const host = hostRef.current;
     if (!host) return;
+    // The middle column is the second of the three; it never moves while
+    // dragging, so measuring once is enough (see startAgentDrag).
+    const middle = columnsInOrder(host)[1];
+    if (!middle) return;
     const hostRect = host.getBoundingClientRect();
-    // The column left of this divider never moves while dragging, so
-    // measuring once is enough. It is the middle column, whatever pane the
-    // focused layout put there.
-    const subject = host.querySelector(swapped ? ".study-left" : ".content-pane");
-    if (!subject) return;
-    const subjectRect = subject.getBoundingClientRect();
-    const subjectLeft = subjectRect.left - hostRect.left;
-    const subjectWidth = subjectRect.width;
+    const middleRect = middle.getBoundingClientRect();
+    const subjectLeft = middleRect.left - hostRect.left;
+    const subjectWidth = middleRect.width;
     startDrag(
       event,
       ["--content-src"],
@@ -222,16 +217,19 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
 
   return (
     <div
-      className={`study-layout${swapped ? " agent-focused" : ""}${parked ? " parked" : ""}`}
+      className={`study-layout${focused ? ` ${focused}` : ""}${parked ? " parked" : ""}`}
       ref={hostRef}
       onClickCapture={(event) => {
         // A completed click is the explicit "I work here" signal: the middle
-        // column follows it and stays there (the notes column never moves it).
-        // Captured at click, not press: swapping on pointerdown reorders the
-        // columns under the held pointer, and the click then lands on the
-        // wrong element (a pressed row/button never sees its own click).
+        // column follows it and stays there. The notes column claims it the
+        // same way the reader does; the assistant panel writes its own state
+        // (it is portalled, so this capture never sees its clicks). Captured
+        // at click, not press: swapping on pointerdown reorders the columns
+        // under the held pointer, and the click then lands on the wrong
+        // element (a pressed row/button never sees its own click).
         const target = event.target as HTMLElement;
         if (target.closest(".content-pane")) setMainColumn("content");
+        else if (target.closest(".study-right")) setMainColumn("notes");
       }}
       style={
         {

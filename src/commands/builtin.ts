@@ -397,9 +397,10 @@ const defs: CommandDef[] = [
   // middle column scrolls, by the step from the settings (half a screen by
   // default). The target is the appStore's `mainColumn`, the same state that
   // orders the layout, so the visible column and the key target cannot
-  // disagree; `when` is false when the middle column is not a page (the code
-  // editor pages itself), an overlay covers the layout, or the reader refuses
-  // (a selection, cropping), and the key then passes through.
+  // disagree; `when` is false when the middle column is not a page (the notes
+  // and the code editor page themselves), an overlay covers the layout, or
+  // the reader refuses (a selection, cropping), and the key then passes
+  // through.
   //
   // Paging **does not move the focus**: pressing ⌃J repeatedly inside the
   // notes region keeps paging, and after typing you do not have to click back
@@ -563,6 +564,10 @@ const defs: CommandDef[] = [
       // Relying on the focus event then leaves the reading region owning the
       // keyboard although the caret is in this column.
       setActiveKeyRegion("notes");
+      // The notes column takes the middle and stays there, the same rule the
+      // assistant's chord follows — the layout's order and the page-turn
+      // target both read this state, so they cannot disagree.
+      useAppStore.getState().setMainColumn("notes");
       // The editor is always visible (the three columns are permanently
       // mounted), so the focus can move right away.
       requestAnimationFrame(() => getView()?.focus());

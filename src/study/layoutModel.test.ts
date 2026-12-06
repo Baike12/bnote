@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_AGENT_WIDTH,
+  type MainColumn,
   DEFAULT_CONTENT_WIDTH,
   RESIZER_WIDTH,
   basePageWidth,
   contentWidthForRenderedPage,
   dragLeftEdge,
   dragMiddleEdge,
+  focusedClass,
   leftDividerWidths,
   middleDividerWidth,
   minColumnWidth,
@@ -71,6 +73,25 @@ describe("minColumnWidth", () => {
   it("returns 0 when the width is invalid", () => {
     expect(minColumnWidth(0)).toBe(0);
     expect(minColumnWidth(NaN)).toBe(0);
+  });
+});
+
+describe("focusedClass (the arrangement of the three columns)", () => {
+  it("the content column in the middle is the default and needs no class", () => {
+    expect(focusedClass("content")).toBeNull();
+  });
+
+  it("the assistant and the notes column each move to the middle under their own class", () => {
+    expect(focusedClass("agent")).toBe("agent-focused");
+    expect(focusedClass("notes")).toBe("notes-focused");
+  });
+
+  it("the three middle occupants map one-to-one onto the three arrangements", () => {
+    // The arrangement is derived from the middle occupant alone, so the
+    // forbidden placements (assistant right, notes left) are unrepresentable.
+    const states: MainColumn[] = ["agent", "content", "notes"];
+    const classes = states.map((state) => focusedClass(state) ?? "content-middle");
+    expect(new Set(classes).size).toBe(3);
   });
 });
 

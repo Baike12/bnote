@@ -120,3 +120,19 @@ describe("code layout: projects | agent | code | notes", () => {
     expect(code).not.toContain('<AgentSlot kind="study" />');
   });
 });
+
+/**
+ * The middle column follows the pane the user works in. Two of the three
+ * claimants are wired here (the assistant panel writes its own state: it is
+ * portalled into the column, so the layout's capture never sees its clicks);
+ * a layout that stops claiming one of them silently loses the behavior, and
+ * only a browser run would notice.
+ */
+describe("a click inside a column claims the middle", () => {
+  it("both layouts claim the reader and the notes column, and nothing else", () => {
+    for (const source of [study, code]) {
+      expect(source).toContain('closest(".content-pane")');
+      expect(source).toContain('closest(".study-right")');
+    }
+  });
+});

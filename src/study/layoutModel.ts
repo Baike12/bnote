@@ -5,9 +5,10 @@
  * model speaks **positions**, not panes: the left and middle columns are
  * stored in **pixels** (`studyAgentWidth` / `studyContentWidth`, historical
  * key names for the left and middle column) and the notes column takes the
- * remainder. The panes (assistant, content) are only the occupants of those
- * columns — the focused swap moves them between columns and each one takes the
- * width of the column it lands in. Dragging the window edge leaves the two
+ * remainder. The panes (assistant, content, notes) are only the occupants of
+ * those columns: `mainColumn` names the one in the middle, the arrangement
+ * follows from it (see `focusedClass`), and a pane takes the width of the
+ * column it lands in. Dragging the window edge leaves the two
  * measured columns alone — the PDF page size and how much fits vertically do
  * not jitter with the window. When the window is too narrow to fit them, CSS
  * clamps them down without writing the preference back.
@@ -22,6 +23,31 @@
  * (ratios even earlier); `normalizeContentWidth` converts the old value into
  * a pixel width for the content column at load time, a one-off migration.
  */
+
+/**
+ * The occupant of the middle column. It is the **single** value the
+ * three-column arrangement is derived from, and the three arrangements are
+ * exactly the ones that keep the assistant out of the right column and the
+ * notes out of the left one:
+ *
+ *   content | agent | notes    (assistant focused)
+ *   agent | content | notes    (default)
+ *   agent | notes | content    (notes focused)
+ */
+export type MainColumn = "agent" | "content" | "notes";
+
+/**
+ * The layout class that realizes the arrangement (see `.agent-focused` /
+ * `.notes-focused` in study.css). The content column in the middle is the
+ * default and needs no class. One mapping for study and code, so the two
+ * layouts cannot disagree about what a state looks like.
+ *
+ * Being the middle occupant is the only state these layouts keep: there is no
+ * "left column" or "right column" value that could disagree with it.
+ */
+export function focusedClass(mainColumn: MainColumn): "agent-focused" | "notes-focused" | null {
+  return mainColumn === "content" ? null : `${mainColumn}-focused`;
+}
 
 /** Minimum width of a column as a ratio of the layout width. */
 export const MIN_COLUMN_RATIO = 0.1;

@@ -31,9 +31,12 @@ describe("traffic-light clearance follows the leftmost column", () => {
     );
   });
 
-  it("both three-column layouts emit the class the swap rules are keyed on", () => {
-    expect(studyLayout).toMatch(/agent-focused/);
-    expect(codeLayout).toMatch(/agent-focused/);
+  it("both three-column layouts derive the arrangement class from the one state", () => {
+    for (const source of [studyLayout, codeLayout]) {
+      expect(source).toContain("focusedClass(mainColumn)");
+    }
+    const model = readFileSync("src/study/layoutModel.ts", "utf8");
+    expect(model).toContain('"agent-focused" | "notes-focused" | null');
   });
 });
 
@@ -102,6 +105,30 @@ describe("the focused swap keeps the column widths, not the pane widths", () => 
     const rule = ruleOf(".study-layout.agent-focused .study-left");
     expect(rule).toMatch(/flex:\s*0 0 var\(--content-w\)/);
     expect(rule).toMatch(/width:\s*var\(--content-w\)/);
+  });
+
+  it("the notes column in the middle takes the middle width, the content column the remainder", () => {
+    const notes = ruleOf(".study-layout.notes-focused .study-right");
+    expect(notes).toMatch(/order:\s*2/);
+    expect(notes).toMatch(/flex:\s*0 0 var\(--content-w\)/);
+    expect(notes).toMatch(/width:\s*var\(--content-w\)/);
+
+    const content = ruleOf(".study-layout.notes-focused .content-pane");
+    expect(content).toMatch(/order:\s*4/);
+    expect(content).toMatch(/flex:\s*1 1 0/);
+  });
+
+  it("a divider finds its neighbours by geometry, whatever arrangement is on screen", () => {
+    // The left / middle / right role of a pane is a rendering fact (CSS
+    // `order` decides it). Deriving it from mainColumn again would be a second
+    // copy of the arrangement logic, and the two would drift the moment a new
+    // arrangement exists — so the drag reads the columns' real positions.
+    for (const layout of [studyLayout, codeLayout]) {
+      expect(layout).toContain("columnsInOrder(host)");
+      expect(layout).not.toMatch(/\bconst swapped\b/);
+    }
+    const columns = readFileSync("src/components/layoutColumns.ts", "utf8");
+    expect(columns).toMatch(/getBoundingClientRect\(\)\.left\s*-/);
   });
 
   it("dragging goes through the seam functions, never the raw drag model", () => {

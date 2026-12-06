@@ -111,15 +111,18 @@
   flex-direction: column;
 }
 
-/* While the assistant column holds the keyboard focus it trades places with
-   the content column: the assistant takes the middle, the content moves left.
-   Only `order` changes — both columns stay mounted and keep their scroll
-   position. The **widths belong to the positions, not to the panels**: the
-   left column keeps its width and the middle column keeps its own, so a
-   swapped pane is resized to the column it moved into and the three columns'
-   widths (and the notes column) stay exactly where they were.
-   Both panes are the same card (see the .study-left / .content-pane rules
-   below): same background, border and radius, whichever column they occupy,
+/* The focused arrangement: the pane the user works in takes the middle
+   (`mainColumn`, see layoutModel's `focusedClass`). Three arrangements exist —
+   content | agent | notes (agent-focused, below), the default
+   agent | content | notes, and agent | notes | content (notes-focused) — and
+   they are the only ones that keep the assistant out of the right column and
+   the notes out of the left. Only `order` changes: every column stays mounted
+   and keeps its scroll position. The **widths belong to the positions, not to
+   the panels**: the left column keeps its width and the middle column keeps
+   its own, so a moved pane is resized to the column it landed in and the
+   three columns' widths stay exactly where they were.
+   Every column is the same card (see the .study-left / .content-pane rules
+   below): same background, border and radius, whichever column it occupies,
    so the same position looks the same regardless of who sits in it. */
 .study-layout.agent-focused .study-left {
   order: 2;
@@ -140,6 +143,32 @@
 }
 .study-layout.agent-focused .study-right {
   order: 4;
+}
+
+/* Notes focused: the assistant stays on the left (it never goes right), the
+   notes take the middle column and its width, and the content column takes
+   the remainder — the same positional-width rule as the agent-focused
+   arrangement. */
+.study-layout.notes-focused .study-left {
+  order: 0;
+}
+.study-layout.notes-focused .resizer-agent {
+  order: 1;
+}
+.study-layout.notes-focused .study-right {
+  order: 2;
+  flex: 0 0 var(--content-w);
+  width: var(--content-w);
+}
+.study-layout.notes-focused .resizer-content {
+  order: 3;
+}
+.study-layout.notes-focused .content-pane {
+  order: 4;
+  /* The remainder: the right column's width is whatever the two measured
+     columns leave (matching .study-right's default). */
+  flex: 1 1 0;
+  width: auto;
 }
 
 /* Resizer: it IS the gap between two cards (its width is the chrome the cards
