@@ -21,6 +21,24 @@
  *       is the `max-width:1000px` of `.app_content` plus the 100px margin of
  *       the body text; all of it is released and the body text keeps only a
  *       48px breathing margin.
+ *     - Full-width top bar, catalog in the top-right corner: the site sizes
+ *       `.readerTopBar` to the reading column (width/max-width follow the
+ *       column, centered with `translateX(-50%)`), so on a wide pane the
+ *       right-hand group stops halfway and the bar reads as cut off; it is
+ *       released to the full pane width. The floating right toolbar
+ *       (`.readerControls`: catalog / AI 问书 / notes / reviews /
+ *       single/two-page / font size / theme) collapses into the single
+ *       catalog button at the bar's right end. The container is only
+ *       repositioned with CSS — the DOM is not moved and the open state is
+ *       not forced — because WeRead filters untrusted events (verified on
+ *       the live site 2026-12: `button.click()` leaves the catalog closed)
+ *       and only the site's own button opens it. The cost is that the hidden
+ *       entries (font size, theme, single/two-page) are no longer reachable.
+ *     - The open catalog docks to the pane's right edge below the top bar,
+ *       with a left border separating it from the text. Only its geometry
+ *       changes: the inline display open/close state stays the component's,
+ *       the mask keeps close-on-outside-click (verified on the live site)
+ *       and the list keeps scrolling through PerfectScrollbar.
  *     - Eye-care green: the same base color `#dcebd6` as the PDF eye-care
  *       mode (the `--pdf-gutter` in pdf.css), with dark text. All the
  *       rules hang under `body.wr_page_reader` (the class only the reader
@@ -30,26 +48,20 @@
  *       text), and the CSS text color only reaches the DOM layer; the canvas
  *       uses `brightness(0)` to press the glyphs to black (the alpha is
  *       kept), which is what gives dark text on a green background.
- *     - The catalog and the side toolbar **must stay under WeRead's own
- *       control** (the live DOM/CSS was checked): the closed catalog is an
- *       inline `style="display:none"` and the component switches it back to
- *       `display:flex` when opened (the panel is natively `position:fixed;
- *       flex-direction:column`), its list `ul.readerCatalog_list{flex:auto}`
- *       scrolls through PerfectScrollbar; the `wr_mask` overlay handles
- *       close-on-outside-click; `.readerControls{position:fixed;
- *       width:48px}` holds the catalog / notes / **scroll reading** (single
- *       column) / font size / light theme entries. Taking it over with CSS
- *       breaks three things at once: a forced `display:block` only flips
- *       visibility and bypasses the component's open state (the scrolling
- *       container is never initialized, so the catalog cannot scroll); the
- *       mask and the toolbar are hidden, which leaves no entry to collapse
- *       the catalog; and a `padding-left` on the body (`.readerContent` is
- *       `box-sizing:border-box`, so padding does not change its
- *       clientWidth) makes WeRead paginate at the full width while the
- *       drawing origin shifts right, clipping the second page of the
- *       horizontal (two-page) mode outside the viewport, with the
- *       single/two-column toggle hidden as well, so there is no way out.
- *       All three are one mistake: **taking over with CSS the geometry that
+ *     - The catalog's open/close state stays under WeRead's own control
+ *       (the live DOM/CSS was checked): the closed catalog is an inline
+ *       `style="display:none"` and the component switches it back to
+ *       `display:flex` when opened, its list
+ *       `ul.readerCatalog_list{flex:auto}` scrolls through PerfectScrollbar,
+ *       and the `wr_mask` overlay handles close-on-outside-click. The
+ *       overrides above only reposition the containers. A forced
+ *       `display:block` would bypass the open state (the scrolling container
+ *       is never initialized, so the catalog cannot scroll), and a
+ *       `padding-left` on the body would desynchronize the pagination box
+ *       from the drawing origin (`.readerContent` is `box-sizing:border-box`,
+ *       so padding does not change its clientWidth, while the drawing origin
+ *       shifts right and clips the second page of the horizontal mode). Both
+ *       are the same mistake: **taking over with CSS the geometry that
  *       belongs to the site's own state machine**.
  *     - Both the vertical and the horizontal (two-page) mode are adapted
  *       (the container and the text color each differ, see the CSS group
@@ -160,7 +172,7 @@ function wereadRuntime(args: { marker: string; readerPath: string; styleId: stri
       "body.wr_page_reader .readerChapterContent { max-width: none !important; }",
       "body.wr_page_reader .readerChapterContent { margin-left: 48px !important; margin-right: 48px !important; }",
       // 2. Eye-care green #dcebd6 = the --pdf-gutter of the PDF eye-care mode, with dark text.
-      //    The catalog drawer and the toolbar keep the site's own open/close/scroll state machine; only the colors change.
+      //    The catalog's open/close/scroll state machine stays the site's own; groups 6-8 only move it in the pane.
       "body.wr_page_reader { background: #dcebd6 !important; color: #33413a !important; }",
       "body.wr_page_reader .app_content, body.wr_page_reader .wr_horizontalReader_app_content { background: #dcebd6 !important; }",
       "body.wr_page_reader .readerTopBar { background: #dcebd6 !important; }",
@@ -183,6 +195,22 @@ function wereadRuntime(args: { marker: string; readerPath: string; styleId: stri
       //    classes (such as wr_flyleaf_page_*) — an !important on the ancestor does not beat a direct rule; the catalog turns dark
       //    through the same wildcard. svg/canvas are excluded (the illustrations are <img> and ignore color, the svg icons have their own fill).
       "body.wr_page_reader .readerChapterContent, body.wr_page_reader .readerChapterContent *:not(svg):not(canvas) { color: #2f3a33 !important; }",
+      // 6. The top bar fills the pane: the site ties .readerTopBar to the reading column (width/max-width follow the column,
+      //    centered with translateX(-50%)), so on a wide pane the right-hand group stops halfway and the bar looks cut off.
+      //    The right padding reserves the catalog button docked in group 7.
+      "body.wr_page_reader .readerTopBar { left: 0 !important; right: auto !important; width: 100% !important; max-width: none !important; transform: none !important; }",
+      "body.wr_page_reader .readerTopBar_inner { padding-left: 16px !important; padding-right: 64px !important; }",
+      // 7. The floating right toolbar collapses into its catalog button, docked at the top bar's right end. Only the container is
+      //    repositioned — the DOM is not moved and the open state is not forced — so the site's own button stays the click target
+      //    (WeRead filters untrusted events; a synthesized click leaves the catalog closed). The other entries are hidden by their
+      //    tooltip wrappers; the catalog's wrapper is the one holding button.catalog.
+      "body.wr_page_reader .readerControls { position: fixed !important; top: 0 !important; right: 0 !important; left: auto !important; bottom: auto !important; height: 72px !important; margin: 0 !important; transform: none !important; flex-direction: row !important; align-items: center !important; padding-right: 8px !important; z-index: 81 !important; }",
+      "body.wr_page_reader .readerControls .wr_tooltip_container { margin: 0 !important; }",
+      "body.wr_page_reader .readerControls > .wr_tooltip_container:not(:has(button.catalog)) { display: none !important; }",
+      // 8. The open catalog docks to the pane's right edge below the top bar, with a left border. The inline display open/close
+      //    state stays the component's (there is no display rule here); the mask keeps close-on-outside-click and the list keeps
+      //    its PerfectScrollbar scrolling.
+      "body.wr_page_reader .readerCatalog { position: fixed !important; top: 72px !important; right: 0 !important; left: auto !important; bottom: 0 !important; height: auto !important; margin: 0 !important; max-width: 100vw !important; border-left: 1px solid rgba(47, 58, 51, 0.2) !important; }",
     ].join("\n");
     (document.head || document.documentElement).appendChild(style);
   };

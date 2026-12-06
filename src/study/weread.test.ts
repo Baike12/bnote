@@ -95,19 +95,37 @@ describe("the injected script", () => {
     expect(WEREAD_SCRIPT).toContain("bnote-weread-style");
   });
 
-  it("the catalog and the toolbar stay under the site's control: their geometry and open state must not be taken over", () => {
-    // The closed catalog is an inline display:none and the component switches it back to display:flex when opened (natively
-    // position:fixed + a flex column, the list .readerCatalog_list{flex:auto} scrolls through PerfectScrollbar). A forced
+  it("the top bar fills the pane and the catalog becomes a right-edge drawer", () => {
+    // The site ties the top bar to the reading column; the bar is released to the full pane width and stretches with it.
+    expect(WEREAD_SCRIPT).toContain(
+      ".readerTopBar { left: 0 !important; right: auto !important; width: 100% !important; max-width: none !important; transform: none !important; }",
+    );
+    // The floating toolbar is only repositioned into the top-right corner — the catalog button stays the site's own element,
+    // because WeRead filters untrusted events and a synthesized click leaves the catalog closed. The other entries are hidden.
+    expect(WEREAD_SCRIPT).toContain(
+      ".readerControls { position: fixed !important; top: 0 !important; right: 0 !important",
+    );
+    expect(WEREAD_SCRIPT).toContain(
+      ".readerControls > .wr_tooltip_container:not(:has(button.catalog)) { display: none",
+    );
+    // The open catalog docks to the pane's right edge below the top bar with a left border.
+    expect(WEREAD_SCRIPT).toContain(
+      ".readerCatalog { position: fixed !important; top: 72px !important; right: 0 !important",
+    );
+    expect(WEREAD_SCRIPT).toContain("border-left: 1px solid");
+  });
+
+  it("the catalog's open state and scrolling stay under the site's control", () => {
+    // The closed catalog is an inline display:none and the component switches it back to display:flex when opened; a forced
     // display:block only flips visibility and bypasses the open state → the scrolling container is never initialized, so the
-    // catalog cannot scroll; the mask (close on an outside click) is hidden and the toolbar is hidden too → there is not even
-    // an entry to collapse it.
+    // catalog cannot scroll. The mask (close on an outside click) must stay too.
     expect(WEREAD_SCRIPT).not.toContain(".readerCatalog { display: block");
+    expect(WEREAD_SCRIPT).not.toContain(".readerCatalog { display: flex");
     expect(WEREAD_SCRIPT).not.toContain(".wr_mask:has(~ .readerCatalog)");
     // .readerContent is box-sizing:border-box: padding does not change its clientWidth, so the site paginates at the full width
     // while the drawing origin shifts right → the second page of the horizontal (two-page) mode is clipped outside the viewport.
     expect(WEREAD_SCRIPT).not.toContain("padding-left: 320px");
-    // The toolbar holds the catalog / scroll reading (single column) / font size / light theme entries, and the page bar turns
-    // pages in the horizontal mode — both must stay, otherwise the user has no way out.
+    // Hiding the whole toolbar would leave no entry at all; the container stays, only its non-catalog children are hidden.
     expect(WEREAD_SCRIPT).not.toContain(".readerControls { display: none");
     expect(WEREAD_SCRIPT).not.toContain(".renderTarget_pager { display: none");
   });
