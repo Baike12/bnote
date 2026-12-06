@@ -1,0 +1,168 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { act, createElement } from "react";
+import { isolateHistory, undo } from "@codemirror/commands";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vitest";
+import { AgentComposer, type ComposerController } from "./AgentComposer";
+import { imageToken } from "@/agent/attachments";
+import type { AgentImage } from "@/study/agentImages";
+
+/**
+ * The composer's attachment row end to end: the images are characters in the
+ * editor's document (so the keyboard can delete them), drawn as thumbnails,
+ * and the shape filter keeps text out of the row.
+ */
+
+const hosts: HTMLDivElement[] = [];
+
+if (typeof Range.prototype.getClientRects !== "function") {
+  Object.defineProperty(Range.prototype, "getClientRects", { value: () => [] });
+}
+
+const image = (data: string): AgentImage => ({ mediaType: "image/png", data });
+
+async function mount(): Promise<{
+  controller: ComposerController;
+  host: HTMLDivElement;
+  unmount: () => Promise<void>;
+}> {
+  const host = document.createElement("div");
+  document.body.append(host);
+  hosts.push(host);
+  const controllerRef: { current: ComposerController | null } = { current: null };
+  const composing = { current: false };
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(
+      createElement(AgentComposer, {
+        controller: controllerRef,
+        composing,
+        placeholder: "询问当前内容…",
+        readOnly: false,
+        onChange: () => {},
+        onBlur: () => {},
+        onKeyDownCapture: () => {},
+        onPasteCapture: () => {},
+      }),
+    );
+  });
+  const controller = controllerRef.current;
+  if (!controller) throw new Error("composer did not mount");
+  return {
+    controller,
+    host,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+afterEach(() => {
+  for (const host of hosts.splice(0)) host.remove();
+});
+
+describe("the attachment row lives in the document", () => {
+  it("inserts one token per image above the prompt and starts the caret below it", async () => {
+    const { controller, unmount } = await mount();
+    act(() => controller.insertImages([image("AAAA"), image("BBBB")]));
+    expect(controller.text()).toBe("");
+    expect(controller.images()).toHaveLength(2);
+    // One space between images: each is one word for vim's w/e/b.
+    expect(controller.rawText()).toBe(`${imageToken(0)} ${imageToken(1)}\n`);
+    // The caret sits at the prompt's start, below the row.
+    expect(controller.selection().from).toBe(4);
+    await unmount();
+  });
+
+  it("draws each token as a thumbnail", async () => {
+    const { controller, host, unmount } = await mount();
+    act(() => controller.insertImages([image("AAAA")]));
+    expect(host.querySelectorAll(".agent-attach-thumb")).toHaveLength(1);
+    act(() => controller.insertImages([image("BBBB")]));
+    expect(host.querySelectorAll(".agent-attach-thumb")).toHaveLength(2);
+    await unmount();
+  });
+
+  it("removes the most recent image, and the row with it", async () => {
+    const { controller, unmount } = await mount();
+    act(() => controller.insertImages([image("AAAA"), image("BBBB")]));
+    act(() => controller.removeLastImage());
+    expect(controller.images()).toHaveLength(1);
+    expect(controller.rawText()).toBe(`${imageToken(0)}\n`);
+    act(() => controller.removeLastImage());
+    expect(controller.images()).toHaveLength(0);
+    // The empty row's separator is gone too: the box is empty again.
+    expect(controller.rawText()).toBe("");
+    await unmount();
+  });
+
+  it("refuses text typed into the row, and accepts it in the prompt", async () => {
+    const { controller, unmount } = await mount();
+    act(() => controller.insertImages([image("AAAA")]));
+    const view = controller.view();
+    if (!view) throw new Error("no view");
+    const rowLength = 1;
+    act(() => {
+      view.dispatch({ changes: { from: 0, insert: "x" } });
+    });
+    expect(controller.rawText()).toBe(`${imageToken(0)}\n`);
+    act(() => {
+      view.dispatch({ changes: { from: rowLength + 1, insert: "问题" } });
+    });
+    expect(controller.text()).toBe("问题");
+    expect(controller.images()).toHaveLength(1);
+    await unmount();
+  });
+
+  it("keeps the row's separator when the prompt's line break is deleted", async () => {
+    const { controller, unmount } = await mount();
+    act(() => controller.insertImages([image("AAAA")]));
+    const view = controller.view();
+    if (!view) throw new Error("no view");
+    act(() => {
+      view.dispatch({ changes: { from: 1, to: 2 } });
+    });
+    // Without the repair the row would be the whole document and the prompt
+    // would have nowhere to start.
+    expect(controller.rawText()).toBe(`${imageToken(0)}\n`);
+    expect(controller.selection().from).toBe(2);
+    await unmount();
+  });
+
+  it("brings a deleted image back on undo", async () => {
+    const { controller, unmount } = await mount();
+    act(() => controller.insertImages([image("AAAA")]));
+    const view = controller.view();
+    if (!view) throw new Error("no view");
+    // A deliberate delete, in its own undo group (a real keystroke is always
+    // seconds after the paste, which is what splits the history groups).
+    act(() => {
+      view.dispatch({
+        changes: { from: 0, to: 1 },
+        annotations: isolateHistory.of("full"),
+        userEvent: "delete",
+      });
+    });
+    expect(controller.images()).toHaveLength(0);
+    // The token registry keeps a removed image alive, so undo restores the
+    // picture and not an empty thumbnail slot.
+    act(() => {
+      undo(view);
+    });
+    expect(controller.rawText()).toBe(`${imageToken(0)}\n`);
+    expect(controller.images()).toHaveLength(1);
+    await unmount();
+  });
+
+  it("restores text and images together", async () => {
+    const { controller, unmount } = await mount();
+    act(() => controller.setContent("上一条消息", [image("AAAA")]));
+    expect(controller.text()).toBe("上一条消息");
+    expect(controller.images()).toHaveLength(1);
+    expect(controller.selection().from).toBe(controller.rawText().length);
+    await unmount();
+  });
+});

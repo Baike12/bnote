@@ -6,12 +6,17 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, RangeSetBuilder } from "@codemirror/state";
 import {
+  Decoration,
   EditorView,
+  ViewPlugin,
+  WidgetType,
   drawSelection,
   keymap,
   placeholder as placeholderExtension,
+  type DecorationSet,
+  type ViewUpdate,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { copySelection, cutSelection, pasteClipboard } from "@/editor/ops";
@@ -30,6 +35,16 @@ import { ensureVimrcLoaded, onVimMappingsChanged, vimMappings } from "@/editor/v
 import { registerVimSurface } from "@/editor/vim/surfaces";
 import { imeOnComposerFocus, imeSwitchExtension } from "@/editor/imeSwitch";
 import { useAppStore } from "@/state/appStore";
+import type { AgentImage } from "@/study/agentImages";
+import {
+  IMAGE_TOKEN_SLOTS,
+  attachmentShape,
+  hasImageToken,
+  imageToken,
+  imageTokenSlot,
+  isImageToken,
+  promptTextOf,
+} from "@/agent/attachments";
 
 /**
  * The agent prompt box: a real CodeMirror editor, so the notes area's vim
@@ -42,6 +57,13 @@ import { useAppStore } from "@/state/appStore";
  * through the controller it receives — one writer, no controlled-input loop
  * between two copies.
  *
+ * **The pending images live in the document too** (see `@/agent/attachments`
+ * for the format and the shape rules): one private-use character per image on
+ * the document's first line, drawn as a thumbnail by a replace decoration.
+ * That is what lets the keyboard delete them — the vim engine's motions,
+ * operators and undo all work on a character, and an image kept outside the
+ * document could only be reached by a second, parallel key model.
+ *
  * Enter, the completion popup and the history walk are the panel's, not the
  * editor's; the panel routes those in the capture phase of the host, before
  * the vim engine (see `@/agent/composerKeys`).
@@ -50,10 +72,21 @@ import { useAppStore } from "@/state/appStore";
 /** What the panel may do with the box; filled on mount, null after unmount. */
 export interface ComposerController {
   focus(): void;
+  /** The prompt: the text without the attachment row's tokens. */
   text(): string;
-  /** Replaces the whole text and places the caret (default: the end). */
+  /** The document verbatim, tokens included (a range edit must not drop them). */
+  rawText(): string;
+  /** Replaces the whole text (a history recall), dropping the images. */
   setText(text: string, caret?: number): void;
+  /** Replaces text and images together (restoring a message to rewrite). */
+  setContent(text: string, images: AgentImage[]): void;
   selection(): { from: number; to: number };
+  /** The pending images, in document order. */
+  images(): AgentImage[];
+  /** Appends images to the attachment row (the paste path). */
+  insertImages(images: AgentImage[]): void;
+  /** ⌫ in a prompt with no text: the most recent image leaves. */
+  removeLastImage(): void;
   /** The vim mode, or null when vim is off. */
   mode(): VimMode | null;
   /** Enter vim insert mode: a programmatic edit (a shortcut that types for the
@@ -80,6 +113,99 @@ export interface AgentComposerProps {
   onPasteCapture: (event: ClipboardEvent<HTMLDivElement>) => void;
 }
 
+/** One pending image as it is drawn in the document. */
+class AttachmentWidget extends WidgetType {
+  constructor(
+    readonly slot: number,
+    readonly image: AgentImage,
+    /** The caret rests on this image (vim normal mode on the row). */
+    readonly selected: boolean,
+    readonly remove: (slot: number) => void,
+  ) {
+    super();
+  }
+
+  eq(other: AttachmentWidget) {
+    return (
+      other.slot === this.slot && other.selected === this.selected && other.image === this.image
+    );
+  }
+
+  toDOM() {
+    const wrap = document.createElement("span");
+    wrap.className = this.selected ? "agent-attach-thumb is-target" : "agent-attach-thumb";
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = `data:${this.image.mediaType};base64,${this.image.data}`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "agent-attach-remove";
+    button.title = "移除这张图片";
+    button.textContent = "×";
+    // The press must not move the caret out of the row first, or the delete
+    // would land in a different place than the one the user pointed at.
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.remove(this.slot);
+    });
+    wrap.append(img, button);
+    return wrap;
+  }
+
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/**
+ * The thumbnails: every token on the document's first line becomes one.
+ * The row holds at most a handful of characters, so rebuilding from line 1
+ * on a document or selection change is as cheap as the change itself.
+ */
+function attachmentDecorations(
+  imageOf: (slot: number) => AgentImage | undefined,
+  remove: (slot: number) => void,
+) {
+  class AttachmentThumbnails {
+    decorations: DecorationSet;
+
+    constructor(view: EditorView) {
+      this.decorations = build(view);
+    }
+
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.selectionSet) this.decorations = build(update.view);
+    }
+  }
+
+  function build(view: EditorView): DecorationSet {
+    const builder = new RangeSetBuilder<Decoration>();
+    const line = view.state.doc.line(1);
+    const caret = view.state.selection.main.head;
+    for (let i = 0; i < line.text.length; i++) {
+      const slot = imageTokenSlot(line.text[i]);
+      if (slot === null) continue;
+      const image = imageOf(slot);
+      if (!image) continue;
+      const at = line.from + i;
+      builder.add(
+        at,
+        at + 1,
+        Decoration.replace({
+          widget: new AttachmentWidget(slot, image, at === caret, remove),
+        }),
+      );
+    }
+    return builder.finish();
+  }
+
+  return ViewPlugin.fromClass(AttachmentThumbnails, {
+    decorations: (plugin: AttachmentThumbnails) => plugin.decorations,
+  });
+}
+
 export function AgentComposer({
   controller,
   composing,
@@ -99,7 +225,18 @@ export function AgentComposer({
   const handlers = useRef({ onChange });
   handlers.current = { onChange };
 
-  // Compartments: one slot each for what changes after mount.
+  /**
+   * slot → image data. The document says which images are pending (and in
+   * what order); this map only turns a token back into its bytes. Entries
+   * outlive a deletion so undo can bring an image back; the composer is
+   * mounted for the panel's lifetime, so the map is capped and pruned to the
+   * oldest entries that are no longer in the document.
+   */
+  const registry = useRef<{ next: number; used: Map<number, AgentImage> }>({
+    next: 0,
+    used: new Map(),
+  }).current;
+
   const compartments = useRef({
     vim: new Compartment(),
     commandMap: new Compartment(),
@@ -122,6 +259,54 @@ export function AgentComposer({
   useEffect(() => {
     const parent = hostRef.current;
     if (!parent) return;
+    /** How many registrations the registry may hold beyond the document. */
+    const registryCap = 64;
+    /** Reserve a slot for each image and return the token string for them. */
+    function registerImages(images: AgentImage[]): string {
+      let tokens = "";
+      for (const image of images) {
+        let slot = -1;
+        for (let n = 0; n < IMAGE_TOKEN_SLOTS; n++) {
+          const candidate = (registry.next + n) % IMAGE_TOKEN_SLOTS;
+          if (!registry.used.has(candidate)) {
+            slot = candidate;
+            registry.next = (candidate + 1) % IMAGE_TOKEN_SLOTS;
+            break;
+          }
+        }
+        if (slot < 0) return tokens; // unreachable: the row holds at most four
+        registry.used.set(slot, image);
+        // One space between images: vim's word classes make each image its own
+        // word for w/e/b instead of one run of symbol characters.
+        tokens += `${tokens ? " " : ""}${imageToken(slot)}`;
+      }
+      return tokens;
+    }
+    /** Drop the oldest entries the document no longer holds (undo keeps recent ones alive). */
+    function pruneRegistry(): void {
+      if (registry.used.size <= registryCap) return;
+      const row = view.state.doc.line(1).text;
+      for (const slot of registry.used.keys()) {
+        if (registry.used.size <= registryCap) break;
+        if (!row.includes(imageToken(slot))) registry.used.delete(slot);
+      }
+    }
+    /** Delete one image token wherever it currently sits. */
+    function removeSlot(slot: number): void {
+      const view = viewRef.current;
+      if (!view) return;
+      const token = imageToken(slot);
+      const text = view.state.doc.toString();
+      const at = text.indexOf(token);
+      if (at < 0) return;
+      // The row keeps one separator between images; take an adjacent one with
+      // the image so deleting from the middle does not leave a gap behind.
+      let from = at;
+      let to = at + 1;
+      if (text[to] === " ") to += 1;
+      else if (text[from - 1] === " ") from -= 1;
+      view.dispatch({ changes: { from, to }, userEvent: "delete" });
+    }
     const view = new EditorView({
       parent,
       state: EditorState.create({
@@ -144,6 +329,13 @@ export function AgentComposer({
             { key: "Mod-x", run: cutSelection },
             { key: "Mod-v", run: pasteClipboard },
           ]),
+          // The attachment row's shape (line 1 only, tokens only, separator
+          // present) and its thumbnails.
+          attachmentShape(),
+          attachmentDecorations(
+            (slot) => registry.used.get(slot),
+            (slot) => removeSlot(slot),
+          ),
           compartments.vim.of([]),
           compartments.commandMap.of([]),
           compartments.placeholder.of([]),
@@ -162,7 +354,8 @@ export function AgentComposer({
     const unregister = registerVimSurface(view);
     controller.current = {
       focus: () => view.focus(),
-      text: () => view.state.doc.toString(),
+      text: () => promptTextOf(view.state.doc),
+      rawText: () => view.state.doc.toString(),
       setText: (text, caret = text.length) => {
         const current = view.state.doc.toString();
         const anchor = Math.max(0, Math.min(caret, text.length));
@@ -175,10 +368,65 @@ export function AgentComposer({
           selection: { anchor },
         });
       },
+      setContent: (text, images) => {
+        const tokens = registerImages(images);
+        const next = tokens ? `${tokens}\n${text}` : text;
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: next },
+          selection: EditorSelection.cursor(next.length),
+        });
+        pruneRegistry();
+      },
       selection: () => ({
         from: view.state.selection.main.from,
         to: view.state.selection.main.to,
       }),
+      images: () => {
+        const out: AgentImage[] = [];
+        const line = view.state.doc.line(1).text;
+        for (let i = 0; i < line.length; i++) {
+          const slot = imageTokenSlot(line[i]);
+          if (slot === null) continue;
+          const image = registry.used.get(slot);
+          if (image) out.push(image);
+        }
+        return out;
+      },
+      insertImages: (images) => {
+        if (images.length === 0) return;
+        const tokens = registerImages(images);
+        if (!tokens) return;
+        const first = view.state.doc.line(1);
+        if (hasImageToken(first.text)) {
+          view.dispatch({
+            changes: { from: first.to, insert: ` ${tokens}` },
+            userEvent: "input.paste",
+            scrollIntoView: true,
+          });
+          pruneRegistry();
+          return;
+        }
+        // A box without images gets the row above its prompt; the caret lands
+        // at the prompt's start (below the thumbnails), not inside the row.
+        const inserted = `${tokens}\n`;
+        view.dispatch({
+          changes: { from: 0, insert: inserted },
+          selection:
+            view.state.doc.length === 0 ? EditorSelection.cursor(inserted.length) : undefined,
+          userEvent: "input.paste",
+          scrollIntoView: true,
+        });
+        pruneRegistry();
+      },
+      removeLastImage: () => {
+        const line = view.state.doc.line(1).text;
+        for (let i = line.length - 1; i >= 0; i--) {
+          if (!isImageToken(line[i])) continue;
+          const slot = imageTokenSlot(line[i]);
+          if (slot !== null) removeSlot(slot);
+          return;
+        }
+      },
       mode: () => currentVimMode(view),
       enterInsert: () => {
         const cm = getCM(view);
@@ -190,9 +438,10 @@ export function AgentComposer({
       controller.current = null;
       unregister();
       viewRef.current = null;
+      registry.used.clear();
       view.destroy();
     };
-  }, [controller, compartments]);
+  }, [controller, compartments, registry]);
 
   // ---- vim: the shared engine, mounted from the global switch ----
   useEffect(() => {

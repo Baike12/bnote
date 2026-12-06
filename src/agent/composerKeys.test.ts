@@ -14,6 +14,9 @@ const base: ComposerKeyState = {
   suggestOpen: false,
   historyActive: false,
   empty: false,
+  promptEmpty: false,
+  imageCount: 0,
+  caretInPrompt: true,
   edits: true,
 };
 
@@ -77,5 +80,44 @@ describe("the prompt history", () => {
     expect(composerKeyAction(state({ key: "ArrowDown", historyActive: true, edits: false }))).toBe(
       "pass",
     );
+  });
+});
+
+describe("⌫ in a prompt with no text removes the last image", () => {
+  it("takes the key when the prompt is empty, images exist, and the caret is in the prompt", () => {
+    expect(composerKeyAction(state({ key: "Backspace", promptEmpty: true, imageCount: 1 }))).toBe(
+      "remove-last-image",
+    );
+    expect(composerKeyAction(state({ key: "Backspace", promptEmpty: true, imageCount: 4 }))).toBe(
+      "remove-last-image",
+    );
+  });
+
+  it("leaves the key to the editor whenever the prompt holds text", () => {
+    expect(composerKeyAction(state({ key: "Backspace", promptEmpty: false, imageCount: 2 }))).toBe(
+      "pass",
+    );
+  });
+
+  it("leaves the key to the editor when no image is pending", () => {
+    expect(composerKeyAction(state({ key: "Backspace", promptEmpty: true }))).toBe("pass");
+  });
+
+  it("on the attachment row itself Backspace stays a character delete", () => {
+    // The caret on the row has a character before it: deleting it there is the
+    // editor's own delete, not the "most recent attachment" shortcut.
+    expect(
+      composerKeyAction(
+        state({ key: "Backspace", promptEmpty: true, imageCount: 2, caretInPrompt: false }),
+      ),
+    ).toBe("pass");
+  });
+
+  it("vim's normal mode keeps its own Backspace (a motion)", () => {
+    expect(
+      composerKeyAction(
+        state({ key: "Backspace", promptEmpty: true, imageCount: 1, edits: false }),
+      ),
+    ).toBe("pass");
   });
 });

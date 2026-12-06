@@ -4,7 +4,7 @@
  *
  * The composer is a real editor (CodeMirror + the notes area's vim engine), so
  * every key it does not take belongs to the editor: vim motions in
- * normal/visual mode, typing and the editing keymap in insert mode. Only four
+ * normal/visual mode, typing and the editing keymap in insert mode. Only five
  * things are the panel's own:
  *
  *  - Enter sends (vim's own normal-mode Enter is a motion; ZCode's message
@@ -13,7 +13,8 @@
  *  - the completion popup owns the arrows, Enter/Tab and Escape while it is
  *    open, exactly as the textarea's handler did;
  *  - ↑ on an empty box walks the prompt history (a bnote affordance from
- *    before vim; in normal mode ↑ is vim's k and must stay vim's).
+ *    before vim; in normal mode ↑ is vim's k and must stay vim's);
+ *  - ⌫ in a prompt with no text removes the most recent image (see the rule).
  *
  * IME keys are never taken: Enter confirming a composition is the IME's.
  */
@@ -26,7 +27,8 @@ export type ComposerKeyAction =
   | "suggest-pick"
   | "suggest-close"
   | "history-up"
-  | "history-down";
+  | "history-down"
+  | "remove-last-image";
 
 export interface ComposerKeyState {
   /** `KeyboardEvent.key`. */
@@ -40,6 +42,12 @@ export interface ComposerKeyState {
   historyActive: boolean;
   /** The box holds no text. */
   empty: boolean;
+  /** The prompt holds no text (the attachment row's images are not text). */
+  promptEmpty: boolean;
+  /** The pending images in the box. */
+  imageCount: number;
+  /** The caret is in the prompt, not on the attachment row. */
+  caretInPrompt: boolean;
   /**
    * The editor may take editing keys: vim is off, or it is in insert mode
    * (normal/visual keep ↑/↓ for motions).
@@ -63,6 +71,20 @@ export function composerKeyAction(state: ComposerKeyState): ComposerKeyAction {
   if (state.key === "Enter" && !state.shift) return "send";
 
   if (!state.edits) return "pass";
+  // ⌫ in a prompt with no text: the Backspace has nothing to delete in the
+  // prompt, and the attachment row sits above it behind a separator the row
+  // protects, so the key removes the most recent image instead (the chat
+  // composer convention — the caret rests at the prompt's start, before it).
+  // On the row itself Backspace is a plain character delete and stays the
+  // editor's.
+  if (
+    state.key === "Backspace" &&
+    state.promptEmpty &&
+    state.imageCount > 0 &&
+    state.caretInPrompt
+  ) {
+    return "remove-last-image";
+  }
   if (state.key === "ArrowUp" && state.empty) return "history-up";
   if (state.key === "ArrowDown" && state.historyActive) return "history-down";
   return "pass";

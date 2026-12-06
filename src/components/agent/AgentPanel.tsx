@@ -643,7 +643,6 @@ export function AgentPanel({
     forkFrom: editPath.forkFrom,
     activateConv: flow.activateConv,
     pendingImages,
-    setPendingImages,
     setRestartNonce,
     setHistoryOpen,
     historyOpen,
@@ -687,6 +686,7 @@ export function AgentPanel({
       composingRef,
       input,
       setInput,
+      setPendingImages,
       setSuggestTrigger,
       setSuggestIndex,
       vim,
@@ -748,7 +748,6 @@ export function AgentPanel({
       setSuggestIndex={setSuggestIndex}
       pickSuggestion={prompt.pickSuggestion}
       pendingImages={pendingImages}
-      setPendingImages={setPendingImages}
       queued={activeConv ? (sendPath.queues[activeConv.key] ?? []) : []}
       onRemoveQueued={(id) => {
         if (activeConv) sendPath.removeQueued(activeConv.key, id);

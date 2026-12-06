@@ -7,6 +7,8 @@ import { isImeEnter } from "@/lib/imeEnter";
 import { imeSyncToEditor } from "@/editor/imeSwitch";
 import { parseSuggestTrigger, type SuggestTrigger } from "@/agent/suggest";
 import { composerKeyAction } from "@/agent/composerKeys";
+import { stripImageTokens } from "@/agent/attachments";
+import type { AgentImage } from "@/study/agentImages";
 import type { SuggestItem } from "./AgentSuggest";
 import type { ComposerController } from "./AgentComposer";
 
@@ -19,6 +21,8 @@ export function useComposerHandlers(args: {
   composingRef: RefObject<boolean>;
   input: string;
   setInput: Dispatch<SetStateAction<string>>;
+  /** The image mirror, written here so it follows the document (its single source). */
+  setPendingImages: Dispatch<SetStateAction<AgentImage[]>>;
   setSuggestTrigger: Dispatch<SetStateAction<SuggestTrigger | null>>;
   setSuggestIndex: Dispatch<SetStateAction<number>>;
   vim: boolean;
@@ -37,6 +41,7 @@ export function useComposerHandlers(args: {
     composingRef,
     input,
     setInput,
+    setPendingImages,
     setSuggestTrigger,
     setSuggestIndex,
     vim,
@@ -55,6 +60,10 @@ export function useComposerHandlers(args: {
     // A caret move changes no trigger; only a real edit can open or close one.
     if (!docChanged) return;
     setInput(text);
+    // The document is the single source of the attachments: they enter it as
+    // tokens (paste, restore) and leave it by deletion or undo, so the panel's
+    // mirror is read back here instead of being written on its own.
+    setPendingImages(composerRef.current?.images() ?? []);
     setSuggestTrigger(parseSuggestTrigger(text, caret));
     setSuggestIndex(0);
   }
@@ -66,13 +75,24 @@ export function useComposerHandlers(args: {
    */
   function onComposerKeyDownCapture(e: ReactKeyboardEvent<HTMLDivElement>) {
     if (e.defaultPrevented) return;
+    const composer = composerRef.current;
+    // The prompt is the document after the attachment row; the row's tokens
+    // are images, not text (the mirror keeps them — see onComposerChange).
+    const raw = composer?.rawText() ?? input;
+    const prompt = composer ? composer.text() : stripImageTokens(input);
+    // The prompt starts right after the row, one position past its length.
+    const promptStart = raw.length - prompt.length;
+    const caret = composer?.selection().from ?? promptStart;
     const action = composerKeyAction({
       key: e.key,
       shift: e.shiftKey,
       ime: isImeEnter(e.nativeEvent, composingRef.current),
       suggestOpen,
       historyActive: historyIndexRef.current >= 0,
-      empty: (composerRef.current?.text() ?? input) === "",
+      empty: prompt === "",
+      promptEmpty: prompt === "",
+      imageCount: composer?.images().length ?? 0,
+      caretInPrompt: caret >= promptStart,
       // In normal/visual mode the arrows are vim's motions, not the history walk.
       edits: !vim || composerRef.current?.mode() === "insert",
     });
@@ -104,6 +124,9 @@ export function useComposerHandlers(args: {
         return;
       case "history-down":
         stepHistory(1);
+        return;
+      case "remove-last-image":
+        composerRef.current?.removeLastImage();
         return;
     }
   }

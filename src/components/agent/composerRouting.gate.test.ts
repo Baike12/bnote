@@ -59,6 +59,11 @@ describe("the composer routes its keys in the capture phase", () => {
     // History walk only when the box holds no text and the editor would take
     // the arrow; in normal mode ↑ is vim's k.
     expect(handlers).toContain('edits: !vim || composerRef.current?.mode() === "insert"');
-    expect(handlers).toContain('empty: (composerRef.current?.text() ?? input) === ""');
+    // "Empty" is the prompt, read from the editor: the attachment row's
+    // tokens are images, not text (the mirror is a render behind).
+    expect(handlers).toContain(
+      "const prompt = composer ? composer.text() : stripImageTokens(input);",
+    );
+    expect(handlers).toContain('empty: prompt === ""');
   });
 });

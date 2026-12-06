@@ -1162,20 +1162,25 @@
   color: var(--accent);
   background: var(--bg3);
 }
-.agent-attach-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 9px 12px 0;
-}
 .agent-attach-thumb {
+  /* An image token in the composer document: the row sits on its own line
+     above the prompt, one thumbnail per character. */
+  display: inline-block;
+  vertical-align: middle;
   position: relative;
   width: 48px;
   height: 48px;
+  margin: 2px 4px 2px 0;
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--border);
   background: var(--bg3);
+}
+/* The caret rests on this image (vim normal mode on the row): without a ring
+   the block cursor would be invisible behind the thumbnail. */
+.agent-attach-thumb.is-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 .agent-attach-thumb img {
   width: 100%;

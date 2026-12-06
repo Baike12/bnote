@@ -98,7 +98,8 @@ export function usePromptHistory(args: {
   const openSlashCommands = useCallback(() => {
     const composer = composerRef.current;
     const selection = composer?.selection() ?? { from: 0, to: 0 };
-    const next = insertSlashCommand(composer?.text() ?? input, selection.from, selection.to);
+    // Raw: a range edit must carry the attachment row's tokens through.
+    const next = insertSlashCommand(composer?.rawText() ?? input, selection.from, selection.to);
     writeComposer(next.text, next.caret);
     setSuggestTrigger(parseSuggestTrigger(next.text, next.caret));
     setSuggestIndex(0);
@@ -137,7 +138,8 @@ export function usePromptHistory(args: {
   const insertIntoInput = useCallback((block: string) => {
     const composer = composerRef.current;
     if (!composer) return;
-    const text = composer.text();
+    // Raw: the rewrite keeps the attachment row (tokens are characters too).
+    const text = composer.rawText();
     const { from, to } = composer.selection();
     const before = text.slice(0, from);
     // The quote is its own paragraph: never glued to whatever the user had

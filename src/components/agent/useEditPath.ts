@@ -75,9 +75,14 @@ export function useEditPath(args: {
           ? editing.stash
           : { text: composerRef.current?.text() ?? "", images: pendingImagesRef.current };
       setEditing({ convKey: conv.key, index, stash });
-      setInput(entry.text);
-      composerRef.current?.setText(entry.text);
-      setPendingImages(entry.images ?? []);
+      // Text and images are one document (see @/agent/attachments), so the
+      // message being rewritten is restored as a whole.
+      const images = entry.images ?? [];
+      if (composerRef.current) composerRef.current.setContent(entry.text, images);
+      else {
+        setInput(entry.text);
+        setPendingImages(images);
+      }
       setSuggestTrigger(null);
       composerRef.current?.focus();
       // A programmatic edit must leave the box ready to type: in vim normal
@@ -102,9 +107,12 @@ export function useEditPath(args: {
   function cancelEdit() {
     if (!editing || editSubmittingRef.current) return;
     setEditing(null);
-    setInput(editing.stash.text);
-    composerRef.current?.setText(editing.stash.text);
-    setPendingImages(editing.stash.images);
+    const { text, images } = editing.stash;
+    if (composerRef.current) composerRef.current.setContent(text, images);
+    else {
+      setInput(text);
+      setPendingImages(images);
+    }
     composerRef.current?.focus();
   }
 
@@ -113,9 +121,12 @@ export function useEditPath(args: {
   useEffect(() => {
     if (!editing || editing.convKey === activeKey || editSubmittingRef.current) return;
     setEditing(null);
-    setInput(editing.stash.text);
-    composerRef.current?.setText(editing.stash.text);
-    setPendingImages(editing.stash.images);
+    const { text, images } = editing.stash;
+    if (composerRef.current) composerRef.current.setContent(text, images);
+    else {
+      setInput(text);
+      setPendingImages(images);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey, editing]);
 

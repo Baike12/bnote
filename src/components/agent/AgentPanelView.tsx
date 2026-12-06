@@ -19,6 +19,7 @@ import type { CodeProjectRef, Settings } from "@/state/appStore";
 import { useAppStore } from "@/state/appStore";
 import { DEFAULT_AGENT_FONT, stepAgentFont } from "@/study/agentFont";
 import type { SuggestTrigger } from "@/agent/suggest";
+import { stripImageTokens } from "@/agent/attachments";
 import type { AgentImage } from "@/study/agentImages";
 import type { AgentBinding } from "./agentBinding";
 import { AgentHeader } from "./AgentHeader";
@@ -96,7 +97,6 @@ export type AgentPanelViewProps = {
   setSuggestIndex: Dispatch<SetStateAction<number>>;
   pickSuggestion: (item: SuggestItem) => void;
   pendingImages: AgentImage[];
-  setPendingImages: Dispatch<SetStateAction<AgentImage[]>>;
   /** The messages queued while this conversation was generating (sent as each turn ends). */
   queued: QueuedMessage[];
   onRemoveQueued: (id: number) => void;
@@ -185,7 +185,6 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     setSuggestIndex,
     pickSuggestion,
     pendingImages,
-    setPendingImages,
     queued,
     onRemoveQueued,
     onRetryQueued,
@@ -491,22 +490,6 @@ export function AgentPanelView(props: AgentPanelViewProps) {
             onHover={setSuggestIndex}
           />
         )}
-        {pendingImages.length > 0 && (
-          <div className="agent-attach-row">
-            {pendingImages.map((img, i) => (
-              <span className="agent-attach-thumb" key={i}>
-                <img src={`data:${img.mediaType};base64,${img.data}`} alt="" />
-                <button
-                  className="agent-attach-remove"
-                  title="移除这张图片"
-                  onClick={() => setPendingImages((prev) => prev.filter((_, j) => j !== i))}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
         <AgentComposer
           controller={composerRef}
           composing={composingRef}
@@ -600,7 +583,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
             canSend={Boolean(
               !activeConv?.agent &&
               activeConv?.sessionId &&
-              (input.trim() !== "" || pendingImages.length > 0),
+              (stripImageTokens(input).trim() !== "" || pendingImages.length > 0),
             )}
             sendTitle={
               activeConv?.agent

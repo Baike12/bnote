@@ -26,7 +26,6 @@ export function usePanelCommands(args: {
   forkFrom: (index: number) => void;
   activateConv: (key: string) => void;
   pendingImages: AgentImage[];
-  setPendingImages: Dispatch<SetStateAction<AgentImage[]>>;
   setRestartNonce: Dispatch<SetStateAction<number>>;
   setHistoryOpen: Dispatch<SetStateAction<boolean>>;
   historyOpen: boolean;
@@ -50,7 +49,6 @@ export function usePanelCommands(args: {
     forkFrom,
     activateConv,
     pendingImages,
-    setPendingImages,
     setRestartNonce,
     setHistoryOpen,
     historyOpen,
@@ -152,7 +150,9 @@ export function usePanelCommands(args: {
         if (incoming.length > room) {
           showToast(`一次最多 ${MAX_IMAGES_PER_MESSAGE} 张图片`);
         }
-        setPendingImages((prev) => [...prev, ...incoming.slice(0, room)]);
+        // The composer document owns the attachments; the panel's mirror
+        // follows it (see AgentComposer / @/agent/attachments).
+        composerRef.current?.insertImages(incoming.slice(0, room));
         focusInput();
         break;
       }

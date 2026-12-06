@@ -12,6 +12,7 @@ import type { CodeProjectRef, Settings } from "@/state/appStore";
 import { forkLabel } from "@/study/agentFork";
 import { MAX_IMAGES_PER_MESSAGE, fileToAgentImage, type AgentImage } from "@/study/agentImages";
 import { buildSkillPrompt } from "@/agent/suggest";
+import { stripImageTokens } from "@/agent/attachments";
 import { measureTurnCap, setScrollTop } from "./panelScroll";
 import { parseBuiltinCommand, runBuiltinCommand } from "./builtinCommands";
 import { rewindKeep, rewindPrefix } from "./editResend";
@@ -212,7 +213,9 @@ export function useSendPath(args: SendPathArgs) {
       if (r.status === "fulfilled") ok.push(r.value);
       else showToast(String(r.reason?.message ?? r.reason));
     }
-    if (ok.length > 0) setPendingImages((prev) => [...prev, ...ok]);
+    // The document is the attachment list (see @/agent/attachments); the
+    // panel's mirror follows it through the composer's change listener.
+    if (ok.length > 0) composerRef.current?.insertImages(ok);
   }
 
   /**
@@ -454,7 +457,7 @@ export function useSendPath(args: SendPathArgs) {
     // Read from the editor, not the mirrored state: the send key runs in the
     // capture phase, and the last keystroke's React state may still be a render
     // behind.
-    const text = (composerRef.current?.text() ?? input).trim();
+    const text = (composerRef.current?.text() ?? stripImageTokens(input)).trim();
     const conv = activeConv;
     // The next ↑ refetches: this prompt is about to enter the history file.
     resetHistory();
@@ -490,7 +493,8 @@ export function useSendPath(args: SendPathArgs) {
       }));
       return;
     }
-    const images = pendingImages;
+    // Read from the editor like the text: the mirror is a render behind.
+    const images = composerRef.current?.images() ?? pendingImages;
     // A user message is an explicit interruption of autonomy: pause a moving
     // goal before this turn, so no continuation can claim the session behind it.
     await pauseGoalForInput(conv);
@@ -529,10 +533,10 @@ export function useSendPath(args: SendPathArgs) {
       return;
     }
     if (failure) {
-      // The backend did not take it: the words go back into the box, the
-      // reason stays on the session's error banner (see `deliver`).
-      writeComposer(text);
-      setPendingImages(images);
+      // The backend did not take it: the words and the images go back into the
+      // box, the reason stays on the session's error banner (see `deliver`).
+      if (composerRef.current) composerRef.current.setContent(text, images);
+      else writeComposer(text);
     }
   }
 
