@@ -540,7 +540,10 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
             className="agent-mermaid-viewer"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="agent-mermaid-viewer-bar">
+            {/* The overlay covers every column header, and those headers are
+                the app's only window drag regions: the bar takes over the
+                drag handle while the viewer is open. */}
+            <div className="agent-mermaid-viewer-bar" data-tauri-drag-region>
               <div className="agent-mermaid-viewer-title">
                 <span aria-hidden="true">◇</span>
                 <span>Mermaid 图表</span>

@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 const css = readAllCss().replace(/\/\*[\s\S]*?\*\//g, "");
 const studyLayout = readFileSync("src/components/study/StudyLayout.tsx", "utf8");
 const codeLayout = readFileSync("src/components/code/CodeLayout.tsx", "utf8");
+const mermaidBlock = readFileSync("src/components/agent/MermaidBlock.tsx", "utf8");
 
 describe("traffic-light clearance follows the leftmost column", () => {
   it("the assistant header yields while the assistant is leftmost", () => {
@@ -33,6 +34,25 @@ describe("traffic-light clearance follows the leftmost column", () => {
   it("both three-column layouts emit the class the swap rules are keyed on", () => {
     expect(studyLayout).toMatch(/agent-focused/);
     expect(codeLayout).toMatch(/agent-focused/);
+  });
+});
+
+/**
+ * The fullscreen Mermaid viewer is a window-level overlay (`inset: 0`,
+ * portaled to the body), so it covers every column header. It must own the
+ * window chrome those headers otherwise provide: the 78px traffic-light
+ * clearance on its title bar, and the window drag region. Regression
+ * (observed 2026-12-05): at 100% the traffic lights painted over the title's
+ * first glyphs because the bar's only padding was 16px, and with the overlay
+ * open the window had no drag handle at all.
+ */
+describe("the Mermaid viewer owns the window chrome it covers", () => {
+  it("its bar yields the traffic-light corner", () => {
+    expect(css).toMatch(/\.agent-mermaid-viewer-bar\s*\{[^}]*padding:[^;}]*var\(--study-lead/);
+  });
+
+  it("its bar is the drag region", () => {
+    expect(mermaidBlock).toMatch(/className="agent-mermaid-viewer-bar"[^>]*data-tauri-drag-region/);
   });
 });
 

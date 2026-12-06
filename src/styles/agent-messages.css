@@ -517,7 +517,11 @@
   gap: 16px;
   flex: none;
   height: 48px;
-  padding: 0 16px;
+  /* The viewer covers the whole window, so its title sits in the top-left
+     corner the macOS traffic lights (overlay title bar) paint on. It reserves
+     the same 78px every leftmost column header does (--study-lead) - without
+     it the lights overlap the title's first glyphs. */
+  padding: 0 16px 0 var(--study-lead, 78px);
   border-bottom: 1px solid var(--border);
 }
 .agent-mermaid-viewer-title {
