@@ -135,4 +135,15 @@ describe("a click inside a column claims the middle", () => {
       expect(source).toContain('closest(".study-right")');
     }
   });
+
+  it("the claimed column also takes the caret from the other columns", () => {
+    // The middle column owns the keyboard: without the release, a click in the
+    // reader leaves the caret in the notes editor (a PDF never takes DOM
+    // focus), so typing would land in the column that is not in the middle.
+    for (const source of [study, code]) {
+      expect(source).toContain('releaseColumnCaret("notes")');
+    }
+    expect(study).toContain('releaseColumnCaret("reading")');
+    expect(code).toContain('releaseColumnCaret("code")');
+  });
 });

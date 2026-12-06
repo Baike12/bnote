@@ -226,15 +226,16 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   // is the Agent region's jump list.
   "agent.session-switcher": "Mod-s",
 
-  // Region navigation: ⌘⌥A / ⌘⌥N focus the Agent / notes region, while ⌘⌥R
-  // only puts the content column back in the middle — the reader is read, not
-  // typed into, so the keyboard stays where it is. Each region that can reach
-  // another holds its own copy of the command (REGION_PLACEMENT), so every
-  // region can reach every other one; pressing it inside its own region is
-  // useful too — it hands the focus back to that region's input / editor
-  // (e.g. ⌘⌥A inside the Agent panel). When the focus is in a PDF/web page,
-  // the in-page runtime forwards the keys back to the main window over the
-  // title channel (see study/webAnnotations.ts).
+  // Region navigation: ⌘⌥A / ⌘⌥N / ⌘⌥R put the Agent / notes / content column
+  // in the middle, and the keyboard moves with the middle column — the notes
+  // and the Agent focus their input, the content (read-only in study mode)
+  // claims the reading region and releases another column's caret. Each
+  // region that can reach another holds its own copy of the command
+  // (REGION_PLACEMENT), so every region can reach every other one; pressing
+  // it inside its own region is useful too — it hands the focus back to that
+  // region's input / editor (e.g. ⌘⌥A inside the Agent panel). When the focus
+  // is in a PDF/web page, the in-page runtime forwards the keys back to the
+  // main window over the title channel (see study/webAnnotations.ts).
   "region.focus-agent": "Mod-Alt-a",
   "region.focus-notes": "Mod-Alt-n",
   "region.focus-reading": "Mod-Alt-r",

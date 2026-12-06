@@ -14,6 +14,7 @@ import { focusedProjectPath, loadProjects, setFocusedProject } from "@/projects/
 import { fakeVault } from "@/test/fakeVault";
 import { setConfigSnapshot, useAppStore } from "@/state/appStore";
 import { getCommand, runCommand } from "./registry";
+import { keyRegionOwner } from "./globalKeys";
 
 /**
  * The commands that route a user intent to the store (or to a window event the
@@ -217,10 +218,25 @@ describe("region signals", () => {
     expect(useAppStore.getState().agentPanelCommand?.kind).toBe("focus-input");
   });
 
-  it("the focus-reading command only re-orders the columns in study mode: the page is read, not typed into", () => {
-    useAppStore.setState({ mode: "study", mainColumn: "agent" });
+  it("the focus-reading command centers the content and takes the keyboard with it", () => {
+    useAppStore.setState({ mode: "study", mainColumn: "notes" });
+    // The notes editor's DOM holds the caret. The real editor is a
+    // contenteditable; an input exercises the same activeElement path.
+    const notes = document.createElement("div");
+    notes.setAttribute("data-key-region", "notes");
+    const input = document.createElement("input");
+    notes.append(input);
+    document.body.append(notes);
+    input.focus();
+    expect(document.activeElement).toBe(input);
+
     runCommand("region.focus-reading");
+
     expect(useAppStore.getState().mainColumn).toBe("content");
+    // The middle column owns the keyboard: the notes must not keep the caret.
+    expect(document.activeElement).not.toBe(input);
+    expect(keyRegionOwner()).toBe("reading");
+    notes.remove();
   });
 
   it("the focus-reading command also leaves the change list in code mode", () => {

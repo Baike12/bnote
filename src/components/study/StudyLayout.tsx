@@ -9,6 +9,7 @@ import { fileName, isJsonPath } from "@/lib/path";
 import { focusedClass, leftDividerWidths, middleDividerWidth } from "@/study/layoutModel";
 import { columnsInOrder } from "../layoutColumns";
 import { startSplitDrag } from "../splitDrag";
+import { releaseColumnCaret } from "@/lib/columnCaret";
 
 /**
  * Study-mode three-column layout: agent (left) + content (middle) + notes
@@ -221,15 +222,24 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
       ref={hostRef}
       onClickCapture={(event) => {
         // A completed click is the explicit "I work here" signal: the middle
-        // column follows it and stays there. The notes column claims it the
-        // same way the reader does; the assistant panel writes its own state
-        // (it is portalled, so this capture never sees its clicks). Captured
-        // at click, not press: swapping on pointerdown reorders the columns
-        // under the held pointer, and the click then lands on the wrong
-        // element (a pressed row/button never sees its own click).
+        // column follows it and stays there, and the keyboard follows the
+        // column. The reader never takes DOM focus, so a click there would
+        // otherwise leave the caret in the notes editor — the centered column
+        // and the typing target would disagree (see releaseColumnCaret). The
+        // notes column claims it the same way the reader does; the assistant
+        // panel writes its own state (it is portalled, so this capture never
+        // sees its clicks). Captured at click, not press: swapping on
+        // pointerdown reorders the columns under the held pointer, and the
+        // click then lands on the wrong element (a pressed row/button never
+        // sees its own click).
         const target = event.target as HTMLElement;
-        if (target.closest(".content-pane")) setMainColumn("content");
-        else if (target.closest(".study-right")) setMainColumn("notes");
+        if (target.closest(".content-pane")) {
+          setMainColumn("content");
+          releaseColumnCaret("reading");
+        } else if (target.closest(".study-right")) {
+          setMainColumn("notes");
+          releaseColumnCaret("notes");
+        }
       }}
       style={
         {

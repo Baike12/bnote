@@ -11,6 +11,7 @@ import { focusedClass, leftDividerWidths, middleDividerWidth } from "@/study/lay
 import { projectsDividerWidth } from "@/code/projectsWidth";
 import { columnsInOrder } from "../layoutColumns";
 import { startSplitDrag } from "../splitDrag";
+import { releaseColumnCaret } from "@/lib/columnCaret";
 
 /**
  * Code mode: projects (leftmost) | agent | code project | notes.
@@ -151,10 +152,17 @@ export function CodeLayout() {
       // it — "click a file while the assistant is in the middle" swapped the
       // column and opened nothing. A click capture runs before the row's own
       // handler and the DOM only moves after the event, so both happen.
+      // The caret follows the click the same way it does in StudyLayout (see
+      // releaseColumnCaret): the centered column owns the keyboard.
       onClickCapture={(event) => {
         const target = event.target as HTMLElement;
-        if (target.closest(".content-pane")) setMainColumn("content");
-        else if (target.closest(".study-right")) setMainColumn("notes");
+        if (target.closest(".content-pane")) {
+          setMainColumn("content");
+          releaseColumnCaret("code");
+        } else if (target.closest(".study-right")) {
+          setMainColumn("notes");
+          releaseColumnCaret("notes");
+        }
       }}
       style={
         {

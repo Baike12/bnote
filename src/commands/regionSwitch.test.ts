@@ -11,16 +11,19 @@ import {
 } from "@/code/editor/registry";
 
 /**
- * ⌘⌥A and ⌘⌥R mean the same thing in both three-column layouts (study and
- * code), with one deliberate difference:
+ * ⌘⌥A / ⌘⌥N / ⌘⌥R move the middle column and the keyboard together in both
+ * three-column layouts (study and code):
  *
- * - the Agent input is a text box in both layouts, so the command focuses it in
- *   both (the panel turns the signal into "focus the input, IME to Chinese");
- * - the content column is *read* in study mode (a PDF / web page) and *typed
- *   into* in code mode (the open file), so only code mode moves the caret.
+ * - the Agent input is a text box in both layouts, so the command focuses it
+ *   in both (the panel turns the signal into "focus the input, IME to
+ *   Chinese");
+ * - the content column is a PDF / web page in study mode (no input of its
+ *   own, so the command claims the reading region and releases the notes /
+ *   Agent caret) and a CodeMirror file in code mode (the command focuses the
+ *   editor).
  *
- * Both commands used to be gated on `mode === "study"`, which made them no-ops
- * in code mode (observed: "⌘⌥A does nothing while editing code").
+ * Both commands used to be gated on `mode === "study"`, which made them
+ * no-ops in code mode (observed: "⌘⌥A does nothing while editing code").
  */
 
 /** The caret is placed on the next frame; node has no frame clock. */
@@ -181,12 +184,10 @@ describe("switching to the content column", () => {
     vi.unstubAllGlobals();
   });
 
-  it("only re-orders the middle column in study mode (the page is read, not typed into)", () => {
-    useAppStore.setState({ mode: "study" });
-    getCommand("region.focus-reading")?.run();
-    expect(useAppStore.getState().mainColumn).toBe("content");
-    // The chord may arrive forwarded from inside the page: keepsPageFocus tells
-    // the forwarder to leave the first responder where it is (see previewFocus).
+  it("the chord may arrive forwarded from inside the page: the page keeps the first responder", () => {
+    // keepsPageFocus tells the forwarder to leave the first responder where it
+    // is (see previewFocus). The study-mode keyboard hand-off itself is DOM
+    // work and is covered in storeCommands.integration.test.ts.
     expect(getCommand("region.focus-reading")?.keepsPageFocus).toBe(true);
   });
 
@@ -217,13 +218,6 @@ describe("switching to the content column", () => {
     setActiveKeyRegion("agent");
     getCommand("region.focus-reading")?.run();
     expect(keyRegionOwner()).toBe("code");
-  });
-
-  it("leaves the keyboard where it is in study mode (the page is read, not typed into)", () => {
-    useAppStore.setState({ mode: "study" });
-    setActiveKeyRegion("agent");
-    getCommand("region.focus-reading")?.run();
-    expect(keyRegionOwner()).toBe("agent");
   });
 });
 

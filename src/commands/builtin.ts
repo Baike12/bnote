@@ -46,6 +46,7 @@ import { DEFAULT_WEB_ZOOM, stepWebZoom } from "@/study/webZoom";
 import { fileToAgentImage } from "@/study/agentImages";
 import { WEREAD_HOME_URL } from "@/study/weread";
 import { codeCommandDefs, focusCodeContent, quoteCodeSelection } from "@/code/commands";
+import { releaseColumnCaret } from "@/lib/columnCaret";
 import { flushPerf } from "@/perf/sink";
 import { perfStats, startFullTrace, stopFullTrace } from "@/perf/trace";
 
@@ -66,23 +67,35 @@ function hasAgentPanel(): boolean {
 }
 
 /**
- * Put the content column back in the middle — and, in code mode, the caret back
- * into the open file.
+ * Put the content column back in the middle and hand it the keyboard.
  *
- * The two layouts differ in what the content column is. Study mode's middle
- * column is a PDF / web page: it is read, not typed into, so the command must
- * not move the keyboard (the notes editor / Agent input keep it exactly where
- * the user left it, and the native web preview does not need a hand-off either
- * — StudyLayout re-reports its bounds on every swap, so the page follows the
- * layout with the first responder untouched). Code mode's content column is a
- * CodeMirror editor, so there the command really does focus it.
+ * The middle column is the column the user works in, so the layout and the
+ * keyboard move together: the notes and Agent commands focus their editor /
+ * input, and this command must be their mirror. Study mode's content is a
+ * PDF / web page with no text input of its own, so the command claims the
+ * reading region and releases the caret from whichever other column held it —
+ * typing can no longer land in a column that is not in the middle. (The old
+ * exception — "the reader is read, not typed into, so the keyboard stays
+ * where it is" — let the notes editor keep the caret while the content was
+ * centered; that is exactly the disagreement this contract forbids.) Code
+ * mode's content column is a CodeMirror editor, so the command focuses it.
  */
 function focusContentArea() {
   const store = useAppStore.getState();
   // The middle column follows the explicit switch: the content column comes
-  // back to the middle even if the assistant was there.
+  // back to the middle even if the assistant or the notes were there.
   store.setMainColumn("content");
-  if (store.mode === "code") focusCodeContent();
+  if (store.mode === "code") {
+    focusCodeContent();
+    return;
+  }
+  setActiveKeyRegion("reading");
+  // Release the caret from another column (the notes editor / the Agent
+  // input). Blurring to the body keeps the PDF's own shortcuts working — its
+  // Ctrl+Z checks that the active element is not a foreign editable (see
+  // usePdfAnnotations) — while focusing the reading pane itself would trip
+  // that check.
+  releaseColumnCaret("reading");
 }
 
 function withView(fn: (view: NonNullable<ReturnType<typeof getView>>) => void) {
@@ -576,7 +589,8 @@ const defs: CommandDef[] = [
     category: "区域切换",
     when: hasAgentPanel,
     // A chord forwarded from the web page must not pull the first responder
-    // out of it: in study mode the command only re-orders columns. Code mode
+    // out of it: the page already owns the keyboard, and the command only
+    // re-orders the columns and releases another column's caret. Code mode
     // has no page to protect — the caret goes to the file there.
     keepsPageFocus: true,
     run: focusContentArea,
