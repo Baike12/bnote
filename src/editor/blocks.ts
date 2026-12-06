@@ -100,8 +100,8 @@ export function insertWikilinkText(view: EditorView, target: string) {
  * The fence info string: strips backticks and newlines (they would end the
  * fence early) and trims whitespace; empty = a bare ```.
  */
-function fenceInfoString(langOverride?: string): string {
-  const raw = langOverride ?? useAppStore.getState().settings.codeBlockLang;
+function fenceInfoString(): string {
+  const raw = useAppStore.getState().settings.codeBlockLang;
   return raw.replace(/[`\r\n]/g, "").trim();
 }
 
@@ -112,10 +112,10 @@ function fenceInfoString(langOverride?: string): string {
  * owns whole lines, so a selection inside a line extends to whole lines) and
  * both ends of the selection shift into the block.
  */
-export function insertCodeBlock(view: EditorView, langOverride?: string) {
+export function insertCodeBlock(view: EditorView) {
   const state = view.state;
   const range = state.selection.main;
-  const open = "```" + fenceInfoString(langOverride);
+  const open = "```" + fenceInfoString();
   if (!range.empty) {
     const firstLine = state.doc.lineAt(range.from);
     // range.to may sit on the first column of an untouched line.

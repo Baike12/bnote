@@ -7,7 +7,7 @@ The debugging and verification protocol lives in [DEBUG.md](./DEBUG.md); read bo
 bnote is a local-first Markdown notebook for macOS: a vault is a folder of plain `.md` files, and the app is the editor over it.
 
 - **Frontend:** TypeScript (strict) + React 19 + Vite 8 + CodeMirror 6 + Zustand 5.
-- **Backend:** Rust + Tauri 2. Commands live in `src-tauri/src/commands/` and return `CmdResult<T>` (`Result<T, String>`); feature logic lives in `src-tauri/src/{agent,invest,code,remote,lsp,python,term}/`.
+- **Backend:** Rust + Tauri 2. Commands live in `src-tauri/src/commands/` and return `CmdResult<T>` (`Result<T, String>`); feature logic lives in `src-tauri/src/{agent,invest,code,remote,lsp,term}/`.
 - **What it does:** live-preview Markdown with vim mode, LaTeX snippets and KaTeX math, callouts, daily notes with cross-file todo sync, study mode (PDF/web reading with a study or creative agent), an invest workspace over a local A-share database with its own agent, a code-project pane with LSP, an integrated terminal and the coding agent, remote access driven by the iPhone client, kanban projects, a pomodoro focus mode that takes over the screen, and a drawing canvas.
 - **Runtime:** `pnpm dev` serves the app on `localhost:1430`; the Tauri window loads the same URL. In browser mode, `src/dev/browserMode.ts` mocks `window.__TAURI_INTERNALS__` and routes IPC to `src-tauri/src/devbridge.rs` (`127.0.0.1:1439`), which calls the real `#[tauri::command]` implementations.
 - **Entry points:** `src/main.tsx` → `src/App.tsx` (startup order: config → settings → focus/remote restore → vault); `src-tauri/src/main.rs` → `src-tauri/src/lib.rs`.
@@ -28,7 +28,6 @@ src/                          frontend
 ├── daily/                    daily notes, cross-file todo sync, rollover
 ├── projects/                 kanban project view
 ├── footprint/                today's-footprint aggregation into the daily note
-├── python/                   embedded Python: extraction, LSP, runner
 ├── focus/                    pomodoro timer and screen-lock state (native side: commands/focus.rs)
 ├── remote/                   the UI's mirror of the remote channel status
 ├── app/                      app-level actions: open, save, quit, quick add, drawing windows
@@ -38,7 +37,7 @@ src/                          frontend
 ├── state/                    app store, settings, config persistence
 ├── components/               views: app chrome (title bar, status bar, settings, palettes)
 │                             plus one folder per domain view (agent, study, code, daily,
-│                             projects, focus, python, invest, pdf); views sit in the
+│                             projects, focus, invest, pdf); views sit in the
 │                             composition layer
 ├── vault/                    vault MRU and quick switch
 ├── lib/                      shared helpers and the typed IPC boundary (lib/tauri.ts)
@@ -58,7 +57,6 @@ src-tauri/src/                Rust backend
 ├── term/                     PTY sessions behind the code pane's terminal
 ├── daily_sync/               end-to-end-encrypted daily todo sync client
 ├── lsp/                      shared LSP transport
-├── python/                   runtimes, venvs, runner
 ├── devbridge.rs              HTTP bridge for browser mode (same command implementations)
 └── dict.rs, translate.rs     offline dictionary and translation
 
@@ -112,7 +110,7 @@ Architecture and code must read like poetry — simple, clear, elegant — and b
 1. **Correctness and clarity first.** New code must not `unwrap()`, `expect()`, or `panic!` on paths reachable from user input, disk contents, or IPC; propagate with `?`. Never discard a fallible result with `let _ =` — handle it or log it deliberately.
 2. **Indexing and slicing can panic.** Use `get`, `strip_prefix`, and `split_once`; slice user text only on character boundaries. Markdown and PDF parsing code gets extra care.
 3. **Errors must cross the IPC boundary.** Every command returns `CmdResult<T>` with a message the UI can act on. A command that fails silently is a bug.
-4. **Follow the existing module layout.** One file per logical component; prefer extending an existing file over adding a small one. Feature directories keep their `mod.rs` module list (`commands/`, `agent/`, `invest/`, `code/`, `remote/`, `lsp/`, `python/`).
+4. **Follow the existing module layout.** One file per logical component; prefer extending an existing file over adding a small one. Feature directories keep their `mod.rs` module list (`commands/`, `agent/`, `invest/`, `code/`, `remote/`, `lsp/`).
 5. **Never hold a lock across blocking work or `.await`.** `AppState` mutexes are shared by every command: clone what you need, drop the guard, then do the work.
 
 ### Design: SOLID and root-cause fixes

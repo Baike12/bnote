@@ -40,8 +40,8 @@ use tauri::{AppHandle, Listener, Manager};
 
 use crate::agent::tools::StudyContent;
 use crate::commands::{
-    agent, code, config, files, focus, home, invest, materials, preview, python, remote, term,
-    translate, vault,
+    agent, code, config, files, focus, home, invest, materials, preview, remote, term, translate,
+    vault,
 };
 use crate::state::AppState;
 
@@ -81,10 +81,6 @@ fn subscribe_events(app: &AppHandle) {
         "vault-changed",
         "agent-event",
         "remote-event",
-        "python-run-output",
-        "python-run-exit",
-        "python-lsp-diagnostics",
-        "python-lsp-status",
         "code-lsp-diagnostics",
         "code-lsp-status",
         "code-lsp-log",
@@ -858,59 +854,6 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
                 Some(_) => return Err("BAD_ARGS: title".into()),
             };
             json_ok!(materials::study_import_pdf(app.state(), arg_str(args, "pdfPath")?, title).await)
-        }
-
-        // ---- python: embedded code block run / LSP / uv ----
-        "python_run" => json_ok!(
-            python::python_run(
-                app.clone(),
-                app.state(),
-                arg_str(args, "mdPath")?,
-                arg_str(args, "code")?
-            )
-            .await
-        ),
-        "python_run_cancel" => {
-            json_ok!(python::python_run_cancel(app.state(), arg_str(args, "mdPath")?).await)
-        }
-        "python_get_info" => {
-            json_ok!(python::python_get_info(app.state(), arg_str(args, "mdPath")?).await)
-        }
-        "python_set_project_config" => json_ok!(
-            python::python_set_project_config(
-                app.clone(),
-                app.state(),
-                arg_str(args, "mdPath")?,
-                arg_opt_str(args, "lsp"),
-                arg_opt_str(args, "python"),
-                arg_opt_str(args, "tyPath"),
-            )
-            .await
-        ),
-        "python_lsp_sync" => json_ok!(
-            python::python_lsp_sync(
-                app.clone(),
-                app.state(),
-                arg_str(args, "mdPath")?,
-                arg_str(args, "text")?
-            )
-            .await
-        ),
-        "python_lsp_close" => {
-            json_ok!(python::python_lsp_close(app.state(), arg_str(args, "mdPath")?).await)
-        }
-        "python_lsp_request" => json_ok!(
-            python::python_lsp_request(
-                app.state(),
-                arg_str(args, "mdPath")?,
-                arg_str(args, "method")?,
-                arg_value(args, "params").unwrap_or_else(|_| serde_json::Value::Null),
-            )
-            .await
-        ),
-        "python_lsp_stop_all" => json_ok!(python::python_lsp_stop_all(app.state()).await),
-        "python_uv_create" => {
-            json_ok!(python::python_uv_create(app.state(), arg_str(args, "mdPath")?).await)
         }
 
         // ---- code project ----

@@ -1,16 +1,13 @@
 //! Generic LSP client: one language server process + one document table.
 //!
-//! The only difference from the Python chain embedded in markdown is the
-//! **document model**: here a document is a real file (its URI points at a path
-//! on disk), not a virtual document assembled inside markdown. Everything else
-//! (framing, request pairing, timeouts, stopping the server) is the same, so
-//! there is only this one implementation.
+//! A document is a real file (its URI points at a path on disk); framing,
+//! request pairing, timeouts and stopping the server are the same for every
+//! caller, so there is only this one implementation.
 //!
 //! "How a message coming from the server is handled" is left to the implementor
-//! ([`LspSink`]): the Python diagnostic event carries an `mdPath`, the code
-//! project one carries a project-relative path; the reply to
-//! `workspace/configuration` differs as well. The transport layer knows none of
-//! these differences, and should not.
+//! ([`LspSink`]): diagnostics carry a project-relative path for the code
+//! project, and the reply to `workspace/configuration` differs as well. The
+//! transport layer knows none of these differences, and should not.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -413,7 +410,7 @@ async fn dispatch<'a>(client: &'a Arc<LspClient>, sink: &'a Arc<dyn LspSink>, ms
         // so it goes to the sink.
         (Some(_), Some(_)) => sink.on_message(client, msg).await,
         // A reply to one of our requests: pair the oneshot. An unmatched one
-        // (e.g. the pull diagnostic of Python) falls through to the sink.
+        // (e.g. a pull diagnostic) falls through to the sink.
         (Some(id), None) => {
             let mut handled = false;
             if let Some(id_num) = id.as_u64() {

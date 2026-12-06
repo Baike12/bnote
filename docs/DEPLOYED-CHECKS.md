@@ -29,7 +29,6 @@ that 3,300+ green tests did not see.
 | Settings dialog renders every tab and persists an edit | open settings, visit every tab, change a value, close and reopen | every tab renders; the change survives the reopen and the next launch | — |
 | Quick add and quick todo modals create the note | press the quick-add / quick-todo hotkey, enter text, confirm | the modal closes and the text lands in today's daily note | — |
 | Kanban project board renders and persists a card move | open a project, move a card between columns | the card moves, the project file records the new column, and a reopen shows it there | — |
-| Python run panel streams output and stops | run a script from the code pane's Python panel | output streams line by line; Stop ends the process and the panel keeps the log | — |
 | Quick switcher opens a note | press its hotkey, type a note name, confirm | the list filters by path and the selected note opens | — |
 | Session switcher lists project sessions | press its chord in the Agent panel, type a project name | sessions group under the project header, newest first, and the picked one opens in its project | — |
 | Compaction is visible while it runs and after a restart | send a long conversation past the auto-compact threshold (or run `/compact`) | a labelled "正在压缩上下文…" strip shows during the summary request; a boundary row with the history counts appears afterwards, its summary expands, and the row is still there after relaunch | — |

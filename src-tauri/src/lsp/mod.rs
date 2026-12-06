@@ -5,14 +5,10 @@
 //! frames over stdio (not the newline-delimited JSON of MCP), and URIs use the
 //! RFC 3986 percent-encoding. What is said is up to each caller:
 //!
-//! - [`python::lsp`](crate::python::lsp) — the Python embedded in markdown.
-//!   The document is **virtual**: its URI points at the real path of the note,
-//!   while its content is assembled Python source whose line and column numbers
-//!   align line by line with the markdown.
 //! - [`code::lsp`](crate::code::lsp) — the **real** files of a code project.
 //!
-//! Both share the frames and the URIs, so the same protocol is not written
-//! twice and a change cannot miss one of them.
+//! The frames and the URIs live here so a protocol change cannot miss a
+//! caller.
 
 pub mod client;
 

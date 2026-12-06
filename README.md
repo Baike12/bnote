@@ -45,7 +45,6 @@
 | **Project management** | Each project is a Markdown todo list; the board is laid out horizontally, todos can be dragged and sent to today's daily note. |
 | **Daily notes and todos** | Cross-file todos sync bidirectionally into today's daily note; completed unsent todos are recorded automatically; the day's edits become a "footprint" summary. |
 | **Canvas and attachments** | Excalidraw drawings are saved as files with exported previews, re-inserted at the cursor on return; Obsidian `.excalidraw.md` is supported. |
-| **Python** | All python fences in a note run as one `.py` file with streaming output and cancellation; `ty` diagnostics and `uv` environment management. |
 | **Focus mode** | Pomodoro plus pseudo-fullscreen and a hard lock: you cannot quit or switch apps before the time is up, and a restart resumes the countdown. |
 
 ## Getting started
@@ -67,7 +66,7 @@ Pick a vault folder on first launch; code mode needs no vault — point it at a 
 - Rust stable
 - Xcode Command Line Tools
 
-Optional: `uv` (Python environments), `ty` (Python type checking), Ollama or another model service (sentence translation / agent).
+Optional: `ty` (Python type checking in the code pane), Ollama or another model service (sentence translation / agent).
 
 ### Build
 
@@ -250,7 +249,7 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 - Creating a new daily note carries over the previous note's unfinished todos
 - Todo mappings live in `.bnote/daily-links.json`; footprint baselines in `.bnote/daily-footprints.json`
 
-## Canvas, attachments, and Python
+## Canvas and attachments
 
 ### Canvas and attachments
 
@@ -260,13 +259,6 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 - Compatible with the Obsidian Excalidraw plugin's `.excalidraw.md` (including `compressed-json`)
 - Returning to the source note inserts `![[...]]` at the original cursor position
 - Images, PDFs, and other media enter the vault asset index used for Markdown resolution
-
-### Python
-
-- All `python` fences in a note are aligned by line number and run as one virtual `.py` file
-- `Cmd+Enter` runs the note; stdout/stderr stream into a bottom panel with stop, exit code, duration, and a 300-second timeout
-- `ty`-based completion, hover, and diagnostics, toggled from the command palette
-- Create or sync a `uv` environment for the current project (`uv init --bare` + `uv sync`), with logs in the run panel
 
 ## Agent
 
@@ -419,14 +411,12 @@ src/                        Frontend: React 19 + CodeMirror 6 + Zustand
   projects/                 Project board model, dragging, sending to the daily note
   focus/                    Pomodoro state machine and focus lock
   daily/  footprint/        Cross-file todos and daily footprint diff/rendering
-  python/                   Code block extraction, run panel, type-check client
   dev/                      Browser debug entry and harness
 
 src-tauri/src/              Rust backend
-  commands/                 vault/files/config/materials/agent/python/ime/translate/focus/term
+  commands/                 vault/files/config/materials/agent/ime/translate/focus/term
   agent/                    Providers, sessions, tools, subagents, home, instructions, settings, hooks, output styles
   code/ lsp/                Project tree cache, git, shared LSP transport
-  python/                   Runner, ty LSP bridge, uv environments
   dict.rs / translate.rs    Embedded ECDICT and selection classification / translation requests
   devbridge.rs              Browser-mode IPC bridge (127.0.0.1:1439)
 

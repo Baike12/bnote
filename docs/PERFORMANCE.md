@@ -191,7 +191,7 @@ the same spans without the native IME leg.
 ## 5. Performance review checklist
 
 Run this against every diff that touches `src/editor`, `src/daily`,
-`src/footprint`, `src/python/lsp.ts`, or an update listener:
+`src/footprint`, or an update listener:
 
 - [ ] Does any new code call `doc.toString()`, `doc.iterLines()`, or iterate the
       whole syntax tree from an update/input path?

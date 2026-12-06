@@ -87,12 +87,6 @@ export const LAYER_FAMILIES: LayerFamily[] = [
     note: "the board's drag writes to the project file",
   },
   {
-    prefix: "src/components/python/",
-    layer: "deployed",
-    target: "Python run panel streams output and stops",
-    note: "the panel is the only surface of the embedded runner",
-  },
-  {
     prefix: "src/components/",
     layer: "e2e",
     target: "e2e/specs/app.e2e.ts",

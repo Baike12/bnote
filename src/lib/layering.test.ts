@@ -32,7 +32,6 @@ const DOMAINS = [
   "projects",
   "invest",
   "focus",
-  "python",
   "state",
   "lib",
 ];

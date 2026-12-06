@@ -367,18 +367,6 @@ describe("insertCodeBlock: whole-line fences with the configured language", () =
     expect(result.text).toBe("前\n```ts\n\n```\n后");
   });
 
-  it("a language override wins over the setting", () => {
-    expect(run("", 0, (v) => insertCodeBlock(v, "py")).text).toBe("```py\n\n```");
-  });
-
-  it("an empty override produces a bare fence", () => {
-    expect(run("", 0, (v) => insertCodeBlock(v, "")).text).toBe("```\n\n```");
-  });
-
-  it("backticks and newlines cannot break out of the info string", () => {
-    expect(run("", 0, (v) => insertCodeBlock(v, "a`b\nc")).text).toBe("```abc\n\n```");
-  });
-
   it("with a selection both ends shift into the block, so the selected text survives byte for byte", () => {
     const doc = "aa\nbb\ncc";
     const view = makeView(doc, [0]);

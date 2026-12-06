@@ -7,7 +7,7 @@
 //!
 //! Output is batched (>= 16 KiB or 8 ms idle) before it crosses the IPC
 //! boundary: a single `ls -la` would otherwise turn into one event per 8 KiB
-//! read and flood the window. The batching policy follows `python::runner`, but
+//! read and flood the window. The batching policy is the same, but
 //! the payload is base64 instead of text: a terminal stream may cut a UTF-8
 //! sequence across two chunks, and xterm reassembles bytes correctly while a
 //! trimmed string would lose them.

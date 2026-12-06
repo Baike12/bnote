@@ -30,7 +30,6 @@
    agent-*     agent panel, transcript, work rows and composer
    study-*     study mode content and notes columns
    drawing     Excalidraw canvas overlay
-   python      python run panel
    code-shell  code mode shell: window clearance and the project column
    invest      invest mode: instrument list, K-line, details
    pdf         PDF reader pages, annotations, crop layer
@@ -53,7 +52,6 @@
 @import "./schedule.css";
 @import "./study-content.css";
 @import "./drawing.css";
-@import "./python.css";
 @import "./code-shell.css";
 @import "./invest.css";
 @import "./pdf.css";

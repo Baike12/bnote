@@ -20,7 +20,6 @@ import { calloutRegionsField } from "./callout";
 import { emphasisMarksExtension } from "./emphasisMarks";
 import { typewriterExtension } from "./typewriter";
 import { imeOnEditorFocus, imeSwitchExtension } from "./imeSwitch";
-import { pythonLspExtension } from "@/python/lsp";
 import { dailySyncExtension } from "@/daily/extension";
 import { dailyMarksExtension } from "@/daily/marks";
 import { footprintZoneExtension, footprintMarksExtension } from "@/footprint/extension";
@@ -182,12 +181,6 @@ export function baseExtensions(
     vimCommandMapCompartment.of([]),
     // IME follow (self-gates on settings.vim + settings.ime.enabled).
     imeSwitchExtension(),
-
-    // ty LSP: debounced document changes are synced into a line-aligned
-    // virtual python file, and diagnostics are attached back to the document.
-    // It gates itself (no docPath, no python fence, project LSP off all pass
-    // straight through).
-    pythonLspExtension(),
 
     // Cross-file todo sync: checks, subtodos and renames are mirrored into
     // the daily note (it passes straight through until the link index is

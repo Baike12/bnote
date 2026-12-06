@@ -148,9 +148,6 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   "edit.heading-5": "Mod-5",
   "edit.heading-6": "Mod-6",
 
-  // Same feel as Jupyter/Colab: ⌘↩ runs every python block of the current note.
-  "python.run-note": "Mod-Enter",
-
   "editor.toggle-live-preview": "Mod-e",
   "editor.toggle-vim": "Mod-Shift-v",
   "editor.toggle-typewriter": "Mod-Shift-t",
@@ -379,7 +376,6 @@ const REGION_PREFIXES: [string, KeyRegion][] = [
   ["project.", "project"],
   ["edit.", "notes"],
   ["editor.", "notes"],
-  ["python.", "notes"],
   ["code.", "code"],
   ["invest.", "invest"],
 ];

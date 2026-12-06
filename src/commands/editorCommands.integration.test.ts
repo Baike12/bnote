@@ -208,14 +208,6 @@ describe("block insertions", () => {
     expect(text).toContain("```");
   });
 
-  it("the Python block command inserts a python fence, not the configured default", () => {
-    view = mount("");
-
-    runCommand("edit.insert-python-block");
-
-    expect(view.state.doc.toString()).toContain("```python");
-  });
-
   it("⌘⇧H inserts a horizontal rule", () => {
     view = mount("before\n");
 

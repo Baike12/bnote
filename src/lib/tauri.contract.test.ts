@@ -92,14 +92,6 @@ describe("payload fields keep the names the Rust commands deserialize", () => {
       path: "/vault/note.md",
       contents: "hello",
     });
-
-    await api.pythonSetProjectConfig("/vault/note.md", { lsp: "ty", python: "python3" });
-    expect(invokeMock).toHaveBeenLastCalledWith("python_set_project_config", {
-      mdPath: "/vault/note.md",
-      lsp: "ty",
-      python: "python3",
-      tyPath: null,
-    });
   });
 
   it("an agent turn carries the tool images slot even when omitted", async () => {

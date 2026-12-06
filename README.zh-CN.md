@@ -45,7 +45,6 @@
 | **项目管理** | 每个项目是一份 Markdown 待办清单，看板横向排列，待办可拖动、可直接发送到今日日记。 |
 | **日记与待办** | 跨文件待办双向同步到今日日记；未发送的完成项自动记录；当天改动汇总为「今日足迹」。 |
 | **画布与附件** | Excalidraw 画布以文件保存并导出预览图，回到笔记自动插入；兼容 Obsidian `.excalidraw.md`。 |
-| **Python** | 一篇笔记的全部 python 块当作一个 `.py` 运行，流式输出、可中止；ty 类型检查与 uv 环境管理。 |
 | **专注模式** | 番茄钟 + 伪全屏 + 硬锁：时间未到不能退出、不能切应用，重启后继续计时。 |
 
 ## 快速开始
@@ -67,7 +66,7 @@ pnpm tauri dev
 - Rust stable
 - Xcode Command Line Tools
 
-可选：`uv`（Python 环境）、`ty`（Python 类型检查）、Ollama 或其他模型服务（句子翻译 / Agent）。
+可选：`ty`（代码区的 Python 类型检查）、Ollama 或其他模型服务（句子翻译 / Agent）。
 
 ### 构建
 
@@ -250,7 +249,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 - 新建日记时，上一篇日记里未完成的待办会跟随过来
 - 待办映射保存在 `.bnote/daily-links.json`，足迹基线保存在 `.bnote/daily-footprints.json`
 
-## 画布、附件与 Python
+## 画布与附件
 
 ### 画布与附件
 
@@ -260,13 +259,6 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 - 兼容 Obsidian Excalidraw 插件的 `.excalidraw.md`（含 `compressed-json`）
 - 回到来源笔记时，新画布以 `![[...]]` 插入原光标位置
 - 图片、PDF 等媒体文件进入 Vault 资产索引，供 Markdown 引用解析
-
-### Python
-
-- 一篇笔记中所有 `python` 围栏代码块按行号对齐，组合成一个虚拟 `.py` 文件运行
-- `Cmd+Enter` 运行当前笔记；stdout/stderr 流式进入底部面板，可停止，显示退出码与耗时；单次运行 300 秒超时
-- 基于 `ty` 的补全、Hover 与诊断，可在命令面板开关
-- 可为当前项目创建或同步 `uv` 环境（`uv init --bare` + `uv sync`），日志复用运行面板
 
 ## Agent
 
@@ -413,20 +405,18 @@ src/                        前端：React 19 + CodeMirror 6 + Zustand
   editor/                   实时渲染、KaTeX、LaTeX 片段、Vim、打字机、输入法跟随
   commands/                 命令注册中心、区域化键位、内置命令、键序
   components/               视图层：应用外壳与设置，以及按域分的视图目录
-                            （agent / study / code / daily / projects / focus / python）
+                            （agent / study / code / daily / projects / focus）
   study/                    材料目录、PDF/网页批注、阅读位置、微信读书、网页运行时、缩放
   code/                     文件树、编辑器、LSP 客户端、git 差异、问题面板、终端
   projects/                 项目看板模型、拖动、发送到日记
   focus/                    番茄钟状态机与专注锁
   daily/  footprint/        跨文件待办模型与同步引擎、今日足迹 diff 与渲染
-  python/                   代码块提取、运行面板、类型检查客户端
   dev/                      浏览器调试入口与 harness
 
 src-tauri/src/              Rust 后端
-  commands/                 vault/files/config/materials/agent/python/ime/translate/focus/term
+  commands/                 vault/files/config/materials/agent/ime/translate/focus/term
   agent/                    Provider、会话、工具、子代理、home、instructions、settings、hooks、output_style
   code/ lsp/               项目树缓存、git、共享 LSP 传输
-  python/                   运行器、ty LSP 桥、uv 环境
   dict.rs / translate.rs    ECDICT 词典与选词分类、翻译请求
   devbridge.rs              浏览器模式的 IPC 桥（127.0.0.1:1439）
 

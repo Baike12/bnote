@@ -145,7 +145,7 @@ gate is the compiler-side half of that loop; the reviewer is the oracle half.
 | Types / lint / format | `pnpm typecheck`, `pnpm lint`, `pnpm format:check` | node | The code compiles, imports resolve, style is uniform. |
 | Unit | `pnpm test:unit` | node | Pure rules: parsing, engines, geometry, command registry, LSP framing. |
 | Integration | `pnpm test:integration` | jsdom | Real modules and Zustand stores wired through the real `src/lib/tauri.ts` boundary. Two fixture styles coexist, both faking only the process boundary: the in-memory vault (`src/test/fakeVault.ts`) for file-surface flows, and per-domain in-memory command stubs for flows beyond the file surface (invest, focus, …). No test mocks the module it is testing. |
-| Rust unit | `cargo test --lib` | Rust | Backend behavior: paths, watchers, sessions, LSP, Python, translation. |
+| Rust unit | `cargo test --lib` | Rust | Backend behavior: paths, watchers, sessions, LSP, translation. |
 | Rust structural | `cargo test --test command_surface` | Rust | Every `#[tauri::command]`, every `generate_handler![]` entry, and every browser-bridge arm agree. |
 | Agent cassette | `cargo test --test agent_cassette` | Rust | A recorded Anthropic stream is replayed over HTTP and driven through the real agent loop and tools. |
 | Coverage | `pnpm test:coverage` | node + jsdom | Unit + integration coverage against ratcheted thresholds. |
@@ -174,7 +174,7 @@ gate is the compiler-side half of that loop; the reviewer is the oracle half.
 ## Front-end integration: the fake IPC boundary
 
 `src/test/fakeVault.ts` implements the Rust command surface in memory: vault
-tree, file IO, config, keybindings, vimrc, Python stubs. It is installed once,
+tree, file IO, config, keybindings, vimrc. It is installed once,
 at the exact production seam:
 
 ```ts

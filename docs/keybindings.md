@@ -51,7 +51,6 @@ Active while the note editor has focus (the notes column of the three-column wor
 | `Cmd+Alt+R` | 笔记区：切换到内容区 — `region.focus-reading` |
 | `Cmd+B` | 笔记区：加粗 — `edit.toggle-bold` |
 | `Cmd+E` | 笔记区：切换实时渲染/源码模式 — `editor.toggle-live-preview` |
-| `Cmd+Enter` | 笔记区：把当前笔记当一个 py 文件运行(⌘↩) — `python.run-note` |
 | `Cmd+J` | 笔记区：标题层级循环：正文(继承上一标题级别) → 更深一级 → … → 正文 — `edit.toggle-heading` |
 | `Cmd+K` | 笔记区：插入内部链接 / 跳到本行链接 — `edit.insert-wikilink` |
 | `Cmd+L` | 笔记区：切换当前行待办状态 — `edit.toggle-todo` |
@@ -132,7 +131,6 @@ Active in the project view. The note-editing commands have their own copy here w
 | `Cmd+B` | 项目区：加粗 — `edit.toggle-bold` |
 | `Cmd+Backspace` | 项目区：删除当前项目(整份项目文件进废纸篓,可恢复) — `project.delete` |
 | `Cmd+E` | 项目区：切换实时渲染/源码模式 — `editor.toggle-live-preview` |
-| `Cmd+Enter` | 项目区：把当前笔记当一个 py 文件运行(⌘↩) — `python.run-note` |
 | `Cmd+J` | 项目区：标题层级循环：正文(继承上一标题级别) → 更深一级 → … → 正文 — `edit.toggle-heading` |
 | `Cmd+K` | 项目区：插入内部链接 / 跳到本行链接 — `edit.insert-wikilink` |
 | `Cmd+L` | 项目区：切换当前行待办状态 — `edit.toggle-todo` |

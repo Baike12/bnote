@@ -498,81 +498,6 @@ export interface ImportedPdf {
   title: string;
 }
 
-// ---------------------------------------------------------------------------
-// Python: markdown embedded code block runs / ty LSP / uv environments
-// ---------------------------------------------------------------------------
-
-export type PythonEnvKind = "config" | "venv" | "uv" | "system";
-
-export interface PythonResolvedEnv {
-  kind: PythonEnvKind;
-  program: string;
-  python: string | null;
-  venvDir: string | null;
-  detail: string;
-}
-
-export interface PythonRunStarted {
-  runId: number;
-  command: string;
-  envKind: PythonEnvKind;
-  program: string;
-  cwd: string;
-}
-
-export interface PythonInfo {
-  projectRoot: string | null;
-  projectName: string;
-  /** "off" | "ty" */
-  lsp: string;
-  pythonOverride: string | null;
-  tyPath: string | null;
-  venvExists: boolean;
-  hasPyproject: boolean;
-  env: PythonResolvedEnv | null;
-  uvAvailable: boolean;
-  tyAvailable: boolean;
-}
-
-export interface PythonProjectConfig {
-  lsp?: string;
-  python?: string;
-  tyPath?: string;
-}
-
-export interface PythonLspSyncResult {
-  enabled: boolean;
-}
-
-export interface PythonUvOutcome {
-  log: string;
-  ranInit: boolean;
-}
-
-/** The backend's streaming event (python-run-output). */
-export interface PythonRunOutputEvent {
-  runId: number;
-  mdPath: string;
-  stream: "stdout" | "stderr";
-  text: string;
-}
-
-/** The backend's finishing event (python-run-exit). */
-export interface PythonRunExitEvent {
-  runId: number;
-  mdPath: string;
-  exitCode: number | null;
-  durationMs: number;
-  cancelled: boolean;
-  timedOut: boolean;
-}
-
-/** The raw LSP diagnostics forwarded by ty (python-lsp-diagnostics); line and column are in UTF-16 units. */
-export interface PythonLspDiagnosticEvent {
-  mdPath: string;
-  diagnostics: unknown[];
-}
-
 /** The placeholder rectangle of the embedded web preview in the middle column (logical pixels, relative to the top-left of the window's content area). */
 export interface PreviewBounds {
   x: number;
@@ -1213,29 +1138,6 @@ export const api = {
   listInputSources: () => invoke<InputSourceInfo[]>("list_input_sources"),
   getCurrentInputSource: () => invoke<string>("get_current_input_source"),
   setInputSource: (id: string) => invoke<SetImeOutcome>("set_input_source", { id }),
-
-  // ---- python ----
-  /** Run the virtual python text of a note (the line alignment and the main guard are synthesized by the front end). */
-  pythonRun: (mdPath: string, code: string) =>
-    invoke<PythonRunStarted>("python_run", { mdPath, code }),
-  pythonRunCancel: (mdPath: string) => invoke<boolean>("python_run_cancel", { mdPath }),
-  pythonGetInfo: (mdPath: string) => invoke<PythonInfo>("python_get_info", { mdPath }),
-  /** Merge one project config; a field passed as null stays untouched, an empty string clears it. */
-  pythonSetProjectConfig: (mdPath: string, patch: PythonProjectConfig) =>
-    invoke<PythonProjectConfig>("python_set_project_config", {
-      mdPath,
-      lsp: patch.lsp ?? null,
-      python: patch.python ?? null,
-      tyPath: patch.tyPath ?? null,
-    }),
-  pythonLspSync: (mdPath: string, text: string) =>
-    invoke<PythonLspSyncResult>("python_lsp_sync", { mdPath, text }),
-  /** Forward read-only interaction requests such as completion/hover; the uri is injected by the backend. When the project LSP is off or not running, null comes back. */
-  pythonLspRequest: (mdPath: string, method: string, params: unknown) =>
-    invoke<unknown>("python_lsp_request", { mdPath, method, params }),
-  pythonLspClose: (mdPath: string) => invoke<void>("python_lsp_close", { mdPath }),
-  pythonLspStopAll: () => invoke<void>("python_lsp_stop_all"),
-  pythonUvCreate: (mdPath: string) => invoke<PythonUvOutcome>("python_uv_create", { mdPath }),
 };
 
 /** The native state of focus mode (fake full-screen lock + hard lock). The field names match the Rust side. */

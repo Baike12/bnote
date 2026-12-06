@@ -11,7 +11,6 @@ pub mod ime;
 pub mod invest;
 pub mod materials;
 pub mod preview;
-pub mod python;
 pub mod remote;
 pub mod term;
 pub mod translate;
@@ -77,8 +76,6 @@ pub(crate) mod test_support {
             data_dir: dir.clone(),
             sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
             current_note: std::sync::Mutex::new(None),
-            python_runs: std::sync::Arc::new(crate::python::runner::RunRegistry::new()),
-            python_lsp: std::sync::Mutex::new(std::collections::HashMap::new()),
             code_lsp: std::sync::Mutex::new(std::collections::HashMap::new()),
             code_trees: std::sync::Mutex::new(std::collections::HashMap::new()),
             code_watcher: std::sync::Mutex::new(None),

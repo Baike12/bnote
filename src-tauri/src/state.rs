@@ -8,8 +8,6 @@ use notify::RecommendedWatcher;
 use crate::agent::session::Session;
 use crate::code::lsp::LspManager;
 use crate::code::project::CodeTree;
-use crate::python::lsp::LspServer;
-use crate::python::runner::RunRegistry;
 use crate::term::TermManager;
 
 /// Handle keeping a filesystem watcher alive (the vault's, the open code
@@ -32,11 +30,6 @@ pub struct AppState {
     pub sessions: Mutex<HashMap<String, Arc<Session>>>,
     /// Currently open note path (set by the frontend for agent context).
     pub current_note: Mutex<Option<String>>,
-    /// Registry of running Python jobs (key = md_path); the `Arc` handle identity
-    /// is what lets a finished job remove itself without evicting a newer run.
-    pub python_runs: Arc<RunRegistry>,
-    /// Live python LSP servers (key = absolute project root path).
-    pub python_lsp: Mutex<HashMap<String, Arc<LspServer>>>,
     /// Live code-project language servers (key = absolute project root path).
     pub code_lsp: Mutex<HashMap<String, Arc<LspManager>>>,
     /// Scanned code-project file trees (key = absolute project root path).

@@ -24,7 +24,6 @@ use tauri::Manager;
 
 use state::AppState;
 
-mod python;
 mod term;
 
 /// The app window, looked up by label.
@@ -240,8 +239,6 @@ pub fn run() {
                 data_dir,
                 sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
                 current_note: std::sync::Mutex::new(None),
-                python_runs: std::sync::Arc::new(python::runner::RunRegistry::new()),
-                python_lsp: std::sync::Mutex::new(std::collections::HashMap::new()),
                 code_lsp: std::sync::Mutex::new(std::collections::HashMap::new()),
                 code_trees: std::sync::Mutex::new(std::collections::HashMap::new()),
                 code_watcher: std::sync::Mutex::new(None),
@@ -435,15 +432,6 @@ pub fn run() {
             commands::translate::translate_get_config,
             commands::translate::translate_save_config,
             commands::translate::translate_test,
-            commands::python::python_run,
-            commands::python::python_run_cancel,
-            commands::python::python_get_info,
-            commands::python::python_set_project_config,
-            commands::python::python_lsp_sync,
-            commands::python::python_lsp_request,
-            commands::python::python_lsp_close,
-            commands::python::python_lsp_stop_all,
-            commands::python::python_uv_create,
             commands::code::files::code_open_project,
             commands::code::files::code_rescan,
             commands::code::files::code_list_dir,

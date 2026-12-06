@@ -155,46 +155,6 @@ describe("commands that need a target refuse honestly", () => {
       unregisterEditorView(view);
     }
   });
-
-  it("python.toggle-lsp without an open note says so", async () => {
-    runCommand("python.toggle-lsp");
-    await vi.waitFor(() => expect(useAppStore.getState().toast).toBe("没有打开的笔记"));
-  });
-});
-
-describe("python.toggle-lsp reaches the project config and reports the switch", () => {
-  it("a backend failure becomes a toast the user can act on", async () => {
-    await seedVault({ "note.md": "" });
-    const { view } = fakeView("x\n");
-    registerEditorView(view);
-    useAppStore.setState({ currentFile: `${ROOT}/note.md` });
-    // fakeVault does not instrument this stub with fail(), so the boundary is
-    // failed here the same way: the real handler and the real wrapper still run.
-    vi.spyOn(fakeVault.api, "pythonGetInfo").mockRejectedValueOnce(new Error("ty 未安装"));
-    try {
-      runCommand("python.toggle-lsp");
-      await vi.waitFor(() => {
-        const toast = useAppStore.getState().toast ?? "";
-        expect(toast).toContain("切换失败");
-        expect(toast).toContain("ty 未安装");
-      });
-    } finally {
-      unregisterEditorView(view);
-    }
-  });
-
-  it("off → ty writes the project config and reports the project name", async () => {
-    await seedVault({ "note.md": "" });
-    const { view } = fakeView("x\n");
-    registerEditorView(view);
-    useAppStore.setState({ currentFile: `${ROOT}/note.md` });
-    try {
-      runCommand("python.toggle-lsp");
-      await vi.waitFor(() => expect(useAppStore.getState().toast).toContain("ty 类型检查已开启"));
-    } finally {
-      unregisterEditorView(view);
-    }
-  });
 });
 
 describe("edit.insert-wikilink opens the suggest panel at the caret", () => {

@@ -1,15 +1,4 @@
-import type {
-  FileNode,
-  PythonInfo,
-  PythonLspSyncResult,
-  PythonProjectConfig,
-  PythonRunStarted,
-  PythonUvOutcome,
-  SetImeOutcome,
-  VaultConfigFile,
-  VaultIndex,
-  VaultInfo,
-} from "@/lib/tauri";
+import type { FileNode, SetImeOutcome, VaultConfigFile, VaultIndex, VaultInfo } from "@/lib/tauri";
 
 /**
  * In-memory stand-in for the Rust vault commands.
@@ -440,35 +429,6 @@ export class FakeVault {
       contextApplied: null,
       contextMs: 0,
       contextSource: null,
-    }),
-    pythonRun: async (): Promise<PythonRunStarted> => ({
-      runId: 1,
-      command: "python3 script.py",
-      envKind: "system",
-      program: "python3",
-      cwd: this.root,
-    }),
-    pythonRunCancel: async () => true,
-    pythonGetInfo: async (): Promise<PythonInfo> => ({
-      projectRoot: null,
-      projectName: basename(this.root),
-      lsp: "off",
-      pythonOverride: null,
-      tyPath: null,
-      venvExists: false,
-      hasPyproject: false,
-      env: null,
-      uvAvailable: false,
-      tyAvailable: false,
-    }),
-    pythonSetProjectConfig: async (_mdPath: string, patch: PythonProjectConfig) => patch,
-    pythonLspSync: async (): Promise<PythonLspSyncResult> => ({ enabled: true }),
-    pythonLspRequest: async () => null,
-    pythonLspClose: async () => {},
-    pythonLspStopAll: async () => {},
-    pythonUvCreate: async (): Promise<PythonUvOutcome> => ({
-      log: "not modelled",
-      ranInit: false,
     }),
   };
 }

@@ -107,7 +107,6 @@ export default defineConfig({
         "src/lib/**": { lines: 98, statements: 96, functions: 97, branches: 86 },
         "src/perf/**": { lines: 98, statements: 96, functions: 98, branches: 89 },
         "src/projects/**": { lines: 97, statements: 95, functions: 94, branches: 90 },
-        "src/python/**": { lines: 97, statements: 94, functions: 96, branches: 89 },
         "src/state/**": { lines: 98, statements: 96, functions: 96, branches: 92 },
         "src/study/**": { lines: 94, statements: 90, functions: 93, branches: 85 },
         "src/templates/**": { lines: 98, statements: 98, functions: 98, branches: 98 },
