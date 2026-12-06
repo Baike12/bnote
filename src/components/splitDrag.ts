@@ -96,12 +96,26 @@ export function startSplitDrag({
   };
 
   const onPointerMove = (move: PointerEvent) => {
+    // The release can happen where no `pointerup` reaches this window (the
+    // button let go outside it, the app deactivated mid-drag). The next move
+    // carries the button state; one with no button down is that release. The
+    // drag must end there, otherwise the handle keeps `dragging` — and with it
+    // the layout's cursor and selection lock — long after the gesture.
+    if (move.buttons === 0) {
+      onPointerUp();
+      return;
+    }
     const delta = (axis === "y" ? move.clientY : move.clientX) - startPos;
     pending = compute(delta);
     if (frame === 0) frame = requestAnimationFrame(paint);
   };
 
+  /** Runs exactly once: the move that reveals a missed release and the real
+   *  `pointerup` can land in either order, and the commit must not repeat. */
+  let finished = false;
   const onPointerUp = () => {
+    if (finished) return;
+    finished = true;
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onPointerUp);

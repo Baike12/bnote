@@ -44,10 +44,11 @@ function setup(clientX = 100, clientY = 100): Setup {
   return { host, handle, event };
 }
 
-function move(clientX: number, clientY = 0): void {
+function move(clientX: number, clientY = 0, buttons = 1): void {
   const event = new Event("pointermove");
   Object.defineProperty(event, "clientX", { value: clientX });
   Object.defineProperty(event, "clientY", { value: clientY });
+  Object.defineProperty(event, "buttons", { value: buttons });
   window.dispatchEvent(event);
 }
 
@@ -187,6 +188,42 @@ describe("startSplitDrag", () => {
     up();
     expect(plain.host.style.getPropertyValue("--a")).toBe("");
     expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("ends the drag on a move that reports the button already released", () => {
+    // The release can be missed (let go outside the window, the app
+    // deactivated mid-drag). The move after it carries buttons = 0: the drag
+    // has to end there, or the handle stays `dragging` — and with it the
+    // layout's cursor and selection lock — until the next drag starts.
+    const { host, handle, event } = setup();
+    const commit = vi.fn();
+
+    startSplitDrag({
+      event,
+      host,
+      variables: ["--a"],
+      stored: { "--a": 200 },
+      compute: (delta) => ({ "--a": 200 + delta }),
+      commit,
+    });
+
+    move(150);
+    flushFrames();
+    expect(handle.classList.contains("dragging")).toBe(true);
+
+    move(160, 0, 0);
+
+    expect(handle.classList.contains("dragging")).toBe(false);
+    // The release position is the last move with the button down: the move
+    // that revealed the release belongs to no drag.
+    expect(host.style.getPropertyValue("--a")).toBe("250px");
+    expect(commit).toHaveBeenCalledWith({ "--a": 250 });
+
+    // Later moves belong to no drag.
+    move(200);
+    flushFrames();
+    expect(host.style.getPropertyValue("--a")).toBe("250px");
+    expect(commit).toHaveBeenCalledTimes(1);
   });
 
   it("measures the y axis for row heights", () => {
