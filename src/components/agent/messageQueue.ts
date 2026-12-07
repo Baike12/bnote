@@ -36,6 +36,19 @@ export function queueRemove(queue: QueuedMessage[], id: number): QueuedMessage[]
   return queue.filter((message) => message.id !== id);
 }
 
+/**
+ * "Send now": one message moves to the head, keeping the rest in order, and
+ * loses a previous refusal mark (it is about to be delivered again against a
+ * fresh turn). The caller stops the running turn, so the queue's head is what
+ * the next idle transition sends.
+ */
+export function queuePromote(queue: QueuedMessage[], id: number): QueuedMessage[] {
+  const target = queue.find((message) => message.id === id);
+  if (!target) return queue;
+  const rest = queue.filter((message) => message.id !== id);
+  return [{ ...target, error: undefined }, ...rest];
+}
+
 /** The message that may be sent now: the head, unless it failed (FIFO holds). */
 export function queueHead(queue: QueuedMessage[]): QueuedMessage | null {
   const head = queue[0];

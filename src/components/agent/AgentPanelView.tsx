@@ -101,6 +101,8 @@ export type AgentPanelViewProps = {
   queued: QueuedMessage[];
   onRemoveQueued: (id: number) => void;
   onRetryQueued: (id: number) => void;
+  /** Stops the running turn and sends this queued message first. */
+  onSendNowQueued: (id: number) => void;
   composerRef: RefObject<ComposerController | null>;
   composingRef: RefObject<boolean>;
   input: string;
@@ -188,6 +190,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     queued,
     onRemoveQueued,
     onRetryQueued,
+    onSendNowQueued,
     composerRef,
     composingRef,
     input,
@@ -433,7 +436,9 @@ export function AgentPanelView(props: AgentPanelViewProps) {
       {/* Messages queued while this session was generating (ZCode's queued
           send): each leaves this strip for the transcript as its turn starts.
           The strip is pending work, so it sits above the composer card, like
-          the jobs list. */}
+          the jobs list. A row's own actions say what can happen to it: send it
+          now (the running turn is stopped first), retry a refused send, or
+          drop it from the queue. */}
       {queued.length > 0 && (
         <div className="agent-queue">
           <div className="agent-queue-head">
@@ -450,7 +455,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
               )}
               {item.error && (
                 <button
-                  className="agent-queue-action"
+                  className="agent-queue-retry"
                   title={item.error}
                   onClick={() => onRetryQueued(item.id)}
                 >
@@ -458,12 +463,44 @@ export function AgentPanelView(props: AgentPanelViewProps) {
                 </button>
               )}
               <button
+                className="agent-queue-send"
+                title="打断当前回合，立即发送这条"
+                onClick={() => onSendNowQueued(item.id)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 17V4" />
+                  <path d="m6 9 6-6 6 6" />
+                  <path d="M5 21h14" />
+                </svg>
+                立即
+              </button>
+              <button
                 className="agent-queue-remove"
                 title="从队列移除"
                 aria-label="从队列移除"
                 onClick={() => onRemoveQueued(item.id)}
               >
-                ×
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 7h16" />
+                  <path d="M10 4h4" />
+                  <path d="M6.5 7 7.5 20h9L17.5 7" />
+                </svg>
               </button>
             </div>
           ))}

@@ -3,6 +3,7 @@ import {
   queueEnqueue,
   queueFail,
   queueHead,
+  queuePromote,
   queueRemove,
   queueRetry,
   type QueuedMessage,
@@ -41,5 +42,17 @@ describe("the queued-send list", () => {
     const retried = queueRetry(failed, 1);
     expect(retried[0].error).toBeUndefined();
     expect(queueHead(retried)?.id).toBe(1);
+  });
+
+  it("send now moves one message to the head and keeps the rest in order", () => {
+    const queue = [msg(1), msg(2), msg(3)];
+    expect(queuePromote(queue, 3).map((m) => m.id)).toEqual([3, 1, 2]);
+    expect(queuePromote(queue, 1).map((m) => m.id)).toEqual([1, 2, 3]);
+    expect(queuePromote(queue, 9)).toEqual(queue);
+    // The message is the same text, and a refusal does not follow it to the head.
+    const failed = queueFail(queue, 2, "boom");
+    const promoted = queuePromote(failed, 2);
+    expect(promoted[0].text).toBe("m2");
+    expect(queueHead(promoted)?.id).toBe(2);
   });
 });

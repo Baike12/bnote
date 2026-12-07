@@ -20,6 +20,7 @@ import {
   queueEnqueue,
   queueFail,
   queueHead,
+  queuePromote,
   queueRemove,
   queueRetry,
   type QueuedMessage,
@@ -604,6 +605,22 @@ export function useSendPath(args: SendPathArgs) {
     drain();
   }
 
+  /**
+   * "Send now" on a queued message: it moves to the head of the queue and the
+   * running turn is stopped, so the next idle transition delivers it first
+   * (the same interrupt-and-send rule the immediate mode uses). An idle queue
+   * — a refused message waiting for a retry — has no turn to stop and simply
+   * drains.
+   */
+  function sendNowQueued(convKey: string, id: number) {
+    const list = queueRef.current.get(convKey) ?? [];
+    if (!list.some((message) => message.id === id)) return;
+    setQueue(convKey, queuePromote(list, id));
+    const sessionId = convsRef.current.find((conv) => conv.key === convKey)?.sessionId;
+    if (sessionId && busyRef.current.has(sessionId)) abortSession(sessionId);
+    else drain();
+  }
+
   function abort() {
     const info = activeConv?.sessionId;
     if (!info) return;
@@ -619,6 +636,7 @@ export function useSendPath(args: SendPathArgs) {
     queues,
     removeQueued,
     retryQueued,
+    sendNowQueued,
     drainQueues: drain,
   };
 }

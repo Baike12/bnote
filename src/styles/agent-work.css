@@ -794,20 +794,22 @@
    four push it out. */
 /* Messages waiting for the running turn (queued send). Pinned above the
    composer like the jobs strip: they are pending work, not part of the draft,
-   so they must not move the caret or the input box's geometry. */
+   so they must not move the caret or the input box's geometry. The card takes
+   the composer's own radius and surface tone, so the two read as one stack;
+   each row keeps its actions on the right, where ZCode puts them. */
 .agent-queue {
   flex-shrink: 0;
   margin: 0 10px 6px;
-  padding: 4px 6px 5px;
+  padding: 4px 5px 5px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg0);
+  border-radius: 12px;
+  background: var(--bg1);
 }
 .agent-queue-head {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  padding: 2px 4px 4px;
+  padding: 3px 7px 5px;
   font-size: calc(var(--agent-text) * 0.76);
   color: var(--text-dim);
 }
@@ -823,11 +825,15 @@
 .agent-queue-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 4px;
-  border-radius: 6px;
-  font-size: calc(var(--agent-text) * 0.82);
+  gap: 8px;
+  min-height: 32px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 8px;
+  font-size: calc(var(--agent-text) * 0.86);
   color: var(--text);
+}
+.agent-queue-item + .agent-queue-item {
+  margin-top: 2px;
 }
 .agent-queue-item:hover { background: var(--bg2); }
 .agent-queue-item.is-failed { color: var(--danger); }
@@ -843,22 +849,61 @@
   font-size: calc(var(--agent-text) * 0.7);
   color: var(--text-faint);
 }
-.agent-queue-action,
-.agent-queue-remove {
+/* "Send now": a quiet pill, not a primary button — the queue's default is
+   still to wait for the turn, and a filled button would invite interrupting
+   it by accident. It turns accent-colored only under the pointer. */
+.agent-queue-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   flex-shrink: 0;
-  padding: 0 5px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg2);
   color: var(--text-dim);
   font: inherit;
-  font-size: calc(var(--agent-text) * 0.74);
-  line-height: 18px;
+  font-size: calc(var(--agent-text) * 0.76);
+  line-height: 1;
   cursor: pointer;
 }
-.agent-queue-action:hover,
-.agent-queue-remove:hover {
+.agent-queue-send svg { width: 12px; height: 12px; }
+.agent-queue-send:hover {
+  border-color: var(--accent-dim);
   color: var(--accent);
+}
+.agent-queue-retry {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--danger);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: calc(var(--agent-text) * 0.76);
+  cursor: pointer;
+}
+.agent-queue-retry:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.agent-queue-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.agent-queue-remove svg { width: 14px; height: 14px; }
+.agent-queue-remove:hover {
+  color: var(--danger);
   background: var(--bg3);
 }
 

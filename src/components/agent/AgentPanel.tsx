@@ -755,6 +755,9 @@ export function AgentPanel({
       onRetryQueued={(id) => {
         if (activeConv) sendPath.retryQueued(activeConv.key, id);
       }}
+      onSendNowQueued={(id) => {
+        if (activeConv) sendPath.sendNowQueued(activeConv.key, id);
+      }}
       composerRef={composerRef}
       composingRef={composingRef}
       input={input}
