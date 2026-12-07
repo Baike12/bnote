@@ -221,24 +221,26 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
       className={`study-layout${focused ? ` ${focused}` : ""}${parked ? " parked" : ""}`}
       ref={hostRef}
       onClickCapture={(event) => {
-        // A completed click is the explicit "I work here" signal: the middle
-        // column follows it and stays there, and the keyboard follows the
-        // column. The reader never takes DOM focus, so a click there would
-        // otherwise leave the caret in the notes editor — the centered column
-        // and the typing target would disagree (see releaseColumnCaret). The
-        // notes column claims it the same way the reader does; the assistant
-        // panel writes its own state (it is portalled, so this capture never
-        // sees its clicks). Captured at click, not press: swapping on
-        // pointerdown reorders the columns under the held pointer, and the
-        // click then lands on the wrong element (a pressed row/button never
-        // sees its own click).
+        // A completed click in the reader is the explicit "I read here" signal:
+        // the middle column follows it and stays there. The reader never takes
+        // DOM focus, so a click there would otherwise leave the caret in the
+        // notes editor — the centered column and the typing target would
+        // disagree (see releaseColumnCaret). Captured at click, not press:
+        // swapping on pointerdown reorders the columns under the held pointer,
+        // and the click then lands on the wrong element (a pressed row/button
+        // never sees its own click).
+        //
+        // The notes column has no claim here. A side notes column is a preview
+        // the reader scrolls and selects in; centering it on every click
+        // reordered all three columns under the pointer and focused an editor
+        // that was only being read (2026-12-06). ⌘⌥N is the explicit "work in
+        // the notes" command, and notesColumnEditable keeps a side column
+        // read-only. The assistant panel writes its own state (it is
+        // portalled, so this capture never sees its clicks).
         const target = event.target as HTMLElement;
         if (target.closest(".content-pane")) {
           setMainColumn("content");
           releaseColumnCaret("reading");
-        } else if (target.closest(".study-right")) {
-          setMainColumn("notes");
-          releaseColumnCaret("notes");
         }
       }}
       style={

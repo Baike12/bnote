@@ -122,27 +122,31 @@ describe("code layout: projects | agent | code | notes", () => {
 });
 
 /**
- * The middle column follows the pane the user works in. Two of the three
- * claimants are wired here (the assistant panel writes its own state: it is
- * portalled into the column, so the layout's capture never sees its clicks);
- * a layout that stops claiming one of them silently loses the behavior, and
- * only a browser run would notice.
+ * The middle column follows the pane the user works in. Two claimants are
+ * wired here (the assistant panel writes its own state: it is portalled into
+ * the column, so the layout's capture never sees its clicks); a layout that
+ * stops claiming one of them silently loses the behavior, and only a browser
+ * run would notice.
+ *
+ * The notes column is deliberately not a claimant (2026-12-06): it is a
+ * preview while it sits on the side, and centering it on every click
+ * reordered all three columns under the pointer and moved the caret into a
+ * column the user was only reading. ⌘⌥N centers it; notesColumnEditable keeps
+ * a side notes pane read-only.
  */
 describe("a click inside a column claims the middle", () => {
-  it("both layouts claim the reader and the notes column, and nothing else", () => {
+  it("both layouts claim the reader, and nothing moves on a notes click", () => {
     for (const source of [study, code]) {
       expect(source).toContain('closest(".content-pane")');
-      expect(source).toContain('closest(".study-right")');
+      expect(source).not.toContain('closest(".study-right")');
+      expect(source).not.toMatch(/setMainColumn\("notes"\)/);
     }
   });
 
-  it("the claimed column also takes the caret from the other columns", () => {
+  it("the claimed reader also takes the caret from the other columns", () => {
     // The middle column owns the keyboard: without the release, a click in the
     // reader leaves the caret in the notes editor (a PDF never takes DOM
     // focus), so typing would land in the column that is not in the middle.
-    for (const source of [study, code]) {
-      expect(source).toContain('releaseColumnCaret("notes")');
-    }
     expect(study).toContain('releaseColumnCaret("reading")');
     expect(code).toContain('releaseColumnCaret("code")');
   });

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { createEditor, loadDocument } from "@/editor/setup";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { createEditor, loadDocument, reconfigureEditable } from "@/editor/setup";
 import { editorApi, registerEditorView, unregisterEditorView } from "@/editor/api";
 import { loadedFile } from "@/editor/loadedFile";
 import {
@@ -12,6 +12,7 @@ import { applySettingsToEditor, newNote, openNote, saveNote } from "@/app/action
 import { useAppStore } from "@/state/appStore";
 import { currentVimMode } from "@/editor/vim/vim";
 import { fileName } from "@/lib/path";
+import { notesColumnEditable } from "@/study/layoutModel";
 import { FocusChip } from "@/components/focus/FocusChip";
 
 const AUTOSAVE_DELAY = 800;
@@ -49,6 +50,10 @@ export function EditorPane() {
   const modeRef = useRef<HTMLSpanElement>(null);
   const currentFile = useAppStore((s) => s.currentFile);
   const autoSave = useAppStore((s) => s.settings.autoSave);
+  const mode = useAppStore((s) => s.mode);
+  const mainColumn = useAppStore((s) => s.mainColumn);
+  const editable = notesColumnEditable(mode, mainColumn);
+  const viewRef = useRef<ReturnType<typeof createEditor> | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -80,6 +85,11 @@ export function EditorPane() {
     );
     editorApi.view = view;
     registerEditorView(view);
+    viewRef.current = view;
+    // The pane's editability follows the arrangement, not the document (see
+    // notesColumnEditable); this instance's initial value comes from the store.
+    const { mode: initialMode, mainColumn: initialColumn } = useAppStore.getState();
+    reconfigureEditable(view, notesColumnEditable(initialMode, initialColumn));
     // Scrolling with the wheel is reading progress too: the scroll position and the caret share one debounced save.
     const disposeScrollSave = observeScrollSave(view, () => useAppStore.getState().currentFile);
     if (reuse) {
@@ -106,11 +116,21 @@ export function EditorPane() {
       // Only hand over a document that really got loaded: if the layout was switched before the read came back (opened, then switched right away), this is still the empty document and handing it over would pass empty content off as the note.
       const path = loadedFile.current;
       handoff = path ? { path, doc: view.state.doc.toString() } : null;
+      viewRef.current = null;
       view.destroy();
       // Only unregister when the active view is this one (in the project view another instance may already have taken over).
       unregisterEditorView(view);
     };
   }, []);
+
+  // The editability follows the column arrangement. A layout effect: the
+  // ⌘⌥N command focuses the editor in its own rAF, and the facet must be on
+  // before that frame (a read-only contentDOM takes no focus), not in a
+  // passive effect that may flush after it.
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (view) reconfigureEditable(view, editable);
+  }, [editable]);
 
   // React to settings changes that affect autosave scheduling.
   useEffect(() => {

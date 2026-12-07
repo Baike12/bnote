@@ -27,6 +27,7 @@ import { snippetsExtension, deleteDollarPair, deleteScriptBraces } from "./snipp
 import { matrixEnter } from "./snippets/matrix";
 import { configureLatexSuite } from "./snippets/config";
 import { installMathMotionClamp } from "./motionClamp";
+import { notesColumnEditable } from "@/study/layoutModel";
 import { autoNumberEnabledFor, numberingMayChange, renumberHeadings } from "./numbering";
 import {
   vimModeExtension,
@@ -81,6 +82,7 @@ const vimCompartment = new Compartment();
 const typewriterCompartment = new Compartment();
 const livePreviewCompartment = new Compartment();
 const vimCommandMapCompartment = new Compartment();
+const editableCompartment = new Compartment();
 
 export interface EditorCreateOptions {
   /**
@@ -179,6 +181,7 @@ export function baseExtensions(
     typewriterCompartment.of([]),
     vimCompartment.of([]),
     vimCommandMapCompartment.of([]),
+    editableCompartment.of(EditorView.editable.of(true)),
     // IME follow (self-gates on settings.vim + settings.ime.enabled).
     imeSwitchExtension(),
 
@@ -475,12 +478,16 @@ function primeSyntaxTree(view: EditorView) {
  * the async path then aligns once more with the latest vimrc.
  */
 function restoreCompartments(view: EditorView) {
-  const { settings } = useAppStore.getState();
+  const { settings, mode, mainColumn } = useAppStore.getState();
   configureLivePreview({ mathPreview: settings.mathPreview });
   configureLatexSuite(settings.latex);
   reconfigureVim(view, settings.vim, lastVimMappings);
   reconfigureTypewriter(view, settings.typewriter);
   reconfigureLivePreview(view, settings.livePreview);
+  // A state recreated by loadDocument starts all compartments at their initial
+  // values: without this a read-only side notes pane would become typable on
+  // the next file switch.
+  reconfigureEditable(view, notesColumnEditable(mode, mainColumn));
 }
 
 /**
@@ -565,4 +572,15 @@ export function reconfigureLivePreview(view: EditorView, enabled: boolean) {
   view.dispatch({
     effects: livePreviewCompartment.reconfigure(enabled ? livePreviewExtension() : []),
   });
+}
+
+/**
+ * Read-only is a mode of the pane, not of the document: the side notes column
+ * of the two `mainColumn` layouts scrolls and selects with the wheel but
+ * cannot take the caret (see notesColumnEditable). CodeMirror's own facet is
+ * the switch — the document, the history and the scroll position stay as they
+ * are, and flipping back makes the pane typable again with its caret intact.
+ */
+export function reconfigureEditable(view: EditorView, editable: boolean) {
+  view.dispatch({ effects: editableCompartment.reconfigure(EditorView.editable.of(editable)) });
 }

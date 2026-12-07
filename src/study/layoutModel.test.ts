@@ -14,6 +14,7 @@ import {
   minColumnWidth,
   normalizeAgentWidth,
   normalizeContentWidth,
+  notesColumnEditable,
   studySplitToContentWidth,
 } from "./layoutModel";
 
@@ -92,6 +93,26 @@ describe("focusedClass (the arrangement of the three columns)", () => {
     const states: MainColumn[] = ["agent", "content", "notes"];
     const classes = states.map((state) => focusedClass(state) ?? "content-middle");
     expect(new Set(classes).size).toBe(3);
+  });
+});
+
+describe("notesColumnEditable (a side notes column is a preview)", () => {
+  it("study and code: only the centered notes column takes the keyboard", () => {
+    // The 2026-12-06 report: clicking the rightmost notes reordered the whole
+    // layout and dropped the caret into a column that was not the middle.
+    expect(notesColumnEditable("study", "content")).toBe(false);
+    expect(notesColumnEditable("study", "agent")).toBe(false);
+    expect(notesColumnEditable("study", "notes")).toBe(true);
+    expect(notesColumnEditable("code", "content")).toBe(false);
+    expect(notesColumnEditable("code", "notes")).toBe(true);
+  });
+
+  it("shapes without a mainColumn arrangement mount the notes as the working pane", () => {
+    expect(notesColumnEditable("notes", "content")).toBe(true);
+    // Invest keeps the notes on the right whatever mainColumn says: the
+    // workspace does not reorder its columns.
+    expect(notesColumnEditable("invest", "agent")).toBe(true);
+    expect(notesColumnEditable("projects", "content")).toBe(true);
   });
 });
 

@@ -154,14 +154,16 @@ export function CodeLayout() {
       // handler and the DOM only moves after the event, so both happen.
       // The caret follows the click the same way it does in StudyLayout (see
       // releaseColumnCaret): the centered column owns the keyboard.
+      //
+      // The notes column has no claim here: a side notes column is a preview
+      // the reader scrolls in, not a request to reorder the layout under the
+      // pointer. ⌘⌥N centers it and notesColumnEditable keeps a side column
+      // read-only (the same rule as StudyLayout).
       onClickCapture={(event) => {
         const target = event.target as HTMLElement;
         if (target.closest(".content-pane")) {
           setMainColumn("content");
           releaseColumnCaret("code");
-        } else if (target.closest(".study-right")) {
-          setMainColumn("notes");
-          releaseColumnCaret("notes");
         }
       }}
       style={

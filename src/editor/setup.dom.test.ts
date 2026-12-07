@@ -7,6 +7,7 @@ import { EditorView } from "@codemirror/view";
 import {
   createEditor,
   loadDocument,
+  reconfigureEditable,
   reconfigureLivePreview,
   reconfigureTypewriter,
   reloadDocument,
@@ -79,6 +80,43 @@ beforeEach(() => {
 afterEach(() => {
   while (hosts.length > 0) hosts.pop()?.remove();
   vi.restoreAllMocks();
+});
+
+describe("reconfigureEditable: read-only is a pane state, not a document state", () => {
+  afterEach(() => {
+    useAppStore.setState({ mode: "notes", mainColumn: "content" });
+  });
+
+  it("flips the facet and the content DOM without touching the document", () => {
+    const view = createEditor(host(), "alpha\n", {
+      onDocChanged: () => {},
+      onCursorMoved: () => {},
+    });
+    expect(view.state.facet(EditorView.editable)).toBe(true);
+    reconfigureEditable(view, false);
+    expect(view.state.facet(EditorView.editable)).toBe(false);
+    expect(view.contentDOM.getAttribute("contenteditable")).toBe("false");
+    expect(view.state.doc.toString()).toBe("alpha\n");
+    reconfigureEditable(view, true);
+    expect(view.state.facet(EditorView.editable)).toBe(true);
+    expect(view.contentDOM.getAttribute("contenteditable")).toBe("true");
+  });
+
+  it("a file switch restores the read-only state of a side notes pane", () => {
+    // setState (loadDocument) rebuilds every compartment from its initial
+    // value; the restore path must re-read the arrangement or the preview
+    // becomes typable on the next note.
+    const view = createEditor(host(), "alpha\n", {
+      onDocChanged: () => {},
+      onCursorMoved: () => {},
+    });
+    useAppStore.setState({ mode: "study", mainColumn: "content" });
+    loadDocument(view, "beta\n");
+    expect(view.state.facet(EditorView.editable)).toBe(false);
+    useAppStore.setState({ mainColumn: "notes" });
+    loadDocument(view, "gamma\n");
+    expect(view.state.facet(EditorView.editable)).toBe(true);
+  });
 });
 
 describe("createEditor: the callback wiring", () => {

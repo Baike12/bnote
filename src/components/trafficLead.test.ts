@@ -77,6 +77,16 @@ describe("the focused swap follows a completed click", () => {
       expect(source).toMatch(/onClickCapture/);
     }
   });
+
+  it("a side notes column never claims the middle on a click", () => {
+    // Regression (2026-12-06): clicking the rightmost notes reordered all
+    // three columns under the pointer and dropped the caret into a read-only
+    // preview. The notes move to the middle only through ⌘⌥N (region.focus-notes)
+    // and the pane is typable only when it is the middle (notesColumnEditable).
+    for (const source of [studyLayout, codeLayout]) {
+      expect(source).not.toMatch(/setMainColumn\("notes"\)/);
+    }
+  });
 });
 
 /**

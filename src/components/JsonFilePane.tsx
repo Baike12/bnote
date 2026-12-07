@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Compartment, EditorState } from "@codemirror/state";
 import {
   EditorView,
@@ -25,6 +25,7 @@ import {
 import { registerJsonView, unregisterJsonView } from "@/editor/jsonDocument";
 import { api } from "@/lib/tauri";
 import { fileName, isJsonPath } from "@/lib/path";
+import { notesColumnEditable } from "@/study/layoutModel";
 import { useAppStore } from "@/state/appStore";
 
 const AUTOSAVE_DELAY = 800;
@@ -63,6 +64,11 @@ export function JsonFilePane() {
   const vimOn = useAppStore((s) => s.settings.vim);
   const typewriter = useAppStore((s) => s.settings.typewriter);
   const typewriterPosition = useAppStore((s) => s.settings.typewriterPosition);
+  const mode = useAppStore((s) => s.mode);
+  const mainColumn = useAppStore((s) => s.mainColumn);
+  // A side notes column in study/code is a preview, not a typing surface (the
+  // same rule as the markdown pane; see notesColumnEditable).
+  const editable = notesColumnEditable(mode, mainColumn);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -73,6 +79,7 @@ export function JsonFilePane() {
   const modeRef = useRef<HTMLSpanElement | null>(null);
   const vimCompartment = useRef(new Compartment()).current;
   const typewriterCompartment = useRef(new Compartment()).current;
+  const editableCompartment = useRef(new Compartment()).current;
   const autoSaveRef = useRef(autoSave);
   autoSaveRef.current = autoSave;
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +141,8 @@ export function JsonFilePane() {
     const build = (content: string) => {
       if (cancelled || !hostRef.current) return;
       const settings = useAppStore.getState().settings;
+      const store = useAppStore.getState();
+      const editableNow = notesColumnEditable(store.mode, store.mainColumn);
       const view = new EditorView({
         parent: hostRef.current,
         state: EditorState.create({
@@ -164,6 +173,7 @@ export function JsonFilePane() {
               indentWithTab,
             ]),
             vimCompartment.of(settings.vim ? vimExtensions() : []),
+            editableCompartment.of(EditorView.editable.of(editableNow)),
             typewriterCompartment.of(
               settings.typewriter
                 ? typewriterExtension(settings.typewriterPosition, { reserveTop: false })
@@ -222,7 +232,9 @@ export function JsonFilePane() {
       registerJsonView({ view, save: () => saveNow(target) });
       setValid(isValidJson(content));
       report(view);
-      view.focus();
+      // A read-only preview must not take the keyboard from the pane the user
+      // is working in (a side notes column is not the centered one).
+      if (editableNow) view.focus();
       const onKeyDown = () => {
         if (!useAppStore.getState().settings.vim) return;
         queueMicrotask(() => {
@@ -257,7 +269,15 @@ export function JsonFilePane() {
         viewRef.current = null;
       }
     };
-  }, [path, report, saveNow, vimCompartment, typewriterCompartment]);
+  }, [path, report, saveNow, vimCompartment, typewriterCompartment, editableCompartment]);
+
+  // The pane follows the arrangement: a layout effect so the facet is on
+  // before the ⌘⌥N command's rAF focus (a read-only contentDOM takes none).
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: editableCompartment.reconfigure(EditorView.editable.of(editable)) });
+  }, [editable, editableCompartment]);
 
   useEffect(() => {
     const view = viewRef.current;

@@ -1,3 +1,5 @@
+import type { AppMode } from "@/state/settings";
+
 /**
  * Study-mode column model.
  *
@@ -47,6 +49,23 @@ export type MainColumn = "agent" | "content" | "notes";
  */
 export function focusedClass(mainColumn: MainColumn): "agent-focused" | "notes-focused" | null {
   return mainColumn === "content" ? null : `${mainColumn}-focused`;
+}
+
+/**
+ * Whether the notes pane may take the keyboard and the IME.
+ *
+ * In the two layouts that arrange their columns by `mainColumn` (study and
+ * code), the notes are the working pane only while they hold the middle
+ * column. A side notes column is a preview: the reader scrolls it with the
+ * wheel and selects text, but typing lands nowhere (2026-12-06 — clicking the
+ * rightmost notes reordered the layout and put the caret into a column that
+ * was not the centered one). ⌘⌥N is the explicit "work in the notes" command.
+ * Every other shape — the notes view, the invest workspace, the project view
+ * — mounts the notes as the working pane and has no `mainColumn` arrangement.
+ */
+export function notesColumnEditable(mode: AppMode, mainColumn: MainColumn): boolean {
+  if (mode !== "study" && mode !== "code") return true;
+  return mainColumn === "notes";
 }
 
 /** Minimum width of a column as a ratio of the layout width. */
