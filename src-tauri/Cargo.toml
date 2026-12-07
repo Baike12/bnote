@@ -154,6 +154,12 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
   "CGImage",
 ] }
 
+# AI-driven development never uses a debugger: behavior is proven by tests, not
+# by stepping through the binary. Dropping debuginfo keeps dev/test artifacts
+# small (the debug target directory had grown to 39 GB).
+[profile.dev]
+debug = false
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
