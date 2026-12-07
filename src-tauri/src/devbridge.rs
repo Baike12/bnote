@@ -464,8 +464,8 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
                 .and_then(|v| v.as_u64())
                 .unwrap_or(8192) as u32
         )),
-        "agent_list_project_files" => {
-            json_ok!(agent::agent_list_project_files(app.state(), arg_str(args, "workdir")?).await)
+        "agent_list_project_entries" => {
+            json_ok!(agent::agent_list_project_entries(app.state(), arg_str(args, "workdir")?).await)
         }
         "agent_mcp_status" => json_ok!(agent::agent_mcp_status(
             app.state(),

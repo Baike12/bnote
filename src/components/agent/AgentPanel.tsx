@@ -86,6 +86,7 @@ export function AgentPanel({
   const materialContent = binding.materialContent;
   const setCreativeMode = useAppStore((s) => s.setCreativeMode);
   const flatFiles = useAppStore((s) => s.flatFiles);
+  const folders = useAppStore((s) => s.folders);
   const recentFiles = useAppStore((s) => s.recentFiles);
   const currentFile = useAppStore((s) => s.currentFile);
   const vaultPath = useAppStore((s) => s.vaultPath);
@@ -308,9 +309,20 @@ export function AgentPanel({
         recentFiles,
         vaultPath,
         currentFile,
-        projectFiles: mode === "code" ? (projectFiles ?? []) : null,
+        projectFiles: mode === "code" ? (projectFiles?.files ?? []) : null,
+        dirs: mode === "code" ? (projectFiles?.dirs ?? []) : folders,
       }),
-    [suggestTrigger, skills, flatFiles, recentFiles, vaultPath, currentFile, mode, projectFiles],
+    [
+      suggestTrigger,
+      skills,
+      flatFiles,
+      recentFiles,
+      vaultPath,
+      currentFile,
+      mode,
+      projectFiles,
+      folders,
+    ],
   );
 
   const activeConv = convs.find((c) => c.key === activeKey) ?? null;

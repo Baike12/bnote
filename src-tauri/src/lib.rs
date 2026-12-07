@@ -356,7 +356,7 @@ pub fn run() {
             commands::agent::session::agent_set_current_note,
             commands::agent::config::agent_list_skills,
             commands::agent::config::agent_read_skill,
-            commands::agent::config::agent_list_project_files,
+            commands::agent::config::agent_list_project_entries,
             commands::agent::config::agent_mcp_status,
             commands::agent::config::agent_trust_mcp_server,
             commands::agent::config::agent_generate_title,

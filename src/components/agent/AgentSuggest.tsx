@@ -53,14 +53,17 @@ function skillScore(skill: SkillInfo, query: string): number | null {
  * miniature:
  * - `/` at the start of a line: built-in commands first, then skills (name and
  *   description match the query);
- * - `@` anywhere: a coding session searches the code project's file index
- *   (agent_list_project_files, gitignore respected); other modes reuse the
- *   quick switcher over the vault's notes (recently opened first).
+ * - `@` anywhere: a coding session searches the code project's index
+ *   (agent_list_project_entries, gitignore respected), other modes reuse the
+ *   quick switcher over the vault; **files and directories** are candidates,
+ *   a directory picked as `@dir/` (its one-level listing is attached).
  */
 export function buildSuggestItems(input: {
   trigger: { kind: "skill" | "file"; query: string } | null;
   skills: SkillInfo[];
   flatFiles: string[];
+  /** Directories of the same index as `flatFiles` (a vault's folders). */
+  dirs: string[];
   recentFiles: string[];
   vaultPath: string | null;
   currentFile: string | null;
@@ -107,26 +110,56 @@ export function buildSuggestItems(input: {
   // A project index that has not loaded yet yields no file candidates rather
   // than silently falling back to the vault: the two stores are unrelated.
   const isProject = input.projectFiles != null;
-  let files = input.projectFiles ?? input.flatFiles;
-  // Empty query on a project shows the top level first (CC's ls behaviour):
-  // shallow paths, then alphabetical. The vault keeps its recency order.
-  if (isProject && trigger.query.trim() === "") {
+  const files = input.projectFiles ?? input.flatFiles;
+  const dirSet = new Set(input.dirs);
+  // A directory is inserted with a trailing slash (CC and Zed both mark it
+  // this way); that is also what lets a typed `@src/` keep completing inside
+  // the folder instead of ending the mention. A path with whitespace is quoted
+  // so the mention parser keeps it one token (the backend reads `@"…"`).
+  const itemOf = (path: string): SuggestItem => {
+    const dir = dirSet.has(path);
+    const mention = dir ? `${path}/` : path;
+    return {
+      insert: /\s/.test(path) ? `@"${mention}"` : `@${mention}`,
+      title: mention,
+      kind: "file",
+    };
+  };
+  if (trigger.query.trim() === "") {
+    // Empty query = the top level first (CC's ls behaviour): the root's
+    // directories, then the files in their existing order (a project by
+    // depth, the vault by open recency).
+    // Hidden top-level folders (`.agents`, `.bnote`) complete too, but after
+    // the visible ones: a bare `@` rarely targets them.
+    const hiddenRank = (dir: string) => (dir.startsWith(".") ? 1 : 0);
+    const rootDirs = input.dirs
+      .filter((dir) => !dir.includes("/"))
+      .sort((a, b) => hiddenRank(a) - hiddenRank(b) || a.localeCompare(b));
     const depth = (p: string) => p.split("/").length;
-    files = [...files].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b));
+    const ordered = isProject
+      ? [...files].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))
+      : buildSwitcherResults(
+          files,
+          input.recentFiles,
+          input.vaultPath,
+          "",
+          input.currentFile,
+          15,
+        ).map(({ item }) => item);
+    return [...rootDirs, ...ordered].slice(0, 15).map(itemOf);
   }
+  // A typed query searches files and directories together, so a folder's own
+  // name is a candidate next to the files; the switcher's folder-contents rule
+  // then puts its children right behind it (`@src` → `src/`, then its files).
   const results = buildSwitcherResults(
-    files,
+    [...files, ...input.dirs],
     input.recentFiles,
     input.vaultPath,
     trigger.query,
     input.currentFile,
     15,
   );
-  return results.map(({ item }) => ({
-    insert: `@${item}`,
-    title: item,
-    kind: "file",
-  }));
+  return results.map(({ item }) => itemOf(item));
 }
 
 /** Completion overlay: shows the candidates, keyboard navigation is handled in the textarea's onKeyDown. */
@@ -155,10 +188,12 @@ export function AgentSuggest({
     <div
       className="agent-suggest"
       role="listbox"
-      aria-label={kind === "skill" ? "命令补全" : "文件引用补全"}
+      aria-label={kind === "skill" ? "命令补全" : "引用补全"}
     >
       <div className="agent-suggest-head">
-        {kind === "skill" ? "命令与技能(↑↓ 选择,Tab/Enter 选中)" : "引用文件(@路径,模型会自动读取)"}
+        {kind === "skill"
+          ? "命令与技能(↑↓ 选择,Tab/Enter 选中)"
+          : "引用文件或文件夹(@路径,模型会自动读取)"}
       </div>
       {items.map((item, i) => (
         <button

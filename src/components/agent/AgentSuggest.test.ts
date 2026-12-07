@@ -12,11 +12,13 @@ function input(partial: {
   skills?: SkillInfo[];
   projectFiles?: string[] | null;
   flatFiles?: string[];
+  dirs?: string[];
 }) {
   return {
     trigger: partial.trigger ?? null,
     skills: partial.skills ?? [],
     flatFiles: partial.flatFiles ?? [],
+    dirs: partial.dirs ?? [],
     recentFiles: [],
     vaultPath: null,
     currentFile: null,
@@ -93,5 +95,97 @@ describe("buildSuggestItems: @ file references", () => {
       }),
     );
     expect(names(items)).toContain("笔记.md");
+  });
+});
+
+/**
+ * A folder is a reference too: `@src/` attaches its one-level listing, so the
+ * completion list must offer it next to the files, inserted with the trailing
+ * slash that marks a directory. The failure this locks: the index only ever
+ * carried files, so a folder could not be picked at all.
+ */
+describe("buildSuggestItems: @ folder references", () => {
+  const files = ["src/lib.ts", "src/sub/x.ts", "a.md"];
+  const dirs = ["src", "src/sub"];
+
+  it("an empty query lists the root folders before the files", () => {
+    const items = buildSuggestItems(
+      input({ trigger: { kind: "file", query: "" }, projectFiles: files, dirs }),
+    );
+    expect(names(items)).toEqual(["src/", "a.md", "src/lib.ts", "src/sub/x.ts"]);
+  });
+
+  it("hidden root folders complete, after the visible ones", () => {
+    const items = buildSuggestItems(
+      input({
+        trigger: { kind: "file", query: "" },
+        projectFiles: [".agents/skills/bnote-deploy/SKILL.md", "a.md", "src/x.ts"],
+        dirs: [".agents", ".agents/skills", "src"],
+      }),
+    );
+    // Empty query = the root's folders first; the hidden root folder follows
+    // the visible one instead of leading the list.
+    expect(names(items)).toEqual([
+      "src/",
+      ".agents/",
+      "a.md",
+      "src/x.ts",
+      ".agents/skills/bnote-deploy/SKILL.md",
+    ]);
+  });
+
+  it("typing a hidden folder's name finds it", () => {
+    const items = buildSuggestItems(
+      input({
+        trigger: { kind: "file", query: "skills" },
+        projectFiles: [".agents/skills/bnote-deploy/SKILL.md"],
+        dirs: [".agents", ".agents/skills"],
+      }),
+    );
+    const folder = items.find((item) => item.title === ".agents/skills/");
+    expect(folder?.insert).toBe("@.agents/skills/");
+  });
+
+  it("a typed query ranks the folder itself first and its children behind it", () => {
+    const items = buildSuggestItems(
+      input({ trigger: { kind: "file", query: "src" }, projectFiles: files, dirs }),
+    );
+    expect(names(items)[0]).toBe("src/");
+    expect(names(items)).toContain("src/lib.ts");
+    expect(names(items)).toContain("src/sub/");
+  });
+
+  it("picking a folder inserts the path with a trailing slash, a file without one", () => {
+    const items = buildSuggestItems(
+      input({ trigger: { kind: "file", query: "src" }, projectFiles: files, dirs }),
+    );
+    expect(items[0].insert).toBe("@src/");
+    expect(items[1].insert).toBe("@src/lib.ts");
+  });
+
+  it("quotes a path with whitespace so the mention stays one token", () => {
+    const items = buildSuggestItems(
+      input({
+        trigger: { kind: "file", query: "笔记" },
+        projectFiles: null,
+        flatFiles: ["我的 笔记/a.md"],
+        dirs: ["我的 笔记"],
+      }),
+    );
+    expect(items[0].insert).toBe('@"我的 笔记/"');
+    expect(items[0].title).toBe("我的 笔记/");
+  });
+
+  it("vault folders are offered like project folders", () => {
+    const items = buildSuggestItems(
+      input({
+        trigger: { kind: "file", query: "日" },
+        projectFiles: null,
+        flatFiles: ["笔记.md", "日记/今天.md"],
+        dirs: ["日记"],
+      }),
+    );
+    expect(names(items)[0]).toBe("日记/");
+    expect(items[0].insert).toBe("@日记/");
   });
 });

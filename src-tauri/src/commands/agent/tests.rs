@@ -347,34 +347,55 @@ fn the_subagent_catalog_lists_unique_named_definitions() {
 }
 
 /// The composer's `@` index is vault-free: paths are relative to the project,
-/// sorted, files only, and build output hidden by `.gitignore` stays out.
+/// sorted, directories included (a `@dir/` mention lists them). Hidden entries
+/// stay in, because the agent's own `.agents/skills` lives under a dot
+/// directory; the dependency and build trees stay out even without a
+/// `.gitignore` saying so.
 #[test]
-fn the_project_file_index_is_relative_sorted_and_skips_ignored_output() {
-    let root = crate::commands::test_support::temp_dir("agent-project-files");
+fn the_project_index_keeps_hidden_folders_and_prunes_heavy_dirs() {
+    let root = crate::commands::test_support::temp_dir("agent-project-entries");
     std::fs::write(root.join("a.md"), "a").expect("a");
     std::fs::create_dir_all(root.join("sub")).expect("sub");
     std::fs::write(root.join("sub/b.rs"), "b").expect("b");
-    std::fs::write(root.join(".gitignore"), "node_modules/\n").expect("gitignore");
+    // An empty directory is still a usable mention: its listing says so.
+    std::fs::create_dir_all(root.join("empty")).expect("empty");
+    std::fs::create_dir_all(root.join(".agents/skills/bnote-deploy")).expect("skills");
+    std::fs::write(root.join(".agents/skills/bnote-deploy/SKILL.md"), "s").expect("skill");
+    // No `.gitignore` here on purpose: the prune is the walk's own rule, so a
+    // project that does not ignore its dependencies still keeps them out.
     std::fs::create_dir_all(root.join("node_modules/pkg")).expect("modules");
     std::fs::write(root.join("node_modules/pkg/i.js"), "i").expect("i");
+    std::fs::create_dir_all(root.join("target/debug")).expect("target");
+    std::fs::write(root.join("target/debug/junk.txt"), "j").expect("junk");
 
-    let fixture = crate::commands::test_support::app("agent-project-files-state");
-    let files = crate::commands::test_support::block_on(agent_list_project_files(
+    let fixture = crate::commands::test_support::app("agent-project-entries-state");
+    let index = crate::commands::test_support::block_on(agent_list_project_entries(
         fixture.state(),
         root.to_string_lossy().to_string(),
     ))
     .expect("index");
-    assert_eq!(files, vec!["a.md", "sub/b.rs"]);
+    assert_eq!(
+        index.files,
+        vec![".agents/skills/bnote-deploy/SKILL.md", "a.md", "sub/b.rs"]
+    );
+    assert_eq!(
+        index.dirs,
+        vec![
+            ".agents",
+            ".agents/skills",
+            ".agents/skills/bnote-deploy",
+            "empty",
+            "sub"
+        ]
+    );
 
     // A missing workdir is an empty completion list, never an error.
-    assert!(
-        crate::commands::test_support::block_on(agent_list_project_files(
-            fixture.state(),
-            "/definitely/not/a/project".into()
-        ))
-        .expect("missing workdir")
-        .is_empty()
-    );
+    let missing = crate::commands::test_support::block_on(agent_list_project_entries(
+        fixture.state(),
+        "/definitely/not/a/project".into(),
+    ))
+    .expect("missing workdir");
+    assert!(missing.files.is_empty() && missing.dirs.is_empty());
 
     std::fs::remove_dir_all(&root).ok();
 }

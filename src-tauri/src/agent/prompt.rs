@@ -229,7 +229,7 @@ fn tool_rules(tools: &[String]) -> String {
     }
     if has("Skill") {
         r.push_str(
-            "- Two conventions in user messages:\n  - `/skill-name`: the user picked a skill. Call the Skill tool to load it, then follow its guidance exactly; never guess names outside the listed skills.\n  - `@path/to/file`: the user referenced a file — its contents are attached to their message automatically.\n",
+            "- Two conventions in user messages:\n  - `/skill-name`: the user picked a skill. Call the Skill tool to load it, then follow its guidance exactly; never guess names outside the listed skills.\n  - `@path/to/file`: the user referenced a file — its contents are attached to their message automatically. `@path/to/dir/` (trailing slash) references a directory: a one-level listing of its entries is attached, and the files you need are read with Read or Glob.\n",
         );
     }
     r.push_str(

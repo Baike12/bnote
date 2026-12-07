@@ -671,8 +671,12 @@ export const agentApi = {
   /** The SKILL.md body of one skill (the `/name` expansion, CC's processPromptSlashCommand). */
   readSkill: (mode: AgentMode, workdir: string | null, name: string) =>
     invoke<string>("agent_read_skill", { mode, workdir, name }),
-  /** The code project's file index for the `@` completion (gitignore respected, capped at 2000). */
-  listProjectFiles: (workdir: string) => invoke<string[]>("agent_list_project_files", { workdir }),
+  /**
+   * The code project's `@` index: files to reference directly and directories
+   * to reference as `@dir/` (gitignore respected, both halves capped).
+   */
+  listProjectEntries: (workdir: string) =>
+    invoke<{ files: string[]; dirs: string[] }>("agent_list_project_entries", { workdir }),
   /**
    * The settings page's MCP list: every configured server with its scope and a
    * live check result. The check really connects and lists tools, then closes.

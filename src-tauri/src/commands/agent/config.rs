@@ -297,34 +297,67 @@ pub async fn agent_trust_mcp_server(
     .map_err(|e| format!("JOIN_FAILED: {}", e))?
 }
 
-/// The code project's file index for the composer's `@` completion (CC's
-/// `git ls-files` snapshot): relative paths, `.gitignore` respected, capped.
+/// The code project's index for the composer's `@` completion (CC's
+/// `git ls-files` snapshot plus its directory names): relative paths,
+/// `.gitignore` respected, sorted, capped. Hidden entries are kept — the
+/// project's `.agents/skills` lives under a dot directory — while the
+/// dependency and build directories are pruned by name.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectIndex {
+    /// Files the model can read.
+    pub files: Vec<String>,
+    /// Directories the user can reference as a whole (`@dir/`): the mention
+    /// attaches a one-level listing, so a folder with no files still makes
+    /// sense (an empty source tree, a docs folder added before its notes).
+    pub dirs: Vec<String>,
+}
+
 #[tauri::command]
-pub async fn agent_list_project_files(
-    state: State<'_, AppState>,
+pub async fn agent_list_project_entries(
+    _state: State<'_, AppState>,
     workdir: String,
-) -> CmdResult<Vec<String>> {
+) -> CmdResult<ProjectIndex> {
     let root = PathBuf::from(&workdir);
     if !root.is_dir() {
-        return Ok(Vec::new());
+        return Ok(ProjectIndex {
+            files: Vec::new(),
+            dirs: Vec::new(),
+        });
     }
     tauri::async_runtime::spawn_blocking(move || {
+        // Both halves come from the same walk, so a directory that the agent
+        // can see is exactly one it can be pointed at. The two caps keep a
+        // huge tree from turning the completion list into a dump.
         const MAX_FILES: usize = 2000;
-        let mut out: Vec<String> = Vec::new();
-        for entry in crate::code::project::walk_for_agent(root.clone()) {
+        const MAX_DIRS: usize = 1000;
+        let mut files: Vec<String> = Vec::new();
+        let mut dirs: Vec<String> = Vec::new();
+        for entry in crate::code::project::walk_mentions(root.clone()) {
             let Ok(path) = entry else { continue };
-            if !path.is_file() {
+            let Ok(rel) = path.strip_prefix(&root) else {
+                continue;
+            };
+            let rel = rel.to_string_lossy().to_string();
+            // The walk yields the project root itself (depth 0); it is the
+            // `@` list's context, not a candidate.
+            if rel.is_empty() {
                 continue;
             }
-            if let Ok(rel) = path.strip_prefix(&root) {
-                out.push(rel.to_string_lossy().to_string());
-                if out.len() >= MAX_FILES {
-                    break;
+            if path.is_dir() {
+                if dirs.len() < MAX_DIRS {
+                    dirs.push(rel);
                 }
+            } else if path.is_file() && files.len() < MAX_FILES {
+                files.push(rel);
+            }
+            if files.len() >= MAX_FILES && dirs.len() >= MAX_DIRS {
+                break;
             }
         }
-        out.sort();
-        Ok(out)
+        files.sort();
+        dirs.sort();
+        Ok(ProjectIndex { files, dirs })
     })
     .await
     .map_err(|e| format!("JOIN_FAILED: {}", e))?

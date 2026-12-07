@@ -17,7 +17,7 @@ exports[`every exported IPC wrapper reaches exactly one Rust command > command n
   "agentApi.history": "agent_get_history",
   "agentApi.importPdf": "study_import_pdf",
   "agentApi.jobs": "agent_jobs",
-  "agentApi.listProjectFiles": "agent_list_project_files",
+  "agentApi.listProjectEntries": "agent_list_project_entries",
   "agentApi.listSkills": "agent_list_skills",
   "agentApi.listSubagents": "agent_list_subagents",
   "agentApi.materialDelete": "study_material_delete",

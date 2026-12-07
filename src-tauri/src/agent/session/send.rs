@@ -144,26 +144,10 @@ impl Session {
             };
             match std::fs::metadata(&path) {
                 Ok(meta) if meta.is_dir() => {
-                    // A directory mention lists one level, capped like CC's ls.
-                    let mut entries: Vec<String> = std::fs::read_dir(&path)
-                        .map(|rd| {
-                            rd.filter_map(|e| e.ok())
-                                .map(|e| {
-                                    if e.path().is_dir() {
-                                        format!("{}/", e.file_name().to_string_lossy())
-                                    } else {
-                                        e.file_name().to_string_lossy().to_string()
-                                    }
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    entries.sort();
-                    entries.truncate(1000);
                     blocks.push_str(&format!(
                         "<directory path=\"{}\">\n{}\n</directory>\n",
                         raw,
-                        entries.join("\n")
+                        Self::directory_listing(&path)
                     ));
                 }
                 Ok(_) => match std::fs::read(&path) {
@@ -189,9 +173,37 @@ impl Session {
             }
         }
         self.push_reminder(&format!(
-            "Contents of the files the user referenced with @ in their message:\n\n{}",
+            "Contents of the files and directories the user referenced with @ in their message:\n\n{}",
             blocks.trim_end()
         ));
+    }
+
+    /// One level of a directory, sorted, directories marked with a trailing
+    /// slash: that is what a `@dir/` mention puts in front of the model (CC's
+    /// `at-mention` directory attachment does the same `readdir`). The cap
+    /// keeps a huge directory from crowding out the prompt itself.
+    pub(super) fn directory_listing(path: &std::path::Path) -> String {
+        const MAX_ENTRIES: usize = 1000;
+        let mut entries: Vec<String> = std::fs::read_dir(path)
+            .map(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .map(|e| {
+                        if e.path().is_dir() {
+                            format!("{}/", e.file_name().to_string_lossy())
+                        } else {
+                            e.file_name().to_string_lossy().to_string()
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        entries.sort();
+        let hidden = entries.len().saturating_sub(MAX_ENTRIES);
+        entries.truncate(MAX_ENTRIES);
+        if hidden > 0 {
+            entries.push(format!("… and {hidden} more entries"));
+        }
+        entries.join("\n")
     }
 
     /// Appends the prompt to the home's `history.jsonl` (Claude Code's prompt
@@ -237,19 +249,40 @@ impl Session {
         }
     }
 
-    /// The `@` mentions in a prompt: every whitespace-delimited token that
-    /// starts with `@` and has a body. `/skill` triggers are not touched (no
-    /// `@`), and code like `a@b` never matches because the `@` is not at the
-    /// word start.
+    /// The `@` mentions in a prompt: a whitespace-delimited token that starts
+    /// with `@`, or a quoted `@"path with spaces"` (the input box quotes a
+    /// picked path whose name has whitespace — most folder names in a vault
+    /// do). `/skill` triggers are not touched (no `@`), and code like `a@b`
+    /// never matches because the `@` is not at the word start.
     pub(super) fn extract_at_mentions(text: &str) -> Vec<String> {
+        fn push(out: &mut Vec<String>, raw: &str) {
+            let trimmed = raw.trim_end_matches(|c: char| c == ',' || c == '.' || c == ')');
+            if !trimmed.is_empty() && !out.iter().any(|p| p == trimmed) {
+                out.push(trimmed.to_string());
+            }
+        }
         let mut out = Vec::new();
-        for word in text.split_whitespace() {
-            if let Some(rest) = word.strip_prefix('@') {
-                let trimmed = rest.trim_end_matches(|c: char| c == ',' || c == '.' || c == ')');
-                if !trimmed.is_empty() && !out.iter().any(|p| p == trimmed) {
-                    out.push(trimmed.to_string());
+        let mut rest = text;
+        while let Some(at) = rest.find('@') {
+            let word_start = rest[..at]
+                .chars()
+                .next_back()
+                .is_none_or(char::is_whitespace);
+            let after = &rest[at + 1..];
+            if !word_start {
+                rest = after;
+                continue;
+            }
+            if let Some(quoted) = after.strip_prefix('"') {
+                if let Some(end) = quoted.find('"') {
+                    push(&mut out, &quoted[..end]);
+                    rest = &quoted[end + 1..];
+                    continue;
                 }
             }
+            let end = after.find(char::is_whitespace).unwrap_or(after.len());
+            push(&mut out, &after[..end]);
+            rest = &after[end..];
         }
         out
     }

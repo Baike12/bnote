@@ -274,9 +274,34 @@ pub fn merge_dir_entries(
 /// cap (output is capped by the tools themselves, not by the traversal), and
 /// the caller receives plain paths.
 pub fn walk_for_agent(root: PathBuf) -> impl Iterator<Item = Result<PathBuf, ignore::Error>> {
+    walk_agent_root(root, true, false)
+}
+
+/// Machine-generated trees no `@` mention resolves to: pruned even in a
+/// project whose ignore files do not list them, so a folder without
+/// `.gitignore` does not spend the index budget on a dependency tree.
+///
+/// Deliberately short: `dist`, `build` and a Go `vendor/` can hold tracked
+/// sources, so they stay subject to the project's own ignore rules only.
+const MENTION_PRUNE: [&str; 3] = ["node_modules", "target", "__pycache__"];
+
+/// Traversal for the composer's `@` index. Unlike the tools' walk it keeps
+/// hidden entries, because the project's agent assets live under `.agents/`
+/// and a dot-prefixed directory would otherwise never be referenceable. The
+/// heavy directories are pruned regardless of `.gitignore` (the walks share
+/// the rest of the configuration).
+pub fn walk_mentions(root: PathBuf) -> impl Iterator<Item = Result<PathBuf, ignore::Error>> {
+    walk_agent_root(root, false, true)
+}
+
+fn walk_agent_root(
+    root: PathBuf,
+    skip_hidden: bool,
+    prune_heavy: bool,
+) -> impl Iterator<Item = Result<PathBuf, ignore::Error>> {
     let mut builder = ignore::WalkBuilder::new(root);
     builder
-        .hidden(true)
+        .hidden(skip_hidden)
         .git_ignore(true)
         .ignore(true)
         .git_global(false)
@@ -284,9 +309,12 @@ pub fn walk_for_agent(root: PathBuf) -> impl Iterator<Item = Result<PathBuf, ign
         .parents(true)
         .require_git(false)
         .follow_links(false);
-    builder.filter_entry(|entry| {
+    builder.filter_entry(move |entry| {
         let name = entry.file_name().to_string_lossy();
-        !(name == ".git" || name == ".DS_Store")
+        if name == ".git" || name == ".DS_Store" {
+            return false;
+        }
+        !(prune_heavy && MENTION_PRUNE.contains(&name.as_ref()))
     });
     builder.build().map(|r| r.map(|e| e.into_path()))
 }
