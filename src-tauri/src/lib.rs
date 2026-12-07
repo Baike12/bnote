@@ -291,7 +291,7 @@ pub fn run() {
             // before the first page asks for a cursor WebKit builds per move
             // (zoom-in cards, image cursors such as the PDF pen). It only
             // deduplicates identity; the page's CSS owns the appearance. See
-            // commands/cursor.rs.
+            // commands/cursor/.
             #[cfg(target_os = "macos")]
             commands::cursor::install();
 
