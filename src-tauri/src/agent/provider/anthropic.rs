@@ -243,8 +243,25 @@ impl Provider {
                     Ok(v) => v,
                     Err(_) => continue,
                 };
+                // `message_stop` ends the message by protocol; the body may
+                // still be held open afterwards (gateways keep the SSE
+                // connection alive with comment heartbeats). Waiting for the
+                // transport to close left the turn, and so the session's
+                // running flag, alive for as long as the gateway felt like
+                // holding it — the panel showed a finished reply that never
+                // stopped generating. The OpenAI path stops at `[DONE]` for
+                // the same reason.
+                let terminal = v["type"].as_str() == Some("message_stop");
                 for out in state.apply(turn, &v)? {
                     sink(out);
+                }
+                if terminal {
+                    // A message_stop without the preceding message_delta is
+                    // still a complete message, not a truncation.
+                    if turn.stop_reason.is_empty() {
+                        turn.stop_reason = "end_turn".to_string();
+                    }
+                    return Ok(());
                 }
             }
         }

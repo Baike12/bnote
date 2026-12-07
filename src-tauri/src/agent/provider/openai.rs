@@ -175,6 +175,12 @@ impl Provider {
     ) -> Result<(), StreamFailure> {
         let mut sse = SseParser::new();
         let mut stream = resp.bytes_stream();
+        // Whether the payload's own end has arrived, for a gateway that never
+        // sends `[DONE]` and keeps the body open. With `include_usage` the
+        // usage chunk is the last data chunk before `[DONE]` (OpenAI API
+        // reference, chat completions streaming), so once the finish reason
+        // has arrived and a usage object follows, nothing else can come.
+        let mut saw_finish = false;
         while let Some(bytes) = next_chunk_abort(&mut stream, abort).await? {
             if let Some(cassette) = cassette {
                 cassette.push_chunk(&bytes);
@@ -190,8 +196,15 @@ impl Provider {
                     Ok(v) => v,
                     Err(_) => continue,
                 };
-                if let Some(usage) = openai_usage(&v) {
+                let usage_seen = openai_usage(&v);
+                if let Some(usage) = usage_seen {
                     turn.usage = Some(usage);
+                }
+                // The usage object marks the payload's end (see `saw_finish`).
+                // A null usage on every other chunk is not one.
+                let usage_chunk = v.get("usage").is_some_and(|u| u.is_object());
+                if saw_finish && usage_chunk {
+                    return Ok(());
                 }
                 let delta = &v["choices"][0]["delta"];
                 // Reasoning models (DeepSeek R1 / GLM / Qwen and friends) expose
@@ -237,6 +250,7 @@ impl Provider {
                 }
                 if let Some(reason) = v["choices"][0]["finish_reason"].as_str() {
                     turn.stop_reason = reason.to_string();
+                    saw_finish = true;
                     if reason == "length" {
                         turn.hit_max_tokens = true;
                     }

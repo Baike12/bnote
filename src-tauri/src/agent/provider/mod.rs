@@ -197,5 +197,7 @@ mod anthropic;
 mod openai;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transport_tests;
 mod turn;
 mod wire;
