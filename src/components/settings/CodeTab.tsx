@@ -63,7 +63,7 @@ export function CodeTab() {
 
       <SettingsCard
         title="字号"
-        desc="代码编辑器、JSON 编辑区、集成终端、文件树和左侧的项目与会话侧栏共用这一个字号，调整后同时生效。"
+        desc="代码编辑器、Markdown 渲染、JSON 编辑区、集成终端、文件树和左侧的项目与会话侧栏共用这一个字号，调整后同时生效。"
         actions={
           <button
             className="btn"

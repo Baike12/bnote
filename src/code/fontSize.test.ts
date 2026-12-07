@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest";
 import { CODE_FONT_DEFAULT, CODE_FONT_MAX, CODE_FONT_MIN, normalizeCodeFontSize } from "./fontSize";
 
 const PANEL_CSS = fs.readFileSync(path.resolve(__dirname, "../styles/code-panel.css"), "utf8");
+const MERMAID_SRC = fs.readFileSync(
+  path.resolve(__dirname, "../components/agent/MermaidBlock.tsx"),
+  "utf8",
+);
 
 /** The declarations of one rule, by its exact selector. */
 function rule(selector: string): string {
@@ -70,6 +74,58 @@ describe("the project / session rail follows the code font size", () => {
   it("does not pin the row text to a fixed px size", () => {
     const rows = PANEL_CSS.match(/\.cp-action,\s*\.cp-row\s*\{([^}]*)\}/)?.[1] ?? "";
     expect(rows).not.toMatch(/font-size/);
+  });
+});
+
+/**
+ * Rendered markdown (the code pane's preview) is read in the same pane as the
+ * source it renders, so one slider must move both. The failure this locks: the
+ * preview pinned `--agent-text: 14px` and a fenced block to a fixed 12.5px, so
+ * changing 代码字号 left the rendered document behind — the fixed sizes only
+ * matched the editor at the default.
+ */
+describe("rendered markdown follows the code font size", () => {
+  it("takes its base size from the shared code-pane variable", () => {
+    expect(rule(".code-md-preview")).toContain("--agent-text: var(--code-pane-font-size, 12.5px)");
+    expect(PANEL_CSS).not.toContain("--agent-text: 14px");
+  });
+
+  it("keeps inline code, fenced code and tables at the base size", () => {
+    const override =
+      PANEL_CSS.match(/\.code-md-preview \.agent-md code,[\s\S]*?\{([^}]*)\}/)?.[1] ?? "";
+    expect(override).toContain("font-size: 1em");
+    // No content rule under the preview may pin a fixed px size again.
+    const previewRules = PANEL_CSS.match(/\.code-md-preview[^{]*\{([^}]*)\}/g) ?? [];
+    for (const declaration of previewRules) {
+      expect(declaration).not.toMatch(/font-size:\s*[\d.]+px/);
+    }
+  });
+
+  it("re-measures a mermaid diagram when the root style changes", () => {
+    // A diagram inside the preview sizes itself from the computed font of the
+    // nearest .agent-md. The preview has no .agent-panel: the size arrives as
+    // --code-pane-font-size on the root's inline style, which the observer
+    // must watch or the diagram keeps its old text size.
+    expect(MERMAID_SRC).toContain('attributeFilter: ["data-theme", "style"]');
+    expect(MERMAID_SRC).toMatch(/measureFontSize\(figureRef\.current\?\.closest\("\.agent-md"\)/);
+  });
+});
+
+/**
+ * A git patch is code read in the same pane, so it shares the slider too. The
+ * failure this locks: the patch body pinned 11.5px and its gutter widths were
+ * fixed px, so the slider left the diff behind (and a large size clipped the
+ * line numbers).
+ */
+describe("the diff pane follows the code font size", () => {
+  it("takes its base size from the shared code-pane variable", () => {
+    expect(rule(".code-diff-body")).toContain("font-size: var(--code-pane-font-size");
+  });
+
+  it("keeps the hunk header relative and the gutters in em", () => {
+    expect(rule(".code-hunk-head")).toMatch(/font-size: 0\.88em/);
+    expect(rule(".code-diff-num")).toMatch(/width: 3\.4em/);
+    expect(rule(".code-diff-sign")).toMatch(/width: 1\.12em/);
   });
 });
 

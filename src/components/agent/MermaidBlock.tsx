@@ -375,8 +375,11 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
   }, [expanded]);
 
   // The theme is the data-theme attribute on the root; the conversation font
-  // scale is the --agent-fs inline style on the nearest .agent-panel. Both
-  // re-render the diagram with the matching colors and font size.
+  // scale is the --agent-fs inline style on the nearest .agent-panel. The
+  // root's own style carries the code pane's --code-pane-font-size, which is
+  // what sizes a diagram rendered inside the code markdown preview (there is
+  // no .agent-panel around it). Any of these re-renders the diagram with the
+  // matching colors and font size.
   useEffect(() => {
     const root = document.documentElement;
     const panel = figureRef.current?.closest(".agent-panel") ?? null;
@@ -389,7 +392,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
         }
       }
     });
-    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
     if (panel) observer.observe(panel, { attributes: true, attributeFilter: ["style"] });
     return () => observer.disconnect();
   }, []);

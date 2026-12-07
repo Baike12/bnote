@@ -1033,7 +1033,11 @@
   padding: 20px 28px 48px;
   background: var(--bg0);
   outline: none;
-  --agent-text: 14px;
+  /* The rendered document is read in the same pane as its source, so it takes
+     the code pane's own size instead of the agent transcript's 14px: one
+     slider moves the editor, this preview, the tree and the terminal. Every
+     text size inside .agent-md derives from --agent-text. */
+  --agent-text: var(--code-pane-font-size, 12.5px);
 }
 .code-md-preview .agent-md {
   max-width: 86ch;
@@ -1045,8 +1049,14 @@
   border-radius: 6px;
   margin: 6px 0;
 }
-.code-md-preview .agent-md pre.agent-code {
-  font-size: 12.5px;
+.code-md-preview .agent-md code,
+.code-md-preview .agent-md pre.agent-code,
+.code-md-preview .agent-md table {
+  /* The code pane is read as source: inline code, fenced blocks and tables
+     sit at the same size as the prose and as the editor beside them (the note
+     editor's live preview does the same). The agent panel's 0.87 / 0.9
+     throttles and the old fixed 12.5px matched only at the default size. */
+  font-size: 1em;
 }
 
 .code-editor-host,
@@ -1557,7 +1567,9 @@
   min-height: 0;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  /* A patch is code read in the code pane: it takes the pane's size like the
+     editor, the tree and the terminal, and every text below is an em of it. */
+  font-size: var(--code-pane-font-size, 12.5px);
   line-height: 1.5;
 }
 .code-diff-empty,
@@ -1668,7 +1680,7 @@
   padding: 3px 10px;
   background: var(--bg2);
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: 0.88em;
 }
 .code-diff-line {
   display: flex;
@@ -1686,7 +1698,9 @@
 }
 .code-diff-num {
   flex: none;
-  width: 42px;
+  /* 3.4em is the old 42px at the default size, and the gutter grows with the
+     digits instead of clipping a three-digit line number at a large size. */
+  width: 3.4em;
   padding-right: 8px;
   color: var(--text-faint);
   text-align: right;
@@ -1694,7 +1708,7 @@
 }
 .code-diff-sign {
   flex: none;
-  width: 14px;
+  width: 1.12em;
   color: var(--text-faint);
   user-select: none;
 }
