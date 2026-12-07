@@ -57,15 +57,17 @@ describe("turn work section: one writer per open state", () => {
     expect(handler).toMatch(/applySectionToggle\(/);
     // The disclosure store is the one writer; the component never keeps a
     // second copy of the open state.
-    expect(handler).toMatch(/update\(applied\.open, applied\.inspected\)/);
+    expect(handler).toMatch(/update\(applied\.open, applied\.touched\)/);
     expect(handler).not.toMatch(/setSection/);
   });
 
   it("the streaming → done edge decides through openWhenSettled", () => {
-    // The collapse, the user's own choice and a turn with nothing but work to
-    // read are one rule; writing the boolean inline here is how the rules drift
-    // apart (the echo bug of 2026-11-23 lived in this handler).
-    expect(transcript).toMatch(/openWhenSettled\(\{ open, inspected: touched \}, turn, answer\)/);
+    // The collapse and the user's own choice are one rule; writing the boolean
+    // inline here is how the rules drift apart (the echo bug of 2026-11-23
+    // lived in this handler). What the rule decides is locked in the DOM by
+    // turnWorkCollapse.integration.test.tsx — a source string cannot see a
+    // section that fails to collapse.
+    expect(transcript).toMatch(/openWhenSettled\(\{ open, touched \}, turn\)/);
   });
 });
 

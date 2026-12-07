@@ -192,15 +192,13 @@ describe("restored turns: one entry per turn, so the work section can collapse",
     // The cross-module edge the 2026-11-24 regression crossed: a record line is
     // a provider round, but the work-section rules read a turn. One entry per
     // line drew a section per round, and every round but the last ends on work
-    // with no answer, so openWhenSettled kept each section open.
+    // with no answer, so the section rules of the day kept each section open.
     const assistant = entriesFromLines(record).filter((entry) => entry.role === "assistant");
     expect(assistant).toHaveLength(1);
     for (const entry of assistant) {
       const hasAnswer = entry.turn ? finalText(entry.turn) !== "" : entry.text !== "";
       expect(hasAnswer).toBe(true);
-      expect(openWhenSettled({ open: false, inspected: false }, entry.turn ?? {}, hasAnswer)).toBe(
-        false,
-      );
+      expect(openWhenSettled({ open: false, touched: false }, entry.turn ?? {})).toBe(false);
     }
   });
 
@@ -225,8 +223,9 @@ describe("restored turns: one entry per turn, so the work section can collapse",
     });
   });
 
-  it("a restored turn that ended on work keeps its one section open", () => {
-    // An interrupted turn has no trailing answer: the work rows are all there is.
+  it("a restored turn that ended on work collapses like a live one", () => {
+    // The work stats on the summary are the record; the section opens on a
+    // click. A section left open here filled the transcript on every restore.
     const entries = entriesFromLines([
       { type: "user", at: 1, text: "跑一下" },
       {
@@ -238,7 +237,7 @@ describe("restored turns: one entry per turn, so the work section can collapse",
     ]);
     const turn = entries[1]?.turn;
     expect(turn && finalText(turn)).toBe("");
-    expect(openWhenSettled({ open: false, inspected: false }, turn ?? {}, false)).toBe(true);
+    expect(openWhenSettled({ open: false, touched: false }, turn ?? {})).toBe(false);
   });
 });
 

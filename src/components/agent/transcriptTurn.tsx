@@ -54,10 +54,9 @@ function CompactRow({ entry }: { entry: ChatEntry }) {
  * ConversationWorkSegmentFlow): thinking, prose and tool cards live inside in
  * stream order, the final markdown stays outside and is always visible. While
  * the turn streams it is open ("工作中", ticking); when the turn ends it
- * auto-collapses to "已工作 N 秒" unless the user opened it by hand — their
- * choice wins, the same rule as ThinkingBlock. A turn that failed, that the
- * user stopped, or that ends on work instead of an answer stays open: the
- * intermediate rows are all there is to read. The rules live in
+ * auto-collapses to "已工作 N 秒" unless the user toggled the section by hand
+ * — their choice wins, the same rule as ThinkingBlock. A turn that failed or
+ * that the user stopped stays open to show why. The rules live in
  * `./turnWork.ts`; this component only feeds them the DOM events.
  */
 export function TurnWork({
@@ -100,7 +99,7 @@ export function TurnWork({
   // the section reopens. Rules: `./turnWork.ts`.
   useEffect(() => {
     if (!streaming) return;
-    const next = openWhileStreaming({ open, inspected: touched }, answer);
+    const next = openWhileStreaming({ open, touched }, answer);
     if (next !== open) update(next, touched);
   }, [streaming, answer, open, touched, update]);
 
@@ -108,9 +107,9 @@ export function TurnWork({
   // flip), except where openWhenSettled keeps the work on screen.
   useEffect(() => {
     if (streaming || !turn) return;
-    const next = openWhenSettled({ open, inspected: touched }, turn, answer);
+    const next = openWhenSettled({ open, touched }, turn);
     if (next !== open) update(next, touched);
-  }, [streaming, turn, answer, open, touched, update]);
+  }, [streaming, turn, open, touched, update]);
 
   if (!turn || !hasWork) return <>{children}</>;
   const liveMs = streaming && turn.startedAt != null ? now - turn.startedAt : (turn.turnMs ?? null);
@@ -126,15 +125,15 @@ export function TurnWork({
       onToggle={(e) => {
         const next = (e.target as HTMLDetailsElement).open;
         const applied = applySectionToggle(
-          { open, inspected: touched },
+          { open, touched },
           {
             own: e.target === e.currentTarget,
             next,
             rendered: renderedOpen.current,
           },
         );
-        if (applied.open !== open || applied.inspected !== touched) {
-          update(applied.open, applied.inspected);
+        if (applied.open !== open || applied.touched !== touched) {
+          update(applied.open, applied.touched);
         }
       }}
     >

@@ -8,13 +8,13 @@ import {
 
 /**
  * The rules of a turn's work section: the streaming→done collapse, the user's
- * own choice outranking it, and the echo rule that made the collapse never
- * happen (a `<details>` reports React's own `open` write back as a `toggle`,
- * and that echo was counted as the user's click).
+ * own choice outranking it, and the two writers that made the collapse never
+ * happen — a card inside the section counted as the user's choice, and the
+ * echo of our own `open` write counted as a click.
  */
 
-const closed: WorkSection = { open: false, inspected: false };
-const open = (inspected = false): WorkSection => ({ open: true, inspected });
+const closed: WorkSection = { open: false, touched: false };
+const open = (touched = false): WorkSection => ({ open: true, touched });
 
 describe("applySectionToggle", () => {
   it("the echo of our own write changes nothing", () => {
@@ -24,32 +24,28 @@ describe("applySectionToggle", () => {
     expect(applySectionToggle(closed, { own: true, next: false, rendered: false })).toEqual(closed);
   });
 
-  it("a real toggle of the section writes its state; opening counts as inspection", () => {
+  it("a real toggle of the section writes its state in both directions", () => {
     expect(applySectionToggle(closed, { own: true, next: true, rendered: false })).toEqual(
       open(true),
     );
-    // Closing by hand is not an inspection: they want it shut.
-    expect(applySectionToggle(open(), { own: true, next: false, rendered: true })).toEqual(closed);
+    expect(applySectionToggle(open(), { own: true, next: false, rendered: true })).toEqual({
+      open: false,
+      touched: true,
+    });
   });
 
-  it("a second close keeps the earlier inspection on record", () => {
+  it("a second close keeps the user's choice on record", () => {
     expect(applySectionToggle(open(true), { own: true, next: false, rendered: true })).toEqual({
       open: false,
-      inspected: true,
+      touched: true,
     });
   });
 
-  it("opening a card inside records the inspection but never writes the section's state", () => {
-    expect(applySectionToggle(closed, { own: false, next: true, rendered: false })).toEqual({
-      open: false,
-      inspected: true,
-    });
-  });
-
-  it("closing a card inside changes nothing", () => {
-    expect(applySectionToggle(open(true), { own: false, next: false, rendered: true })).toEqual(
-      open(true),
-    );
+  it("a card inside has its own writer: its toggle never touches the section", () => {
+    // Opening one tool used to pin the section open, so the turn never
+    // collapsed when it completed.
+    expect(applySectionToggle(closed, { own: false, next: true, rendered: false })).toEqual(closed);
+    expect(applySectionToggle(open(), { own: false, next: false, rendered: true })).toEqual(open());
   });
 });
 
@@ -66,32 +62,34 @@ describe("openWhileStreaming (the answer's first text row)", () => {
   it("a tool after the text makes it narration again: the section reopens", () => {
     // The same rule that draws the trailing text outside the section: when a
     // tool step follows, `answer` is false again and the row moves back in.
-    const collapsedByRule = { open: false, inspected: false };
+    const collapsedByRule = { open: false, touched: false };
     expect(openWhileStreaming(collapsedByRule, false)).toBe(true);
   });
 
   it("the user's own choice outranks the auto state in both directions", () => {
     expect(openWhileStreaming(open(true), true)).toBe(true);
-    expect(openWhileStreaming({ open: false, inspected: true }, false)).toBe(false);
+    expect(openWhileStreaming({ open: false, touched: true }, false)).toBe(false);
   });
 });
 
 describe("openWhenSettled (the streaming → done edge)", () => {
   const done = { error: null, stopReason: null };
 
-  it("collapses to 已工作 N 秒 when the turn ended on an answer", () => {
-    expect(openWhenSettled(open(), done, true)).toBe(false);
+  it("collapses to 已工作 N 秒 whatever the turn ended on", () => {
+    // An answer is drawn outside the section; a turn that ends on work keeps
+    // its statistics on the summary. The collapse is the completion the reader
+    // waits for in both cases.
+    expect(openWhenSettled(open(), done)).toBe(false);
   });
 
-  it("a turn that failed, was stopped, or ends on work stays open", () => {
-    expect(openWhenSettled(open(), { error: "boom", stopReason: null }, true)).toBe(true);
-    expect(openWhenSettled(open(), { error: null, stopReason: "aborted" }, true)).toBe(true);
-    expect(openWhenSettled(open(), done, false)).toBe(true);
+  it("a turn that failed or was stopped stays open", () => {
+    expect(openWhenSettled(open(), { error: "boom", stopReason: null })).toBe(true);
+    expect(openWhenSettled(open(), { error: null, stopReason: "aborted" })).toBe(true);
   });
 
   it("the user's own choice outranks the auto-collapse in both directions", () => {
-    expect(openWhenSettled(open(true), done, true)).toBe(true);
+    expect(openWhenSettled(open(true), done)).toBe(true);
     // They opened something and shut the section again: leave it as they left it.
-    expect(openWhenSettled({ open: false, inspected: true }, done, true)).toBe(false);
+    expect(openWhenSettled({ open: false, touched: true }, done)).toBe(false);
   });
 });
