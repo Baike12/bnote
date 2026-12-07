@@ -595,3 +595,38 @@ async fn read_study_content_sends_pdfs_to_the_screenshot_workflow() {
     assert!(out.text.contains("⌘⇧E"), "{}", out.text);
     assert!(out.text.contains("截图"), "{}", out.text);
 }
+
+/// LS is path-scoped and uses the project walker: the old version walked the
+/// whole workspace on every call, so a 4.3 GB monorepo with pnpm workspace
+/// symlinks froze the turn.
+#[tokio::test]
+async fn ls_scopes_to_the_requested_directory() {
+    let vault = std::env::temp_dir().join(format!("bnote-ls-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(vault.join("sub")).unwrap();
+    std::fs::write(vault.join("top.md"), "# top\n").unwrap();
+    std::fs::write(vault.join("sub").join("note.md"), "# sub\n").unwrap();
+    std::fs::write(vault.join(".hidden"), "x").unwrap();
+    let c = ctx(&vault, &vault);
+
+    let out = run(&c, Mode::Auto, "LS", json!({"path": "sub"})).await;
+    assert!(out.ok, "{}", out.text);
+    assert_eq!(out.text, "note.md", "{}", out.text);
+
+    let out = run(&c, Mode::Auto, "LS", json!({})).await;
+    assert!(out.ok, "{}", out.text);
+    assert!(out.text.contains("top.md"), "{}", out.text);
+    assert!(out.text.contains("sub/note.md"), "{}", out.text);
+    assert!(
+        !out.text.contains(".hidden"),
+        "hidden entries: {}",
+        out.text
+    );
+
+    let out = run(&c, Mode::Auto, "LS", json!({"path": "top.md"})).await;
+    assert!(
+        !out.ok && out.text.contains("not a directory"),
+        "{}",
+        out.text
+    );
+}

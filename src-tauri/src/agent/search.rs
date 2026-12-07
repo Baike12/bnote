@@ -1,9 +1,11 @@
-//! glob / grep: the coding agent's code-finding tools.
+//! glob / grep / ls: the coding agent's code-finding tools.
 //!
-//! Both walk with the `ignore` crate so `.gitignore` is respected — without
-//! that, `glob **` in a project with `node_modules` drowns the model in
-//! vendored files. Output is capped: a tool result that fills the context
-//! window is worse than a truncated one.
+//! All three walk with the `ignore` crate so `.gitignore` is respected —
+//! without that, a listing in a project with `node_modules` drowns the model
+//! in vendored files. The walker also never follows symlinks: a pnpm workspace
+//! links `node_modules/<pkg>` back into `packages/`, and following one such
+//! link turns a 4 GB tree into millions of paths. Output is capped: a tool
+//! result that fills the context window is worse than a truncated one.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -61,6 +63,51 @@ fn glob_sync(root: &Path, pattern: &str) -> Result<String, String> {
         ));
     }
     Ok(out.join("\n"))
+}
+
+/// Lists the files under `root` (one relative path per line, sorted). It is
+/// the unbounded-looking tool made bounded: the same walker as glob (hidden
+/// and gitignored entries are skipped, symlinks are never followed) and the
+/// same entry cap, so a monorepo lists in one directory pass instead of
+/// walking every symlink spelling of its packages.
+pub async fn list(root: &Path) -> Result<String, String> {
+    let root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || list_sync(&root))
+        .await
+        .map_err(|e| format!("join failed: {}", e))?
+}
+
+fn list_sync(root: &Path) -> Result<String, String> {
+    if !root.is_dir() {
+        return Err(format!("not a directory: {}", root.display()));
+    }
+    let mut files: Vec<String> = Vec::new();
+    let mut truncated = false;
+    for entry in crate::code::project::walk_for_agent(root.to_path_buf()) {
+        let Ok(path) = entry else { continue };
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        if files.len() >= MAX_ENTRIES {
+            truncated = true;
+            break;
+        }
+        files.push(rel.to_string_lossy().to_string());
+    }
+    files.sort();
+    if files.is_empty() {
+        return Ok(format!("(no files under {})", root.display()));
+    }
+    let mut out = files.join("\n");
+    if truncated {
+        out.push_str(&format!(
+            "\n…(超过 {MAX_ENTRIES} 个,已截断;用 path 缩小范围或改用 Glob)"
+        ));
+    }
+    Ok(out)
 }
 
 /// Greps a regex over the files under `root`. `include` optionally filters the
@@ -193,6 +240,50 @@ mod tests {
         std::fs::write(dir.join(".gitignore"), "node_modules/\n").unwrap();
         std::fs::write(dir.join("node_modules/pkg/i.js"), "alpha").unwrap();
         dir
+    }
+
+    /// The LS hang: one link into the tree (a pnpm workspace links
+    /// `node_modules/<pkg>` back into `packages/`, so following it reaches its
+    /// own `node_modules` again) used to multiply every file per symlink
+    /// spelling. The walk is now the glob/grep walk: no symlinks, gitignore,
+    /// capped.
+    #[tokio::test]
+    async fn list_is_bounded_and_never_follows_symlinks() {
+        let root = tree();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
+
+        let out = list(&root).await.unwrap();
+        assert!(out.contains("src/main.rs"), "{out}");
+        assert!(out.contains("README.md"), "{out}");
+        assert!(!out.contains("node_modules"), "gitignored: {out}");
+        assert!(!out.contains(".gitignore"), "hidden: {out}");
+        assert!(!out.contains("loop"), "symlinks are not followed: {out}");
+        assert_eq!(out.matches("src/main.rs").count(), 1, "{out}");
+
+        let out = list(&root.join("src")).await.unwrap();
+        assert_eq!(out, "deep/util.rs\nmain.rs");
+
+        assert!(list(&root.join("README.md"))
+            .await
+            .unwrap_err()
+            .contains("not a directory"));
+    }
+
+    #[tokio::test]
+    async fn list_reports_truncation_instead_of_growing_without_bound() {
+        let root = tree();
+        std::fs::create_dir_all(root.join("many")).unwrap();
+        for i in 0..MAX_ENTRIES + 20 {
+            std::fs::write(root.join("many").join(format!("f{i:04}.txt")), "").unwrap();
+        }
+        let out = list(&root).await.unwrap();
+        assert!(out.contains("已截断"), "{}", out);
+        assert_eq!(
+            out.lines().count(),
+            MAX_ENTRIES + 1,
+            "the cap plus the truncation notice"
+        );
     }
 
     #[tokio::test]

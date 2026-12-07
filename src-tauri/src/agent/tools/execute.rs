@@ -80,27 +80,22 @@ async fn execute_text(
                 Ok(r) => r,
                 Err(e) => return (false, e),
             };
-            let mut out = Vec::new();
-            let mut stack = vec![root.clone()];
-            while let Some(dir) = stack.pop() {
-                let Ok(mut rd) = tokio::fs::read_dir(&dir).await else {
-                    continue;
-                };
-                while let Ok(Some(entry)) = rd.next_entry().await {
-                    let path = entry.path();
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with('.') {
-                        continue;
-                    }
-                    if path.is_dir() {
-                        stack.push(path);
-                    } else if let Ok(rel) = path.strip_prefix(&root) {
-                        out.push(rel.to_string_lossy().to_string());
-                    }
+            // `path` scopes the listing; an empty path keeps the historical
+            // whole-workspace default. The traversal itself is bounded in
+            // `search::list` (gitignore, no symlinks, entry cap).
+            let path = input["path"].as_str().unwrap_or_default().trim();
+            let dir = if path.is_empty() {
+                root
+            } else {
+                match ctx.resolve(path) {
+                    Ok(p) => p,
+                    Err(e) => return (false, e),
                 }
+            };
+            match crate::agent::search::list(&dir).await {
+                Ok(text) => (true, text),
+                Err(e) => (false, e),
             }
-            out.sort();
-            (true, truncate(&out.join("\n"), 20_000))
         }
         "Glob" => {
             let pattern = input["pattern"].as_str().unwrap_or_default().to_string();

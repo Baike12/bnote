@@ -2,6 +2,26 @@
 
 use super::text::ToolCall;
 use super::*;
+use futures::stream::{FuturesUnordered, StreamExt};
+
+/// Races one tool call against the turn's stop token.
+///
+/// Cancellation lives at the await boundary: dropping the tool future unwinds
+/// its awaits on the next poll, so a tool that never returns — an unbounded
+/// directory walk, a hung MCP call — cannot pin the turn after the user pressed
+/// stop. A tool that owns an OS process or a remote request must observe the
+/// token itself; Bash does (`shell::run_command` selects on it and kills the
+/// child). A dropped future leaves anything it already started running outside
+/// the turn — the same cooperative contract CC, codex and ZCode use.
+async fn until_stopped(
+    abort: &crate::agent::cancel::Abort,
+    tool: impl std::future::Future<Output = ToolOutput>,
+) -> ToolOutput {
+    tokio::select! {
+        out = tool => out,
+        _ = abort.wait() => ToolOutput::text(false, tool_use_error("aborted by user")),
+    }
+}
 
 impl Session {
     /// The turn loop. `dispatch` is erased so the subagent path never nests
@@ -264,7 +284,7 @@ impl Session {
 
     /// Validates, authorizes and runs all tool calls of one assistant message.
     /// The returned results are in call order, one per call.
-    async fn execute_calls(
+    pub(super) async fn execute_calls(
         &self,
         dispatch: &dyn ToolDispatch,
         calls: &mut [ToolCall],
@@ -385,25 +405,45 @@ impl Session {
             }
             if group.len() == 1 {
                 let index = group[0];
-                let out = dispatch
-                    .call(&calls[index].id, &calls[index].name, &calls[index].input)
-                    .await;
+                let out = until_stopped(
+                    &self.ctx.abort,
+                    dispatch.call(&calls[index].id, &calls[index].name, &calls[index].input),
+                )
+                .await;
                 outputs[index] = Some(out);
                 continue;
             }
             let semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_TOOL_CONCURRENCY));
-            let futures = group.iter().map(|&index| {
-                let id = calls[index].id.clone();
-                let name = calls[index].name.clone();
-                let input = calls[index].input.clone();
-                let semaphore = semaphore.clone();
-                async move {
-                    let _permit = semaphore.acquire().await;
-                    (index, dispatch.call(&id, &name, &input).await)
+            let mut pending: FuturesUnordered<_> = group
+                .iter()
+                .map(|&index| {
+                    let id = calls[index].id.clone();
+                    let name = calls[index].name.clone();
+                    let input = calls[index].input.clone();
+                    let semaphore = semaphore.clone();
+                    async move {
+                        let _permit = semaphore.acquire().await;
+                        (index, dispatch.call(&id, &name, &input).await)
+                    }
+                })
+                .collect();
+            // Results land per call, so a stop keeps the batch's finished
+            // results and drops only what is still running.
+            loop {
+                tokio::select! {
+                    finished = pending.next() => match finished {
+                        Some((index, out)) => outputs[index] = Some(out),
+                        None => break,
+                    },
+                    _ = self.ctx.abort.wait() => break,
                 }
-            });
-            for (index, out) in futures::future::join_all(futures).await {
-                outputs[index] = Some(out);
+            }
+            drop(pending);
+            for &index in &group {
+                if outputs[index].is_none() {
+                    outputs[index] =
+                        Some(ToolOutput::text(false, tool_use_error("aborted by user")));
+                }
             }
         }
         let mut results = Vec::with_capacity(calls.len());
@@ -492,5 +532,45 @@ impl Session {
                 .map(|notice| ChatItem::user_text(&notice)),
         );
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// The LS hang that froze the panel: the tool never returned and the stop
+    /// token only set a flag the running await never read. Cancellation is now
+    /// at the await boundary, so the call returns as soon as stop is pressed.
+    #[tokio::test]
+    async fn a_stop_interrupts_a_tool_that_never_returns() {
+        let abort = crate::agent::cancel::Abort::new();
+        let flag = abort.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            flag.abort();
+        });
+        let out = tokio::time::timeout(
+            Duration::from_secs(3),
+            until_stopped(&abort, async {
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+                ToolOutput::text(true, "finished")
+            }),
+        )
+        .await
+        .expect("a stop must release the await");
+        assert!(!out.ok, "{}", out.text);
+        assert_eq!(out.text, tool_use_error("aborted by user"));
+    }
+
+    /// A tool that finishes on its own keeps its result: the stop token only
+    /// wins when it fires first.
+    #[tokio::test]
+    async fn a_finished_tool_is_not_overwritten_by_the_token() {
+        let abort = crate::agent::cancel::Abort::new();
+        let out = until_stopped(&abort, async { ToolOutput::text(true, "done") }).await;
+        assert!(out.ok);
+        assert_eq!(out.text, "done");
     }
 }

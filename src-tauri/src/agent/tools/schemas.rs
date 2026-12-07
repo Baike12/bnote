@@ -47,8 +47,13 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "LS",
-        "Lists every file under the working directory (relative paths, hidden entries skipped).",
-        json!({"type": "object", "properties": {}}),
+        "Lists the files under a directory (relative paths, sorted; hidden entries and .gitignore matches skipped; symlinks are not followed). Defaults to the working directory; pass path to scope it. The result is capped, so list a subdirectory when the tree is large.",
+        json!({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Directory to list, working-directory-relative or absolute; defaults to the working directory"}
+            }
+        }),
     ),
     (
         "WebFetch",

@@ -358,6 +358,51 @@ fn at_mentions_pick_word_initial_tokens_once() {
     assert!(Session::extract_at_mentions("no mentions /skill run").is_empty());
 }
 
+/// A picked path whose name has whitespace is quoted (`@"我的 笔记/"`): the
+/// token then spans the space instead of becoming two broken mentions. The
+/// quote is the input box's, not the user's, so an unquoted path keeps working.
+#[test]
+fn at_mentions_read_quoted_paths_with_spaces() {
+    assert_eq!(
+        Session::extract_at_mentions("read @\"我的 笔记/\" then @a.md"),
+        vec!["我的 笔记/".to_string(), "a.md".to_string()]
+    );
+    // An unterminated quote falls back to the plain word, never swallows the prompt.
+    assert_eq!(
+        Session::extract_at_mentions("read @\"notes oops"),
+        vec!["\"notes".to_string()]
+    );
+    // Text after the closing quote is not part of the path.
+    assert_eq!(
+        Session::extract_at_mentions("@\"a b\"继续"),
+        vec!["a b".to_string()]
+    );
+}
+
+/// A `@dir/` mention attaches one level of the directory, not its whole
+/// subtree: names sorted, subdirectories marked with a slash, and files the
+/// model has to Read itself. The folder the input box offers is exactly the
+/// path this listing opens.
+#[test]
+fn directory_mentions_attach_a_sorted_one_level_listing() {
+    let root = std::env::temp_dir().join(format!(
+        "bnote-dir-listing-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(root.join("sub")).expect("sub");
+    std::fs::write(root.join("b.md"), "b").expect("b");
+    std::fs::write(root.join("a.md"), "a").expect("a");
+
+    let listing = Session::directory_listing(&root);
+    assert_eq!(listing, "a.md\nb.md\nsub/");
+
+    std::fs::remove_dir_all(&root).ok();
+}
+
 #[test]
 fn truncate_chars_cuts_on_a_char_boundary() {
     let long = "汉".repeat(50);
@@ -644,4 +689,53 @@ fn the_context_breakdown_splits_prompt_tools_and_history() {
         (initial.system, initial.tools, initial.mcp_tools),
         "history does not change the fixed parts"
     );
+}
+
+/// A tool that never returns must not pin the turn. The stop command only sets
+/// the abort flag; before this contract the in-flight `dispatch.call` await
+/// never read it, so the panel stayed on "生成中" with a stop button that did
+/// nothing (the LS full-workspace walk that froze a 4.3 GB project).
+#[tokio::test]
+async fn stop_interrupts_an_in_flight_tool() {
+    use super::text::ToolCall;
+
+    struct Stuck;
+    impl ToolDispatch for Stuck {
+        fn call<'a>(&'a self, _id: &'a str, _name: &'a str, _input: &'a Value) -> BoxTool<'a> {
+            Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                ToolOutput::text(true, "never")
+            })
+        }
+    }
+
+    let session = dispatch_session("s-stop-in-flight");
+    *session.permission_mode.lock().expect("mode") = crate::agent::permissions::Mode::Full;
+    let abort = session.ctx.abort.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        abort.abort();
+    });
+    let mut calls = vec![ToolCall {
+        id: "t1".into(),
+        name: "LS".into(),
+        input: json!({}),
+        input_error: None,
+    }];
+    let results = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        session.execute_calls(&Stuck, &mut calls),
+    )
+    .await
+    .expect("the stop must release execute_calls");
+    assert_eq!(results.len(), 1);
+    match &results[0] {
+        Content::ToolResult {
+            content, is_error, ..
+        } => {
+            assert!(is_error);
+            assert!(content.contains("aborted by user"), "{content}");
+        }
+        other => panic!("expected a tool result, got {other:?}"),
+    }
 }
