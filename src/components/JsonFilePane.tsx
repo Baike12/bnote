@@ -25,7 +25,7 @@ import {
 import { registerJsonView, unregisterJsonView } from "@/editor/jsonDocument";
 import { api } from "@/lib/tauri";
 import { fileName, isJsonPath } from "@/lib/path";
-import { notesColumnEditable } from "@/study/layoutModel";
+import { notesColumnEditable, notesKeyRegion } from "@/study/layoutModel";
 import { useAppStore } from "@/state/appStore";
 
 const AUTOSAVE_DELAY = 800;
@@ -303,7 +303,9 @@ export function JsonFilePane() {
   if (!path || !isJsonPath(path)) return null;
 
   return (
-    <div className="editor-pane" data-key-region="notes">
+    // The region attribute claims keyboard ownership; a side notes column is a
+    // read-only preview, so it must not claim it (see notesKeyRegion).
+    <div className="editor-pane" data-key-region={notesKeyRegion(mode, mainColumn) ?? undefined}>
       <div className="json-editor-host" ref={hostRef} />
       <div className="status-bar">
         <span className={valid ? undefined : "json-file-invalid"}>

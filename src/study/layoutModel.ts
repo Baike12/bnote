@@ -68,6 +68,22 @@ export function notesColumnEditable(mode: AppMode, mainColumn: MainColumn): bool
   return mainColumn === "notes";
 }
 
+/**
+ * The keyboard region the notes column presents, or null while it is a preview.
+ *
+ * The region attribute is what claims keyboard ownership from input events
+ * (commands/globalKeys.ts): a pointer down, wheel or touch inside the element
+ * makes that region the one the next chord is resolved against. A side notes
+ * column cannot take typing (notesColumnEditable), so it must not take the
+ * keyboard either — scrolling or clicking the preview would otherwise switch
+ * the chord map to the notes region, and the working column's copy of a chord
+ * (the notes switch itself included) would silently stop running. The pane is
+ * a keyboard region exactly while it is the working pane.
+ */
+export function notesKeyRegion(mode: AppMode, mainColumn: MainColumn): "notes" | null {
+  return notesColumnEditable(mode, mainColumn) ? "notes" : null;
+}
+
 /** Minimum width of a column as a ratio of the layout width. */
 export const MIN_COLUMN_RATIO = 0.1;
 /** Divider width (in layout width), matching .study-resizer in study.css; the

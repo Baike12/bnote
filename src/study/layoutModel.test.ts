@@ -15,6 +15,7 @@ import {
   normalizeAgentWidth,
   normalizeContentWidth,
   notesColumnEditable,
+  notesKeyRegion,
   studySplitToContentWidth,
 } from "./layoutModel";
 
@@ -113,6 +114,26 @@ describe("notesColumnEditable (a side notes column is a preview)", () => {
     // workspace does not reorder its columns.
     expect(notesColumnEditable("invest", "agent")).toBe(true);
     expect(notesColumnEditable("projects", "content")).toBe(true);
+  });
+});
+
+describe("notesKeyRegion (a preview must not claim the keyboard)", () => {
+  it("study and code: the notes are a keyboard region only in the middle", () => {
+    // The 2026-12-08 report: scrolling or clicking the side notes preview made
+    // the notes region own the keyboard, and the notes-switch chord (bound in
+    // the reading / assistant / code regions) then resolved against the notes
+    // region's keymap and never ran — ⌘⌥A had to be pressed first.
+    expect(notesKeyRegion("study", "content")).toBeNull();
+    expect(notesKeyRegion("study", "agent")).toBeNull();
+    expect(notesKeyRegion("study", "notes")).toBe("notes");
+    expect(notesKeyRegion("code", "content")).toBeNull();
+    expect(notesKeyRegion("code", "notes")).toBe("notes");
+  });
+
+  it("a shape without an arrangement keeps the notes as a keyboard region", () => {
+    expect(notesKeyRegion("notes", "content")).toBe("notes");
+    expect(notesKeyRegion("invest", "agent")).toBe("notes");
+    expect(notesKeyRegion("projects", "content")).toBe("notes");
   });
 });
 

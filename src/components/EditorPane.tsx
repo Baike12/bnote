@@ -12,7 +12,7 @@ import { applySettingsToEditor, newNote, openNote, saveNote } from "@/app/action
 import { useAppStore } from "@/state/appStore";
 import { currentVimMode } from "@/editor/vim/vim";
 import { fileName } from "@/lib/path";
-import { notesColumnEditable } from "@/study/layoutModel";
+import { notesColumnEditable, notesKeyRegion } from "@/study/layoutModel";
 import { FocusChip } from "@/components/focus/FocusChip";
 
 const AUTOSAVE_DELAY = 800;
@@ -205,7 +205,9 @@ export function EditorPane() {
   }, [currentFile]);
 
   return (
-    <div className="editor-pane" data-key-region="notes">
+    // The region attribute claims keyboard ownership; a side notes column is a
+    // read-only preview, so it must not claim it (see notesKeyRegion).
+    <div className="editor-pane" data-key-region={notesKeyRegion(mode, mainColumn) ?? undefined}>
       <div className="editor-host" ref={hostRef} />
       {!currentFile && vaultPath && (
         <div className="editor-empty">

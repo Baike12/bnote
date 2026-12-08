@@ -151,3 +151,22 @@ describe("a click inside a column claims the middle", () => {
     expect(code).toContain('releaseColumnCaret("code")');
   });
 });
+
+/**
+ * The notes pane is a keyboard region only while it is the working pane.
+ *
+ * `data-key-region` is what claims keyboard ownership from pointer / wheel
+ * events (commands/globalKeys.ts). A side notes column is a read-only preview
+ * (notesColumnEditable), so it must not claim the keyboard — otherwise reading
+ * the preview switches the chord map to the notes region and the working
+ * column's copy of a chord (the notes switch itself included) stops running.
+ */
+describe("a notes preview does not claim the keyboard", () => {
+  it("both notes panes derive the region attribute from the working-pane predicate", () => {
+    for (const path of ["src/components/EditorPane.tsx", "src/components/JsonFilePane.tsx"]) {
+      const source = readFileSync(path, "utf8");
+      expect(source).toContain("data-key-region={notesKeyRegion(");
+      expect(source).not.toContain('data-key-region="notes"');
+    }
+  });
+});
