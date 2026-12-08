@@ -202,7 +202,7 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 
 ### Language servers
 
-- One LSP process per language over standard `Content-Length` framed JSON-RPC. Built-in defaults cover ts / rust / go / python; the launch command is configurable in Settings and a project-level `.bnote/lsp.json` adds another layer (it travels with the repository)
+- One LSP process per language over standard `Content-Length` framed JSON-RPC. Built-in defaults cover ts / rust / go / python; the launch command is configurable in Settings and a project-level `.agents/lsp.json` adds another layer (it travels with the repository)
 - **Navigation and hints**: go to definition (F12) / type definition (`Cmd+F12`) / implementation / references (`Shift+F12`) / rename (F2), hover signatures, completion (`Ctrl+Space`), workspace symbols
 - Completion triggers automatically after `.` / `::`; `F8` / `Shift+F8` walk the problem list
 - Python projects get the venv's `VIRTUAL_ENV` and `PATH` injected
@@ -283,7 +283,7 @@ The model, endpoint and API key live in the home's `~/.bnote/agent.json`; that f
 ### Instruction files (AGENTS.md)
 
 - **Every mode** reads its own `~/.bnote/agents/<mode>/AGENTS.md` and `rules/*.md`
-- **Coding sessions** additionally read `AGENTS.md` / `.bnote/AGENTS.md` / `.bnote/rules/*.md` / `AGENTS.local.md` from the repository root down to the working directory; `CLAUDE.md` is not read (AGENTS.md is the file Codex, Zed and grok-build all read, so a repo carrying both otherwise pays for the same text twice)
+- **Coding sessions** additionally read `AGENTS.md` / `.agents/AGENTS.md` / `.agents/rules/*.md` / `AGENTS.local.md` from the repository root down to the working directory; `CLAUDE.md` is not read (AGENTS.md is the file Codex, Zed and grok-build all read, so a repo carrying both otherwise pays for the same text twice)
 - **Study and creative sessions** never read a repository's instruction files
 - `@import` is followed (up to 5 levels, skipping code fences and comments) and `settings.instructionsExcludes` filters files by glob
 - When a file is read, any not-yet-loaded `AGENTS.md` between its directory and the project root is injected as a system-reminder on the next turn
@@ -298,10 +298,10 @@ The model, endpoint and API key live in the home's `~/.bnote/agent.json`; that f
 
 ### Settings layers, hooks, and output styles
 
-- **Layers merge**: the mode's `settings.json`, then (coding only) `<project>/.mcp.json`, `<project>/.bnote/settings.json` and `settings.local.json`; arrays concatenate and deduplicate, objects deep-merge, scalars take the last value. `.mcp.json` contributes `mcpServers` only, so a file other agents also write cannot grant bnote permissions or hooks. Fields: `mcpServers`, `disabledMcpServers`, `skillDirs`, `disabledSkills`, `env`, `permissions`, `hooks`, `outputStyle`, `instructionsExcludes`, `cleanupPeriodDays`, `plansDirectory`, `autoMemoryEnabled`, `autoMemoryDirectory`
-- **MCP has two scopes**: the user list lives in the mode root's `settings.json` (`~/.bnote/agents/<mode>/settings.json`), shared by every project; coding sessions also merge `<project>/.mcp.json` (the cross-agent file, optional `type`: `command` means stdio, `url` means HTTP), `<project>/.bnote/settings.json` (checked in) and `settings.local.json` (this machine only), the later file winning a name. A project-scope server starts only after its exact definition was approved: the home's `trusted-mcp.json` records the digest, so editing the server asks again, and the status check does not spawn it before that. The settings page shows every scope with a live check per server (connect, `tools/list`, disconnect) and its tool count; `disabledMcpServers` keeps a server configured while switching it off. An MCP server's tools are declared in the request like the built-in ones, after them, so the model calls `mcp__<server>__<tool>` directly; the cache breakpoint sits on the last built-in tool, so a server changing only re-sends the MCP block. The catalog is sorted by qualified name, deduplicated and each description capped at 2 KB, so an unchanged server produces identical bytes. A streamable HTTP server that forgot the session (an idle sweep answers `404 Session not found`) is re-handshaked, its catalog re-read and the call retried once
+- **Layers merge**: the mode's `settings.json`, then (coding only) `<project>/.mcp.json`, `<project>/.agents/settings.json` and `settings.local.json`; arrays concatenate and deduplicate, objects deep-merge, scalars take the last value. `.mcp.json` contributes `mcpServers` only, so a file other agents also write cannot grant bnote permissions or hooks. Fields: `mcpServers`, `disabledMcpServers`, `skillDirs`, `disabledSkills`, `env`, `permissions`, `hooks`, `outputStyle`, `instructionsExcludes`, `cleanupPeriodDays`, `plansDirectory`, `autoMemoryEnabled`, `autoMemoryDirectory`
+- **MCP has two scopes**: the user list lives in the mode root's `settings.json` (`~/.bnote/agents/<mode>/settings.json`), shared by every project; coding sessions also merge `<project>/.mcp.json` (the cross-agent file, optional `type`: `command` means stdio, `url` means HTTP), `<project>/.agents/settings.json` (checked in) and `settings.local.json` (this machine only), the later file winning a name. A project-scope server starts only after its exact definition was approved: the home's `trusted-mcp.json` records the digest, so editing the server asks again, and the status check does not spawn it before that. The settings page shows every scope with a live check per server (connect, `tools/list`, disconnect) and its tool count; `disabledMcpServers` keeps a server configured while switching it off. An MCP server's tools are declared in the request like the built-in ones, after them, so the model calls `mcp__<server>__<tool>` directly; the cache breakpoint sits on the last built-in tool, so a server changing only re-sends the MCP block. The catalog is sorted by qualified name, deduplicated and each description capped at 2 KB, so an unchanged server produces identical bytes. A streamable HTTP server that forgot the session (an idle sweep answers `404 Session not found`) is re-handshaked, its catalog re-read and the call retried once
 - **Hooks**: `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `SessionStart`, `Stop`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`. They run through `sh -c` with JSON on stdin and a 60-second default timeout, and can return `permissionDecision`, `additionalContext`, or `updatedInput`; a non-zero exit can block a tool
-- **Output styles**: built-in default / Explanatory / Learning, plus custom files in `<mode root>/output-styles/*.md` and (coding) `<project>/.bnote/output-styles/*.md` (frontmatter: `name` / `description` / `keep-coding-instructions`); the selected `settings.outputStyle` is injected as a dynamic segment
+- **Output styles**: built-in default / Explanatory / Learning, plus custom files in `<mode root>/output-styles/*.md` and (coding) `<project>/.agents/output-styles/*.md` (frontmatter: `name` / `description` / `keep-coding-instructions`); the selected `settings.outputStyle` is injected as a dynamic segment
 - **Settings UI follows the mode**: `Settings → Agent` shows `Model | MCP | Skills | AGENTS.md | Advanced` for coding, `Model | MCP | Skills | AGENTS.md` for creative, and `Model | AGENTS.md` for study. Every page reads and writes the real files (root path with an override, settings.json editor with parse state, per-server MCP switches); the window keeps one height and scrolls instead of resizing. The MCP page groups servers by user / project / local scope, shows each one's connection state, offers the approval a project server needs before it connects, and edits the file of the selected scope
 
 ### Memory, history, and skills
@@ -405,10 +405,28 @@ agents, and belong to the code, not to the machine):
 
 | Path | Purpose |
 | --- | --- |
-| `.bnote/settings.json`, `.bnote/settings.local.json` | Code-project agent settings, layered over the coding mode root |
-| `.mcp.json` | Code-project MCP servers, the file other agents also read (merged before `.bnote/settings.json`) |
+| `.agents/settings.json`, `.agents/settings.local.json` | Code-project agent settings, layered over the coding mode root |
+| `.mcp.json` | Code-project MCP servers, the file other agents also read (merged before `.agents/settings.json`) |
+| `.agents/AGENTS.md`, `.agents/rules/*.md` | Project instructions and rules, read at every level from the git root to the project root |
+| `.agents/output-styles/*.md` | Project output styles, overriding the mode root's and the built-ins by id |
 | `.agents/skills/` | Code-project skills (the Agent Skills convention), scanned at every level up to the git root |
-| `.bnote/lsp.json` | Language server launch commands (travels with the repository) |
+| `.agents/lsp.json` | Language server launch commands (travels with the repository) |
+
+`.agents/` is the shared agent-tooling directory: its `skills/` is the
+cross-tool convention and a compatible agent reads the same `settings.json`
+shape. `.mcp.json` deliberately stays at the repository root (that is where
+other agents look for it).
+
+A project that still has the old `.bnote/` directory is migrated once by hand:
+
+```bash
+node scripts/migrate-project-bnote.mjs <project-root> --apply
+```
+
+The known project files move into `.agents/` (a destination that already has
+the same name is parked under `.agents/.from-bnote-conflicts/`), and the empty
+`.bnote` is removed. A directory that holds anything else is left untouched and
+reported: it is not a project-level configuration.
 
 ## Architecture and performance
 
@@ -431,7 +449,7 @@ src-tauri/src/              Rust backend
   dict.rs / translate.rs    Embedded ECDICT and selection classification / translation requests
   devbridge.rs              Browser-mode IPC bridge (127.0.0.1:1439)
 
-scripts/                    Dev signing setup
+scripts/                    Dev signing, perf report, the project `.bnote` migration
 ```
 
 Design principles that cut across the codebase:

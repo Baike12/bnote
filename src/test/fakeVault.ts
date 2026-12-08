@@ -12,7 +12,7 @@ import type { FileNode, HomeConfigFile, SetImeOutcome, VaultIndex, VaultInfo } f
  * - createFile/createDir dedupe ("name 2.md");
  * - rename refuses an existing target;
  * - paths are confined to the configured vault;
- * - `.bnote` is visible in the tree but excluded from the note index;
+ * - `.agents` is visible in the tree but excluded from the note index;
  * - `trashPath` removes the entry (the OS trash is not modelled).
  *
  * Every write is recorded in `writes`, so tests can assert ordering contracts
@@ -40,6 +40,7 @@ const ASSET_EXTENSIONS = [
 const INDEX_IGNORED_DIRS = new Set([
   ".git",
   ".bnote",
+  ".agents",
   ".obsidian",
   ".DS_Store",
   "node_modules",

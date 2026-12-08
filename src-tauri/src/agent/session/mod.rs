@@ -349,7 +349,7 @@ pub struct Session {
     /// Opened on first use while `log_requests` is on. A subagent shares its
     /// parent's recorder, so one conversation stays one file.
     request_log: Mutex<Option<Arc<RequestLog>>>,
-    /// Set for subagents whose definition is read-only: `.bnote/AGENTS.md` is
+    /// Set for subagents whose definition is read-only: `.agents/AGENTS.md` is
     /// omitted from their context (CC's `omitClaudeMd`).
     pub omit_user_instructions: bool,
     /// Layered settings, reloaded before every model request so an edit to

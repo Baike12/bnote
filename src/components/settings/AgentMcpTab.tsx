@@ -51,8 +51,8 @@ function mcpReason(row: McpServerStatus, checking: boolean): string {
  *
  *   user     `<mode root>/settings.json` — the vault, shared by every project
  *   project  `<code project>/.mcp.json` (shared with other agents) and
- *            `<code project>/.bnote/settings.json` — travel with the repo
- *   local    `<code project>/.bnote/settings.local.json` — this machine only
+ *            `<code project>/.agents/settings.json` — travel with the repo
+ *   local    `<code project>/.agents/settings.local.json` — this machine only
  *
  * A later file wins a name, so the list is the effective configuration, and a
  * row says which scope it came from. The check really connects and lists tools
@@ -208,16 +208,16 @@ export function AgentMcpTab({ mode, workdir }: { mode: AgentMode; workdir: strin
       return paths ? `${paths.root}/settings.json` : null;
     }
     if (!project) return null;
-    return `${project}/.bnote/${scope === "project" ? "settings.json" : "settings.local.json"}`;
+    return `${project}/.agents/${scope === "project" ? "settings.json" : "settings.local.json"}`;
   };
 
   const desc = (
     <>
       用户级在本模式配置 <code>~/.bnote/agents/&lt;mode&gt;/settings.json</code>{" "}
       里,所有项目共用;编码模式还会合并当前代码项目的 <code>.mcp.json</code>(与其他编码 agent
-      共用的文件)、<code>.bnote/settings.json</code>
+      共用的文件)、<code>.agents/settings.json</code>
       (随仓库提交)与 <code>settings.local.json</code>(仅本机),同名服务器后者覆盖前者。
-      项目级服务器要先批准(记录在 vault 的 <code>trusted-mcp.json</code>
+      项目级服务器要先批准(记录在 <code>~/.bnote/trusted-mcp.json</code>
       ,绑定当前这份配置),批准前不会连接也不会被检查; 开关只写 <code>disabledMcpServers</code>
       ,不删除配置。连接状态是打开本页时真实连接并列出工具的结果,检查完即断开; 新建会话才会重新连接。
     </>

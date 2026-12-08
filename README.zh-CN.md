@@ -202,7 +202,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 
 ### 语言服务器
 
-- 按语言起一个 LSP 进程，走标准 `Content-Length` 帧 JSON-RPC。内置默认覆盖 ts / rust / go / python；可在设置里改启动命令，也可在项目内放 `.bnote/lsp.json` 再盖一层（跟着仓库走，团队共享）
+- 按语言起一个 LSP 进程，走标准 `Content-Length` 帧 JSON-RPC。内置默认覆盖 ts / rust / go / python；可在设置里改启动命令，也可在项目内放 `.agents/lsp.json` 再盖一层（跟着仓库走，团队共享）
 - **跳转与提示**：跳转到定义（F12）/ 类型定义（`Cmd+F12`）/ 实现 / 引用（`Shift+F12`）/ 重命名（F2）、悬停签名、代码提示（`Ctrl+Space`）、工作区符号
 - 补全在 `.` / `::` 之后自动触发；`F8` / `Shift+F8` 在当前问题列表中前后跳
 - Python 项目自动注入 venv 的 `VIRTUAL_ENV` 与 `PATH`
@@ -283,7 +283,7 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。A
 ### 指令文件（AGENTS.md）
 
 - **每种模式**读自己的 `~/.bnote/agents/<模式>/AGENTS.md` 与 `rules/*.md`
-- **编码会话**再读代码仓库从根到工作目录的 `AGENTS.md` / `.bnote/AGENTS.md` / `.bnote/rules/*.md` / `AGENTS.local.md`;不读 `CLAUDE.md`(`AGENTS.md` 是 Codex、Zed、grok-build 都读的文件,两个都读等于同一份指令付两次 token)
+- **编码会话**再读代码仓库从根到工作目录的 `AGENTS.md` / `.agents/AGENTS.md` / `.agents/rules/*.md` / `AGENTS.local.md`;不读 `CLAUDE.md`(`AGENTS.md` 是 Codex、Zed、grok-build 都读的文件,两个都读等于同一份指令付两次 token)
 - **学习与创作会话**不读取任何代码仓库的指令文件
 - 支持 `@import`（最多 5 层，跳过代码块与注释），`settings.instructionsExcludes` 用 glob 排除
 - 读文件时，如果该文件目录到项目根之间还有没加载过的 `AGENTS.md`，会作为 system-reminder 补进下一轮对话
@@ -298,10 +298,10 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。A
 
 ### 设置分层、hooks 与输出风格
 
-- **逐层合并**：模式的 `settings.json`，再叠加（仅编码）`<代码项目>/.mcp.json`、`<代码项目>/.bnote/settings.json` 与 `settings.local.json`；数组拼接去重、对象深合并、标量后者覆盖。`.mcp.json` 只贡献 `mcpServers`，其他 agent 也会写的这个文件不能给 bnote 注入权限或 hooks。字段：`mcpServers`、`disabledMcpServers`、`skillDirs`、`disabledSkills`、`env`、`permissions`、`hooks`、`outputStyle`、`instructionsExcludes`、`cleanupPeriodDays`、`plansDirectory`、`autoMemoryEnabled`、`autoMemoryDirectory`
-- **MCP 分用户级与项目级**：用户级写在模式根目录的 `settings.json`（`~/.bnote/agents/<模式>/settings.json`），所有项目共用；编码模式再合并 `<代码项目>/.mcp.json`（跨 agent 共用，`type` 可省略：有 `command` 即 stdio，有 `url` 即 HTTP）、`<代码项目>/.bnote/settings.json`（随仓库提交）与 `settings.local.json`（仅本机），同名以后者为准。项目级服务器要批准后才启动：家目录的 `trusted-mcp.json` 记的是配置摘要，改了配置就要重新批准，批准前连通检查也不会 spawn 它。设置页按作用域分组，每行显示一次真实连接检查的结果（连接、`tools/list`、断开）与工具数；开关写进 `disabledMcpServers`，停用但不删除配置。MCP 服务器的工具和内置工具一样写进请求，排在它们后面，模型直接按 `mcp__<server>__<tool>` 调用；缓存断点打在最后一个内置工具上，服务器变化只重发 MCP 这一段。目录按限定名排序、去重，描述截断到 2 KB，未变化的服务器每次产生完全相同的字节。流式 HTTP 服务器忘掉会话时（空闲清理后返回 `404 Session not found`）会重新握手、重读目录并把那次调用重试一次
+- **逐层合并**：模式的 `settings.json`，再叠加（仅编码）`<代码项目>/.mcp.json`、`<代码项目>/.agents/settings.json` 与 `settings.local.json`；数组拼接去重、对象深合并、标量后者覆盖。`.mcp.json` 只贡献 `mcpServers`，其他 agent 也会写的这个文件不能给 bnote 注入权限或 hooks。字段：`mcpServers`、`disabledMcpServers`、`skillDirs`、`disabledSkills`、`env`、`permissions`、`hooks`、`outputStyle`、`instructionsExcludes`、`cleanupPeriodDays`、`plansDirectory`、`autoMemoryEnabled`、`autoMemoryDirectory`
+- **MCP 分用户级与项目级**：用户级写在模式根目录的 `settings.json`（`~/.bnote/agents/<模式>/settings.json`），所有项目共用；编码模式再合并 `<代码项目>/.mcp.json`（跨 agent 共用，`type` 可省略：有 `command` 即 stdio，有 `url` 即 HTTP）、`<代码项目>/.agents/settings.json`（随仓库提交）与 `settings.local.json`（仅本机），同名以后者为准。项目级服务器要批准后才启动：家目录的 `trusted-mcp.json` 记的是配置摘要，改了配置就要重新批准，批准前连通检查也不会 spawn 它。设置页按作用域分组，每行显示一次真实连接检查的结果（连接、`tools/list`、断开）与工具数；开关写进 `disabledMcpServers`，停用但不删除配置。MCP 服务器的工具和内置工具一样写进请求，排在它们后面，模型直接按 `mcp__<server>__<tool>` 调用；缓存断点打在最后一个内置工具上，服务器变化只重发 MCP 这一段。目录按限定名排序、去重，描述截断到 2 KB，未变化的服务器每次产生完全相同的字节。流式 HTTP 服务器忘掉会话时（空闲清理后返回 `404 Session not found`）会重新握手、重读目录并把那次调用重试一次
 - **hooks**：`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`UserPromptSubmit`、`SessionStart`、`Stop`、`SubagentStart`、`SubagentStop`、`PreCompact`、`PostCompact`。`sh -c` 执行，stdin 收 JSON，默认 60 秒超时；可返回 `permissionDecision`、`additionalContext`、`updatedInput`，非零退出可以拦住工具
-- **输出风格**：内置 default / Explanatory / Learning，自定义文件放 `<模式目录>/output-styles/*.md` 与（编码）`<代码项目>/.bnote/output-styles/*.md`（frontmatter：`name` / `description` / `keep-coding-instructions`）；`settings.outputStyle` 选中后注入动态段
+- **输出风格**：内置 default / Explanatory / Learning，自定义文件放 `<模式目录>/output-styles/*.md` 与（编码）`<代码项目>/.agents/output-styles/*.md`（frontmatter：`name` / `description` / `keep-coding-instructions`）；`settings.outputStyle` 选中后注入动态段
 - **设置页随模式变化**：`设置 → Agent` 在编码模式是 `模型 | MCP | 技能 | AGENTS.md | 高级`，创作模式是 `模型 | MCP | 技能 | AGENTS.md`，学习模式只有 `模型 | AGENTS.md`。每个页面直接读写真实文件（配置目录与路径覆盖、settings.json 编辑器与解析状态、逐个 MCP 开关）；弹窗高度固定，内容多了滚动而不是改变窗口大小。MCP 页按用户级 / 项目级 / 项目本地分组，显示每个服务器的连通状态，项目级服务器在连接前给出批准按钮，并编辑所选作用域的文件
 
 ### 记忆、历史与技能
@@ -402,10 +402,25 @@ Agent 的家固定在 `~/.bnote`，一份机器级目录服务所有仓库；`BN
 
 | 路径 | 用途 |
 | --- | --- |
-| `.bnote/settings.json`、`.bnote/settings.local.json` | 代码项目的 agent 设置（叠加在编码模式目录之上） |
-| `.mcp.json` | 代码项目的 MCP 服务器，其他 agent 也读这个文件（先于 `.bnote/settings.json` 合并） |
+| `.agents/settings.json`、`.agents/settings.local.json` | 代码项目的 agent 设置（叠加在编码模式目录之上） |
+| `.mcp.json` | 代码项目的 MCP 服务器，其他 agent 也读这个文件（先于 `.agents/settings.json` 合并） |
+| `.agents/AGENTS.md`、`.agents/rules/*.md` | 项目指令与规则，从 git 根到项目根每层都读 |
+| `.agents/output-styles/*.md` | 项目输出风格，按 id 覆盖模式目录与内置风格 |
 | `.agents/skills/` | 代码项目的技能（Agent Skills 约定），从项目到 git 根每层都扫描 |
-| `.bnote/lsp.json` | 语言服务器启动命令（跟着仓库走） |
+| `.agents/lsp.json` | 语言服务器启动命令（跟着仓库走） |
+
+`.agents/` 是各 agent 共用的工具目录：其中 `skills/` 已是跨工具约定，同构的 agent
+读的是同一份 `settings.json`。`.mcp.json` 特意留在仓库根目录（其他 agent 就在那里找它）。
+
+仍带旧 `.bnote/` 的项目手动迁移一次：
+
+```bash
+node scripts/migrate-project-bnote.mjs <项目根> --apply
+```
+
+已知的项目配置文件移进 `.agents/`（目标已有同名项时，目标那份停到
+`.agents/.from-bnote-conflicts/`），随后删除空的 `.bnote`。含其他内容的目录原样保留并
+报告：它不是项目级配置。
 
 ## 架构与性能
 
@@ -429,12 +444,12 @@ src-tauri/src/              Rust 后端
   dict.rs / translate.rs    ECDICT 词典与选词分类、翻译请求
   devbridge.rs              浏览器模式的 IPC 桥（127.0.0.1:1439）
 
-scripts/                    dev-signing setup
+scripts/                    dev-signing、性能报告、项目 `.bnote` 迁移
 ```
 
 几条贯穿实现的原则：
 
-- **文件系统是唯一事实**：笔记、批注、会话都落在磁盘（Vault，含其中的 `.bnote`），Rust 侧文件操作走 `spawn_blocking`，不阻塞 UI
+- **文件系统是唯一事实**：笔记落在 Vault，批注、会话与项目配置落在 `~/.bnote`，Rust 侧文件操作走 `spawn_blocking`，不阻塞 UI
 - **单一写入者**：同一份状态只有一个写入者；异步回调（measure、watcher、流式事件）先自证仍对应当前状态，过期即丢弃
 - **Vault watcher**：基于 FSEvents 的朴素 watcher + 手写去抖，静默 300 ms 后发送 `vault-changed`，避免大仓库启动时的全树扫描
 - **只处理可视区域**：实时渲染仅遍历视口内的语法树；性能敏感路径由 [`src/editor/perf.gate.test.ts`](src/editor/perf.gate.test.ts) 与 [`src/code/perf.gate.test.ts`](src/code/perf.gate.test.ts) 锁定量级

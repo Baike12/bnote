@@ -126,7 +126,7 @@ export function AgentInstructionsTab({
 
       <SettingsCard
         title="配置目录"
-        desc="本模式的 settings.json、AGENTS.md、skills 与 output-styles 都放在这里;默认随仓库保存,改成任意绝对路径后该模式的文件整体迁到那里(会话记录仍在 .bnote)。"
+        desc="本模式的 settings.json、AGENTS.md、skills 与 output-styles 都放在这里;默认随仓库保存,改成任意绝对路径后该模式的文件整体迁到那里(会话记录仍在 ~/.bnote)。"
       >
         <div className="settings-block">
           <div className="settings-path-list">

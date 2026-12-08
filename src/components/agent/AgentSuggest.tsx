@@ -129,7 +129,7 @@ export function buildSuggestItems(input: {
     // Empty query = the top level first (CC's ls behaviour): the root's
     // directories, then the files in their existing order (a project by
     // depth, the vault by open recency).
-    // Hidden top-level folders (`.agents`, `.bnote`) complete too, but after
+    // Hidden top-level folders (`.agents`) complete too, but after
     // the visible ones: a bare `@` rarely targets them.
     const hiddenRank = (dir: string) => (dir.startsWith(".") ? 1 : 0);
     const rootDirs = input.dirs

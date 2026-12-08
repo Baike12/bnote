@@ -488,7 +488,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
     if (get().lspStates[language] === "off") return false;
     // Where the override comes from: an explicit one from the caller wins,
     // otherwise the global layer from the settings (a project-local
-    // `.bnote/lsp.json` overrides that again on the backend, with the
+    // `.agents/lsp.json` overrides that again on the backend, with the
     // highest priority).
     const global = useAppStore.getState().settings.codeLspServers?.[language];
     const override =

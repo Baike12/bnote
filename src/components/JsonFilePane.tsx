@@ -44,7 +44,7 @@ function isValidJson(text: string): boolean {
 }
 
 /**
- * Raw editor for `.bnote` JSON configuration files.
+ * Raw editor for `.agents` JSON configuration files.
  *
  * The note editor is a markdown live-preview surface; JSON needs the code
  * editor's behavior instead: syntax highlighting, line numbers, folding,

@@ -10,15 +10,17 @@ use tauri::{AppHandle, Emitter, State};
 use super::{ensure_within, require_vault, validate_name, CmdResult};
 use crate::state::AppState;
 
-/// Directories shown in the file tree: `.bnote` is browsable so the agent
-/// definitions can be edited as plain files.
+/// Directories shown in the file tree: `.agents` is browsable so the agent's
+/// project files can be edited as plain text.
 const IGNORED_DIRS: &[&str] = &[".git", ".obsidian", ".DS_Store", "node_modules", ".trash"];
 
 /// Directories excluded from the flat note index (quick switcher, wikilinks).
-/// `.bnote` holds app state and agent config, not notes.
+/// `.agents` holds a code project's agent configuration, not notes; `.bnote`
+/// stays listed so a vault that still carries the old home never indexes it.
 const INDEX_IGNORED_DIRS: &[&str] = &[
     ".git",
     ".bnote",
+    ".agents",
     ".obsidian",
     ".DS_Store",
     "node_modules",
@@ -324,7 +326,7 @@ fn build_level(dir: &Path, rel_prefix: &str) -> Vec<FileNode> {
 /// The Excalidraw plugin's markdown wrapper holds a drawing, not a note: were
 /// it listed as a note, quick switch would open it as a note (a screenful of
 /// JSON). They belong to the asset inventory instead, via is_asset_file.
-/// Files the sidebar tree shows: notes plus JSON files under `.bnote` (project
+/// Files the sidebar tree shows: notes plus JSON files under `.agents` (project
 /// files, settings). The flat index stays notes-only (`is_note_file`).
 fn is_tree_file(name: &str) -> bool {
     is_note_file(name) || name.to_lowercase().ends_with(".json")
@@ -466,7 +468,7 @@ mod tests {
     fn temp_vault(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("bnote-vault-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".bnote")).expect("temp vault");
+        std::fs::create_dir_all(dir.join(".agents")).expect("temp vault");
         dir
     }
 
@@ -502,7 +504,7 @@ mod tests {
 
     #[test]
     fn the_tree_shows_json_but_the_note_index_does_not() {
-        // `.bnote` settings and project files are editable from the sidebar,
+        // `.agents` settings and project files are editable from the sidebar,
         // while wikilinks/quick switch stay notes-only.
         assert!(is_tree_file("settings.json"));
         assert!(is_tree_file("note.md"));
@@ -527,12 +529,12 @@ mod tests {
             .map(|n| (n.name.as_str(), n.kind.as_str()))
             .collect();
         // Directories first, then files; each group sorted by lowercase name.
-        // `.bnote` stays browsable (its agent definitions are edited as plain
+        // `.agents` stays browsable (its agent files are edited as plain
         // files) while `.git` and `node_modules` are hidden.
         assert_eq!(
             names,
             vec![
-                (".bnote", "dir"),
+                (".agents", "dir"),
                 ("sub", "dir"),
                 ("Alpha.md", "file"),
                 ("settings.json", "file"),
@@ -572,6 +574,8 @@ mod tests {
         put(&root, "z.png", "");
         put(&root, "a/pic.jpg", "");
         put(&root, ".bnote/agent.md", "");
+        put(&root, ".agents/skills/x/SKILL.md", "");
+        put(&root, ".agents/settings.json", "{}");
         put(&root, ".git/config", "");
         put(&root, "node_modules/pkg/i.js", "");
 
@@ -581,9 +585,12 @@ mod tests {
         // can offer a folder created a moment ago.
         assert_eq!(index.dirs, vec!["a", "a/deep"]);
         assert_eq!(index.assets, vec!["a/pic.jpg", "z.png"]);
-        // `.bnote` holds app state and agent config: not notes, not assets.
-        assert!(!index.files.iter().any(|p| p.starts_with(".bnote")));
-        assert!(!index.dirs.iter().any(|p| p.starts_with(".bnote")));
+        // Agent configuration is not notes and not assets; the old `.bnote`
+        // stays listed so a stale directory never leaks into the index either.
+        for dir in [".bnote", ".agents"] {
+            assert!(!index.files.iter().any(|p| p.starts_with(dir)));
+            assert!(!index.dirs.iter().any(|p| p.starts_with(dir)));
+        }
     }
 
     #[test]

@@ -31,9 +31,9 @@ fn builtin_covers_the_four_core_languages() {
 #[test]
 fn project_config_overrides_builtin() {
     let root = tmpdir("override");
-    std::fs::create_dir_all(root.join(".bnote")).unwrap();
+    std::fs::create_dir_all(root.join(".agents")).unwrap();
     std::fs::write(
-        root.join(".bnote/lsp.json"),
+        root.join(".agents/lsp.json"),
         r#"{"languages":{"go":{"command":"/opt/gopls","args":["-x"]}}}"#,
     )
     .unwrap();
@@ -46,9 +46,9 @@ fn project_config_overrides_builtin() {
 #[test]
 fn global_overrides_builtin_but_project_overrides_global() {
     let root = tmpdir("layers");
-    std::fs::create_dir_all(root.join(".bnote")).unwrap();
+    std::fs::create_dir_all(root.join(".agents")).unwrap();
     std::fs::write(
-        root.join(".bnote/lsp.json"),
+        root.join(".agents/lsp.json"),
         r#"{"languages":{"go":{"command":"project-go"}}}"#,
     )
     .unwrap();
@@ -84,8 +84,8 @@ fn an_external_document_keeps_the_project_workspace() {
 #[test]
 fn disabled_language_resolves_to_disabled() {
     let root = tmpdir("disabled");
-    std::fs::create_dir_all(root.join(".bnote")).unwrap();
-    std::fs::write(root.join(".bnote/lsp.json"), r#"{"disabled":["python"]}"#).unwrap();
+    std::fs::create_dir_all(root.join(".agents")).unwrap();
+    std::fs::write(root.join(".agents/lsp.json"), r#"{"disabled":["python"]}"#).unwrap();
     let r = resolve_server(&root, "python", "", None).unwrap();
     assert!(r.disabled);
     let _ = std::fs::remove_dir_all(&root);
@@ -94,8 +94,8 @@ fn disabled_language_resolves_to_disabled() {
 #[test]
 fn broken_project_config_is_ignored() {
     let root = tmpdir("broken");
-    std::fs::create_dir_all(root.join(".bnote")).unwrap();
-    std::fs::write(root.join(".bnote/lsp.json"), "{ not json").unwrap();
+    std::fs::create_dir_all(root.join(".agents")).unwrap();
+    std::fs::write(root.join(".agents/lsp.json"), "{ not json").unwrap();
     let r = resolve_server(&root, "rust", "", None).unwrap();
     assert_eq!(r.config.command, "rust-analyzer");
     let _ = std::fs::remove_dir_all(&root);
@@ -240,9 +240,9 @@ fn user_env_wins_over_detected_venv() {
     let root = tmpdir("venvuser");
     std::fs::create_dir_all(root.join(".venv/bin")).unwrap();
     std::fs::write(root.join(".venv/bin/python"), "").unwrap();
-    std::fs::create_dir_all(root.join(".bnote")).unwrap();
+    std::fs::create_dir_all(root.join(".agents")).unwrap();
     std::fs::write(
-        root.join(".bnote/lsp.json"),
+        root.join(".agents/lsp.json"),
         r#"{"languages":{"python":{"env":{"VIRTUAL_ENV":"/opt/py"}}}}"#,
     )
     .unwrap();

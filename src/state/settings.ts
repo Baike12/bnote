@@ -107,7 +107,7 @@ export interface Settings {
    *
    * The built-in defaults cover common languages such as ts / rust / go /
    * python; what is changed here is "which executable to use and with which
-   * arguments". A project can put another layer in `.bnote/lsp.json` (it
+   * arguments". A project can put another layer in `.agents/lsp.json` (it
    * follows the vault, so a team shares it).
    */
   codeLspServers: Record<string, { command: string; args?: string[] }>;

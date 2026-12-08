@@ -629,7 +629,7 @@ fn a_plan_slug_is_bounded_and_never_has_edge_dashes() {
 fn only_instruction_and_memory_files_are_recognized() {
     for path in [
         "/vault/AGENTS.md",
-        "/repo/.bnote/AGENTS.local.md",
+        "/repo/.agents/AGENTS.local.md",
         "/vault/CLAUDE.md",
         "/vault/MEMORY.md",
         "/vault/agent.md",

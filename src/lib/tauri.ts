@@ -183,14 +183,14 @@ export interface AgentConfig {
   context_window: number;
   /**
    * Per-mode configuration root overrides (mode id → absolute path). The
-   * default is `<vault>/.bnote/agents/<mode>`; this is the only agent setting
+   * default is `<home>/agents/<mode>`; this is the only agent setting
    * that stays in the home directory, because a path cannot be stored inside
    * the directory it moves.
    */
   agent_roots: Record<string, string>;
   /**
    * Debug switch: record every model request and response of a conversation
-   * into `<vault>/.bnote/logs/requests/<session>.jsonl` (full prompt, tools,
+   * into `<home>/logs/requests/<session>.jsonl` (full prompt, tools,
    * raw SSE, assembled turn). Shared by the three modes.
    */
   log_requests: boolean;
@@ -227,7 +227,7 @@ export interface TranslateConfig {
   extra_body: Record<string, unknown>;
 }
 
-/** Where a skill was found: the mode root (vault), the code project, the shared `~/.agents`, or a configured extra directory. */
+/** Where a skill was found: the mode root, the code project, the shared `~/.agents`, or a configured extra directory. */
 export type SkillSource = "vault" | "project" | "home" | "custom";
 
 export interface SkillInfo {
@@ -532,7 +532,7 @@ export interface PreviewBounds {
   height: number;
 }
 
-/** The private directory of one study material (`<vault>/.bnote/materials/...`). */
+/** The private directory of one study material (`<state>/materials/...`). */
 export interface MaterialInfo {
   kind: "pdfs" | "webpages" | "wxreads";
   dir: string;
@@ -775,7 +775,7 @@ export const agentApi = {
   setCurrentNote: (path: string | null) => invoke<void>("agent_set_current_note", { path }),
   /**
    * Import the PDF into the materials directory
-   * (`.bnote/materials/pdfs/<pinyin-dir>/<original-file-name>`), next to its
+   * (`materials/pdfs/<pinyin-dir>/<original-file-name>` under the vault state), next to its
    * annotations/sessions; importing the same file again opens the existing
    * copy.
    */
@@ -838,8 +838,8 @@ export const agentApi = {
 };
 
 /**
- * The per-mode configuration roots (`<vault>/.bnote/agents/<mode>`) and the
- * agent home (`<vault>/.bnote`, session records and task lists). Mode file paths are
+ * The per-mode configuration roots (`<home>/agents/<mode>`) and the
+ * agent home (`<home>`, session records and task lists). Mode file paths are
  * reported by the backend so the UI never guesses where a file lives.
  */
 /** One settings layer (the mode file and, for coding, the project's two files). */
@@ -915,7 +915,7 @@ export interface AgentOutputStyle {
   source: "builtin" | "user" | "project";
 }
 
-/** One prompt of `.bnote/history.jsonl` in the agent home (the ↑ recall). */
+/** One prompt of `<home>/history.jsonl` in the agent home (the ↑ recall). */
 export interface AgentHistoryEntry {
   display: string;
   project: string;
@@ -1057,7 +1057,7 @@ export const homeApi = {
   /** The output styles available for a mode (built-ins, mode root, code project). */
   outputStyles: (mode: AgentMode, project: string | null) =>
     invoke<AgentOutputStyle[]>("agent_output_styles", { mode, project }),
-  /** Recent prompts from `.bnote/history.jsonl`, newest first. */
+  /** Recent prompts from `<home>/history.jsonl`, newest first. */
   history: (project: string | null, limit = 50) =>
     invoke<AgentHistoryEntry[]>("agent_history", { project, limit }),
 };

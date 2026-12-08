@@ -9,7 +9,7 @@
 //!    to start it (see [`builtin_server`]);
 //! 2. **global overrides** — what the user configured in the settings (the
 //!    front end passes this layer in);
-//! 3. **project overrides** — `<project root>/.bnote/lsp.json`, which travels
+//! 3. **project overrides** — `<project root>/.agents/lsp.json`, which travels
 //!    with the repository and is shared by the team.
 //!
 //! The shape of the project file:
@@ -60,7 +60,7 @@ pub struct ServerConfig {
     pub init_options: Value,
 }
 
-/// The shape of `<project root>/.bnote/lsp.json`.
+/// The shape of `<project root>/.agents/lsp.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ProjectLspConfig {
@@ -101,10 +101,10 @@ pub fn builtin_server(language: &str) -> Option<ServerConfig> {
     })
 }
 
-/// Reads the project's `.bnote/lsp.json`; a missing or broken file counts as
+/// Reads the project's `.agents/lsp.json`; a missing or broken file counts as
 /// absent (one config file must not keep the whole project from opening).
 pub fn load_project_config(root: &Path) -> ProjectLspConfig {
-    let path = root.join(".bnote").join("lsp.json");
+    let path = root.join(".agents").join("lsp.json");
     match std::fs::read_to_string(&path) {
         Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
         Err(_) => ProjectLspConfig::default(),

@@ -140,7 +140,7 @@ function CodeLspSettingsCard() {
         <>
           内置默认已经覆盖 TypeScript / Rust / Go / Python 等常见语言。这里改的是
           <strong>用哪个可执行文件、传什么参数</strong>（本机装了对应服务器就能直接用）。 项目内再放{" "}
-          <code>.bnote/lsp.json</code> 可以再盖一层，跟着仓库走、团队共享。
+          <code>.agents/lsp.json</code> 可以再盖一层，跟着仓库走、团队共享。
         </>
       }
     >

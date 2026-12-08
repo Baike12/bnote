@@ -164,14 +164,14 @@ export function AgentAdvancedTab({ mode, workdir }: { mode: AgentMode; workdir: 
           </div>
           <div className="setting-hint">
             自定义风格放在 <code>本模式目录/output-styles/&lt;id&gt;.md</code>,编码模式还会读取{" "}
-            <code>&lt;代码项目&gt;/.bnote/output-styles/&lt;id&gt;.md</code>。
+            <code>&lt;代码项目&gt;/.agents/output-styles/&lt;id&gt;.md</code>。
           </div>
         </div>
       </SettingsCard>
 
       <SettingsCard
         title="settings.json(权限 / hooks / 环境)"
-        desc="本模式的设置文件。编码模式会用同代码项目下的 .bnote/settings.json 与 settings.local.json 覆盖;数组拼接去重,标量后者胜出。MCP 与技能目录也写在这里。"
+        desc="本模式的设置文件。编码模式会用同代码项目下的 .agents/settings.json 与 settings.local.json 覆盖;数组拼接去重,标量后者胜出。MCP 与技能目录也写在这里。"
       >
         <div className="settings-block">
           <CodeArea

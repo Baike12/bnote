@@ -8,8 +8,8 @@
 //!   - every mode reads its own root's `AGENTS.md` + `rules/*.md`
 //!     (`~/.bnote/agents/<mode>/`);
 //!   - coding sessions additionally read the repository, walking from the git
-//!     root down to the project root (AGENTS.md / .bnote/AGENTS.md /
-//!     .bnote/rules / AGENTS.local.md); `CLAUDE.md` is not read, because
+//!     root down to the project root (AGENTS.md / .agents/AGENTS.md /
+//!     .agents/rules / AGENTS.local.md); `CLAUDE.md` is not read, because
 //!     AGENTS.md is the file Codex, Zed and grok-build all read and a repo
 //!     that keeps both would otherwise pay for the same text twice;
 //!   - study/creative sessions read nothing else (a repository's files have
@@ -94,10 +94,10 @@ pub fn collect(
             &mut out,
             &mut seen,
             &excluded,
-            &dir.join(".bnote").join("AGENTS.md"),
+            &dir.join(".agents").join("AGENTS.md"),
             PROJECT_DESC,
         );
-        for file in rules_in(&dir.join(".bnote").join("rules")) {
+        for file in rules_in(&dir.join(".agents").join("rules")) {
             push(&mut out, &mut seen, &excluded, &file, RULE_DESC);
         }
         push(
@@ -369,7 +369,7 @@ pub fn nested(target: &Path, project: &Path, loaded: &HashSet<PathBuf>) -> Vec<I
         dir = current.parent().map(|p| p.to_path_buf());
     }
     for dir in dirs {
-        for name in ["AGENTS.md", ".bnote/AGENTS.md"] {
+        for name in ["AGENTS.md", ".agents/AGENTS.md"] {
             let path = dir.join(name);
             if let Some(content) = read_instruction(&path, &excluded, &mut seen) {
                 out.push(InstructionFile {
@@ -407,14 +407,14 @@ mod tests {
     #[test]
     fn a_mode_reads_its_own_root_and_never_the_repository() {
         let vault = temp("vault");
-        let root = vault.join(".bnote/agents/creative");
+        let root = vault.join("custom-root/creative");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("AGENTS.md"), "creative rules").unwrap();
         std::fs::write(vault.join("AGENTS.md"), "repo rules").unwrap();
         let files = collect(Some(&root), Some(&vault), false, &[]);
         assert_eq!(files.len(), 1);
         assert!(files[0].content.contains("creative rules"));
-        assert!(files[0].path.ends_with("agents/creative/AGENTS.md"));
+        assert!(files[0].path.ends_with("custom-root/creative/AGENTS.md"));
         std::fs::remove_dir_all(&vault).unwrap();
     }
 
@@ -460,6 +460,21 @@ mod tests {
     }
 
     #[test]
+    fn the_project_layer_reads_agents_md_and_rules_under_the_shared_dir() {
+        let root = temp("agents-dir");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join(".agents/rules")).unwrap();
+        std::fs::write(root.join(".agents/AGENTS.md"), "shared base").unwrap();
+        std::fs::write(root.join(".agents/rules/a.md"), "shared rule").unwrap();
+
+        let files = collect(None, Some(&root), true, &[]);
+
+        assert!(files.iter().any(|f| f.content == "shared base"));
+        assert!(files.iter().any(|f| f.content == "shared rule"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn imports_are_expanded_once_and_fenced_code_is_ignored() {
         let root = temp("imports");
         std::fs::write(
@@ -494,7 +509,7 @@ mod tests {
     #[test]
     fn excludes_skip_a_file() {
         let root = temp("exclude");
-        let mode_root = root.join(".bnote/agents/study");
+        let mode_root = root.join("custom-root/study");
         std::fs::create_dir_all(&mode_root).unwrap();
         std::fs::write(mode_root.join("AGENTS.md"), "keep").unwrap();
         let files = collect(

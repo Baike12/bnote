@@ -51,7 +51,7 @@ fn mode_paths(
     let settings_project = if mode.reads_project() { project } else { None };
     let loaded = crate::agent::settings::load(mode, root, settings_project);
     // The scope comes from the layer itself, not from the index: a coding
-    // session now has two project files (`.mcp.json` and `.bnote/settings.json`)
+    // session now has two project files (`.mcp.json` and `.agents/settings.json`)
     // and an index would label the second one wrong.
     let layers = crate::agent::settings::file_list(mode, root, settings_project);
     let files = loaded
@@ -116,7 +116,7 @@ pub async fn agent_mode_paths(mode: String, workdir: Option<String>) -> CmdResul
 }
 
 /// Resolves one MCP scope's settings file. The frontend names a scope, never a
-/// path: a project is always `<project>/.bnote/settings.json`, so this command
+/// path: a project is always `<project>/.agents/settings.json`, so this command
 /// cannot be turned into an arbitrary file writer.
 fn settings_scope_path(
     mode: home::AgentMode,
@@ -138,7 +138,7 @@ fn settings_scope_path(
             } else {
                 "settings.local.json"
             };
-            Ok(project.join(".bnote").join(name))
+            Ok(project.join(".agents").join(name))
         }
         other => Err(format!("INVALID_SCOPE: {other}")),
     }
@@ -358,17 +358,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The two project scopes are two distinct files inside `<project>/.bnote`;
+    /// The two project scopes are two distinct files inside `<project>/.agents`;
     /// "local" is the gitignored override and must never alias "project".
     #[test]
     fn project_and_local_scopes_name_their_own_file_inside_the_project() {
         let dir = temp_dir("names");
         let project = settings_scope_path(home::AgentMode::Coding, Some(&dir), "project")
             .expect("project scope");
-        assert_eq!(project, dir.join(".bnote").join("settings.json"));
+        assert_eq!(project, dir.join(".agents").join("settings.json"));
         let local =
             settings_scope_path(home::AgentMode::Coding, Some(&dir), "local").expect("local scope");
-        assert_eq!(local, dir.join(".bnote").join("settings.local.json"));
+        assert_eq!(local, dir.join(".agents").join("settings.local.json"));
         assert_ne!(project, local);
         let _ = std::fs::remove_dir_all(&dir);
     }

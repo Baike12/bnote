@@ -1,6 +1,6 @@
 //! Project trust for MCP servers.
 //!
-//! A code project's `.mcp.json` or `.bnote/settings.json` can name any command
+//! A code project's `.mcp.json` or `.agents/settings.json` can name any command
 //! line, and both the settings page's check and a coding session spawn it. The
 //! approval record lives in the vault (`<agent home>/trusted-mcp.json`), keyed
 //! by the project path and the server name, and stores a digest of the

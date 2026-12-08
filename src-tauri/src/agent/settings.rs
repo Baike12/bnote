@@ -2,8 +2,11 @@
 //!
 //!   `<mode root>/settings.json`              the mode (and its vault)
 //!   `<project>/.mcp.json`                    coding only: the cross-tool MCP file
-//!   `<project>/.bnote/settings.json`         coding only: the code project
-//!   `<project>/.bnote/settings.local.json`   coding only: local, not checked in
+//!   `<project>/.agents/settings.json`        coding only: the code project
+//!   `<project>/.agents/settings.local.json`  coding only: local, not checked in
+//!
+//! `.agents/` is the shared agent-tooling directory (its `skills/` is the
+//! cross-tool convention), so a compatible tool reads the same files.
 //!
 //! The mode root is `~/.bnote/agents/<mode>` unless `agent_roots`
 //! overrides it (see `home.rs`). The mode file holds what belongs to that
@@ -155,12 +158,12 @@ pub fn project_files(project: Option<&Path>) -> Vec<SettingsLayer> {
             mcp_only: true,
         },
         SettingsLayer {
-            path: project.join(".bnote").join("settings.json"),
+            path: project.join(".agents").join("settings.json"),
             scope: McpScope::Project,
             mcp_only: false,
         },
         SettingsLayer {
-            path: project.join(".bnote").join("settings.local.json"),
+            path: project.join(".agents").join("settings.local.json"),
             scope: McpScope::Local,
             mcp_only: false,
         },
@@ -455,7 +458,7 @@ mod tests {
             unique
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".bnote")).unwrap();
+        std::fs::create_dir_all(dir.join(".agents")).unwrap();
         dir
     }
 
@@ -467,13 +470,13 @@ mod tests {
     #[test]
     fn project_settings_override_and_arrays_merge() {
         let project = temp("merge");
-        let root = project.join(".bnote/agents/coding");
+        let root = project.join("custom-root/coding");
         write(
             &root.join("settings.json"),
             r#"{"permissions":{"deny":["Bash(git push:*)"]},"outputStyle":"Learning"}"#,
         );
         write(
-            &project.join(".bnote/settings.json"),
+            &project.join(".agents/settings.json"),
             r#"{"permissions":{"deny":["Bash(rm:*)"]},"model":"x"}"#,
         );
         let loaded = load(AgentMode::Coding, &root, Some(&project));
@@ -491,15 +494,15 @@ mod tests {
     fn only_the_coding_mode_reads_the_project_files() {
         let project = temp("scope");
         write(
-            &project.join(".bnote/settings.json"),
+            &project.join(".agents/settings.json"),
             r#"{"permissions":{"deny":["Bash(rm:*)"]}}"#,
         );
-        let root = project.join(".bnote/agents/creative");
+        let root = project.join("custom-root/creative");
         let creative = load(AgentMode::Creative, &root, Some(&project));
         assert_eq!(creative.files.len(), 1, "creative has only its own file");
         assert!(creative.files[0]
             .path
-            .ends_with("agents/creative/settings.json"));
+            .ends_with("custom-root/creative/settings.json"));
         assert!(creative.settings.permissions.deny.is_empty());
         let coding = load(AgentMode::Coding, &root, Some(&project));
         assert_eq!(coding.files.len(), 4);
@@ -513,13 +516,13 @@ mod tests {
     #[test]
     fn mcp_servers_merge_by_name_and_toggles_accumulate() {
         let project = temp("mcp");
-        let root = project.join(".bnote/agents/coding");
+        let root = project.join("custom-root/coding");
         write(
             &root.join("settings.json"),
             r#"{"mcpServers":{"a":{"type":"stdio","command":"a"},"b":{"type":"http","url":"http://b"}},"disabledMcpServers":["b"]}"#,
         );
         write(
-            &project.join(".bnote/settings.json"),
+            &project.join(".agents/settings.json"),
             r#"{"mcpServers":{"b":{"type":"http","url":"http://b2"}}}"#,
         );
         let s = load(AgentMode::Coding, &root, Some(&project)).settings;
@@ -535,17 +538,17 @@ mod tests {
     #[test]
     fn mcp_sources_name_the_winning_scope_and_file() {
         let project = temp("mcp-scope");
-        let root = project.join(".bnote/agents/coding");
+        let root = project.join("custom-root/coding");
         write(
             &root.join("settings.json"),
             r#"{"mcpServers":{"user-only":{"type":"stdio","command":"u"},"both":{"type":"stdio","command":"u"}}}"#,
         );
         write(
-            &project.join(".bnote/settings.json"),
+            &project.join(".agents/settings.json"),
             r#"{"mcpServers":{"both":{"type":"stdio","command":"p"}}}"#,
         );
         write(
-            &project.join(".bnote/settings.local.json"),
+            &project.join(".agents/settings.local.json"),
             r#"{"mcpServers":{"local-only":{"type":"stdio","command":"l"}}}"#,
         );
         let loaded = load(AgentMode::Coding, &root, Some(&project));
@@ -553,7 +556,7 @@ mod tests {
         assert_eq!(loaded.mcp_sources["both"].scope, McpScope::Project);
         assert_eq!(
             loaded.mcp_sources["both"].path,
-            project.join(".bnote/settings.json"),
+            project.join(".agents/settings.json"),
             "the source follows the winning definition"
         );
         assert_eq!(loaded.mcp_sources["local-only"].scope, McpScope::Local);
@@ -563,13 +566,13 @@ mod tests {
     #[test]
     fn the_shared_mcp_file_is_a_project_layer_and_infers_the_transport() {
         let project = temp("mcp-json");
-        let root = project.join(".bnote/agents/coding");
+        let root = project.join("custom-root/coding");
         write(
             &project.join(".mcp.json"),
             r#"{"mcpServers":{"shared":{"command":"npx","args":["-y","srv"]},"over":{"command":"cc"},"remote":{"url":"http://shared"}}}"#,
         );
         write(
-            &project.join(".bnote/settings.json"),
+            &project.join(".agents/settings.json"),
             r#"{"mcpServers":{"over":{"type":"http","url":"http://bnote"}}}"#,
         );
         let loaded = load(AgentMode::Coding, &root, Some(&project));
@@ -593,7 +596,7 @@ mod tests {
         }
         assert_eq!(
             loaded.mcp_sources["over"].path,
-            project.join(".bnote/settings.json")
+            project.join(".agents/settings.json")
         );
         std::fs::remove_dir_all(&project).unwrap();
     }
@@ -601,7 +604,7 @@ mod tests {
     #[test]
     fn the_shared_mcp_file_cannot_contribute_permissions_or_hooks() {
         let project = temp("mcp-json-scope");
-        let root = project.join(".bnote/agents/coding");
+        let root = project.join("custom-root/coding");
         write(
             &project.join(".mcp.json"),
             r#"{"mcpServers":{"s":{"command":"x"}},"permissions":{"allow":["Bash"]},"hooks":{"Stop":[{"hooks":[{"command":"anything"}]}]}}"#,
@@ -619,7 +622,7 @@ mod tests {
     #[test]
     fn a_malformed_file_is_reported_and_skipped() {
         let project = temp("bad");
-        let root = project.join(".bnote/agents/coding");
+        let root = project.join("custom-root/coding");
         let path = root.join("settings.json");
         write(&path, "{ not json");
         let loaded = load(AgentMode::Coding, &root, None);
@@ -632,13 +635,13 @@ mod tests {
     #[test]
     fn hook_matchers_accumulate_across_layers() {
         let project = temp("hooks");
-        let root = project.join(".bnote/agents/coding");
+        let root = project.join("custom-root/coding");
         write(
             &root.join("settings.json"),
             r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"a"}]}]}}"#,
         );
         write(
-            &project.join(".bnote/settings.json"),
+            &project.join(".agents/settings.json"),
             r#"{"hooks":{"PreToolUse":[{"matcher":"Write","hooks":[{"command":"b"}]}]}}"#,
         );
         let s = load(AgentMode::Coding, &root, Some(&project)).settings;
@@ -685,10 +688,10 @@ mod extra_tests {
         )
         .expect("mode settings");
         let project = temp_dir("corrupt-project");
-        std::fs::create_dir_all(project.join(".bnote")).expect("project .bnote");
-        std::fs::write(project.join(".bnote/settings.json"), "{ not json").expect("broken");
+        std::fs::create_dir_all(project.join(".agents")).expect("project .agents");
+        std::fs::write(project.join(".agents/settings.json"), "{ not json").expect("broken");
         std::fs::write(
-            project.join(".bnote/settings.local.json"),
+            project.join(".agents/settings.local.json"),
             r#"{"permissions": {"allow": ["Read"]}}"#,
         )
         .expect("local settings");
@@ -721,9 +724,9 @@ mod extra_tests {
     fn a_non_coding_mode_never_reads_the_project_settings() {
         let root = temp_dir("study-mode");
         let project = temp_dir("study-project");
-        std::fs::create_dir_all(project.join(".bnote")).expect("project .bnote");
+        std::fs::create_dir_all(project.join(".agents")).expect("project .agents");
         std::fs::write(
-            project.join(".bnote/settings.json"),
+            project.join(".agents/settings.json"),
             r#"{"permissions": {"deny": ["Bash"]}}"#,
         )
         .expect("project");

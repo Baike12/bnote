@@ -5,7 +5,7 @@
 //! built-in styles are compiled into the binary like the agent prompts; a user
 //! style is a markdown file in
 //!   `<home>/output-styles/*.md`              (the agent home)
-//!   `<project>/.bnote/output-styles/*.md`    (project)
+//!   `<project>/.agents/output-styles/*.md`    (project)
 //! with an optional frontmatter block:
 //!
 //! ```text
@@ -126,7 +126,7 @@ fn style_dirs(root: Option<&Path>, project: Option<&Path>) -> Vec<(PathBuf, Styl
     }
     if let Some(project) = project {
         dirs.push((
-            project.join(".bnote").join("output-styles"),
+            project.join(".agents").join("output-styles"),
             StyleSource::Project,
         ));
     }
@@ -290,7 +290,7 @@ mod tests {
             unique
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".bnote/output-styles")).unwrap();
+        std::fs::create_dir_all(dir.join(".agents/output-styles")).unwrap();
         dir
     }
 
@@ -311,7 +311,7 @@ mod tests {
     fn a_project_file_overrides_a_builtin_with_the_same_id() {
         let project = temp("override");
         std::fs::write(
-            project.join(".bnote/output-styles/learning.md"),
+            project.join(".agents/output-styles/learning.md"),
             "---\nname: 我的学习\ndescription: d\nkeep-coding-instructions: false\n---\nbody here\n",
         )
         .unwrap();
@@ -327,7 +327,7 @@ mod tests {
     fn a_file_without_frontmatter_uses_its_stem_as_the_name() {
         let project = temp("plain");
         std::fs::write(
-            project.join(".bnote/output-styles/terse.md"),
+            project.join(".agents/output-styles/terse.md"),
             "Short answers.\n",
         )
         .unwrap();
@@ -342,7 +342,7 @@ mod tests {
     fn an_empty_body_is_not_a_style() {
         let project = temp("empty");
         std::fs::write(
-            project.join(".bnote/output-styles/empty.md"),
+            project.join(".agents/output-styles/empty.md"),
             "---\nname: x\n---\n",
         )
         .unwrap();
