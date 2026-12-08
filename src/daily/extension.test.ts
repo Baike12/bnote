@@ -26,6 +26,7 @@ import { docPathField, setDocPath } from "@/editor/docPath";
 const disk = vi.hoisted(() => new Map<string, string>());
 const appState = vi.hoisted(() => ({
   vaultPath: null as string | null,
+  vaultStatePath: null as string | null,
   toasts: [] as string[],
 }));
 
@@ -46,6 +47,7 @@ vi.mock("@/state/appStore", () => ({
   useAppStore: {
     getState: () => ({
       vaultPath: appState.vaultPath,
+      vaultStatePath: appState.vaultStatePath,
       settings: { daily: { numberHeadings: false } },
       showToast: (msg: string) => appState.toasts.push(msg),
     }),
@@ -125,6 +127,7 @@ beforeEach(async () => {
   src = `${vault}/p.md`;
   daily = `${vault}/Daily/${DAY}.md`;
   appState.vaultPath = vault;
+  appState.vaultStatePath = vault;
   await ensureLinks(vault);
 });
 
@@ -199,6 +202,7 @@ describe("the update listener guards", () => {
   it("while the link store is not loaded the round is skipped instead of syncing against an empty table", async () => {
     // A vault that was never loaded: peekLinks answers null for it
     appState.vaultPath = "/never-loaded";
+    appState.vaultStatePath = "/never-loaded";
     const h = harness("- [ ] 甲\n", "/never-loaded/p.md");
     h.edit(h.lineEnd(), "!");
     await settle();

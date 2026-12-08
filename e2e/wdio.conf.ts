@@ -1,6 +1,6 @@
 import type { TauriCapabilities } from "@wdio/tauri-service";
 import type { Options } from "@wdio/types";
-import { APP_BINARY, DATA_DIR } from "./paths";
+import { APP_BINARY, DATA_DIR, HOME_DIR } from "./paths";
 import { cleanupWorkspace, prepareWorkspace } from "./workspace";
 
 /**
@@ -32,7 +32,7 @@ export const config: Options.Testrunner & { capabilities: TauriCapabilities[] } 
       "@wdio/tauri-service",
       {
         appBinaryPath: APP_BINARY,
-        appArgs: [`--bnote-data-dir=${DATA_DIR}`],
+        appArgs: [`--bnote-data-dir=${DATA_DIR}`, `--bnote-home=${HOME_DIR}`],
         driverProvider: "embedded",
         // A cold WKWebView plus the embedded server can take a while on a
         // loaded CI machine; the test itself waits on DOM state, not on timers.

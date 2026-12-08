@@ -28,7 +28,7 @@ import {
 
 /**
  * Web annotation persistence: one file per URL under
- * `<vault>/.bnote/materials/webpages/<dir>/annotations.json`. A page with no
+ * `<vault>/materials/webpages/<dir>/annotations.json`. A page with no
  * material directory (no vault, a failed backend call) still works in the
  * page; it just is not persisted, and the module must not write anywhere else.
  *
@@ -49,7 +49,7 @@ function ann(id: string, quote = "q"): WebAnnotation {
 }
 
 function fileFor(materialDir: string): string {
-  return `/vault/.bnote/${materialDir}/annotations.json`;
+  return `/vault/${materialDir}/annotations.json`;
 }
 
 async function writesLanded(count: number): Promise<void> {

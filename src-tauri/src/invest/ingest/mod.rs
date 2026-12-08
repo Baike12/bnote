@@ -191,14 +191,14 @@ fn parse_inline_array(v: &str) -> Vec<String> {
         .collect()
 }
 
-/// Reads `<vault>/.bnote/invest/sources.yaml` (defaults to one market-level
-/// example source when the file is missing).
-pub fn read_sources(vault_root: &std::path::Path) -> Result<SourcesConfig, String> {
-    let path = crate::invest::root_dir(vault_root).join("sources.yaml");
+/// Reads `<invest root>/sources.yaml` (defaults to one market-level example
+/// source when the file is missing).
+pub fn read_sources(root: &std::path::Path) -> Result<SourcesConfig, String> {
+    let path = root.join("sources.yaml");
     match std::fs::read_to_string(&path) {
         Ok(text) => parse_sources(&text),
         Err(_) => {
-            let _ = std::fs::create_dir_all(crate::invest::root_dir(vault_root));
+            let _ = std::fs::create_dir_all(root);
             let default = default_sources_yaml();
             let cfg = parse_sources(&default)?;
             let _ = std::fs::write(&path, &default);

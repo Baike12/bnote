@@ -477,7 +477,7 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
     [],
   );
   const showToast = useAppStore((s) => s.showToast);
-  const vaultPath = useAppStore((s) => s.vaultPath);
+  const homePath = useAppStore((s) => s.homePath);
   const bump = useAppStore((s) => s.bumpAgentConfigVersion);
   const sendWhileBusy = useAppStore((s) => s.settings.agentSendWhileBusy);
   const patchSettings = useAppStore((s) => s.patchSettings);
@@ -584,13 +584,13 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
     });
   };
 
-  const logDir = vaultPath ? `${vaultPath}/.bnote/logs/requests` : "~/.bnote/logs/requests";
+  const logDir = homePath ? `${homePath}/logs/requests` : "~/.bnote/logs/requests";
 
   return (
     <div className="settings-section">
       <SettingsCard
         title="供应商"
-        desc={`${MODE_LABEL[mode]}助手可用的模型目录,保存在笔记库的 .bnote/agent.json(未打开笔记库时退回 ~/.bnote),三种模式共用。每个供应商有自己的协议与密钥,每个模型有自己的上下文窗口、输出上限与思考档位。`}
+        desc={`${MODE_LABEL[mode]}助手可用的模型目录,保存在 ~/.bnote/agent.json,各模式共用。每个供应商有自己的协议与密钥,每个模型有自己的上下文窗口、输出上限与思考档位。`}
         actions={
           <button
             className="btn btn-ghost small"
@@ -719,7 +719,7 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
           onChange={setLogRequests}
         />
         <div className="setting-hint">
-          目录:<code>{displayPath(logDir, vaultPath)}</code>,一个会话一个文件(
+          目录:<code>{displayPath(logDir, homePath)}</code>,一个会话一个文件(
           <code>&lt;会话记录 id&gt;.jsonl</code>),恢复同一会话会继续追加。
         </div>
       </SettingsCard>

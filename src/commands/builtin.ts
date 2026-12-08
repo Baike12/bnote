@@ -380,7 +380,7 @@ const defs: CommandDef[] = [
     category: "项目",
     run: withView((v) => {
       const path = documentPath(v.state);
-      if (!path || !isProjectPath(path)) {
+      if (!path || !isProjectPath(path, useAppStore.getState().vaultStatePath)) {
         useAppStore.getState().showToast("当前不是项目卡片");
         return;
       }
@@ -787,12 +787,12 @@ const defs: CommandDef[] = [
     category: "编辑",
     run: withView((v) => {
       void (async () => {
-        const vaultRoot = useAppStore.getState().vaultPath;
-        if (!vaultRoot) {
+        const stateDir = useAppStore.getState().vaultStatePath;
+        if (!useAppStore.getState().vaultPath || !stateDir) {
           useAppStore.getState().showToast("没有打开仓库");
           return;
         }
-        const store = await ensureLinks(vaultRoot);
+        const store = await ensureLinks(stateDir);
         await sendTodoToDaily(v, runtimeDeps(), store);
       })().catch((e) => useAppStore.getState().showToast(`发送失败: ${String(e)}`));
     }),

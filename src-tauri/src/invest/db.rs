@@ -1,6 +1,6 @@
 //! The invest mode's local SQLite database.
 //!
-//! One file per vault: `<vault>/.bnote/invest/invest.db`. WAL + a busy
+//! One file per machine: `<home>/invest/invest.db`. WAL + a busy
 //! timeout + foreign keys; the schema below is idempotent (`CREATE TABLE IF
 //! NOT EXISTS`), so opening an older vault never fails and re-running the
 //! migration is a no-op.
@@ -33,7 +33,7 @@ pub fn with_conn<T>(
         .map_err(|_| "LOCK_FAILED: invest db mutex poisoned".to_string())?;
     match guard.as_ref() {
         Some(conn) => f(conn),
-        None => Err("NO_VAULT: the invest database opens with the vault".to_string()),
+        None => Err("NO_DB: the invest database is not open".to_string()),
     }
 }
 

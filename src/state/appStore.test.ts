@@ -394,7 +394,7 @@ describe("vault reset", () => {
       dailyBackFrom: "/old/x.md",
     });
 
-    useAppStore.getState().setVault({ path: "/new", name: "new" });
+    useAppStore.getState().setVault({ stateDir: "/state", path: "/new", name: "new" });
 
     const state = useAppStore.getState();
     expect(state).toMatchObject({
@@ -410,7 +410,7 @@ describe("vault reset", () => {
   });
 
   it("closeVault leaves no vault and no open file behind", () => {
-    useAppStore.getState().setVault({ path: "/v", name: "v" });
+    useAppStore.getState().setVault({ stateDir: "/state", path: "/v", name: "v" });
     useAppStore.setState({ currentFile: "/v/a.md", dirty: true });
 
     useAppStore.getState().closeVault();

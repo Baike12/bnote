@@ -3,7 +3,7 @@
 //! The definition (model policy, tool whitelist, prompt layers) is **code**:
 //! the prompt markdown files under `resources/agents/` are compiled into the
 //! binary with `include_str!`, so the running app never reads them from disk
-//! and the vault's `.bnote` holds nothing but user instructions (`AGENTS.md`).
+//! and the agent home holds only user-editable instructions (`AGENTS.md`).
 //!
 //! Claude Code splits the same way: its agent definitions are constants in the
 //! source, while only the user-editable memory files live on disk.

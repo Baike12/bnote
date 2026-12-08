@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { agentApi, api, bblogApi, type BblogCategory } from "@/lib/tauri";
 import { useAppStore } from "@/state/appStore";
-import { vaultDotPath } from "@/study/vaultJson";
+import { homeDotPath } from "@/study/vaultJson";
 
 interface PreviewState {
   /** The snapshot written by preview_html (a file:// URL); the child webview reloads when it changes. */
@@ -162,11 +162,11 @@ interface BblogAuth {
   token: string;
 }
 
-/** Reads .bnote/bblog/auth.json from the vault (returns null when it is missing or malformed). */
-export async function readBblogAuth(vaultPath: string | null): Promise<BblogAuth | null> {
-  if (!vaultPath) return null;
+/** Reads `~/.bnote/bblog/auth.json` (returns null when it is missing or malformed). */
+export async function readBblogAuth(homePath: string | null): Promise<BblogAuth | null> {
+  if (!homePath) return null;
   try {
-    const raw = await api.readFile(vaultDotPath(vaultPath, "bblog/auth.json"));
+    const raw = await api.readFile(homeDotPath(homePath, "bblog/auth.json"));
     const parsed = JSON.parse(raw) as Partial<BblogAuth>;
     if (
       typeof parsed.server === "string" &&
@@ -189,7 +189,7 @@ export async function readBblogAuth(vaultPath: string | null): Promise<BblogAuth
  * /api/upload with the Bearer token.
  */
 export function PublishDialog({ source, onClose }: { source: string; onClose: () => void }) {
-  const vaultPath = useAppStore((s) => s.vaultPath);
+  const homePath = useAppStore((s) => s.homePath);
   const showToast = useAppStore((s) => s.showToast);
   const [auth, setAuth] = useState<BblogAuth | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -203,7 +203,7 @@ export function PublishDialog({ source, onClose }: { source: string; onClose: ()
 
   useEffect(() => {
     let cancelled = false;
-    readBblogAuth(vaultPath).then((a) => {
+    readBblogAuth(homePath).then((a) => {
       if (cancelled) return;
       setAuth(a);
       setAuthChecked(true);
@@ -227,7 +227,7 @@ export function PublishDialog({ source, onClose }: { source: string; onClose: ()
     return () => {
       cancelled = true;
     };
-  }, [vaultPath]);
+  }, [homePath]);
 
   const current = categories.find((c) => c.name === category);
 
@@ -268,7 +268,7 @@ export function PublishDialog({ source, onClose }: { source: string; onClose: ()
         ) : !auth ? (
           <div className="publish-hint">
             <p>
-              缺少认证信息。请在仓库里创建 <code>.bnote/bblog/auth.json</code>:
+              缺少认证信息。请创建 <code>~/.bnote/bblog/auth.json</code>:
             </p>
             <pre>{`{
   "server": "http://101.96.243.197",

@@ -54,6 +54,8 @@ function newLinkId(): string {
 export interface SendTodoDeps {
   io: DailyIO;
   vaultRoot: () => string | null;
+  /** This vault's content state (the link table); defaults to the app store. */
+  stateDir?: () => string | null;
   today: () => string;
   toast: (msg: string) => void;
 }
@@ -63,8 +65,9 @@ export async function sendTodoToTodayFront(
   deps: SendTodoDeps = runtimeDeps(),
 ): Promise<SendTodoResult> {
   const vaultRoot = deps.vaultRoot();
-  if (!vaultRoot) return "no-vault";
-  const store = await ensureLinks(vaultRoot);
+  const stateDir = deps.stateDir?.() ?? useAppStore.getState().vaultStatePath;
+  if (!vaultRoot || !stateDir) return "no-vault";
+  const store = await ensureLinks(stateDir);
   const today = deps.today();
   const dailyPath = dailyPathFor(vaultRoot, today);
 

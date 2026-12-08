@@ -159,15 +159,13 @@ pub async fn agent_generate_title(
 /// for coding sessions.
 #[tauri::command]
 pub async fn agent_list_skills(
-    state: State<'_, AppState>,
     mode: Option<String>,
     workdir: Option<String>,
 ) -> CmdResult<Vec<crate::agent::skills::SkillInfo>> {
     let agent_mode = crate::agent::home::AgentMode::parse(mode.as_deref().unwrap_or("study"))
         .ok_or_else(|| "INVALID_MODE".to_string())?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+        let root = crate::agent::home::mode_root(agent_mode);
         let project = workdir.map(PathBuf::from).filter(|path| path.is_dir());
         let settings_project = if agent_mode.reads_project() {
             project.as_deref()
@@ -206,21 +204,16 @@ pub struct McpStatusReport {
 /// (and lists tools), because a configured server that cannot start is the
 /// case the page exists to show; connections are dropped when the check ends.
 #[tauri::command]
-pub async fn agent_mcp_status(
-    state: State<'_, AppState>,
-    mode: String,
-    workdir: Option<String>,
-) -> CmdResult<McpStatusReport> {
+pub async fn agent_mcp_status(mode: String, workdir: Option<String>) -> CmdResult<McpStatusReport> {
     let agent_mode = crate::agent::home::AgentMode::parse(&mode)
         .ok_or_else(|| format!("INVALID_MODE: {mode}"))?;
-    let vault = state.vault();
     let project = workdir
         .map(PathBuf::from)
         .filter(|path| path.is_dir() && agent_mode.reads_project());
     let (loaded, trust) = {
         let settings_project = project.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+            let root = crate::agent::home::mode_root(agent_mode);
             let loaded =
                 crate::agent::settings::load(agent_mode, &root, settings_project.as_deref());
             // The approvals are a small file; loading them next to the settings
@@ -256,22 +249,16 @@ pub async fn agent_mcp_status(
 /// rather than taken from the UI, so a stale page cannot approve something
 /// else.
 #[tauri::command]
-pub async fn agent_trust_mcp_server(
-    state: State<'_, AppState>,
-    mode: String,
-    workdir: String,
-    name: String,
-) -> CmdResult<()> {
+pub async fn agent_trust_mcp_server(mode: String, workdir: String, name: String) -> CmdResult<()> {
     let agent_mode = crate::agent::home::AgentMode::parse(&mode)
         .ok_or_else(|| format!("INVALID_MODE: {mode}"))?;
-    let vault = state.vault();
     let project = PathBuf::from(&workdir);
     if !agent_mode.reads_project() || !project.is_dir() {
         return Err(format!("INVALID_WORKDIR: {} 不是代码项目", workdir));
     }
     let loaded_project = project.clone();
     let loaded = tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+        let root = crate::agent::home::mode_root(agent_mode);
         crate::agent::settings::load(agent_mode, &root, Some(&loaded_project))
     })
     .await
@@ -368,16 +355,14 @@ pub async fn agent_list_project_entries(
 /// with the base directory line a file-backed skill needs.
 #[tauri::command]
 pub async fn agent_read_skill(
-    state: State<'_, AppState>,
     mode: Option<String>,
     workdir: Option<String>,
     name: String,
 ) -> CmdResult<String> {
     let agent_mode = crate::agent::home::AgentMode::parse(mode.as_deref().unwrap_or("study"))
         .ok_or_else(|| "INVALID_MODE".to_string())?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+        let root = crate::agent::home::mode_root(agent_mode);
         let project = workdir.map(PathBuf::from).filter(|path| path.is_dir());
         let settings_project = if agent_mode.reads_project() {
             project.as_deref()

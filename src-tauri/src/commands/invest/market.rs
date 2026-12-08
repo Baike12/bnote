@@ -121,8 +121,7 @@ pub async fn invest_snapshot_refresh(
     // H7: the provider is configuration (quotes.yaml); a missing or broken
     // file falls back to the built-in Tencent set — a refresh never fails on
     // config alone.
-    let vault = state.vault();
-    let config = invest::quotes::read_config(vault.as_deref());
+    let config = invest::quotes::read_config();
     // Fetch without the lock (lock discipline).
     let fetched = invest::ingest::fetch_quote_snapshot(&config, &market, &code).await;
     db_task(state.invest_db.clone(), move |conn| {

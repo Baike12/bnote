@@ -30,6 +30,9 @@ const INDEX_IGNORED_DIRS: &[&str] = &[
 pub struct VaultInfo {
     pub path: String,
     pub name: String,
+    /// `<home>/vaults/<sanitized vault path>`: this vault's content state
+    /// (materials, boards, daily links, reading positions).
+    pub state_dir: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -103,49 +106,41 @@ fn set_vault_blocking(
 
     *state.vault.write().map_err(|_| "lock poisoned")? = Some(root.clone());
 
-    // The agent's home is this vault's `.bnote` (see `agent::home`): point the
-    // path helpers at it before anything reads or writes agent state, then move
-    // what the old machine-level home (`$HOME/.bnote`) still holds — config
-    // with the API key, prompt history, session records — into the vault. The
-    // order matters: the move comes first, so every later migration reads the
-    // files at their final location.
-    crate::agent::home::set_vault(Some(&root));
-    if let Err(e) = crate::agent::home::ensure_dir(&root.join(".bnote")) {
+    // The agent home is `$HOME/.bnote` (see `agent::home`), independent of the
+    // vault. An old `<vault>/.bnote` is moved into it first: the vault-global
+    // entries to the home root and this vault's content state under
+    // `<home>/vaults/<key>/`. The order matters — every later migration and
+    // every reader must see the files at their final location.
+    if let Err(e) = crate::agent::home::ensure_dir(&crate::agent::home::home_dir()) {
         eprintln!("[bnote] agent home: {e}");
     }
-    match crate::agent::home::migrate_into_vault(&root) {
+    match crate::agent::home::migrate_from_vault(&root) {
         Ok(0) => {}
-        Ok(count) => eprintln!("[bnote] agent home moved into the vault: {count} entries"),
+        Ok(count) => eprintln!("[bnote] old vault .bnote moved into the home: {count} entries"),
         Err(e) => eprintln!("[bnote] agent home migration: {e}"),
     }
     // The config used to live in the app data directory; copy it into the home
-    // once (only when the vault has none — the move above may have brought one).
+    // once (only when the home has none — the move above may have brought one).
     crate::agent::AgentConfig::migrate_from(&state.data_dir);
 
-    // The mode configuration used to live at the home root; the default is the
-    // vault's `.bnote/agents/<mode>` now. Copy the legacy files into the mode
-    // roots once (never overwriting).
-    crate::agent::settings::migrate_legacy_home(&root);
+    // The mode configuration used to live at the home root; it belongs in
+    // `<home>/agents/<mode>` now. Copy the legacy files into the mode roots
+    // once (never overwriting).
+    crate::agent::settings::migrate_legacy_home();
 
-    // The kanban boards used to share `.bnote/projects` with the agent's coding
-    // session records; they live in `.bnote/projects-manager` now. Run before
-    // the watcher starts so the first listing already sees the final layout.
-    let moved = migrate_kanban_projects(&root);
-    if moved > 0 {
-        eprintln!("[bnote] kanban projects moved to .bnote/projects-manager: {moved}");
-    }
-
-    // The invest mode's local database opens with the vault (`.bnote/invest/
+    // The invest mode's local database is machine-level (`<home>/invest/
     // invest.db`). A failure is logged, not fatal: the mode degrades to an
     // empty workspace and the next vault open retries.
-    if let Err(e) = state.open_invest_db(&root) {
+    if let Err(e) = state.open_invest_db() {
         eprintln!("[bnote] invest db: {e}");
     }
 
-    // Images in notes are rendered through the asset protocol. The vault is the
-    // only directory this window may read, and the grant happens here rather
-    // than in the static scope because a vault can live anywhere on disk.
+    // Images in notes are rendered through the asset protocol. The vault is
+    // granted here rather than in the static scope because a vault can live
+    // anywhere on disk; the agent home is granted too, for the files the app
+    // opens from it (boards, PDFs).
     crate::paths::allow_asset_dir(app, &root);
+    crate::paths::allow_asset_dir(app, &crate::agent::home::home_dir());
 
     // Remember the vault for the next launch.
     super::config::persist_last_vault(state, &root.to_string_lossy())?;
@@ -159,49 +154,10 @@ fn set_vault_blocking(
     Ok(VaultInfo {
         path: root.to_string_lossy().to_string(),
         name,
+        state_dir: crate::agent::home::vault_state_dir(&root)
+            .to_string_lossy()
+            .to_string(),
     })
-}
-
-/// The kanban project files used to live in `.bnote/projects`, next to the
-/// agent's coding session records (one directory per repository). They have
-/// their own `.bnote/projects-manager` now.
-///
-/// Only the top-level `*.md` files are project boards; the directories in
-/// `projects/` belong to the agent and stay where they are. A file that
-/// already exists in the new directory is not overwritten (its old copy is
-/// left in place, so nothing is lost silently).
-fn migrate_kanban_projects(vault: &Path) -> usize {
-    let old = vault.join(".bnote/projects");
-    let new = vault.join(".bnote/projects-manager");
-    let Ok(entries) = std::fs::read_dir(&old) else {
-        return 0;
-    };
-    let mut moved = 0;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(name) = path.file_name() else {
-            continue;
-        };
-        if !name.to_string_lossy().to_ascii_lowercase().ends_with(".md") {
-            continue;
-        }
-        let target = new.join(name);
-        if target.exists() {
-            continue;
-        }
-        if let Err(e) = std::fs::create_dir_all(&new) {
-            eprintln!("[bnote] projects-manager: {e}");
-            return moved;
-        }
-        match std::fs::rename(&path, &target) {
-            Ok(()) => moved += 1,
-            Err(e) => eprintln!("[bnote] projects-manager: {} ({e})", path.display()),
-        }
-    }
-    moved
 }
 
 #[tauri::command]
@@ -214,6 +170,9 @@ pub fn get_vault(state: State<'_, AppState>) -> CmdResult<Option<VaultInfo>> {
         VaultInfo {
             path: root.to_string_lossy().to_string(),
             name,
+            state_dir: crate::agent::home::vault_state_dir(&root)
+                .to_string_lossy()
+                .to_string(),
         }
     }))
 }
@@ -436,15 +395,60 @@ fn start_watcher(app: &AppHandle, state: &State<'_, AppState>, root: &PathBuf) -
     Ok(())
 }
 
-/// Resolves a relative path against the vault, for read_vault_file etc.
-pub(crate) fn vault_join(state: &AppState, rel: &str) -> CmdResult<PathBuf> {
-    let root = require_vault(state)?;
-    for part in rel.split('/') {
-        validate_name(part)?;
-    }
-    let full = root.join(rel);
-    ensure_within(&root, &full)?;
-    Ok(full)
+/// Watches the user-editable surfaces of the agent home and emits
+/// `home-changed`.
+///
+/// Deliberately not recursive over the whole home: `projects/` holds the agent
+/// transcripts, and a recursive watch there would emit on every streamed
+/// message without the UI having anything to reload. The two watches below
+/// cover what the frontend reacts to — the global config files at the home
+/// root, and each vault's boards and daily-link files under `vaults/`.
+pub(crate) fn start_home_watcher(app: &AppHandle) -> CmdResult<crate::state::WatcherHandle> {
+    let home = crate::agent::home::home_dir();
+    crate::agent::home::ensure_dir(&home)?;
+    let vaults = home.join("vaults");
+    crate::agent::home::ensure_dir(&vaults)?;
+
+    let app_handle = app.clone();
+    let (tx, rx) = mpsc::channel::<std::result::Result<notify::Event, notify::Error>>();
+    let mut watcher = recommended_watcher(tx).map_err(|e| format!("WATCHER_FAILED: {}", e))?;
+    watcher
+        .watch(&home, RecursiveMode::NonRecursive)
+        .map_err(|e| format!("WATCHER_FAILED: {}", e))?;
+    watcher
+        .watch(&vaults, RecursiveMode::Recursive)
+        .map_err(|e| format!("WATCHER_FAILED: {}", e))?;
+
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_thread = stop.clone();
+    std::thread::spawn(move || {
+        let mut pending: std::collections::HashSet<String> = std::collections::HashSet::new();
+        loop {
+            if stop_thread.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            match rx.recv_timeout(Duration::from_millis(300)) {
+                Ok(Ok(event)) => {
+                    for p in event.paths {
+                        pending.insert(p.to_string_lossy().to_string());
+                    }
+                }
+                Ok(Err(e)) => {
+                    eprintln!("[bnote] home watch error: {e}");
+                }
+                Err(_timeout) => {
+                    if !pending.is_empty() {
+                        let paths: Vec<String> = pending.drain().collect();
+                        let _ = app_handle.emit("home-changed", paths);
+                    }
+                }
+            }
+        }
+    });
+    Ok(crate::state::WatcherHandle {
+        _watcher: watcher,
+        stop,
+    })
 }
 
 #[cfg(test)]
@@ -462,48 +466,8 @@ mod tests {
     fn temp_vault(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("bnote-vault-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".bnote/projects")).expect("temp vault");
+        std::fs::create_dir_all(dir.join(".bnote")).expect("temp vault");
         dir
-    }
-
-    fn write(path: &Path, text: &str) {
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
-        std::fs::write(path, text).expect("write");
-    }
-
-    #[test]
-    fn kanban_boards_move_but_session_directories_stay() {
-        let vault = temp_vault("projects-move");
-        let old = vault.join(".bnote/projects");
-        write(&old.join("读书.md"), "- [ ] a");
-        write(&old.join("-Users-me-repo/s1.jsonl"), "{}\n");
-
-        assert_eq!(migrate_kanban_projects(&vault), 1);
-        assert_eq!(
-            std::fs::read_to_string(vault.join(".bnote/projects-manager/读书.md")).expect("moved"),
-            "- [ ] a"
-        );
-        assert!(!old.join("读书.md").exists());
-        assert!(old.join("-Users-me-repo/s1.jsonl").exists());
-        // Idempotent: a second run finds no board left to move.
-        assert_eq!(migrate_kanban_projects(&vault), 0);
-        let _ = std::fs::remove_dir_all(&vault);
-    }
-
-    #[test]
-    fn an_existing_board_is_not_overwritten() {
-        let vault = temp_vault("projects-conflict");
-        let old = vault.join(".bnote/projects");
-        write(&old.join("读书.md"), "- [ ] old");
-        write(&vault.join(".bnote/projects-manager/读书.md"), "- [ ] new");
-
-        assert_eq!(migrate_kanban_projects(&vault), 0);
-        assert_eq!(
-            std::fs::read_to_string(vault.join(".bnote/projects-manager/读书.md")).expect("kept"),
-            "- [ ] new"
-        );
-        assert!(old.join("读书.md").exists());
-        let _ = std::fs::remove_dir_all(&vault);
     }
 
     #[test]
@@ -647,23 +611,16 @@ mod tests {
     }
 
     #[test]
-    fn vault_join_confines_every_relative_path_it_resolves() {
-        let fixture = app_with_vault("vault-join");
-        let root = vault_root(&fixture);
-        let joined = vault_join(&fixture.state(), ".bnote/vimrc").expect("inside");
-        assert_eq!(joined, root.join(".bnote/vimrc"));
-        assert!(vault_join(&fixture.state(), "../outside").is_err());
-        // Every segment is validated first, so `..` is refused even when the
-        // normalized result would still be inside.
-        assert!(vault_join(&fixture.state(), "a/../b").is_err());
-        assert!(vault_join(&fixture.state(), "a/b/c").is_ok());
-    }
-
-    #[test]
-    fn get_vault_reports_the_root_and_its_directory_name() {
+    fn get_vault_reports_the_root_and_its_content_state_directory() {
         let fixture = app_with_vault("vault-info");
         let info = get_vault(fixture.state()).expect("vault").expect("open");
         assert_eq!(info.name, "vault");
         assert!(info.path.ends_with("vault"));
+        assert_eq!(
+            info.state_dir,
+            crate::agent::home::vault_state_dir(&vault_root(&fixture))
+                .to_string_lossy()
+                .to_string()
+        );
     }
 }

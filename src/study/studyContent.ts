@@ -70,9 +70,9 @@ export function normalizePersistedWereadBook(raw: unknown): PersistedWereadBook 
  * The material to reopen when study mode comes on screen, or null when there
  * is nothing to restore.
  *
- * - A PDF is read through the vault-confined `read_file_base64`, so one that
- *   is not under the open vault can only produce a dead reader: it is not
- *   restored after the vault was switched.
+ * - A PDF is read through a confined `read_file_base64` (the vault or its
+ *   content state), so one outside both can only produce a dead reader: it is
+ *   not restored after the vault was switched.
  * - Web pages are vault independent and restore as they are.
  * - WeRead restores the book being read, not the shelf it was opened from:
  *   the material's agent sessions and annotations are scoped to the book.
@@ -81,11 +81,14 @@ export function resolveRestoredStudyContent(
   rawContent: unknown,
   rawBook: unknown,
   vaultPath: string | null,
+  stateDir: string | null,
 ): StudyContent | null {
   const content = normalizePersistedStudyContent(rawContent);
   if (!content) return null;
   if (content.kind === "pdf") {
-    return vaultPath && isUnderVault(content.path, vaultPath) ? content : null;
+    const underVault = vaultPath && isUnderVault(content.path, vaultPath);
+    const underState = stateDir && isUnderVault(content.path, stateDir);
+    return underVault || underState ? content : null;
   }
   if (!isWereadUrl(content.url)) return content;
   const book = normalizePersistedWereadBook(rawBook);

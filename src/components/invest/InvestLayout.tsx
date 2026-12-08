@@ -272,7 +272,7 @@ export function InvestLayout() {
           </button>
           <button
             className="invest-ingest-btn"
-            title="从已配置的信息源抓取今日热点(YAML: .bnote/invest/sources.yaml)"
+            title="从已配置的信息源抓取今日热点(YAML: ~/.bnote/invest/sources.yaml)"
             disabled={busy === "ingest"}
             onClick={() => void runIngest()}
           >
@@ -305,7 +305,7 @@ export function InvestLayout() {
             <button
               className="invest-center-refresh"
               disabled={busy === "snapshot"}
-              title="重新抓取当前标的的实时快照（行情源可在 .bnote/invest/quotes.yaml 配置）"
+              title="重新抓取当前标的的实时快照（行情源可在 ~/.bnote/invest/quotes.yaml 配置）"
               onClick={() => void refreshSnapshot()}
             >
               {busy === "snapshot" ? "刷新中…" : "刷新快照"}

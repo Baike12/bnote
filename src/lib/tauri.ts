@@ -25,6 +25,32 @@ export type { AgentImage };
 export interface VaultInfo {
   path: string;
   name: string;
+  /**
+   * `<agent home>/vaults/<vault key>`: this vault's content state (materials,
+   * boards, daily links, reading positions). Empty for an older backend.
+   */
+  stateDir: string;
+}
+
+/**
+ * The agent home root (`$HOME/.bnote`), known at startup before any vault
+ * opens. The file API routes a path under it to the home commands, so callers
+ * keep passing absolute paths and never choose the command themselves.
+ */
+let agentHomeRoot: string | null = null;
+
+export function setAgentHomeRoot(root: string | null): void {
+  agentHomeRoot = root ? root.replace(/\/+$/, "") : null;
+}
+
+export function getAgentHomeRoot(): string | null {
+  return agentHomeRoot;
+}
+
+function isHomePath(path: string): boolean {
+  if (!agentHomeRoot) return false;
+  const p = path.replace(/\\/g, "/");
+  return p === agentHomeRoot || p.startsWith(`${agentHomeRoot}/`);
 }
 
 export interface FileNode {
@@ -47,8 +73,8 @@ export interface VaultIndex {
   assets: string[];
 }
 
-/** Whitelisted per-vault config files inside `<vault>/.bnote/`. */
-export type VaultConfigFile =
+/** Whitelisted global config files at the agent home root (`~/.bnote/`). */
+export type HomeConfigFile =
   "vimrc" | "snippets.js" | "keybindings.json" | "agent.md" | "AGENTS.md";
 
 export interface InputSourceInfo {
@@ -1112,12 +1138,37 @@ export const api = {
   readDir: (relPath: string) => invoke<FileNode[]>("read_dir", { relPath }),
   listFiles: () => invoke<VaultIndex>("list_files"),
 
-  readFile: (path: string) => invoke<string>("read_file", { path }),
+  /**
+   * Reads a UTF-8 file. An absolute path under the agent home goes through the
+   * home command (the vault command confines to the vault); a missing file
+   * rejects with READ_FAILED in both cases.
+   */
+  readFile: async (path: string): Promise<string> => {
+    if (isHomePath(path)) {
+      const text = await invoke<string | null>("agent_home_read_file", { path });
+      if (text === null) throw new Error(`READ_FAILED: ${path}`);
+      return text;
+    }
+    return invoke<string>("read_file", { path });
+  },
   /** Binary read (base64): used by the PDF reader, because `read_file` decodes as UTF-8 and would corrupt the PDF. */
-  readFileBase64: (path: string) => invoke<string>("read_file_base64", { path }),
-  writeFile: (path: string, contents: string) => invoke<void>("write_file", { path, contents }),
+  readFileBase64: async (path: string): Promise<string> => {
+    if (isHomePath(path)) {
+      const text = await invoke<string | null>("agent_home_read_file_base64", { path });
+      if (text === null) throw new Error(`READ_FAILED: ${path}`);
+      return text;
+    }
+    return invoke<string>("read_file_base64", { path });
+  },
+  writeFile: (path: string, contents: string) =>
+    isHomePath(path)
+      ? invoke<void>("agent_home_write_file", { path, contents })
+      : invoke<void>("write_file", { path, contents }),
   /** Append to a file (session records): the existing content is not cleared, and the file is created when it does not exist. */
-  appendFile: (path: string, contents: string) => invoke<void>("append_file", { path, contents }),
+  appendFile: (path: string, contents: string) =>
+    isHomePath(path)
+      ? invoke<void>("agent_home_append_file", { path, contents })
+      : invoke<void>("append_file", { path, contents }),
   /** Binary write (the PNG preview exported by the canvas); the base64 payload travels as JSON, use writeFile for UTF-8 text. */
   writeFileBase64: (path: string, contentsBase64: string) =>
     invoke<void>("write_file_base64", { path, contentsBase64 }),
@@ -1127,10 +1178,22 @@ export const api = {
   /** mkdir -p for a vault-relative path; missing directories only, no dedup. */
   ensureDir: (relPath: string) => invoke<void>("ensure_dir", { relPath }),
   renamePath: (path: string, newName: string) => invoke<string>("rename_path", { path, newName }),
-  trashPath: (path: string) => invoke<void>("trash_path", { path }),
-  readVaultFile: (name: VaultConfigFile) => invoke<string | null>("read_vault_file", { name }),
-  writeVaultFile: (name: VaultConfigFile, contents: string) =>
-    invoke<void>("write_vault_file", { name, contents }),
+  trashPath: (path: string) =>
+    isHomePath(path)
+      ? invoke<void>("agent_home_trash_path", { path })
+      : invoke<void>("trash_path", { path }),
+  readHomeConfig: (name: HomeConfigFile) => invoke<string | null>("read_home_config", { name }),
+  writeHomeConfig: (name: HomeConfigFile, contents: string) =>
+    invoke<void>("write_home_config", { name, contents }),
+  /** The agent home root; available before a vault opens. */
+  homeRoot: () => invoke<string>("agent_home_root"),
+  /** One directory level under an absolute home path (the vault tree's shape). */
+  homeReadDir: (path: string) => invoke<FileNode[]>("agent_home_read_dir", { path }),
+  /** Creates `parent/name` under the home; returns the absolute path. */
+  homeCreateFile: (parent: string, name: string) =>
+    invoke<string>("agent_home_create_file", { parent, name }),
+  /** mkdir -p for an absolute home path. */
+  homeEnsureDir: (path: string) => invoke<void>("agent_home_ensure_dir", { path }),
 
   loadAppConfig: () => invoke<unknown>("load_app_config"),
   saveAppConfig: (config: unknown) => invoke<void>("save_app_config", { config }),

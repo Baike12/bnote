@@ -28,7 +28,7 @@ if (import.meta.env.VITE_E2E === "1") {
 // <vault>/.bnote/perf/. It records slow keys, long tasks and slow phases only,
 // so it is safe to leave on; `window.__bnotePerf.start()` opens a full window.
 installPerf({
-  getVaultPath: () => useAppStore.getState().vaultPath,
+  getHomePath: () => useAppStore.getState().homePath,
   getContext: () => {
     const s = useAppStore.getState().settings;
     return {

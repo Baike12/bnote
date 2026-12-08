@@ -4,7 +4,7 @@ import { api, homeApi } from "@/lib/tauri";
  * Where a session transcript lives.
  *
  * Study and creative sessions belong to their material, so the record sits
- * inside the vault (`<vault>/.bnote/materials/.../sessions/`). A coding session
+ * inside the vault's content state (`~/.bnote/vaults/<key>/materials/.../sessions/`). A coding session
  * belongs to the agent, not to the notebook: its record sits in the agent home
  * (`~/.bnote/projects/<project>/<session>.jsonl`), exactly like Claude Code's
  * transcripts under `~/.claude/projects/`.

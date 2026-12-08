@@ -154,7 +154,7 @@ export function useStudyLibrary(args: {
 
   /**
    * Deletes a page from the materials list. The backend owns the material
-   * directory (annotations + agent sessions under `.bnote/materials/`), so the
+   * directory (annotations + agent sessions under `<state>/materials/`), so the
    * files go first and the row is dropped only when that succeeded — a failed
    * delete then leaves a row the user can retry instead of a material nothing
    * points at.

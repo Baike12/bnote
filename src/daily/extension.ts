@@ -54,8 +54,9 @@ export function dailySyncExtension(options: DailySyncOptions = {}): Extension {
     const path = documentPath(u.state);
     if (!path) return;
     const vaultRoot = useAppStore.getState().vaultPath;
-    if (!vaultRoot) return;
-    const store = peekLinks(vaultRoot);
+    const stateDir = useAppStore.getState().vaultStatePath;
+    if (!vaultRoot || !stateDir) return;
+    const store = peekLinks(stateDir);
     if (!store) return; // not loaded yet: no sync in this round (openVault triggers the load)
     const fileLinks = store.forFile(path);
     const allowSend = allowAutoSend && !isDailyPath(path); // a daily note never produces a "send" (mirroring still runs)
@@ -120,8 +121,9 @@ async function fireDailySync(path: string): Promise<void> {
   // Staleness proof: only run when the view is still alive and still holds the file that produced the intent
   if (!view.dom.isConnected || documentPath(view.state) !== path) return;
   const vaultRoot = useAppStore.getState().vaultPath;
-  if (!vaultRoot) return;
-  const store = peekLinks(vaultRoot);
+  const stateDir = useAppStore.getState().vaultStatePath;
+  if (!vaultRoot || !stateDir) return;
+  const store = peekLinks(stateDir);
   if (!store) return;
   const deps: DailyDeps = runtimeDeps();
   try {

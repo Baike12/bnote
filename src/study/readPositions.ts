@@ -1,4 +1,4 @@
-import { createVaultJsonStore, vaultDotPath, type JsonIO } from "./vaultJson";
+import { createVaultJsonStore, stateDotPath, type JsonIO } from "./vaultJson";
 
 /**
  * Reading positions in study mode: PDFs record "which page + the offset
@@ -10,7 +10,8 @@ import { createVaultJsonStore, vaultDotPath, type JsonIO } from "./vaultJson";
  * outside the main window), and ads / lazy loading invalidate pixel
  * positions, so it uses "the ratio of the scrollable height" instead.
  *
- * Everything lands in a single `<vault>/.bnote/read-positions.json`: this
+ * Everything lands in a single `read-positions.json` in the vault's content
+ * state (`<home>/vaults/<key>/`): this
  * data is volatile reading traces, not user content, and does not need one
  * file per PDF / URL; the writes are still serialized by
  * `createVaultJsonStore`, so there is only one writer at a time.
@@ -136,7 +137,7 @@ export function scrollTopForPdfPosition(
 
 function createReadPositionStore(io?: JsonIO) {
   return createVaultJsonStore<ReadPositions>({
-    pathFor: (vaultRoot) => vaultDotPath(vaultRoot, "read-positions.json"),
+    pathFor: (stateDir) => stateDotPath(stateDir, "read-positions.json"),
     empty: emptyReadPositions,
     parse: parseReadPositions,
     serialize: (data) => JSON.stringify(data),
@@ -152,16 +153,16 @@ export { createReadPositionStore };
 
 const KEY = "positions";
 
-export async function loadReadPositions(vaultRoot: string): Promise<ReadPositions> {
-  return readPositionStore.load(vaultRoot, KEY);
+export async function loadReadPositions(stateDir: string): Promise<ReadPositions> {
+  return readPositionStore.load(stateDir, KEY);
 }
 
 export function savePdfReadPosition(
-  vaultRoot: string,
+  stateDir: string,
   docKey: string,
   position: Pick<PdfReadPosition, "page" | "offset">,
 ): void {
-  readPositionStore.update(vaultRoot, KEY, (data) => ({
+  readPositionStore.update(stateDir, KEY, (data) => ({
     ...data,
     pdfs: prune({
       ...data.pdfs,

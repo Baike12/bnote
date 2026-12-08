@@ -50,7 +50,7 @@ function written(): Record_[] {
  * asserts only its own records.
  */
 async function freshModules(
-  getVaultPath: () => string | null = () => VAULT,
+  getHomePath: () => string | null = () => VAULT,
   getContext: () => Record<string, unknown> = () => ({ note: "header" }),
 ): Promise<void> {
   vi.resetModules();
@@ -58,7 +58,7 @@ async function freshModules(
   sink = await import("./sink");
   trace.setPerfLevel("slow");
   trace.clearPerf();
-  sink.installPerfSink({ getVaultPath, getContext });
+  sink.installPerfSink({ getHomePath, getContext });
   await sink.flushPerf();
   io.appendFile.mockClear();
 }
@@ -80,7 +80,7 @@ describe("session header", () => {
     vi.resetModules();
     trace = await import("./trace");
     sink = await import("./sink");
-    sink.installPerfSink({ getVaultPath: () => VAULT, getContext: () => ({ note: "header" }) });
+    sink.installPerfSink({ getHomePath: () => VAULT, getContext: () => ({ note: "header" }) });
     await sink.flushPerf();
 
     const header = written().find((r) => r.kind === "session");
@@ -92,7 +92,7 @@ describe("session header", () => {
     trace = await import("./trace");
     sink = await import("./sink");
     sink.installPerfSink({
-      getVaultPath: () => VAULT,
+      getHomePath: () => VAULT,
       getContext: () => {
         throw new Error("boom");
       },
@@ -105,12 +105,10 @@ describe("session header", () => {
 });
 
 describe("what is persisted", () => {
-  it("writes into <vault>/.bnote/perf/editor-<day>.jsonl", async () => {
+  it("writes into <home>/perf/editor-<day>.jsonl", async () => {
     trace.recordSpanMs(30, "slow.span");
     await sink.flushPerf();
-    expect(io.appendFile.mock.calls[0]?.[0]).toBe(
-      `${VAULT}/.bnote/perf/editor-${localDay()}.jsonl`,
-    );
+    expect(io.appendFile.mock.calls[0]?.[0]).toBe(`${VAULT}/perf/editor-${localDay()}.jsonl`);
   });
 
   it("keeps a fast span only during a full trace and a slow one always", async () => {
@@ -160,22 +158,22 @@ describe("what is persisted", () => {
 });
 
 describe("batching and backoff", () => {
-  it("waits for the vault before writing and retries later", async () => {
-    let vaultPath: string | null = null;
-    await freshModules(() => vaultPath);
+  it("waits for the home before writing and retries later", async () => {
+    let homePath: string | null = null;
+    await freshModules(() => homePath);
 
     trace.recordSpanMs(30, "held.span");
     await sink.flushPerf();
     expect(io.appendFile).not.toHaveBeenCalled();
 
-    vaultPath = VAULT;
+    homePath = VAULT;
     await vi.advanceTimersByTimeAsync(3000);
     await sink.flushPerf();
 
     expect(written().map((r) => r.name)).toContain("held.span");
   });
 
-  it("nothing buffered and no vault: no write is attempted", async () => {
+  it("nothing buffered and no home: no write is attempted", async () => {
     await freshModules(() => null);
     await sink.flushPerf();
     await vi.advanceTimersByTimeAsync(120_000);

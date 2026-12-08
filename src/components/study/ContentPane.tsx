@@ -18,7 +18,7 @@ import { useWebAnnotations } from "./useWebAnnotations";
  * Study-mode center column.
  *
  * PDFs are *not* converted: the file is copied into its material folder
- * (`<vault>/.bnote/materials/pdfs/<dir>/`) and shown by the pdf.js reader,
+ * (`<home>/vaults/<vault key>/materials/pdfs/<dir>/`) and shown by the pdf.js reader,
  * so what the user browses is the paper itself. Web
  * pages are still embedded as a native child webview glued to the placeholder
  * — see `agent.rs::show_study_preview` for why it is not an iframe.
@@ -35,6 +35,7 @@ export function ContentPane() {
   const renameStudyUrl = useAppStore((s) => s.renameStudyUrl);
   const deleteStudyUrl = useAppStore((s) => s.deleteStudyUrl);
   const vaultPath = useAppStore((s) => s.vaultPath);
+  const stateDir = useAppStore((s) => s.vaultStatePath);
   const settings = useAppStore((s) => s.settings);
   const patchSettings = useAppStore((s) => s.patchSettings);
   const showToast = useAppStore((s) => s.showToast);
@@ -53,8 +54,8 @@ export function ContentPane() {
   const [activeWeread, setActiveWeread] = useState<WereadRoutePayload | null>(null);
   const previewUrl = content?.kind === "url" ? content.url : null;
   const materials = useMemo(
-    () => recentMaterials(studyHistory, vaultPath),
-    [studyHistory, vaultPath],
+    () => recentMaterials(studyHistory, vaultPath, stateDir),
+    [studyHistory, vaultPath, stateDir],
   );
   // The identity the materials list uses to mark the open row.
   const currentKey = currentMaterialKey(content, studyWereadBook);
@@ -202,8 +203,8 @@ export function ContentPane() {
           <div className="content-empty">
             <p className="content-empty-title">拖入 PDF 或本地 HTML 直接阅读</p>
             <p className="content-empty-hint">
-              PDF 会存进 <code>.bnote/materials/pdfs/</code>,与批注、会话放在一起;HTML
-              原地读取,不拷进 vault。
+              PDF 会存进仓库内容状态 <code>~/.bnote/vaults/&lt;仓库键&gt;/materials/pdfs/</code>
+              ,与批注、会话放在一起;HTML 原地读取,不拷进 vault。
             </p>
             <button className="btn content-pick" onClick={() => void pickPdf()}>
               选择 PDF 文件

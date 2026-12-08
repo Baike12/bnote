@@ -1,7 +1,7 @@
 import { useEffect, lazy, Suspense } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { agentApi, api, remoteApi } from "@/lib/tauri";
+import { agentApi, api, remoteApi, setAgentHomeRoot } from "@/lib/tauri";
 import "./commands/builtin";
 import { runCommand } from "@/commands/registry";
 import { installGlobalKeybindings, setKeyModalOpen } from "@/commands/globalKeys";
@@ -13,7 +13,7 @@ import { autoNumberEnabledFor, renumberHeadings } from "@/editor/numbering";
 import { documentPath } from "@/editor/docPath";
 import { editorApi, findEditorFor } from "@/editor/api";
 import { refreshProjects } from "@/projects/store";
-import { PROJECTS_DIR } from "@/projects/model";
+import { projectsDirAbs } from "@/projects/model";
 import { loadedFile } from "@/editor/loadedFile";
 import { flushCursorSave, hasPendingCursorSave } from "@/editor/cursorMemory";
 import { flushLinksPersist, hasPendingLinksPersist } from "@/daily/links";
@@ -113,17 +113,25 @@ export default function App() {
     installEditingChords();
     registerVimExCommands((id) => runCommand(id));
     let unlisten: (() => void) | undefined;
+    let unlistenHome: (() => void) | undefined;
     let unlistenSyncStatus: (() => void) | undefined;
     let unlistenSyncDay: (() => void) | undefined;
     let unlistenWindow: (() => void) | undefined;
     let stopScheduler: (() => void) | undefined;
 
     void (async () => {
+      // The agent home (`~/.bnote`) is known before any vault opens: the file
+      // API routes paths under it to the home commands from here on.
+      const homeRoot = await api.homeRoot().catch(() => null);
+      if (homeRoot) {
+        setAgentHomeRoot(homeRoot);
+        useAppStore.getState().setHomePath(homeRoot);
+      }
       const cfg = (await api.loadAppConfig().catch(() => null)) as PersistedConfig | null;
-      // Keybindings live with the vault: when there is a last vault, wait for
-      // openVault to open it and then read `<vault>/.bnote/keybindings.json`;
-      // without a vault yet, fall back to the legacy app config.
-      if (!cfg?.lastVault) await loadKeymap(null).catch(() => {});
+      // Keybindings are global (`~/.bnote/keybindings.json`). With a last
+      // vault, openVault migrates a legacy `<vault>/.bnote` first and then
+      // loads them, so the vault's real file is never parked as a conflict.
+      if (!cfg?.lastVault) await loadKeymap().catch(() => {});
       // Window geometry is restored on the Rust side before the first frame (see
       // config.rs); here we only persist later moves and resizes, writing
       // through the same config snapshot.
@@ -259,6 +267,29 @@ export default function App() {
       unlisten = await listen<string[]>("vault-changed", (event) => {
         void handleVaultChanged(event.payload);
       });
+      // The global config and each vault's boards live in the home: an edit
+      // made outside the app reloads the keymap / snippets or refreshes the
+      // board list. Installed after openVault below, so the migration does
+      // not echo into a reload of a half-written tree.
+      const handleHomeChanged = (paths: string[]) => {
+        const normalized = paths.map((p) => p.replace(/\\/g, "/"));
+        if (
+          normalized.some(
+            (p) =>
+              p.endsWith("/keybindings.json") || p.endsWith("/vimrc") || p.endsWith("/snippets.js"),
+          )
+        ) {
+          void reloadKeymap();
+          void reloadSnippetsFromVault();
+        }
+        const stateDir = useAppStore.getState().vaultStatePath;
+        if (stateDir) {
+          const boards = `${projectsDirAbs(stateDir)}/`;
+          if (normalized.some((p) => p.startsWith(boards))) {
+            void refreshProjects(stateDir);
+          }
+        }
+      };
       // The daily todo sync: status frames keep the settings line honest, day
       // frames carry already-decrypted documents (Rust owns the crypto).
       unlistenSyncStatus = await listen("daily-sync-status", (event) => {
@@ -278,6 +309,10 @@ export default function App() {
         // sync disabled this returns immediately and nothing else changes.
         void configureSync();
       }
+      // The migration (inside set_vault/openVault) is finished at this point.
+      unlistenHome = await listen<string[]>("home-changed", (event) => {
+        handleHomeChanged(event.payload);
+      });
       // The remembered code project is reopened in the background: code mode
       // stays where it is (the app always starts on the note), but entering
       // code mode later finds the repository ready with its tabs' file tree.
@@ -290,6 +325,7 @@ export default function App() {
     return () => {
       stopScheduler?.();
       unlisten?.();
+      unlistenHome?.();
       unlistenSyncStatus?.();
       unlistenSyncDay?.();
       unlistenWindow?.();
@@ -559,20 +595,6 @@ async function handleVaultChanged(paths: string[]) {
   // The sync client publishes changed daily notes; it filters to Daily/*.md
   // itself and runs before the self-write echo early return below.
   noteDailySyncPaths(paths);
-
-  // The keybindings config is a plain file in the vault: an external editor
-  // saves it and the watcher triggers a re-read here.
-  if (paths.some((p) => p.replace(/\\/g, "/").endsWith("/.bnote/keybindings.json"))) {
-    void reloadKeymap();
-  }
-
-  // Project files (created / deleted / renamed externally) only affect the left
-  // sidebar list; the document content belongs to the card editor, so do not
-  // touch the document being edited here - that would wipe unsaved input.
-  if (paths.some((p) => p.replace(/\\/g, "/").includes(`/${PROJECTS_DIR}/`))) {
-    const vaultRoot = useAppStore.getState().vaultPath;
-    if (vaultRoot) void refreshProjects(vaultRoot);
-  }
 
   // Self-write echo: autosave/manual save triggers the watcher. When the only
   // change is the open note and disk matches memory, do nothing — reloading

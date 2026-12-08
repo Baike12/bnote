@@ -2,11 +2,11 @@ use serde::Serialize;
 use tauri::State;
 
 use super::{ensure_within, require_vault, validate_name, CmdResult};
-use crate::commands::vault::vault_join;
+use crate::agent::home;
 use crate::state::AppState;
 
-/// Files inside `<vault>/.bnote/` that the app reads as configuration.
-const VAULT_CONFIG_FILES: &[&str] = &[
+/// Files at the agent home root that the app reads as global configuration.
+const HOME_CONFIG_FILES: &[&str] = &[
     "vimrc",
     "snippets.js",
     "keybindings.json",
@@ -248,16 +248,13 @@ pub async fn trash_path(state: State<'_, AppState>, path: String) -> CmdResult<(
     .map_err(|e| format!("JOIN_FAILED: {}", e))?
 }
 
-/// Reads `<vault>/.bnote/<name>` for name in the whitelist; None when absent.
+/// Reads `<home>/<name>` for name in the whitelist; None when absent.
 #[tauri::command]
-pub async fn read_vault_file(
-    state: State<'_, AppState>,
-    name: String,
-) -> CmdResult<Option<String>> {
-    if !VAULT_CONFIG_FILES.contains(&name.as_str()) {
+pub async fn read_home_config(name: String) -> CmdResult<Option<String>> {
+    if !HOME_CONFIG_FILES.contains(&name.as_str()) {
         return Err(format!("INVALID_NAME: {}", name));
     }
-    let path = vault_join(&state, &format!(".bnote/{}", name))?;
+    let path = home::home_dir().join(&name);
     tauri::async_runtime::spawn_blocking(move || match std::fs::read_to_string(&path) {
         Ok(s) => Ok(Some(s)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -268,15 +265,11 @@ pub async fn read_vault_file(
 }
 
 #[tauri::command]
-pub async fn write_vault_file(
-    state: State<'_, AppState>,
-    name: String,
-    contents: String,
-) -> CmdResult<()> {
-    if !VAULT_CONFIG_FILES.contains(&name.as_str()) {
+pub async fn write_home_config(name: String, contents: String) -> CmdResult<()> {
+    if !HOME_CONFIG_FILES.contains(&name.as_str()) {
         return Err(format!("INVALID_NAME: {}", name));
     }
-    let path = vault_join(&state, &format!(".bnote/{}", name))?;
+    let path = home::home_dir().join(&name);
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("WRITE_FAILED: {}", e))?;
@@ -570,34 +563,29 @@ mod tests {
     }
 
     #[test]
-    fn vault_config_files_are_whitelisted() {
-        let fixture = app_with_vault("files-config-name");
+    fn home_config_files_are_whitelisted() {
+        let _fixture = app("files-config-name");
+        let home = crate::commands::test_support::test_home();
         // Arbitrary names must not be reachable: the whitelist is the boundary.
-        let err = block_on(read_vault_file(fixture.state(), "../config.json".into()))
-            .expect_err("not on the whitelist");
+        let err =
+            block_on(read_home_config("../config.json".into())).expect_err("not on the whitelist");
         assert!(err.starts_with("INVALID_NAME"), "{err}");
 
+        let snippets = home.join("snippets.js");
+        if snippets.exists() {
+            std::fs::remove_file(&snippets).expect("clear snippets before the absent check");
+        }
         assert_eq!(
-            block_on(read_vault_file(fixture.state(), "vimrc".into())).expect("absent"),
+            block_on(read_home_config("snippets.js".into())).expect("absent"),
             None
         );
-        block_on(write_vault_file(
-            fixture.state(),
-            "snippets.js".into(),
-            "// s\n".into(),
-        ))
-        .expect("write");
+        block_on(write_home_config("snippets.js".into(), "// s\n".into())).expect("write");
         assert_eq!(
-            block_on(read_vault_file(fixture.state(), "snippets.js".into())).expect("read"),
+            block_on(read_home_config("snippets.js".into())).expect("read"),
             Some("// s\n".to_string())
         );
-        assert!(vault_root(&fixture).join(".bnote/snippets.js").is_file());
-        assert!(block_on(write_vault_file(
-            fixture.state(),
-            "not-listed.json".into(),
-            "{}".into()
-        ))
-        .is_err());
+        assert!(snippets.is_file());
+        assert!(block_on(write_home_config("not-listed.json".into(), "{}".into())).is_err());
     }
 
     #[test]

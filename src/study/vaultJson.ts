@@ -1,8 +1,9 @@
 import { api } from "@/lib/tauri";
 
 /**
- * Reading and writing the JSON files under `<vault>/.bnote/**`: one cache per
- * "file", one file per piece of data.
+ * Reading and writing the JSON files under one agent-managed root — a vault's
+ * content state (`<home>/vaults/<key>/`) or the agent home (`~/.bnote`) — one
+ * cache per "file", one file per piece of data.
  *
  * User data like annotations has to travel with the file it belongs to (one
  * file each), and cannot be accumulated into one global blob — with many
@@ -37,7 +38,7 @@ export interface VaultJsonFileStore<T> {
 }
 
 interface Options<T> {
-  /** key -> absolute path on disk (must live under <vault>/.bnote). */
+  /** key -> absolute path on disk (must live under the root passed to load/update). */
   pathFor: (vaultRoot: string, key: string) => string;
   empty: () => T;
   parse: (raw: string | null) => T;
@@ -52,8 +53,17 @@ const DEFAULT_IO: JsonIO = {
   write: (path, text) => api.writeFile(path, text),
 };
 
-export function vaultDotPath(vaultRoot: string, relPath: string): string {
-  return `${vaultRoot.replace(/\/+$/, "")}/.bnote/${relPath.replace(/^\/+/, "")}`;
+/**
+ * A path under this vault's content state (`<home>/vaults/<key>/`): materials,
+ * boards, daily links, reading positions.
+ */
+export function stateDotPath(stateDir: string, relPath: string): string {
+  return `${stateDir.replace(/\/+$/, "")}/${relPath.replace(/^\/+/, "")}`;
+}
+
+/** A path under the agent home (`~/.bnote`): global config and machine state. */
+export function homeDotPath(home: string, relPath: string): string {
+  return `${home.replace(/\/+$/, "")}/${relPath.replace(/^\/+/, "")}`;
 }
 
 interface Entry<T> {

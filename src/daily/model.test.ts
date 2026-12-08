@@ -388,7 +388,7 @@ describe("path conventions", () => {
     expect(isDailyPath("/vault/Daily/2026-9-3.md")).toBe(false);
     expect(isDailyPath("/vault/notes/Daily/2026-09-23.md")).toBe(true);
     expect(isDailyPath("/vault/notes/todo.md")).toBe(false);
-    expect(linksFilePath("/vault")).toBe("/vault/.bnote/daily-links.json");
+    expect(linksFilePath("/vault")).toBe("/vault/daily-links.json");
   });
 
   it("dailyDayOf extracts the date from a daily note path (the same regex as isDailyPath)", () => {

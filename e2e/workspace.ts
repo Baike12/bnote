@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE, DATA_DIR, FIXTURES_DIR, TMP_DIR, VAULT_DIR } from "./paths";
+import { CONFIG_FILE, DATA_DIR, FIXTURES_DIR, HOME_DIR, TMP_DIR, VAULT_DIR } from "./paths";
 
 /**
  * Seeds a disposable app-data dir and vault before the app launches:
@@ -15,6 +15,7 @@ import { CONFIG_FILE, DATA_DIR, FIXTURES_DIR, TMP_DIR, VAULT_DIR } from "./paths
 export function prepareWorkspace(): void {
   fs.rmSync(TMP_DIR, { recursive: true, force: true });
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(HOME_DIR, { recursive: true });
   fs.cpSync(FIXTURES_DIR, VAULT_DIR, { recursive: true });
   fs.writeFileSync(
     CONFIG_FILE,

@@ -81,6 +81,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const stateDirOf = (root: string) => `${root}/.state`;
+
 describe("the zone widget on a daily note", () => {
   it("today's daily note attaches the zone at the end of the document with the live index", () => {
     setFootprintIndexForTest(vault, new Map([[note, blocks("今天写的段落")]]));
@@ -97,7 +99,7 @@ describe("the zone widget on a daily note", () => {
 
   it("a historical daily note reads the frozen archive and titles the zone with its date", async () => {
     // The archive is only consulted once the store knows its baseline day
-    await ensureFootprints(vault);
+    await ensureFootprints(vault, stateDirOf(vault));
     setFootprintHistoryForTest(vault, "2026-09-21", new Map([[note, blocks("那天的段落")]]));
     const view = mount("# 2026-09-21", `${vault}/Daily/2026-09-21.md`);
     const zone = zoneOf(view);
@@ -149,7 +151,7 @@ describe("the click routing", () => {
   async function mountHistory(
     archived: Map<string, { text: string; start: number; end: number }[]>,
   ) {
-    await ensureFootprints(vault);
+    await ensureFootprints(vault, stateDirOf(vault));
     setFootprintHistoryForTest(vault, HIST_DAY, archived);
     return mount(`# ${HIST_DAY}`, histDaily());
   }

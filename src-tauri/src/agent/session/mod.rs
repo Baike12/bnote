@@ -3,7 +3,7 @@
 //! A session is shaped by its [`AgentDefinition`]: the definition decides the
 //! system prompt (through the assembly pipeline in `prompt.rs`), the tool
 //! surface, compaction and subagent policy. Study, creative and coding only
-//! choose an id from `<vault>/.bnote/agents/<id>/`; there is no per-mode
+//! choose an id from `~/.bnote/agents/<id>/`; there is no per-mode
 //! prompt builder left.
 //!
 //! The loop follows Claude Code's contract (see `query.ts` there):
@@ -191,7 +191,7 @@ struct AttachmentState {
 pub struct Session {
     pub id: String,
     pub mode: SessionMode,
-    /// The mode's configuration root (`<vault>/.bnote/agents/<mode>` or the
+    /// The mode's configuration root (`~/.bnote/agents/<mode>` or the
     /// `agent_roots` override): settings, AGENTS.md, skills and output styles
     /// are read from here. Fixed when the session starts, like the model
     /// snapshot.
@@ -628,12 +628,10 @@ pub fn create_session(seed: SessionSeed) -> Session {
     let goal_path = super::home::goal_file(&task_list_id);
     let goal = super::goal::load_resumed(&goal_path);
     let agent_mode = super::home::AgentMode::from(seed.mode);
-    let mode_root = seed.mode_root.clone().or_else(|| {
-        seed.ctx
-            .vault
-            .as_deref()
-            .map(|vault| super::home::mode_root(agent_mode, Some(vault)))
-    });
+    let mode_root = seed
+        .mode_root
+        .clone()
+        .or_else(|| Some(super::home::mode_root(agent_mode)));
     let settings_project = if seed.mode.reads_project() {
         project.as_deref()
     } else {

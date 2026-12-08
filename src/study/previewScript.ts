@@ -13,14 +13,14 @@ import { WEREAD_SCRIPT } from "@/study/weread";
  * (the directory name is only used when the entry is registered the first
  * time, after that the backend registry fixes it).
  */
-export async function urlMaterialDir(vaultRoot: string, url: string): Promise<string | null> {
+export async function urlMaterialDir(stateDir: string, url: string): Promise<string | null> {
   const state = useAppStore.getState();
   const book = state.studyWereadBook;
   const title =
     book && book.url === url
       ? book.title
       : (state.studyHistory.weread.find((e) => e.url === url)?.title ?? "");
-  const info = await ensureMaterial(vaultRoot, { kind: "url", url, title });
+  const info = await ensureMaterial(stateDir, { kind: "url", url, title });
   return info?.relDir ?? null;
 }
 

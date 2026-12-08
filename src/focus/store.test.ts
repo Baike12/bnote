@@ -425,7 +425,7 @@ describe("leaving early: a written reason, this hour only", () => {
   const CURRENT_BLOCK = blockId({ day: dayKey(START_AT), hour: START_AT.getHours() });
 
   beforeEach(() => {
-    useAppStore.setState({ vaultPath: "/vault" });
+    useAppStore.setState({ homePath: "/home/.bnote" });
     vi.mocked(api.appendFile).mockClear();
   });
 
@@ -453,7 +453,7 @@ describe("leaving early: a written reason, this hour only", () => {
     expect(focusMock.unlock).toHaveBeenCalledTimes(1);
 
     const call = vi.mocked(api.appendFile).mock.calls[0];
-    expect(call?.[0]).toBe("/vault/.bnote/focus-exits.jsonl");
+    expect(call?.[0]).toBe("/home/.bnote/focus-exits.jsonl");
     expect(JSON.parse(call?.[1] ?? "")).toMatchObject({ block: CURRENT_BLOCK, reason: REASON });
   });
 
@@ -674,7 +674,7 @@ describe("failure paths that must not trap or lie", () => {
   });
 
   it("an exit whose log write fails still releases the locks and tells the user", async () => {
-    useAppStore.setState({ vaultPath: "/vault", toast: null });
+    useAppStore.setState({ homePath: "/home/.bnote", toast: null });
     vi.mocked(api.appendFile).mockRejectedValueOnce(new Error("EACCES"));
     await useFocusStore.getState().start();
 

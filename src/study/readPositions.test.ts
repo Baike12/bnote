@@ -118,7 +118,7 @@ describe("PDF position conversion", () => {
     }));
     store.flush();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(writes[0]).toBe("/vault/.bnote/read-positions.json");
+    expect(writes[0]).toBe("/vault/read-positions.json");
     expect(JSON.parse(files.get(writes[0]) ?? "{}")).toMatchObject({
       pdfs: { "papers/a.pdf": { page: 4, offset: 0.5 } },
     });

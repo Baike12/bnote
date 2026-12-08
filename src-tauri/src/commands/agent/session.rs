@@ -93,7 +93,7 @@ pub(crate) async fn start_session(
     // unchanged.
     let vault = state.vault();
     let agent_mode = crate::agent::home::AgentMode::from(session_mode);
-    let mode_root = crate::agent::home::mode_root(agent_mode, vault.as_deref());
+    let mode_root = crate::agent::home::mode_root(agent_mode);
     let def_id = session_mode.definition_id();
     let def = Arc::new(
         defs::definition(def_id).ok_or_else(|| format!("DEF_MISSING: {def_id} 不在内置定义里"))?,

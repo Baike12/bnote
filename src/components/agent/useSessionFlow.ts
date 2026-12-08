@@ -206,17 +206,20 @@ export function useSessionFlow(args: SessionFlowArgs) {
         if (startTokenRef.current !== token) return;
         // The path of the session record: a restore keeps the old file, a new session uses "the scope directory + the session id of the backend". Creative mode is fixed at .bnote/creative/sessions/, so it never mixes with the sessions of a material. A coding session writes into the agent home instead (the repository is not the notebook). The store follows the session kind — coding sessions recorded under `~/.bnote/projects/` must also read and write through the home commands, so `home` is derived from the mode here (no caller passes the flag; deriving it made every coding transcript silently land on a null path).
         const home = opts?.transcriptHome ?? agentModeRef.current === "coding";
-        const vault = useAppStore.getState().vaultPath;
+        const { vaultStatePath, homePath } = useAppStore.getState();
         const relDir = creativeModeRef.current
           ? "creative"
           : (materialRef.current?.info?.relDir ?? null);
         const homeDir = codeScopeRef.current?.homeDir ?? null;
+        // Materials are this vault's content state; creative sessions live in
+        // the agent home (see the Rust sessions commands).
+        const sessionRoot = relDir === "creative" ? homePath : vaultStatePath;
         const transcriptPath =
           opts?.transcriptPath ??
           (home
             ? codeSessionPath(homeDir, info.sessionId)
-            : vault && relDir
-              ? sessionFilePath(vault, relDir, info.sessionId)
+            : sessionRoot && relDir
+              ? sessionFilePath(sessionRoot, relDir, info.sessionId)
               : null);
         const fileName = transcriptPath?.split("/").pop() ?? null;
         const sessionFileId = fileName ? fileName.replace(/\.jsonl$/, "") : null;
@@ -383,12 +386,14 @@ export function useSessionFlow(args: SessionFlowArgs) {
     async (anchorId: string, sessions: SavedSessionMeta[], activate: "root" | "anchor") => {
       const info = materialRef.current?.info;
       const code = codeScopeRef.current;
-      const vault = useAppStore.getState().vaultPath;
+      const { vaultStatePath, homePath } = useAppStore.getState();
       const recordPath = (id: string): string | null => {
         if (code) return codeSessionPath(code.homeDir, id);
-        return info && vault ? sessionFilePath(vault, info.relDir, id) : null;
+        if (!info) return null;
+        const root = info.relDir === "creative" ? homePath : vaultStatePath;
+        return root ? sessionFilePath(root, info.relDir, id) : null;
       };
-      if (!code && (!info || !vault)) return;
+      if (!code && (!info || !vaultStatePath)) return;
       const family = resolveFamily(anchorId, sessions.map(toSessionNode));
       if (!family) return;
       const token = ++restoreTokenRef.current;

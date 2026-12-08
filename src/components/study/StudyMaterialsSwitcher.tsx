@@ -24,12 +24,16 @@ export function StudyMaterialsSwitcher() {
   const setModal = useAppStore((s) => s.setModal);
   const history = useAppStore((s) => s.studyHistory);
   const vaultPath = useAppStore((s) => s.vaultPath);
+  const stateDir = useAppStore((s) => s.vaultStatePath);
   const content = useAppStore((s) => s.studyContent);
   const wereadBook = useAppStore((s) => s.studyWereadBook);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
 
-  const materials = useMemo(() => recentMaterials(history, vaultPath), [history, vaultPath]);
+  const materials = useMemo(
+    () => recentMaterials(history, vaultPath, stateDir),
+    [history, vaultPath, stateDir],
+  );
   const currentKey = currentMaterialKey(content, wereadBook);
   const rows = useMemo(() => {
     const visible = filterMaterials(materials, query);

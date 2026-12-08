@@ -26,7 +26,7 @@ import { mergeDocs } from "./merge";
 
 // ---------------------------------------------------------------- state
 
-const SYNC_STATE_PATH = ".bnote/b-todo/sync-state.json";
+const SYNC_STATE_PATH = "b-todo/sync-state.json";
 const PUSH_DEBOUNCE_MS = 600;
 const APPLY_REMOTE_FLAG_GRACE_MS = 1500;
 
@@ -59,7 +59,13 @@ interface SyncRuntime {
   unresolvedCount: number;
 }
 
-let cache: { vault: string; state: PersistedState; days: Map<string, DayState> } | null = null;
+let cache: {
+  vault: string;
+  /** Absolute path of the sync-state file (this vault's content state). */
+  statePath: string;
+  state: PersistedState;
+  days: Map<string, DayState>;
+} | null = null;
 let config: SyncConfig | null = null;
 let runtime: SyncRuntime = { connected: false, detail: "", lastSyncAt: null, unresolvedCount: 0 };
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -109,8 +115,8 @@ function countUnresolved(): number {
 
 // ------------------------------------------------------------- persistence
 
-function syncFilePath(vault: string): string {
-  return `${vault.replace(/\/+$/, "")}/${SYNC_STATE_PATH}`;
+function syncFilePath(stateDir: string): string {
+  return `${stateDir.replace(/\/+$/, "")}/${SYNC_STATE_PATH}`;
 }
 
 function emptyState(): PersistedState {
@@ -123,8 +129,9 @@ function emptyState(): PersistedState {
   return { version: 1, deviceId: uuid, days: {} };
 }
 
-async function ensureSyncState(vault: string): Promise<void> {
-  if (cache && cache.vault === vault) return;
+async function ensureSyncState(vault: string, stateDir: string): Promise<void> {
+  const statePath = syncFilePath(stateDir);
+  if (cache && cache.vault === vault && cache.statePath === statePath) return;
   // A pending push timer carries the OLD vault's day; after the swap it would
   // push the new vault's file under the old vault's revision. Drop them.
   if (cache) {
@@ -134,7 +141,7 @@ async function ensureSyncState(vault: string): Promise<void> {
   }
   let raw: string | null = null;
   try {
-    raw = await api.readFile(syncFilePath(vault));
+    raw = await api.readFile(statePath);
   } catch {
     raw = null; // first sync in this vault
   }
@@ -153,7 +160,7 @@ async function ensureSyncState(vault: string): Promise<void> {
   for (const [date, entry] of Object.entries(state.days)) {
     days.set(date, { rev: entry.rev, base: null, lastPushHash: null, unresolved: false });
   }
-  cache = { vault, state, days };
+  cache = { vault, statePath, state, days };
 }
 
 function persistState(): void {
@@ -173,7 +180,7 @@ function writeNow(): void {
     days: Object.fromEntries([...cache.days.entries()].map(([date, d]) => [date, { rev: d.rev }])),
   };
   void api
-    .writeFile(syncFilePath(cache.vault), JSON.stringify(payload, null, 2))
+    .writeFile(cache.statePath, JSON.stringify(payload, null, 2))
     .catch((e) => console.warn("daily sync state persist failed", e));
 }
 
@@ -250,8 +257,10 @@ export async function configureSync(): Promise<void> {
   try {
     const settings = useAppStore.getState().settings.daily.sync;
     const vault = useAppStore.getState().vaultPath;
+    const stateDir = useAppStore.getState().vaultStatePath;
     if (
       !vault ||
+      !stateDir ||
       !settings.enabled ||
       settings.server.trim() === "" ||
       settings.key.trim() === ""
@@ -267,7 +276,7 @@ export async function configureSync(): Promise<void> {
       broadcast();
       return;
     }
-    await ensureSyncState(vault);
+    await ensureSyncState(vault, stateDir);
     const next: SyncConfig = { server: settings.server.trim(), key: settings.key };
     try {
       await syncApi.connect(next.server, next.key, cache!.state.deviceId);

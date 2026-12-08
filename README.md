@@ -41,7 +41,7 @@
 | **Study mode** | Three columns: ask the agent on the left, read a PDF / web page / WeRead in the middle, take notes on the right; annotations, reading positions, and sessions persist per material. |
 | **Selection translation** | Single words use the embedded offline ECDICT (59k entries); sentences go to a configurable model API (OpenAI-compatible / DeepSeek / GLM / Qwen / Anthropic / Ollama). |
 | **Code mode** | Its own three columns (agent \| code \| notes): file tree, tree-sitter highlighting, LSP navigation and completion, git diffs, integrated terminal. |
-| **Coding agent** | Tools, permissions, plan mode, hooks, output styles, auto memory, and prompt history follow Claude Code's structure; runtime state lives in the vault's `.bnote` beside the notes. |
+| **Coding agent** | Tools, permissions, plan mode, hooks, output styles, auto memory, and prompt history follow Claude Code's structure; runtime state lives in the machine-level agent home (`~/.bnote`), never in the vault. |
 | **Project management** | Each project is a Markdown todo list; the board is laid out horizontally, todos can be dragged and sent to today's daily note. |
 | **Daily notes and todos** | Cross-file todos sync bidirectionally into today's daily note; completed unsent todos are recorded automatically; the day's edits become a "footprint" summary. |
 | **Canvas and attachments** | Excalidraw drawings are saved as files with exported previews, re-inserted at the cursor on return; Obsidian `.excalidraw.md` is supported. |
@@ -121,7 +121,7 @@ Obsidian-style: the cursor line keeps its source, everything else renders (`src/
 
 - 220+ built-in snippets: `Tab` expansion, expansion-on-type, placeholder mirroring, regex captures, visual-mode wrapping, and context detection for text/math/code
 - Auto-sizing brackets, matrix shortcuts, Tabout, bracket-pair highlighting, double-dollar deletion, snippet whitespace cleanup
-- A vault-level `.bnote/snippets.js` **replaces** the built-in set; saving hot-reloads it and load errors are surfaced in the UI
+- A global `~/.bnote/snippets.js` **replaces** the built-in set; saving hot-reloads it and load errors are surfaced in the UI
 - LaTeX Suite behaviors can be toggled individually in Settings — no restart
 
 ### Vim and input methods
@@ -131,7 +131,7 @@ Obsidian-style: the cursor line keeps its source, everything else renders (`src/
 - `o` / `O` preserve indentation; visual mode, jumplist, clipboard, and pixel-accurate vertical motion are native implementations
 - On macOS the input source can follow the mode: Chinese for insert, English for normal/visual, English while inside math or code blocks
 - Switching uses in-process Carbon TIS (millisecond-scale, background thread, skipped when already active) and is scoped to bnote: the previous source is restored when the window loses focus
-- Vault-level mappings live in `.bnote/vimrc`; global mappings live in `vimrc` under the app data directory
+- Vim mappings live in `~/.bnote/vimrc`; one file serves every vault
 
 ### Commands, navigation, and workspace
 
@@ -152,7 +152,7 @@ Study mode is a **three-column** layout: **agent (left) + content (middle) + not
 
 ### PDF
 
-- Imported PDFs are copied into `.bnote/materials/pdfs/<pinyin-dir>/` next to their annotations and sessions; no Markdown conversion
+- Imported PDFs are copied into `<home>/vaults/<vault key>/materials/pdfs/<pinyin-dir>/` next to their annotations and sessions; no Markdown conversion
 - Rendered with pdf.js, with an outline sidebar, zoom, text selection, and an eye-care tint
 - **Annotations**: yellow highlights and blue notes stored as whole-page ratios — zoom, cropping, and DPR changes do not move them; the right margin lists them
 - **Reading position**: page number + offset within the page, so re-layout resumes at the same place
@@ -162,8 +162,8 @@ Study mode is a **three-column** layout: **agent (left) + content (middle) + not
 ### Web pages and WeRead
 
 - Web pages run in a **native child webview**, not an iframe, so `X-Frame-Options` and CSP `frame-ancestors` cannot block them; scrolling and geometry follow the content pane
-- **Local HTML**: type an absolute path into the URL box, drop a `.html` file on the pane, or use `＋ HTML`. The file is read in place (nothing is copied into the vault); its sibling CSS and images and the page's relative links load normally, and annotations and sessions are stored under its path in `.bnote/materials/webpages/`
-- **Annotations**: highlights and notes are anchored by quote + 40 characters of context + offset, so ads and lazy loading cannot shift them; stored per page in the material's `.bnote/materials/webpages/<dir>/annotations.json` with a localStorage fallback inside the page
+- **Local HTML**: type an absolute path into the URL box, drop a `.html` file on the pane, or use `＋ HTML`. The file is read in place (nothing is copied into the vault); its sibling CSS and images and the page's relative links load normally, and annotations and sessions are stored under its path in the vault's content state (`<home>/vaults/<vault key>/materials/webpages/`)
+- **Annotations**: highlights and notes are anchored by quote + 40 characters of context + offset, so ads and lazy loading cannot shift them; stored per page in the material's `materials/webpages/<dir>/annotations.json` in the vault's content state, with a localStorage fallback inside the page
 - **Reading position** is a scroll ratio, so reopening returns to the same passage
 - **Paged reading**: `PageUp` / `PageDown` scroll by a configurable fraction and snap to text lines; the upper half of the page dims as a progress cue
 - **Page zoom**: `− / percentage / +` in the toolbar, or `Cmd=` / `Cmd-` / `Cmd0`; browser-level zoom that reflows text and scales the whole page (50%–300%)
@@ -187,7 +187,7 @@ Study mode is a **three-column** layout: **agent (left) + content (middle) + not
 - The footer shows context usage (input + output of the last request against the configured context window)
 - Paste screenshots or pick images as message attachments
 - **Creative mode** (`Cmd+Shift+G`): the same panel runs the creative definition with file read/write, bash, skills, MCP, and an HTML preview tool, producing articles or HTML rendered live in the panel
-- Custom instructions live in the vault's `.bnote/AGENTS.md` (the legacy `.bnote/agent.md` is still read)
+- Custom instructions live in the mode root's `AGENTS.md` under `~/.bnote/agents/<mode>/` (the legacy `agent.md` is still read)
 
 ## Code mode
 
@@ -217,12 +217,12 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 - Opening a repository in the middle column switches the left agent to the coding definition: the session uses the repository root as its workdir (relative paths and bash anchor there), and tasks, history, and memory are recorded under that project
 - Every tool is available: file read/write, glob / grep, bash (background and kill), todo, subagent dispatch, skills, MCP, plan mode, and asking the user
 - The project root is the sandbox: reads and writes inside are allowed, everything outside is refused (relative paths are lexically normalized and then canonicalized, and symlinks pointing outside are rejected too)
-- Transcripts live in the vault's `.bnote/projects/<project key>/<session>.jsonl`; no code material directory ever appears in the vault
+- Transcripts live in `~/.bnote/projects/<project key>/<session>.jsonl`; no code material directory ever appears in the vault or the repository
 
 ## Project management
 
 - Layout: **project list | board | daily note**, with draggable dividers on both sides
-- A project is one todo list in `<vault>/.bnote/projects-manager/<name>.md`. Markdown is deliberate: a project todo has to be editable with Vim, checkable, and recognizable by the cross-file todo sync
+- A project is one todo list in the vault's content state: `~/.bnote/vaults/<vault key>/projects-manager/<name>.md`. Markdown is deliberate: a project todo has to be editable with Vim, checkable, and recognizable by the cross-file todo sync
 - The board is genuinely multi-column: the current column is centered and editable (CodeMirror with Vim), the others are DOM previews — clicking one focuses it. Switching projects only swaps the document, never rebuilds the editor
 - Todos drag between columns (children follow their parent); the column header shows the project name and open count
 - Create / delete: `Cmd+Shift+N` creates, `Cmd+Backspace` moves the current project to the trash (project region only); the context menu and the `⋯` header menu offer the same actions
@@ -232,12 +232,12 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 
 - Layout: **instrument list | K-line + details | notes**, entered with `Cmd+Alt+I`. The LEFT column toggles between the instrument list and the agent (`Cmd+Alt+A` analysis / `Cmd+Alt+R` back to the list) while the middle column keeps the chart + details permanently; ⌘⌥←/→ walk instruments/sectors
 - Keyboard workflow (the same-hexin/TradingView conventions): bare ↑/↓ walk the *filtered* instrument list, typing any character jumps into the search box (the keyboard sprite), `Enter` opens the scope's document; the chart pans with `←`/`→` and zooms with `-`/`=`; detail tabs take `Cmd+Alt+1..7`, `Cmd+Alt+F` replays a forecast, `Cmd+Alt+B` runs the backtest, `Cmd+Alt+P` searches all knowledge
-- Local-first market data: everything lives in `<vault>/.bnote/invest/invest.db` (SQLite) plus plain Markdown under `.bnote/invest/`. Import offline exports with 「导入数据」 (akshare JSON: bars / snapshots / fund flow / financials / sectors + instrument master; sector index bars take `bar_kind: "sector"`; the instrument's `market` field routes its bars/financials/fund flow — hk = 5-digit codes, us = alphabetic codes); live snapshots come from Tencent's public quote endpoint for **cn / hk / us** (A-shares get limit prices/turnover/volume ratio; hk/us are denominated and labelled in their listing currency HKD/USD, no price-limit regime)
+- Local-first market data: everything lives in `~/.bnote/invest/invest.db` (SQLite) plus plain Markdown under `~/.bnote/invest/`. Import offline exports with 「导入数据」 (akshare JSON: bars / snapshots / fund flow / financials / sectors + instrument master; sector index bars take `bar_kind: "sector"`; the instrument's `market` field routes its bars/financials/fund flow — hk = 5-digit codes, us = alphabetic codes); live snapshots come from Tencent's public quote endpoint for **cn / hk / us** (A-shares get limit prices/turnover/volume ratio; hk/us are denominated and labelled in their listing currency HKD/USD, no price-limit regime)
 - The instrument list carries the 31 SW (Shenwan) level-1 industry sectors as the sector taxonomy; sectors and stocks share one scope address (`stock:600519` / `sector:801010`) that drives the chart, the details, the notes tabs, and the agent session
 - Details pane: snapshot, fund flow, financials, an events feed, knowledge search (FTS5 over documents and events with CJK bigram tokenization), forecast replay accuracy, and backtest runs
-- Hot-topic ingestion: configure RSS/JSON/HTML sources in `.bnote/invest/sources.yaml`, press 摄取热点 — items are fetched, filtered, tagged, stored in the DB, and archived per day under `.bnote/invest/feed/<date>/`
-- Pluggable quote sources: `.bnote/invest/quotes.yaml` declares providers (one URL template + a `path:`/`idx:` field map per market, optionally scaled by `*n`/`/n`); the built-in Tencent source is just the default provider set, so a Yahoo-style JSON feed or an internal vendor needs no code — `invest_read_quotes` / `invest_save_quotes` validate the file before it lands on disk
-- Per-scope analysis skills: each stock/sector gets a `SKILL.md` + `MEMORY.md` pair under `.bnote/invest/skills/` with version snapshots and a protected LEARNED block; the agent's `read_skill` tool reads exactly the session's scope, nothing else
+- Hot-topic ingestion: configure RSS/JSON/HTML sources in `~/.bnote/invest/sources.yaml`, press 摄取热点 — items are fetched, filtered, tagged, stored in the DB, and archived per day under `~/.bnote/invest/feed/<date>/`
+- Pluggable quote sources: `~/.bnote/invest/quotes.yaml` declares providers (one URL template + a `path:`/`idx:` field map per market, optionally scaled by `*n`/`/n`); the built-in Tencent source is just the default provider set, so a Yahoo-style JSON feed or an internal vendor needs no code — `invest_read_quotes` / `invest_save_quotes` validate the file before it lands on disk
+- Per-scope analysis skills: each stock/sector gets a `SKILL.md` + `MEMORY.md` pair under `~/.bnote/invest/skills/` with version snapshots and a protected LEARNED block; the agent's `read_skill` tool reads exactly the session's scope, nothing else
 - Prediction loop: replay a rule forecast as of T-10 sessions, score it against the actual move (direction + magnitude), and let the agent revise the skill — a `skill_signal` strategy also plugs the skill into the built-in backtester (T+1 fills, commissions, Sharpe/drawdown/win-rate), alongside the `ma_cross` baseline
 
 ## Daily notes, todos, and footprints
@@ -247,7 +247,7 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 - Todos that were never sent are still recorded in the daily note when checked, and cleaned up when unchecked
 - The daily note ends with a "footprint": non-todo additions and edits of the day grouped by source file, each jumping back to the original text
 - Creating a new daily note carries over the previous note's unfinished todos
-- Todo mappings live in `.bnote/daily-links.json`; footprint baselines in `.bnote/daily-footprints.json`
+- Todo mappings live in the vault's content state (`~/.bnote/vaults/<vault key>/daily-links.json`); footprint baselines live beside it in `daily-footprints.json`
 
 ## Canvas and attachments
 
@@ -262,7 +262,7 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 
 ## Agent
 
-The agent follows Claude Code's structure: definitions and prompts are compiled into the binary. Each mode owns its configuration — `<vault>/.bnote/agents/<mode>/{settings.json, AGENTS.md, skills/, output-styles/}` by default, so it travels with the notebook — while session records and other runtime state sit in the same `.bnote` — one directory, so the notebook carries the agent's whole home.
+The agent follows Claude Code's structure: definitions and prompts are compiled into the binary. The agent home is `~/.bnote`, one machine-level directory shared by every vault; a vault's content state (materials, boards, reading positions, todo sync) lives under `~/.bnote/vaults/<vault key>/`, so the notebook itself stays a plain folder of Markdown. Each mode owns its configuration — `~/.bnote/agents/<mode>/{settings.json, AGENTS.md, skills/, output-styles/}` — and session records and other runtime state sit at the home root.
 
 ### Three modes, three scopes
 
@@ -272,7 +272,7 @@ The agent follows Claude Code's structure: definitions and prompts are compiled 
 | Creative | shared | own `mcpServers` | mode root only | mode root only |
 | Study | shared | none (no tools) | none | mode root only |
 
-The model, endpoint and API key live in the home's `agent.json` (`<vault>/.bnote/agent.json`); that file also holds the optional `agent_roots` override for each mode.
+The model, endpoint and API key live in the home's `~/.bnote/agent.json`; that file also holds the optional `agent_roots` override for each mode.
 
 ### Model and protocols
 
@@ -282,7 +282,7 @@ The model, endpoint and API key live in the home's `agent.json` (`<vault>/.bnote
 
 ### Instruction files (AGENTS.md)
 
-- **Every mode** reads its own `<vault>/.bnote/agents/<mode>/AGENTS.md` and `rules/*.md` (copied once from the old home root and `.bnote/AGENTS.md`)
+- **Every mode** reads its own `~/.bnote/agents/<mode>/AGENTS.md` and `rules/*.md`
 - **Coding sessions** additionally read `AGENTS.md` / `.bnote/AGENTS.md` / `.bnote/rules/*.md` / `AGENTS.local.md` from the repository root down to the working directory; `CLAUDE.md` is not read (AGENTS.md is the file Codex, Zed and grok-build all read, so a repo carrying both otherwise pays for the same text twice)
 - **Study and creative sessions** never read a repository's instruction files
 - `@import` is followed (up to 5 levels, skipping code fences and comments) and `settings.instructionsExcludes` filters files by glob
@@ -291,49 +291,50 @@ The model, endpoint and API key live in the home's `agent.json` (`<vault>/.bnote
 ### Tools, permissions, and plan mode
 
 - **Tools**: `read_file` / `write_file` / `edit_file` / `list_files` / `glob` / `grep` / `bash` (with `bash_output`, `bash_kill`), `todo`, `task`, `skill`, every tool of every connected MCP server (declared as `mcp__<server>__<tool>`), `task_*`, `ask_user_question`, `send_message`, `EnterPlanMode` / `ExitPlanMode`
-- **Subagents**: `general-purpose` (all tools), `explore` (read-only), `plan` (read-only planning), and `fork` (inherits the current context); they run in parallel or in the background, and their transcripts land in `.bnote/projects/<project key>/<session>/subagents/`
+- **Subagents**: `general-purpose` (all tools), `explore` (read-only), `plan` (read-only planning), and `fork` (inherits the current context); they run in parallel or in the background, and their transcripts land in `~/.bnote/projects/<project key>/<session>/subagents/`
 - **Four permission modes** (shield menu): confirm before changes / autonomous / full access / plan. Rules in `permissions.allow / ask / deny` are evaluated before the mode and accept forms such as `Bash(git push:*)` and path globs
-- **Plan mode**: read-only investigation; file writes and side-effecting commands are refused. `ExitPlanMode` writes the plan to `.bnote/plans/<slug>.md` and shows an approval card; the previous mode returns only after you approve
+- **Plan mode**: read-only investigation; file writes and side-effecting commands are refused. `ExitPlanMode` writes the plan to `~/.bnote/plans/<slug>.md` and shows an approval card; the previous mode returns only after you approve
 - **Context**: three budgets — old tool results are evicted at 55% of the window (no model call), the history is summarized at the limit while the newest round and the files you were editing stay verbatim, and a provider overflow walks both steps before surfacing the error. The summary request reuses the conversation's prefix so it reads the prompt cache, large tool results are persisted and referenced, and Anthropic system prompts are split into static/dynamic blocks with `cache_control` on the static one
 
 ### Settings layers, hooks, and output styles
 
 - **Layers merge**: the mode's `settings.json`, then (coding only) `<project>/.mcp.json`, `<project>/.bnote/settings.json` and `settings.local.json`; arrays concatenate and deduplicate, objects deep-merge, scalars take the last value. `.mcp.json` contributes `mcpServers` only, so a file other agents also write cannot grant bnote permissions or hooks. Fields: `mcpServers`, `disabledMcpServers`, `skillDirs`, `disabledSkills`, `env`, `permissions`, `hooks`, `outputStyle`, `instructionsExcludes`, `cleanupPeriodDays`, `plansDirectory`, `autoMemoryEnabled`, `autoMemoryDirectory`
-- **MCP has two scopes**: the user list lives in the vault's `<mode root>/settings.json` (shared by every project); coding sessions also merge `<project>/.mcp.json` (the cross-agent file, optional `type`: `command` means stdio, `url` means HTTP), `<project>/.bnote/settings.json` (checked in) and `settings.local.json` (this machine only), the later file winning a name. A project-scope server starts only after its exact definition was approved: the vault's `trusted-mcp.json` records the digest, so editing the server asks again, and the status check does not spawn it before that. The settings page shows every scope with a live check per server (connect, `tools/list`, disconnect) and its tool count; `disabledMcpServers` keeps a server configured while switching it off. An MCP server's tools are declared in the request like the built-in ones, after them, so the model calls `mcp__<server>__<tool>` directly; the cache breakpoint sits on the last built-in tool, so a server changing only re-sends the MCP block. The catalog is sorted by qualified name, deduplicated and each description capped at 2 KB, so an unchanged server produces identical bytes. A streamable HTTP server that forgot the session (an idle sweep answers `404 Session not found`) is re-handshaked, its catalog re-read and the call retried once
+- **MCP has two scopes**: the user list lives in the mode root's `settings.json` (`~/.bnote/agents/<mode>/settings.json`), shared by every project; coding sessions also merge `<project>/.mcp.json` (the cross-agent file, optional `type`: `command` means stdio, `url` means HTTP), `<project>/.bnote/settings.json` (checked in) and `settings.local.json` (this machine only), the later file winning a name. A project-scope server starts only after its exact definition was approved: the home's `trusted-mcp.json` records the digest, so editing the server asks again, and the status check does not spawn it before that. The settings page shows every scope with a live check per server (connect, `tools/list`, disconnect) and its tool count; `disabledMcpServers` keeps a server configured while switching it off. An MCP server's tools are declared in the request like the built-in ones, after them, so the model calls `mcp__<server>__<tool>` directly; the cache breakpoint sits on the last built-in tool, so a server changing only re-sends the MCP block. The catalog is sorted by qualified name, deduplicated and each description capped at 2 KB, so an unchanged server produces identical bytes. A streamable HTTP server that forgot the session (an idle sweep answers `404 Session not found`) is re-handshaked, its catalog re-read and the call retried once
 - **Hooks**: `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `SessionStart`, `Stop`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`. They run through `sh -c` with JSON on stdin and a 60-second default timeout, and can return `permissionDecision`, `additionalContext`, or `updatedInput`; a non-zero exit can block a tool
 - **Output styles**: built-in default / Explanatory / Learning, plus custom files in `<mode root>/output-styles/*.md` and (coding) `<project>/.bnote/output-styles/*.md` (frontmatter: `name` / `description` / `keep-coding-instructions`); the selected `settings.outputStyle` is injected as a dynamic segment
 - **Settings UI follows the mode**: `Settings → Agent` shows `Model | MCP | Skills | AGENTS.md | Advanced` for coding, `Model | MCP | Skills | AGENTS.md` for creative, and `Model | AGENTS.md` for study. Every page reads and writes the real files (root path with an override, settings.json editor with parse state, per-server MCP switches); the window keeps one height and scrolls instead of resizing. The MCP page groups servers by user / project / local scope, shows each one's connection state, offers the approval a project server needs before it connects, and edits the file of the selected scope
 
 ### Memory, history, and skills
 
-- **Auto memory**: `.bnote/projects/<project key>/memory/MEMORY.md` is the only index, one file per memory, linked with `[[name]]`; coding sessions get the index plus the memory behavior prompt on every turn
-- **Prompt history**: every send appends to `.bnote/history.jsonl`. With an empty input, `↑` recalls this project's earlier prompts and `↓` walks forward; the walk resets after sending
-- **Skills**: coding scans `<vault>/.bnote/agents/coding/skills/`, the `.agents/skills/` of every level from the code project up to the git root (nearest first), `~/.agents/skills/` (the Agent Skills convention) and `skillDirs`; creative scans only its own root; a duplicated name keeps the highest-precedence copy. The settings page groups the list by source. The composer's `/` picker matches names fuzzily (initials and typos land, not just substrings), switches the input source to English while open, and hands the box back to Chinese once a name is picked
+- **Auto memory**: `~/.bnote/projects/<project key>/memory/MEMORY.md` is the only index, one file per memory, linked with `[[name]]`; coding sessions get the index plus the memory behavior prompt on every turn
+- **Prompt history**: every send appends to `~/.bnote/history.jsonl`. With an empty input, `↑` recalls this project's earlier prompts and `↓` walks forward; the walk resets after sending
+- **Skills**: coding scans `~/.bnote/agents/coding/skills/`, the `.agents/skills/` of every level from the code project up to the git root (nearest first), `~/.agents/skills/` (the Agent Skills convention) and `skillDirs`; creative scans only its own root; a duplicated name keeps the highest-precedence copy. The settings page groups the list by source. The composer's `/` picker matches names fuzzily (initials and typos land, not just substrings), switches the input source to English while open, and hands the box back to Chinese once a name is picked
 
 ### The agent home layout
 
-The agent's home is the open vault's `.bnote` (the home you see below lives
-inside the notebook); with no vault open it falls back to `~/.bnote`, and
-`BNOTE_HOME` overrides both.
+The agent's home is `~/.bnote`, one machine-level directory shared by every
+vault; `BNOTE_HOME` overrides it.
 
 ```text
-<vault>/.bnote/
+~/.bnote/
 ├── agent.json            protocol / model / API key / per-mode root overrides
 ├── trusted-mcp.json      approved project MCP servers (project path → name → digest)
 ├── history.jsonl         prompt history
+├── keybindings.json      keybinding overrides, grouped by region
+├── vimrc                 Vim mappings
+├── snippets.js           LaTeX snippets; replaces the built-in set
 ├── plans/<slug>.md       plan-mode output
 ├── tasks/<list>/         persisted task list state
-└── projects/<project key>/
-    ├── memory/MEMORY.md  auto-memory index
-    ├── <session>.jsonl   coding session transcript
-    └── <session>/        subagents/ and tool-results/
-
-<vault>/.bnote/agents/<mode>/
-├── settings.json         MCP, skill dirs, permissions, hooks, output style
-├── AGENTS.md             the mode's instructions
-├── rules/*.md
-├── skills/<name>/SKILL.md
-└── output-styles/*.md
+├── projects/<project key>/
+│   ├── memory/MEMORY.md  auto-memory index
+│   ├── <session>.jsonl   coding session transcript
+│   └── <session>/        subagents/ and tool-results/
+└── agents/<mode>/
+    ├── settings.json     MCP, skill dirs, permissions, hooks, output style
+    ├── AGENTS.md         the mode's instructions
+    ├── rules/*.md
+    ├── skills/<name>/SKILL.md
+    └── output-styles/*.md
 ```
 
 ## Focus mode
@@ -350,7 +351,7 @@ inside the notebook); with no vault open it falls back to `~/.bnote`, and
 Every action is a command: reachable from the palette (`Cmd+P`), bound to a key, and rebindable. The table of defaults is generated from the keymap, not written here: **[docs/keybindings.md](docs/keybindings.md)**.
 
 - **Per-region keymap**: the same chord means different things depending on what has focus — `global` / `notes` / `reading` / `agent` / `project` / `code`. In the assistant panel `Cmd+[` returns to the parent session; in the notes region it goes back to the previous link jump.
-- **Rebinding**: Settings → Hotkeys records a new chord, unbinds, and restores defaults per region. Overrides live in `<vault>/.bnote/keybindings.json`, which travels with the vault and is safe to hand-edit.
+- **Rebinding**: Settings → Hotkeys records a new chord, unbinds, and restores defaults per region. Overrides live in `~/.bnote/keybindings.json`, one global table that is safe to hand-edit.
 - **Unbound by design**: `view.toggle-code-mode` has no default chord (`Cmd+Shift+C` inserts a code block), and `app.quit` is unbound so an accidental `Cmd+Q` cannot quit the app — focus mode's hard lock swallows it while a pomodoro runs anyway.
 
 ## Data and configuration
@@ -362,42 +363,52 @@ Every action is a command: reachable from the palette (`Cmd+P`), bound to a key,
 | File | Purpose |
 | --- | --- |
 | `config.json` | Recent vaults, last file, settings, cursor positions, window geometry, code project |
-| `keybindings.json` | Global keybinding overrides, grouped by region |
-| `vimrc` | Global Vim mappings |
 | `translate.json` | Sentence translation protocol, base URL, model, API key, thinking, timeout |
 
 ### Agent runtime (the `.bnote` home)
 
 | Path | Purpose |
 | --- | --- |
-| `agent.json` | Protocol, base URL, model, API key, context window, and the optional per-mode `agent_roots` |
-| `history.jsonl` | Prompt history (recalled with `↑`) |
-| `plans/` | Plan-mode plan files |
-| `tasks/<list>/` | Persisted task list state |
-| `projects/<project key>/` | Per project: `memory/`, session `.jsonl`, subagents, tool results |
+| `~/.bnote/agent.json` | Protocol, base URL, model, API key, context window, and the optional per-mode `agent_roots` |
+| `~/.bnote/history.jsonl` | Prompt history (recalled with `↑`) |
+| `~/.bnote/plans/` | Plan-mode plan files |
+| `~/.bnote/tasks/<list>/` | Persisted task list state |
+| `~/.bnote/projects/<project key>/` | Per project: `memory/`, session `.jsonl`, subagents, tool results |
 
-The home is the open vault's `.bnote`. Without a vault it falls back to `~/.bnote`, and `BNOTE_HOME` overrides both. On the first launch after the move, an existing `~/.bnote` is migrated into the vault (directories merge; a file both sides have keeps the vault's copy and parks the other under `.bnote/.home-v1-conflicts/`), so nothing is left behind in the home directory.
+The home is always `~/.bnote`; `BNOTE_HOME` overrides it. The first launch
+after the move migrates a vault's old `<vault>/.bnote` automatically: the entries
+below move into the vault's content state, everything else moves to the home
+root (the vault copy wins a name collision, the other one is parked under
+`.from-vault-conflicts/`), and `<vault>/.bnote` is removed.
 
-### Vault-level configuration
+### Vault content state
+
+`<vault key>` is the absolute vault path with every non-alphanumeric character
+replaced by `-`. Moving a vault to another path starts a fresh content state.
 
 | Path | Purpose |
 | --- | --- |
-| `.bnote/keybindings.json` | Vault-level keybinding overrides (`global` / `notes` / `reading` / `agent` / `project` / `code`) |
-| `.bnote/vimrc` | Vault-level Vim mappings (take precedence) |
-| `.bnote/snippets.js` | Vault-level LaTeX snippets; replaces the built-in set |
-| `.bnote/agents/<mode>/` | The mode's configuration root: `settings.json`, `AGENTS.md`, `skills/`, `rules/`, `output-styles/` |
+| `~/.bnote/vaults/<vault key>/projects-manager/<name>.md` | One project todo list |
+| `~/.bnote/vaults/<vault key>/materials/index.json` | Material registry: identity → directory |
+| `~/.bnote/vaults/<vault key>/materials/pdfs/<dir>/` | PDF file, `annotations.json`, `sessions/*.jsonl` |
+| `~/.bnote/vaults/<vault key>/materials/webpages/<dir>/` | Web material `annotations.json` and `sessions/*.jsonl` |
+| `~/.bnote/vaults/<vault key>/materials/wxreads/<dir>/` | WeRead material sessions |
+| `~/.bnote/vaults/<vault key>/read-positions.json` | Reading positions (PDF page + offset; web scroll ratio) |
+| `~/.bnote/vaults/<vault key>/daily-links.json` | Cross-file todo mappings |
+| `~/.bnote/vaults/<vault key>/daily-footprints.json` | Daily footprint baselines |
+| `~/.bnote/vaults/<vault key>/b-todo/sync-state.json` | Daily-sync device id and day revisions |
+
+### Code-repository configuration
+
+These stay inside the repository (they are per-project, shared with other
+agents, and belong to the code, not to the machine):
+
+| Path | Purpose |
+| --- | --- |
 | `.bnote/settings.json`, `.bnote/settings.local.json` | Code-project agent settings, layered over the coding mode root |
 | `.mcp.json` | Code-project MCP servers, the file other agents also read (merged before `.bnote/settings.json`) |
 | `.agents/skills/` | Code-project skills (the Agent Skills convention), scanned at every level up to the git root |
 | `.bnote/lsp.json` | Language server launch commands (travels with the repository) |
-| `.bnote/projects-manager/<name>.md` | One project todo list |
-| `.bnote/materials/index.json` | Material registry: identity → directory |
-| `.bnote/materials/pdfs/<dir>/` | PDF file, `annotations.json`, `sessions/*.jsonl` |
-| `.bnote/materials/webpages/<dir>/` | Web material `annotations.json` and `sessions/*.jsonl` |
-| `.bnote/materials/wxreads/<dir>/` | WeRead material sessions |
-| `.bnote/read-positions.json` | Reading positions (PDF page + offset; web scroll ratio) |
-| `.bnote/daily-links.json` | Cross-file todo mappings |
-| `.bnote/daily-footprints.json` | Daily footprint baselines |
 
 ## Architecture and performance
 
@@ -425,7 +436,7 @@ scripts/                    Dev signing setup
 
 Design principles that cut across the codebase:
 
-- **The filesystem is the source of truth**: notes, annotations, and sessions live on disk (the vault, the agent's `.bnote` included); Rust file I/O runs on `spawn_blocking` and never blocks the UI
+- **The filesystem is the source of truth**: notes, annotations, and sessions live on disk (the vault and the agent's `~/.bnote`); Rust file I/O runs on `spawn_blocking` and never blocks the UI
 - **Single writer**: each piece of state has exactly one writer; asynchronous callbacks (measure, watcher, streaming events) prove they still belong to the current state and drop stale results
 - **Vault watcher**: a plain FSEvents-based watcher with a hand-rolled debouncer emits `vault-changed` after 300 ms of silence, avoiding a full-tree scan on startup
 - **Viewport-only work**: live preview walks only the visible syntax tree; performance-sensitive paths are guarded by [`src/editor/perf.gate.test.ts`](src/editor/perf.gate.test.ts) and [`src/code/perf.gate.test.ts`](src/code/perf.gate.test.ts)

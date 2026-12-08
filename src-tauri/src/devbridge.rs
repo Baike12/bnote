@@ -79,6 +79,7 @@ pub fn spawn(app: AppHandle) {
 fn subscribe_events(app: &AppHandle) {
     for name in [
         "vault-changed",
+        "home-changed",
         "agent-event",
         "remote-event",
         "code-lsp-diagnostics",
@@ -263,14 +264,9 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await
         ),
         "trash_path" => json_ok!(files::trash_path(app.state(), arg_str(args, "path")?).await),
-        "read_vault_file" => json_ok!(files::read_vault_file(app.state(), arg_str(args, "name")?).await),
-        "write_vault_file" => json_ok!(
-            files::write_vault_file(
-                app.state(),
-                arg_str(args, "name")?,
-                arg_str(args, "contents")?
-            )
-            .await
+        "read_home_config" => json_ok!(files::read_home_config(arg_str(args, "name")?).await),
+        "write_home_config" => json_ok!(
+            files::write_home_config(arg_str(args, "name")?, arg_str(args, "contents")?).await
         ),
 
         // ---- config ----
@@ -468,13 +464,11 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             json_ok!(agent::agent_list_project_entries(app.state(), arg_str(args, "workdir")?).await)
         }
         "agent_mcp_status" => json_ok!(agent::agent_mcp_status(
-            app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "workdir")
         )
         .await),
         "agent_trust_mcp_server" => json_ok!(agent::agent_trust_mcp_server(
-            app.state(),
             arg_str(args, "mode")?,
             arg_str(args, "workdir")?,
             arg_str(args, "name")?
@@ -482,7 +476,6 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         .await),
         "agent_read_skill" => {
             json_ok!(agent::agent_read_skill(
-                app.state(),
                 optional_str(args, "mode"),
                 optional_str(args, "workdir"),
                 arg_str(args, "name")?
@@ -490,7 +483,6 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             .await)
         },
         "agent_list_skills" => json_ok!(agent::agent_list_skills(
-            app.state(),
             optional_str(args, "mode"),
             optional_str(args, "workdir")
         )
@@ -728,7 +720,21 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         "agent_preview_put" => {
             json_ok!(preview::agent_preview_put(arg_str(args, "html")?))
         }
-        // ---- agent home (the vault's .bnote) ----
+        // ---- agent home (`~/.bnote`) ----
+        "agent_home_root" => json_ok!(home::agent_home_root().await),
+        "agent_home_read_dir" => json_ok!(home::agent_home_read_dir(arg_str(args, "path")?).await),
+        "agent_home_create_file" => json_ok!(home::agent_home_create_file(
+            arg_str(args, "parent")?,
+            arg_str(args, "name")?
+        )
+        .await),
+        "agent_home_ensure_dir" => {
+            json_ok!(home::agent_home_ensure_dir(arg_str(args, "path")?).await)
+        }
+        "agent_home_read_file_base64" => {
+            json_ok!(home::agent_home_read_file_base64(arg_str(args, "path")?).await)
+        }
+        "agent_home_trash_path" => json_ok!(home::agent_home_trash_path(arg_str(args, "path")?).await),
         "agent_home_workspace" => json_ok!(home::agent_home_workspace(arg_str(args, "workdir")?).await),
         "agent_home_sessions_list" => {
             json_ok!(home::agent_home_sessions_list(arg_str(args, "workdir")?).await)
@@ -771,31 +777,26 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         )
         .await),
         "agent_mode_paths" => json_ok!(home::modes::agent_mode_paths(
-            app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "workdir")
         )
         .await),
         "agent_read_mode_settings" => json_ok!(home::modes::agent_read_mode_settings(
-            app.state(),
             arg_str(args, "mode")?
         )
         .await),
         "agent_write_mode_settings" => json_ok!(home::modes::agent_write_mode_settings(
-            app.state(),
             arg_str(args, "mode")?,
             arg_str(args, "contents")?
         )
         .await),
         "agent_read_settings_scope" => json_ok!(home::modes::agent_read_settings_scope(
-            app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "workdir"),
             arg_str(args, "scope")?
         )
         .await),
         "agent_write_settings_scope" => json_ok!(home::modes::agent_write_settings_scope(
-            app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "workdir"),
             arg_str(args, "scope")?,
@@ -803,24 +804,20 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         )
         .await),
         "agent_read_mode_instructions" => json_ok!(home::modes::agent_read_mode_instructions(
-            app.state(),
             arg_str(args, "mode")?
         )
         .await),
         "agent_write_mode_instructions" => json_ok!(home::modes::agent_write_mode_instructions(
-            app.state(),
             arg_str(args, "mode")?,
             arg_str(args, "contents")?
         )
         .await),
         "agent_set_mode_root" => json_ok!(home::modes::agent_set_mode_root(
-            app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "path")
         )
         .await),
         "agent_output_styles" => json_ok!(home::modes::agent_output_styles(
-            app.state(),
             arg_str(args, "mode")?,
             optional_str(args, "project")
         )
@@ -1113,7 +1110,6 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_str(args, "scope")?,
         ).await),
         "invest_read_doc" => json_ok!(invest::docs::invest_read_doc(
-            app.state(),
             arg_str(args, "relPath")?,
         ).await),
         "invest_write_doc" => json_ok!(invest::docs::invest_write_doc(
@@ -1143,14 +1139,12 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_opt_u64(args, "limit").map(|v| v as usize),
         ).await),
         "invest_ingest_run" => json_ok!(invest::events::invest_ingest_run(app.state()).await),
-        "invest_read_sources" => json_ok!(invest::events::invest_read_sources(app.state()).await),
+        "invest_read_sources" => json_ok!(invest::events::invest_read_sources().await),
         "invest_save_sources" => json_ok!(invest::events::invest_save_sources(
-            app.state(),
             arg_str(args, "yaml")?,
         ).await),
-        "invest_read_quotes" => json_ok!(invest::events::invest_read_quotes(app.state()).await),
+        "invest_read_quotes" => json_ok!(invest::events::invest_read_quotes().await),
         "invest_save_quotes" => json_ok!(invest::events::invest_save_quotes(
-            app.state(),
             arg_str(args, "yaml")?,
         ).await),
         "invest_read_skill" => json_ok!(invest::events::invest_read_skill(
@@ -1165,7 +1159,6 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_bool(args, "snapshot")?,
         ).await),
         "invest_skill_learned_edit" => json_ok!(invest::events::invest_skill_learned_edit(
-            app.state(),
             arg_str(args, "scope")?,
             arg_str(args, "anchor")?,
             arg_str(args, "content")?,
@@ -1321,9 +1314,9 @@ fn arg_bool(args: &Value, key: &str) -> Result<bool, String> {
 // /__dev/asset — the browser's stand-in for `asset://localhost/…`
 // ---------------------------------------------------------------------------
 
-/// Serves a file from the open vault, the app data dir, or a code project
-/// opened in this dev session (nothing else — this port is unauthenticated
-/// loopback).
+/// Serves a file from the open vault, the agent home, the app data dir, or a
+/// code project opened in this dev session (nothing else — this port is
+/// unauthenticated loopback).
 ///
 /// Code projects usually live outside the vault; their roots are exactly the
 /// keys of `code_trees`, i.e. the directories the user opened through the dev
@@ -1349,6 +1342,8 @@ fn asset(app: &AppHandle, stream: &TcpStream, query: &str) {
         .map(|v| crate::commands::ensure_within(&v, &path).is_ok())
         == Some(true)
         || crate::commands::ensure_within(&state.data_dir(), &path).is_ok()
+        // The agent home holds the PDFs and boards the browser-mode UI opens.
+        || crate::commands::ensure_within(&crate::agent::home::home_dir(), &path).is_ok()
         || in_code_project;
     if !allowed {
         return respond(stream, "403 Forbidden", "text/plain", b"OUTSIDE_VAULT");

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createVaultJsonStore, vaultDotPath, type JsonIO } from "./vaultJson";
+import { createVaultJsonStore, stateDotPath, type JsonIO } from "./vaultJson";
 
 interface Doc {
   version: 1;
@@ -33,7 +33,7 @@ const emptyDoc = (): Doc => ({ version: 1, values: {} });
 
 function makeStore(io: JsonIO) {
   return createVaultJsonStore<Doc>({
-    pathFor: (vault, key) => vaultDotPath(vault, `${key}.json`),
+    pathFor: (vault, key) => stateDotPath(vault, `${key}.json`),
     empty: emptyDoc,
     parse: (raw) => {
       if (!raw) return emptyDoc();
@@ -61,11 +61,11 @@ describe("vault JSON stored per file", () => {
     const io = makeIO();
     const store = makeStore(io);
     await expect(store.load("/vault", "pdf-annotations/a.pdf")).resolves.toEqual(emptyDoc());
-    expect(vaultDotPath("/vault/", "x.json")).toBe("/vault/.bnote/x.json");
+    expect(stateDotPath("/vault/", "x.json")).toBe("/vault/x.json");
   });
 
   it('loadFile distinguishes "not on disk" from "an empty file on disk"', async () => {
-    const io = makeIO({ "/vault/.bnote/empty.json": "" });
+    const io = makeIO({ "/vault/empty.json": "" });
     const store = makeStore(io);
     await expect(store.loadFile("/vault", "missing")).resolves.toEqual({
       data: emptyDoc(),
@@ -79,33 +79,33 @@ describe("vault JSON stored per file", () => {
 
   it("one cache per file: changing A does not touch B, and flush writes each on its own", async () => {
     const io = makeIO({
-      "/vault/.bnote/a.json": '{"version":1,"values":{"a":"1"}}',
-      "/vault/.bnote/b.json": '{"version":1,"values":{"b":"1"}}',
+      "/vault/a.json": '{"version":1,"values":{"a":"1"}}',
+      "/vault/b.json": '{"version":1,"values":{"b":"1"}}',
     });
     const store = makeStore(io);
     await Promise.all([store.load("/vault", "a"), store.load("/vault", "b")]);
     store.update("/vault", "a", (d) => ({ ...d, values: { ...d.values, a2: "2" } }));
     store.update("/vault", "b", (d) => ({ ...d, values: { ...d.values, b2: "2" } }));
     store.flush();
-    expect(io.writes.sort()).toEqual(["/vault/.bnote/a.json", "/vault/.bnote/b.json"]);
-    expect(JSON.parse(io.files.get("/vault/.bnote/a.json")!).values).toEqual({ a: "1", a2: "2" });
-    expect(JSON.parse(io.files.get("/vault/.bnote/b.json")!).values).toEqual({ b: "1", b2: "2" });
+    expect(io.writes.sort()).toEqual(["/vault/a.json", "/vault/b.json"]);
+    expect(JSON.parse(io.files.get("/vault/a.json")!).values).toEqual({ a: "1", a2: "2" });
+    expect(JSON.parse(io.files.get("/vault/b.json")!).values).toEqual({ b: "1", b2: "2" });
   });
 
   it("the disk write is debounced, flush writes immediately", async () => {
     vi.useFakeTimers();
-    const io = makeIO({ "/vault/.bnote/a.json": '{"version":1,"values":{"a":"1"}}' });
+    const io = makeIO({ "/vault/a.json": '{"version":1,"values":{"a":"1"}}' });
     const store = makeStore(io);
     await store.load("/vault", "a");
     store.update("/vault", "a", (d) => ({ ...d, values: { ...d.values, b: "2" } }));
     expect(io.writes).toEqual([]);
     store.flush();
-    expect(io.writes).toEqual(["/vault/.bnote/a.json"]);
-    expect(JSON.parse(io.files.get("/vault/.bnote/a.json")!).values).toEqual({ a: "1", b: "2" });
+    expect(io.writes).toEqual(["/vault/a.json"]);
+    expect(JSON.parse(io.files.get("/vault/a.json")!).values).toEqual({ a: "1", b: "2" });
   });
 
   it("update reads the file from disk before changing it when it is not loaded yet, so no existing entry is lost", async () => {
-    const io = makeIO({ "/vault/.bnote/a.json": '{"version":1,"values":{"keep":"yes"}}' });
+    const io = makeIO({ "/vault/a.json": '{"version":1,"values":{"keep":"yes"}}' });
     const store = makeStore(io);
     store.update("/vault", "a", (d) => ({ ...d, values: { ...d.values, add: "x" } }));
     await new Promise((r) => setTimeout(r, 60));
@@ -121,7 +121,7 @@ describe("vault JSON stored per file", () => {
       read: () =>
         new Promise<string>((resolve) => {
           release = (raw) => {
-            files.set("/vault/.bnote/a.json", raw);
+            files.set("/vault/a.json", raw);
             resolve(raw);
           };
         }),
@@ -141,8 +141,8 @@ describe("vault JSON stored per file", () => {
 
   it("the same key in different vaults stays independent", async () => {
     const io = makeIO({
-      "/a/.bnote/x.json": '{"version":1,"values":{"vault":"a"}}',
-      "/b/.bnote/x.json": '{"version":1,"values":{"vault":"b"}}',
+      "/a/x.json": '{"version":1,"values":{"vault":"a"}}',
+      "/b/x.json": '{"version":1,"values":{"vault":"b"}}',
     });
     const store = makeStore(io);
     await Promise.all([store.load("/a", "x"), store.load("/b", "x")]);
@@ -174,8 +174,8 @@ describe("vault JSON stored per file", () => {
     store.flush();
     for (let i = 0; i < 10; i++) await Promise.resolve();
 
-    expect(writes).toEqual(["/vault/.bnote/a.json"]);
-    expect(JSON.parse(files.get("/vault/.bnote/a.json")!).values).toEqual({
+    expect(writes).toEqual(["/vault/a.json"]);
+    expect(JSON.parse(files.get("/vault/a.json")!).values).toEqual({
       keep: "yes",
       add: "x",
     });
@@ -184,9 +184,9 @@ describe("vault JSON stored per file", () => {
   it("a parse failure during a queued update is reported, not thrown out of update", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const io = makeIO({ "/vault/.bnote/a.json": "broken" });
+      const io = makeIO({ "/vault/a.json": "broken" });
       const store = createVaultJsonStore<Doc>({
-        pathFor: (vault, key) => vaultDotPath(vault, `${key}.json`),
+        pathFor: (vault, key) => stateDotPath(vault, `${key}.json`),
         empty: emptyDoc,
         parse: () => {
           throw new Error("bad data");

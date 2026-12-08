@@ -217,13 +217,13 @@ describe("pdfHistoryForVault", () => {
     h = pushPdfEntry(h, pdf("/v1/pdfs/a.pdf"));
     h = pushPdfEntry(h, pdf("/v2/pdfs/b.pdf"));
     h = pushPdfEntry(h, pdf("/v1x/pdfs/c.pdf"));
-    expect(pdfHistoryForVault(h, "/v1").map((e) => e.path)).toEqual(["/v1/pdfs/a.pdf"]);
+    expect(pdfHistoryForVault(h, "/v1", null).map((e) => e.path)).toEqual(["/v1/pdfs/a.pdf"]);
   });
 
   it("returns the entries unchanged when there is no vault", () => {
     let h = emptyStudyHistory();
     h = pushPdfEntry(h, pdf("/v1/pdfs/a.pdf"));
-    expect(pdfHistoryForVault(h, null)).toEqual(h.pdfs);
+    expect(pdfHistoryForVault(h, null, null)).toEqual(h.pdfs);
   });
 
   it("a bad record mixed in at runtime does not throw (only that row is dropped)", () => {
@@ -231,7 +231,7 @@ describe("pdfHistoryForVault", () => {
       pdfs: [{ title: "坏", relPath: "x", at: 1 }],
       urls: [],
     } as unknown as Parameters<typeof pdfHistoryForVault>[0];
-    expect(pdfHistoryForVault(bad, "/v1")).toEqual([]);
+    expect(pdfHistoryForVault(bad, "/v1", null)).toEqual([]);
   });
 });
 
@@ -243,14 +243,14 @@ describe("recentMaterials: the switcher's one list, ordered by the last open", (
   };
 
   it("mixes the three kinds, newest first", () => {
-    const rows = recentMaterials(history, "/v");
+    const rows = recentMaterials(history, "/v", null);
     expect(rows.map((m) => m.title)).toEqual(["B", "C", "A"]);
     expect(rows.map((m) => m.kind)).toEqual(["url", "weread", "pdf"]);
   });
 
   it("drops the PDFs of another vault, keeping the vault-independent rows", () => {
-    expect(recentMaterials(history, "/other").map((m) => m.title)).toEqual(["B", "C"]);
-    expect(recentMaterials(history, null).map((m) => m.title)).toEqual(["B", "C", "A"]);
+    expect(recentMaterials(history, "/other", null).map((m) => m.title)).toEqual(["B", "C"]);
+    expect(recentMaterials(history, null, null).map((m) => m.title)).toEqual(["B", "C", "A"]);
   });
 
   it("a URL an old config left in both lists appears once, with its newest record", () => {
@@ -258,7 +258,7 @@ describe("recentMaterials: the switcher's one list, ordered by the last open", (
       ...history,
       urls: [{ url: "https://weread.qq.com/web/reader/c", title: "C(旧)", at: 5 }],
     };
-    const rows = recentMaterials(legacy, "/v");
+    const rows = recentMaterials(legacy, "/v", null);
     const book = rows.filter(
       (m) => m.kind !== "pdf" && m.url === "https://weread.qq.com/web/reader/c",
     );
@@ -272,7 +272,7 @@ describe("recentMaterials: the switcher's one list, ordered by the last open", (
       urls: [{ url: "https://b.dev", title: "B", at: 1 }],
       weread: [{ url: "https://weread.qq.com/web/reader/c", title: "C", at: 1 }],
     };
-    expect(recentMaterials(tied, "/v").map((m) => m.kind)).toEqual(["pdf", "url", "weread"]);
+    expect(recentMaterials(tied, "/v", null).map((m) => m.kind)).toEqual(["pdf", "url", "weread"]);
   });
 
   it("material keys keep a path and a URL apart, and name the same row on every open", () => {

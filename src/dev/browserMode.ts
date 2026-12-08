@@ -48,6 +48,7 @@ const EVENTS = [
   "schedule-ran",
   "daily-sync-status",
   "daily-sync-day",
+  "home-changed",
 ] as const;
 
 type Internals = {

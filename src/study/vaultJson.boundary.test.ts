@@ -38,7 +38,7 @@ const boundary = vi.hoisted(() => {
 
 vi.mock("@/lib/tauri", () => ({ api: boundary.api }));
 
-import { createVaultJsonStore, vaultDotPath } from "./vaultJson";
+import { createVaultJsonStore, stateDotPath } from "./vaultJson";
 
 interface Doc {
   version: 1;
@@ -49,7 +49,7 @@ const emptyDoc = (): Doc => ({ version: 1, values: {} });
 
 function makeStore() {
   return createVaultJsonStore<Doc>({
-    pathFor: (vault, key) => vaultDotPath(vault, `${key}.json`),
+    pathFor: (vault, key) => stateDotPath(vault, `${key}.json`),
     empty: emptyDoc,
     parse: (raw) => {
       if (!raw) return emptyDoc();
@@ -75,14 +75,14 @@ beforeEach(() => {
 
 describe("the default IO goes through the typed IPC boundary", () => {
   it("load reads the dot-path file through api.readFile", async () => {
-    boundary.files.set("/vault/.bnote/a.json", '{"version":1,"values":{"k":"v"}}');
+    boundary.files.set("/vault/a.json", '{"version":1,"values":{"k":"v"}}');
 
     const store = makeStore();
     await expect(store.load("/vault", "a")).resolves.toEqual({
       version: 1,
       values: { k: "v" },
     });
-    expect(boundary.calls).toEqual([{ op: "read", path: "/vault/.bnote/a.json" }]);
+    expect(boundary.calls).toEqual([{ op: "read", path: "/vault/a.json" }]);
   });
 
   it("flush writes through api.writeFile to the same path", async () => {
@@ -91,10 +91,10 @@ describe("the default IO goes through the typed IPC boundary", () => {
     store.update("/vault", "b", (d) => ({ ...d, values: { k: "v" } }));
     store.flush();
     await vi.waitFor(() =>
-      expect(boundary.calls).toContainEqual({ op: "write", path: "/vault/.bnote/b.json" }),
+      expect(boundary.calls).toContainEqual({ op: "write", path: "/vault/b.json" }),
     );
 
-    expect(JSON.parse(boundary.files.get("/vault/.bnote/b.json") ?? "{}").values).toEqual({
+    expect(JSON.parse(boundary.files.get("/vault/b.json") ?? "{}").values).toEqual({
       k: "v",
     });
   });
@@ -108,12 +108,12 @@ describe("the default IO goes through the typed IPC boundary", () => {
     store.flush();
     // The failed write leaves the file absent; the dirty entry is still there.
     await vi.waitFor(() => expect(boundary.calls.filter((c) => c.op === "write")).toHaveLength(1));
-    expect(boundary.files.has("/vault/.bnote/c.json")).toBe(false);
+    expect(boundary.files.has("/vault/c.json")).toBe(false);
 
     // The next flush tries again, without any further update.
     store.flush();
-    await vi.waitFor(() => expect(boundary.files.has("/vault/.bnote/c.json")).toBe(true));
-    expect(JSON.parse(boundary.files.get("/vault/.bnote/c.json") ?? "{}").values).toEqual({
+    await vi.waitFor(() => expect(boundary.files.has("/vault/c.json")).toBe(true));
+    expect(JSON.parse(boundary.files.get("/vault/c.json") ?? "{}").values).toEqual({
       kept: "yes",
     });
     expect(warn).toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe("the default IO goes through the typed IPC boundary", () => {
 
 describe("concurrent loads and queued updates", () => {
   it("several load calls share one read (no duplicate IPC for the same file)", async () => {
-    boundary.files.set("/vault/.bnote/d.json", '{"version":1,"values":{}}');
+    boundary.files.set("/vault/d.json", '{"version":1,"values":{}}');
     const store = makeStore();
 
     await Promise.all([
@@ -136,7 +136,7 @@ describe("concurrent loads and queued updates", () => {
   });
 
   it("a flush issued while an update waits behind the read does not lose the change", async () => {
-    boundary.files.set("/vault/.bnote/e.json", '{"version":1,"values":{"seed":"1"}}');
+    boundary.files.set("/vault/e.json", '{"version":1,"values":{"seed":"1"}}');
     const store = makeStore();
 
     // No load first: update queues behind the read, so `entries` is still empty
@@ -151,7 +151,7 @@ describe("concurrent loads and queued updates", () => {
     // ... and reaches disk, so the flush did not drop it.
     store.flush();
     await vi.waitFor(() =>
-      expect(JSON.parse(boundary.files.get("/vault/.bnote/e.json") ?? "{}").values).toEqual({
+      expect(JSON.parse(boundary.files.get("/vault/e.json") ?? "{}").values).toEqual({
         seed: "1",
         add: "2",
       }),
@@ -166,7 +166,7 @@ describe("concurrent loads and queued updates", () => {
     store.flush();
 
     await vi.waitFor(() =>
-      expect(JSON.parse(boundary.files.get("/vault/.bnote/f.json") ?? "{}").values).toEqual({
+      expect(JSON.parse(boundary.files.get("/vault/f.json") ?? "{}").values).toEqual({
         first: "1",
         second: "2",
       }),

@@ -24,16 +24,16 @@ pub async fn fetch_quote_snapshot(
 /// synchronous lock.
 pub async fn run(
     db: &std::sync::Arc<std::sync::Mutex<Option<Connection>>>,
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
 ) -> Result<IngestRunResult, String> {
-    let cfg = read_sources(vault_root)?;
+    let cfg = read_sources(root)?;
     let run_id = format!("run-{}", now_secs());
     let started_at = now_secs();
     let today = today_string();
     let mut results = Vec::new();
 
     for source in &cfg.sources {
-        let result = ingest_one(db, vault_root, source, &today).await;
+        let result = ingest_one(db, root, source, &today).await;
         results.push(IngestSourceResult {
             source_id: source.id.clone(),
             fetched: result.0,
@@ -53,7 +53,7 @@ pub async fn run(
 /// Returns (fetched, stored, skipped, error).
 async fn ingest_one(
     db: &std::sync::Arc<std::sync::Mutex<Option<Connection>>>,
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
     source: &SourceConfig,
     today: &str,
 ) -> (i64, i64, i64, Option<String>) {
@@ -71,7 +71,7 @@ async fn ingest_one(
     let fetched = items.len() as i64;
 
     // The per-source feed file accumulates the day's items (the 文本沉淀).
-    let feed_dir = crate::invest::root_dir(vault_root).join("feed").join(today);
+    let feed_dir = root.join("feed").join(today);
     let _ = std::fs::create_dir_all(&feed_dir);
     let feed_path = feed_dir.join(format!("{}.md", source.id));
     let mut feed_md = std::fs::read_to_string(&feed_path)
@@ -94,7 +94,7 @@ async fn ingest_one(
             fetched,
             0,
             fetched,
-            Some("NO_VAULT: the invest database opens with the vault".to_string()),
+            Some("NO_DB: the invest database is not open".to_string()),
         );
     };
     let mut stored = 0i64;
@@ -136,7 +136,7 @@ async fn ingest_one(
             Err(_) => skipped += 1,
         }
     }
-    register_feed_doc(conn, vault_root, source, today);
+    register_feed_doc(conn, root, source, today);
     drop(guard);
     // Write the feed markdown back (best effort: the events table is the truth).
     let _ = std::fs::write(&feed_path, &feed_md);
@@ -146,12 +146,12 @@ async fn ingest_one(
 /// Registers/refreshes the feed file in the doc index (FTS).
 pub(super) fn register_feed_doc(
     conn: &Connection,
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
     source: &SourceConfig,
     today: &str,
 ) {
     let rel = format!("feed/{today}/{}.md", source.id);
-    let path = crate::invest::root_dir(vault_root).join(&rel);
+    let path = root.join(&rel);
     let Ok(content) = std::fs::read_to_string(&path) else {
         return;
     };

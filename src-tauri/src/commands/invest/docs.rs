@@ -6,10 +6,10 @@ pub async fn invest_ensure_scope_docs(
     scope: String,
     title: String,
 ) -> CmdResult<Vec<DocInfo>> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
     db_task(state.invest_db.clone(), move |conn| {
-        invest::docs::ensure_scope_docs(conn, &vault, &scope, &title)?;
-        invest::docs::list_scope_files(conn, &vault, &scope)
+        let root = invest::root_dir();
+        invest::docs::ensure_scope_docs(conn, &root, &scope, &title)?;
+        invest::docs::list_scope_files(conn, &root, &scope)
     })
     .await
 }
@@ -19,17 +19,15 @@ pub async fn invest_list_docs(
     state: State<'_, AppState>,
     scope: String,
 ) -> CmdResult<Vec<DocInfo>> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
     db_task(state.invest_db.clone(), move |conn| {
-        invest::docs::list_scope_files(conn, &vault, &scope)
+        invest::docs::list_scope_files(conn, &invest::root_dir(), &scope)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn invest_read_doc(state: State<'_, AppState>, rel_path: String) -> CmdResult<String> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
-    invest::docs::read_doc(&vault, &rel_path)
+pub async fn invest_read_doc(rel_path: String) -> CmdResult<String> {
+    invest::docs::read_doc(&invest::root_dir(), &rel_path)
 }
 
 #[tauri::command]
@@ -40,10 +38,16 @@ pub async fn invest_write_doc(
     scope: String,
     kind: Option<String>,
 ) -> CmdResult<()> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
     let kind = kind.unwrap_or_else(|| "note".to_string());
     db_task(state.invest_db.clone(), move |conn| {
-        invest::docs::write_doc(conn, &vault, &rel_path, &content, &scope, &kind)
+        invest::docs::write_doc(
+            conn,
+            &invest::root_dir(),
+            &rel_path,
+            &content,
+            &scope,
+            &kind,
+        )
     })
     .await
 }
@@ -54,9 +58,9 @@ pub async fn invest_search_knowledge(
     query: String,
     limit: Option<usize>,
 ) -> CmdResult<Vec<SearchHit>> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
     let limit = limit.unwrap_or(20);
     db_task(state.invest_db.clone(), move |conn| {
+        let root = invest::root_dir();
         let hits = invest::docs::search(conn, &query, limit)?;
         // The excerpt is cut from the file body (the contentless FTS mirror
         // cannot produce snippet() output). A file deleted after indexing
@@ -64,7 +68,7 @@ pub async fn invest_search_knowledge(
         Ok(hits
             .into_iter()
             .map(|doc| {
-                let body = invest::docs::read_doc(&vault, &doc.rel_path).unwrap_or_default();
+                let body = invest::docs::read_doc(&root, &doc.rel_path).unwrap_or_default();
                 SearchHit {
                     snippet: invest::docs::snippet_around(&body, &query, 48),
                     doc,

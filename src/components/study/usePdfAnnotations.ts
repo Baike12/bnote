@@ -80,7 +80,7 @@ export interface PdfAnnotationActions {
  */
 export function usePdfAnnotationActions(args: {
   annotations: PdfAnnotation[];
-  vaultPath: string | null;
+  stateDir: string | null;
   materialDir: string | null;
   history: AnnotationHistory<PdfAnnotation[]>;
   annotationsRef: RefObject<PdfAnnotation[]>;
@@ -91,7 +91,7 @@ export function usePdfAnnotationActions(args: {
 }): PdfAnnotationActions {
   const {
     annotations,
-    vaultPath,
+    stateDir,
     materialDir,
     history,
     annotationsRef,
@@ -107,9 +107,9 @@ export function usePdfAnnotationActions(args: {
       annotationsEpoch.current += 1;
       annotationsRef.current = next;
       setAnnotations(next);
-      if (vaultPath) savePdfAnnotations(vaultPath, next, materialDir);
+      if (stateDir) savePdfAnnotations(stateDir, next, materialDir);
     },
-    [vaultPath, history, materialDir, annotationsRef, annotationsEpoch, setAnnotations],
+    [stateDir, history, materialDir, annotationsRef, annotationsEpoch, setAnnotations],
   );
 
   const applyHistory = useCallback(

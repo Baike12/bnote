@@ -15,7 +15,7 @@ import { create } from "zustand";
 import { findEditorFor } from "@/editor/api";
 import { investApi } from "@/lib/tauri";
 import { useAppStore } from "@/state/appStore";
-import { vaultDotPath } from "@/study/vaultJson";
+import { homeDotPath } from "@/study/vaultJson";
 import {
   importTargetScope,
   cycleIndex,
@@ -289,11 +289,12 @@ export const useInvestStore = create<InvestState>((set, get) => ({
   },
 
   openDoc: (relPath) => {
-    const vault = useAppStore.getState().vaultPath;
-    if (!vault) return;
-    // rel_path is relative to `.bnote/invest/` (the Rust docs::register_file
-    // contract); vaultDotPath owns the `.bnote/` prefix — never re-add it.
-    const abs = vaultDotPath(vault, `invest/${relPath}`);
+    const home = useAppStore.getState().homePath;
+    if (!home) return;
+    // rel_path is relative to the invest root (`~/.bnote/invest/`, the Rust
+    // docs::register_file contract); homeDotPath owns the home prefix —
+    // never re-add it.
+    const abs = homeDotPath(home, `invest/${relPath}`);
     const scope = get().selectedScope;
     // B12: the doc tab is remembered per scope (single writer: this store).
     if (scope) {

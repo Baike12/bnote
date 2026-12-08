@@ -6,21 +6,20 @@ use super::*;
 use crate::commands::test_support;
 
 #[test]
-fn invest_commands_require_a_vault() {
-    let app = test_support::app("invest-no-vault");
+fn invest_commands_need_an_open_database() {
+    let app = test_support::app("invest-no-db");
     let state = app.state();
     let result = db::with_conn(&state.invest_db, |conn| {
         invest::instruments::list(conn, "", false, 10)
     });
-    assert!(result.is_err(), "no vault → NO_VAULT error");
+    assert!(result.is_err(), "no database → NO_DB error");
 }
 
 #[test]
 fn invest_commands_run_against_a_vault_db() {
     let app = test_support::app_with_vault("invest-vault");
-    let vault = app.dir.join("vault");
     let state = app.state();
-    state.open_invest_db(&vault).unwrap();
+    state.open_invest_db_at(&app.dir.join("invest.db")).unwrap();
 
     let conn_guard = state.invest_db.lock().unwrap();
     let conn = conn_guard.as_ref().unwrap();
@@ -54,9 +53,8 @@ fn invest_commands_run_against_a_vault_db() {
 #[test]
 fn import_rejects_ohlc_inconsistent_bars() {
     let app = test_support::app_with_vault("invest-invalid-bar");
-    let vault = app.dir.join("vault");
     let state = app.state();
-    state.open_invest_db(&vault).unwrap();
+    state.open_invest_db_at(&app.dir.join("invest.db")).unwrap();
 
     let inst = Instrument {
         code: "600519".into(),
@@ -98,9 +96,8 @@ fn import_rejects_ohlc_inconsistent_bars() {
 #[test]
 fn import_rejects_an_unknown_bar_kind() {
     let app = test_support::app_with_vault("invest-invalid-kind");
-    let vault = app.dir.join("vault");
     let state = app.state();
-    state.open_invest_db(&vault).unwrap();
+    state.open_invest_db_at(&app.dir.join("invest.db")).unwrap();
     let bar = Bar {
         ts: "2025-01-02".into(),
         open: 100.0,
@@ -183,8 +180,8 @@ fn a_manual_event_validates_its_title_and_date_before_the_database() {
         assert!(err.contains("YYYY-MM-DD"), "{bad}: {err}");
     }
 
-    // Valid arguments pass both checks and stop at the one gate that needs a
-    // vault: the DB is not open in this fixture.
+    // Valid arguments pass both checks and stop at the one gate that needs
+    // the database: it is not open in this fixture.
     let err = test_support::block_on(invest_event_add(
         app.state(),
         "stock:600519".into(),
@@ -195,7 +192,7 @@ fn a_manual_event_validates_its_title_and_date_before_the_database() {
         None,
     ))
     .expect_err("without a vault there is no database");
-    assert_eq!(err, "NO_VAULT: the invest database opens with the vault");
+    assert_eq!(err, "NO_DB: the invest database is not open");
 }
 
 /// The replay's default `as_of` anchors to the data, not the wall clock: with
@@ -205,9 +202,8 @@ fn a_manual_event_validates_its_title_and_date_before_the_database() {
 #[test]
 fn a_forecast_replay_anchors_to_the_last_settleable_bar() {
     let app = test_support::app_with_vault("invest-forecast-replay");
-    let vault = app.dir.join("vault");
     let state = app.state();
-    state.open_invest_db(&vault).unwrap();
+    state.open_invest_db_at(&app.dir.join("invest.db")).unwrap();
 
     let bars: Vec<Bar> = (1..=10)
         .map(|day| Bar {

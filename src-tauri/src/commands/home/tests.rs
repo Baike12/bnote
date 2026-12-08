@@ -198,3 +198,101 @@ fn a_project_directory_lists_records_newest_first_and_skips_other_files() {
     assert!(summarize_dir(&dir.join("missing")).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A fresh subdirectory of the process-wide test home, so the home path
+/// helpers run against the real `confined` gate without touching `~/.bnote`.
+fn temp_home_dir(name: &str) -> PathBuf {
+    let dir = crate::commands::test_support::test_home()
+        .join(format!("home-fs-{name}-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).expect("clear temp home dir");
+    }
+    std::fs::create_dir_all(&dir).expect("temp home dir");
+    dir
+}
+
+#[test]
+fn home_read_dir_lists_folders_first_and_skips_dotfiles() {
+    let dir = temp_home_dir("list");
+    std::fs::write(dir.join("a.md"), "a").expect("file");
+    std::fs::create_dir_all(dir.join("sub")).expect("dir");
+    std::fs::write(dir.join(".hidden"), "h").expect("dotfile");
+
+    let nodes = block_on(agent_home_read_dir(dir.to_string_lossy().to_string())).expect("list");
+
+    assert_eq!(
+        nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(),
+        vec!["sub", "a.md"]
+    );
+    assert_eq!(nodes[0].kind, "dir");
+    assert_eq!(nodes[1].kind, "file");
+    // The rel path is home-relative, not absolute.
+    assert!(nodes[1].rel_path.ends_with("a.md"));
+    assert!(!nodes[1].rel_path.starts_with('/'));
+
+    // A missing directory is an empty list, not an error.
+    let missing = dir.join("missing");
+    assert!(
+        block_on(agent_home_read_dir(missing.to_string_lossy().to_string()))
+            .expect("missing dir")
+            .is_empty()
+    );
+}
+
+#[test]
+fn home_create_file_dedupes_and_refuses_a_missing_parent() {
+    let dir = temp_home_dir("create");
+    let parent = dir.to_string_lossy().to_string();
+
+    let first = block_on(agent_home_create_file(parent.clone(), "a.md".into())).expect("create");
+    assert!(std::path::Path::new(&first).is_file());
+    let second = block_on(agent_home_create_file(parent.clone(), "a.md".into())).expect("dedupe");
+    assert_ne!(second, first);
+    assert!(std::path::Path::new(&second).is_file());
+
+    // The parent must exist: a wrong path must not be silently created.
+    let missing = dir.join("missing").to_string_lossy().to_string();
+    assert!(block_on(agent_home_create_file(missing, "a.md".into()))
+        .expect_err("missing parent")
+        .starts_with("INVALID_PATH"));
+
+    // A name that carries a separator is rejected by validate_name.
+    assert!(block_on(agent_home_create_file(parent, "../escape.md".into())).is_err());
+}
+
+#[test]
+fn home_ensure_dir_creates_ancestors_and_is_idempotent() {
+    let dir = temp_home_dir("ensure");
+    let target = dir.join("a").join("b");
+    let path = target.to_string_lossy().to_string();
+
+    block_on(agent_home_ensure_dir(path.clone())).expect("mkdir -p");
+    assert!(target.is_dir());
+    block_on(agent_home_ensure_dir(path)).expect("idempotent");
+    assert!(target.is_dir());
+}
+
+#[test]
+fn home_read_file_base64_answers_none_for_a_missing_file() {
+    use base64::Engine as _;
+    let dir = temp_home_dir("base64");
+    let file = dir.join("a.bin");
+    std::fs::write(&file, [0u8, 1, 2, 255]).expect("binary");
+
+    let encoded = block_on(agent_home_read_file_base64(
+        file.to_string_lossy().to_string(),
+    ))
+    .expect("read")
+    .expect("some");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("decode"),
+        vec![0u8, 1, 2, 255]
+    );
+    let missing = dir.join("missing.bin").to_string_lossy().to_string();
+    assert_eq!(
+        block_on(agent_home_read_file_base64(missing)).expect("missing is none"),
+        None
+    );
+}

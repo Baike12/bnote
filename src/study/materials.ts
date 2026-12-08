@@ -1,17 +1,19 @@
 import { agentApi, type MaterialInfo, type StudyContent } from "@/lib/tauri";
-import { vaultDotPath } from "./vaultJson";
+import { vaultRelPath } from "@/lib/path";
+import { stateDotPath } from "./vaultJson";
 
 /**
- * Where study materials are stored on disk (`<vault>/.bnote/materials/<kind>/<dir>/`).
+ * Where study materials are stored on disk
+ * (`<home>/vaults/<key>/materials/<kind>/<dir>/` — the vault's content state).
  *
  * The backend generates the directory name with `pinyin_pro` and registers it
- * in `.bnote/materials/index.json`, so the same material always lands in the
+ * in `materials/index.json`, so the same material always lands in the
  * same directory — a title filled in later or a rename never forks the
  * annotations / session into two places. The front end only caches the
  * "material identity -> directory" resolution and never builds the name itself.
  *
  * Identity: PDFs use the absolute path (the backend converts it to a
- * vault-relative path), web pages / WeRead use the URL.
+ * state-relative path), web pages / WeRead use the URL.
  */
 const inflight = new Map<string, Promise<MaterialInfo | null>>();
 
@@ -21,8 +23,8 @@ export function studyIdentity(content: StudyContent): string {
   return `url:${content.url.replace(/\/+$/, "")}`;
 }
 
-export function materialCacheKey(vaultRoot: string, content: StudyContent): string {
-  return `${vaultRoot}\u0000${studyIdentity(content)}`;
+export function materialCacheKey(stateDir: string, content: StudyContent): string {
+  return `${stateDir}\u0000${studyIdentity(content)}`;
 }
 
 /**
@@ -31,10 +33,10 @@ export function materialCacheKey(vaultRoot: string, content: StudyContent): stri
  * persisted.
  */
 export function ensureMaterial(
-  vaultRoot: string,
+  stateDir: string,
   content: StudyContent,
 ): Promise<MaterialInfo | null> {
-  const key = materialCacheKey(vaultRoot, content);
+  const key = materialCacheKey(stateDir, content);
   const hit = inflight.get(key);
   if (hit) return hit;
   const pending = agentApi.materialEnsure(content).catch(() => null);
@@ -46,12 +48,33 @@ export function ensureMaterial(
   return pending;
 }
 
-/** Absolute path of the material directory (`<vault>/.bnote/<relDir>`). */
-export function materialAbsDir(vaultRoot: string, relDir: string): string {
-  return vaultDotPath(vaultRoot, relDir);
+/** Absolute path of the material directory (`<state dir>/<relDir>`). */
+export function materialAbsDir(stateDir: string, relDir: string): string {
+  return stateDotPath(stateDir, relDir);
 }
 
-/** Absolute path of one session transcript. */
-export function sessionFilePath(vaultRoot: string, relDir: string, id: string): string {
-  return `${materialAbsDir(vaultRoot, relDir)}/sessions/${id}.jsonl`;
+/**
+ * Absolute path of one session transcript. Materials live in the vault's
+ * content state; creative sessions live in the agent home, so the caller
+ * passes the matching root.
+ */
+export function sessionFilePath(root: string, relDir: string, id: string): string {
+  return `${materialAbsDir(root, relDir)}/sessions/${id}.jsonl`;
+}
+
+/**
+ * The identity a reading position / annotation is keyed by: state-relative
+ * (`materials/pdfs/<dir>/<file>`) for a PDF in this vault's content state, the
+ * vault-relative path for a legacy PDF still in the vault.
+ */
+export function studyDocKey(
+  path: string,
+  vaultPath: string | null,
+  stateDir: string | null,
+): string {
+  if (stateDir) {
+    const rel = vaultRelPath(path, stateDir);
+    if (rel !== path) return rel;
+  }
+  return vaultPath ? vaultRelPath(path, vaultPath) : path;
 }

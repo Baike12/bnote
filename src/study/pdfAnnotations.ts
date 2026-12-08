@@ -1,4 +1,4 @@
-import { createVaultJsonStore, vaultDotPath } from "./vaultJson";
+import { createVaultJsonStore, stateDotPath } from "./vaultJson";
 
 /**
  * PDF annotations: for now only bright yellow highlights. The data model still
@@ -13,7 +13,7 @@ import { createVaultJsonStore, vaultDotPath } from "./vaultJson";
  * coordinates, so annotations travel with the page.
  *
  * Storage is one-to-one with the material:
- * `<vault>/.bnote/materials/pdfs/<dir>/annotations.json` (the material
+ * `<home>/vaults/<key>/materials/pdfs/<dir>/annotations.json` (the material
  * directory is described in study/materials.ts, the same directory the agent
  * session transcripts use). One file per PDF, and opening a PDF only reads that
  * file, so the read/write volume does not grow with the library just because
@@ -208,16 +208,16 @@ export function newPdfAnnotationId(): string {
 // Persistence: one file per material
 // ---------------------------------------------------------------------------
 
-/** The annotation file of one material (relative to `.bnote/`). It sits next to the PDF's sessions, inside the material directory. */
+/** The annotation file of one material (relative to the content state). It sits next to the PDF's sessions, inside the material directory. */
 export function pdfAnnotationRelPath(materialDir: string): string {
   return `${materialDir}/annotations.json`;
 }
 
-export function pdfAnnotationPath(vaultRoot: string, materialDir: string): string {
-  return vaultDotPath(vaultRoot, pdfAnnotationRelPath(materialDir));
+export function pdfAnnotationPath(stateDir: string, materialDir: string): string {
+  return stateDotPath(stateDir, pdfAnnotationRelPath(materialDir));
 }
 
-/** The pre-material location of one PDF's annotations (`.bnote/pdf-annotations/<vault relative pdf path>.json`); only the one-time migration reads it. */
+/** The pre-material location of one PDF's annotations (`pdf-annotations/<vault relative pdf path>.json` in the content state); only the one-time migration reads it. */
 export function legacyPdfAnnotationRelPath(docKey: string): string {
   const parts = docKey
     .split("/")
@@ -232,8 +232,8 @@ export function legacyPdfAnnotationRelPath(docKey: string): string {
   return `pdf-annotations/${parts.join("/")}`;
 }
 
-export function legacyPdfAnnotationPath(vaultRoot: string, docKey: string): string {
-  return vaultDotPath(vaultRoot, legacyPdfAnnotationRelPath(docKey));
+export function legacyPdfAnnotationPath(stateDir: string, docKey: string): string {
+  return stateDotPath(stateDir, legacyPdfAnnotationRelPath(docKey));
 }
 
 export function parsePdfAnnotationFile(raw: string | null): PdfAnnotationFile {
@@ -304,12 +304,12 @@ function fnv1a(text: string): string {
 
 /**
  * Annotations live in the material directory, next to the PDF's sessions:
- * `<vault>/.bnote/materials/pdfs/<dir>/annotations.json`. Without a material
+ * `<state dir>/materials/pdfs/<dir>/annotations.json`. Without a material
  * directory (no vault, the backend could not create it) nothing is persisted;
  * there is no second location.
  */
 const store = createVaultJsonStore<PdfAnnotation[]>({
-  pathFor: (vaultRoot, materialDir) => pdfAnnotationPath(vaultRoot, materialDir),
+  pathFor: (stateDir, materialDir) => pdfAnnotationPath(stateDir, materialDir),
   empty: () => [],
   parse: parsePdfAnnotations,
   serialize: (list) =>
@@ -318,20 +318,20 @@ const store = createVaultJsonStore<PdfAnnotation[]>({
 
 /** Read the annotations of one material. */
 export async function loadPdfAnnotations(
-  vaultRoot: string,
+  stateDir: string,
   materialDir: string | null,
 ): Promise<PdfAnnotation[]> {
   if (!materialDir) return EMPTY_PDF_ANNOTATIONS;
-  return store.load(vaultRoot, materialDir);
+  return store.load(stateDir, materialDir);
 }
 
 export function savePdfAnnotations(
-  vaultRoot: string,
+  stateDir: string,
   list: PdfAnnotation[],
   materialDir: string | null,
 ): void {
   if (!materialDir) return;
-  store.update(vaultRoot, materialDir, () => list);
+  store.update(stateDir, materialDir, () => list);
 }
 
 export function flushPdfAnnotations(): void {

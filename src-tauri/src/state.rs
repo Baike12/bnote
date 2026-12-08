@@ -24,6 +24,11 @@ pub struct AppState {
     pub vault: RwLock<Option<PathBuf>>,
     /// Filesystem watcher for the vault; replaced when the vault changes.
     pub watcher: Mutex<Option<WatcherHandle>>,
+    /// Filesystem watcher for the agent home (`~/.bnote`), started once at
+    /// setup. It reports config and board edits made outside the app; the
+    /// handle is only held, never read — dropping it would stop the watcher.
+    #[allow(dead_code)]
+    pub home_watcher: Mutex<Option<WatcherHandle>>,
     /// Persistent config directory (Tauri app_data_dir).
     pub data_dir: PathBuf,
     /// Live agent sessions (study mode).
@@ -65,12 +70,20 @@ impl AppState {
         self.data_dir.clone()
     }
 
-    /// Opens (or reopens) the invest database for the given vault root.
-    /// Called by `set_vault`; a failure is reported but never blocks the
-    /// vault itself from opening. Callers of the connection go through
-    /// `invest::db::with_conn`, the single owner of the lock discipline.
-    pub fn open_invest_db(&self, vault_root: &std::path::Path) -> Result<(), String> {
-        let conn = crate::invest::db::open(&crate::invest::db_path(vault_root))?;
+    /// Opens (or reopens) the invest database at `<home>/invest/invest.db`.
+    /// The workspace is machine-level, not vault content. Called at startup
+    /// and on every `set_vault`; a failure is reported but never blocks the
+    /// vault itself from opening.
+    /// Callers of the connection go through `invest::db::with_conn`, the single
+    /// owner of the lock discipline.
+    pub fn open_invest_db(&self) -> Result<(), String> {
+        self.open_invest_db_at(&crate::invest::db_path())
+    }
+
+    /// The path-taking form: the lock discipline is the same, and tests drive
+    /// a failing path without touching the shared test home.
+    pub(crate) fn open_invest_db_at(&self, path: &std::path::Path) -> Result<(), String> {
+        let conn = crate::invest::db::open(path)?;
         let mut guard = self
             .invest_db
             .lock()
@@ -93,25 +106,24 @@ mod tests {
         assert!(state.invest_db.lock().expect("db lock").is_none());
     }
 
-    /// The DB opens with the vault and has one writer: a successful open
-    /// publishes the connection, a second open replaces it, and a failed open
-    /// reports the error without dropping the live one.
+    /// The DB opens on demand and has one writer: a successful open publishes
+    /// the connection, a second open replaces it, and a failed open reports the
+    /// error without dropping the live one.
     #[test]
     fn opening_the_invest_db_publishes_one_connection_and_a_failure_keeps_it() {
         let fixture = test_support::app("state-invest");
-        let vault = fixture.dir.join("vault");
-        std::fs::create_dir_all(&vault).expect("vault");
+        let path = fixture.dir.join("invest/invest.db");
 
-        fixture.state().open_invest_db(&vault).expect("open");
+        fixture.state().open_invest_db_at(&path).expect("open");
         assert!(fixture.state().invest_db.lock().expect("db lock").is_some());
-        assert!(crate::invest::db_path(&vault).is_file());
-        fixture.state().open_invest_db(&vault).expect("reopen");
+        assert!(path.is_file());
+        fixture.state().open_invest_db_at(&path).expect("reopen");
 
         let blocked = fixture.dir.join("blocked");
         std::fs::write(&blocked, "not a directory").expect("blocking file");
         let err = fixture
             .state()
-            .open_invest_db(&blocked)
+            .open_invest_db_at(&blocked.join("invest.db"))
             .expect_err("the path cannot hold a database");
         assert!(err.starts_with("WRITE_FAILED"), "{err}");
         assert!(

@@ -1,6 +1,6 @@
 /**
  * Persistence for the editor tracer: an append-only JSONL file under
- * `<vault>/.bnote/perf/`, flushed in batches off the keystroke path.
+ * `<home>/perf/`, flushed in batches off the keystroke path.
  *
  * What is written (bounded, so a long session cannot fill the disk):
  * - `session`: once per launch — user agent, settings snapshot, level;
@@ -19,8 +19,8 @@ import { api } from "@/lib/tauri";
 import { onPerfRecord, perfLevel, SLOW_SPAN_MS, type PerfRecord } from "./trace";
 
 export interface PerfHost {
-  /** The open vault (null before startup finishes / in tests). */
-  getVaultPath: () => string | null;
+  /** The agent home (null before startup finishes / in tests). */
+  getHomePath: () => string | null;
   /** A settings/platform snapshot for the session header. */
   getContext: () => Record<string, unknown>;
 }
@@ -82,9 +82,9 @@ export async function flushPerf(): Promise<void> {
   }
   const current = host;
   if (!current) return;
-  const vaultPath = current.getVaultPath();
-  if (!vaultPath) {
-    // Startup: the vault is still restoring. Keep the records and retry with
+  const homePath = current.getHomePath();
+  if (!homePath) {
+    // Startup: the home is still resolving. Keep the records and retry with
     // the same backoff, or a quiet session never persists even its header.
     if (buffer.length > 0) {
       retryDelay = Math.min(MAX_RETRY_DELAY_MS, retryDelay * 2);
@@ -97,7 +97,7 @@ export async function flushPerf(): Promise<void> {
   const batch = buffer.splice(0, FLUSH_BATCH);
   if (buffer.length > 0) scheduleFlush();
   const day = localDay();
-  const path = `${vaultPath}/.bnote/perf/editor-${day}.jsonl`;
+  const path = `${homePath}/perf/editor-${day}.jsonl`;
   const text = batch.map((record) => JSON.stringify(record)).join("\n") + "\n";
   try {
     await api.appendFile(path, text);

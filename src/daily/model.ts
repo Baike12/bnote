@@ -537,9 +537,9 @@ export function dailyPathFor(vaultRoot: string, day: string): string {
   return `${vaultRoot.replace(/\/+$/, "")}/Daily/${day}.md`;
 }
 
-/** Path of the link metadata file (inside the vault, travels with the repo). */
-export function linksFilePath(vaultRoot: string): string {
-  return `${vaultRoot.replace(/\/+$/, "")}/.bnote/daily-links.json`;
+/** Path of the link metadata file (this vault's content state). */
+export function linksFilePath(stateDir: string): string {
+  return `${stateDir.replace(/\/+$/, "")}/daily-links.json`;
 }
 
 /**

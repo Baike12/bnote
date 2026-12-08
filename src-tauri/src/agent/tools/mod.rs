@@ -183,11 +183,22 @@ impl ToolContext {
         }
     }
 
-    /// Resolves a tool-supplied path: absolute paths pass through; relative
-    /// paths anchor at the working directory (coding sessions: the project
-    /// root) and fall back to the vault. Writing is confined to both roots
-    /// (see ensure_confined).
+    /// Resolves a tool-supplied path: `~` expands to the user's home (the
+    /// instructions and the invest prompt address the machine-level home that
+    /// way); absolute paths pass through; relative paths anchor at the working
+    /// directory (coding sessions: the project root) and fall back to the
+    /// vault. Writing is confined to these roots (see ensure_confined).
     fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+        let expanded;
+        let path = if let Some(rest) = path.strip_prefix("~/") {
+            expanded = crate::agent::home::user_home().join(rest);
+            expanded.to_str().unwrap_or(path)
+        } else if path == "~" {
+            expanded = crate::agent::home::user_home();
+            expanded.to_str().unwrap_or(path)
+        } else {
+            path
+        };
         let p = Path::new(path);
         if p.is_absolute() {
             return Ok(normalize(p));

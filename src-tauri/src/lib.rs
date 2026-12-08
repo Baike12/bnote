@@ -225,10 +225,32 @@ pub fn run() {
             if let Err(e) = remote::settings::migrate(&data_dir) {
                 eprintln!("remote settings migration failed: {e}");
             }
-            // The agent home is the open vault's `.bnote`, and no vault is open
-            // yet. It is created, and the legacy configuration is copied into
-            // it, when the vault is set (`commands::vault::set_vault`); doing it
-            // here would recreate `$HOME/.bnote` on every launch.
+            // The agent home (`$HOME/.bnote` or `--bnote-home`) is machine
+            // level: create it and start its watcher now, before any vault is
+            // opened, so the frontend can read the global config at startup.
+            // The E2E build isolates the home with `--bnote-home=<path>`.
+            #[cfg(feature = "e2e")]
+            if let Some(dir) = std::env::args().find_map(|arg| {
+                arg.strip_prefix("--bnote-home=")
+                    .filter(|path| !path.is_empty())
+                    .map(std::path::PathBuf::from)
+            }) {
+                agent::home::set_home_override(Some(&dir));
+            }
+            let home = agent::home::home_dir();
+            if let Err(e) = agent::home::ensure_dir(&home) {
+                eprintln!("agent home setup failed: {e}");
+            }
+            // The asset protocol renders the PDFs and boards opened from the
+            // home; grant it before any vault opens.
+            paths::allow_asset_dir(app.handle(), &home);
+            let home_watcher = match commands::vault::start_home_watcher(app.handle()) {
+                Ok(handle) => Some(handle),
+                Err(e) => {
+                    eprintln!("agent home watcher failed: {e}");
+                    None
+                }
+            };
 
             // The sync connection outlives commands but is not part of AppState:
             // it is per-process (one SSE stream), managed on its own.
@@ -236,6 +258,7 @@ pub fn run() {
             app.manage(AppState {
                 vault: RwLock::new(None),
                 watcher: std::sync::Mutex::new(None),
+                home_watcher: std::sync::Mutex::new(home_watcher),
                 data_dir,
                 sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
                 current_note: std::sync::Mutex::new(None),
@@ -317,8 +340,8 @@ pub fn run() {
             commands::files::ensure_dir,
             commands::files::rename_path,
             commands::files::trash_path,
-            commands::files::read_vault_file,
-            commands::files::write_vault_file,
+            commands::files::read_home_config,
+            commands::files::write_home_config,
             commands::config::load_app_config,
             commands::config::save_app_config,
             commands::config::load_keybindings,
@@ -369,6 +392,12 @@ pub fn run() {
             commands::agent::schedule::agent_schedule_update,
             commands::agent::schedule::agent_schedule_delete,
             commands::agent::schedule::agent_schedule_action,
+            commands::home::agent_home_root,
+            commands::home::agent_home_read_dir,
+            commands::home::agent_home_create_file,
+            commands::home::agent_home_ensure_dir,
+            commands::home::agent_home_read_file_base64,
+            commands::home::agent_home_trash_path,
             commands::home::agent_home_workspace,
             commands::home::agent_home_sessions_list,
             commands::home::agent_home_sessions_archived,

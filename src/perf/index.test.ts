@@ -29,7 +29,7 @@ vi.mock("./trace", async (importOriginal) => {
 import { installPerf } from "./index";
 import { perfLevel, setPerfLevel, stopFullTrace } from "./trace";
 
-const host = { getVaultPath: () => null, getContext: () => ({}) };
+const host = { getHomePath: () => null, getContext: () => ({}) };
 
 function perfApi() {
   return (globalThis as { window?: { __bnotePerf?: Record<string, unknown> } }).window

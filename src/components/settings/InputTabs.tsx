@@ -13,7 +13,6 @@ import {
 import {
   clearOverride,
   getKeymapRevision,
-  keybindingsFilePath,
   resetAllOverrides,
   setOverride,
   subscribeKeymap,
@@ -21,7 +20,7 @@ import {
 import { setHotkeyRecording } from "@/commands/globalKeys";
 import { useAppStore, type ImeSettings, type QuickAddCommand } from "@/state/appStore";
 import { LatexConfig } from "@/editor/snippets/config";
-import { api, type InputSourceInfo, type VaultConfigFile } from "@/lib/tauri";
+import { api, type InputSourceInfo } from "@/lib/tauri";
 import { inputGuards } from "@/lib/inputGuards";
 import { FolderSuggest } from "@/components/FolderSuggest";
 import { CodeArea } from "@/components/CodeArea";
@@ -40,7 +39,7 @@ export function HotkeysTab() {
   const [capturing, setCapturing] = useState<string | null>(null);
   const commands = useMemo(() => allCommands(), []);
   const showToast = useAppStore((s) => s.showToast);
-  const vaultPath = useAppStore((s) => s.vaultPath);
+  const homePath = useAppStore((s) => s.homePath);
   // The override table is module state shared by the command layer and the
   // execution layer (it is not React state). Its revision is subscribed to:
   // after unbinding, resetting or an external file change the list is
@@ -95,7 +94,7 @@ export function HotkeysTab() {
   });
 
   const regionInfo = KEY_REGIONS.find((r) => r.id === region);
-  const configPath = keybindingsFilePath(vaultPath);
+  const configPath = homePath ? `${homePath}/keybindings.json` : null;
 
   return (
     <div className="settings-section">
@@ -115,7 +114,7 @@ export function HotkeysTab() {
         ))}
       </div>
       <p className="setting-hint">
-        {regionInfo?.hint} 配置文件：{configPath ?? "未打开仓库，暂存到应用配置"}
+        {regionInfo?.hint} 配置文件：{configPath ?? "~/.bnote/keybindings.json"}
       </p>
       <input
         className="settings-search"
@@ -206,7 +205,7 @@ export function HotkeysTab() {
   );
 }
 
-const VIMRC_TEMPLATE = `\" bnote vimrc（加载顺序：全局 → 仓库 .bnote/vimrc）
+const VIMRC_TEMPLATE = `\" bnote vimrc（~/.bnote/vimrc，全局生效）
 \" 键序列映射（映射到按键）
 imap jj <Esc>
 
@@ -251,8 +250,8 @@ export function VimTab() {
         title="全局 vimrc"
         desc={
           <>
-            另可在仓库内放置 <code>.bnote/vimrc</code>，其映射会叠加在全局配置之上。 裸{" "}
-            <code>map</code> / <code>noremap</code> 与 vim 一致，同时作用于 normal 和 visual 模式。
+            所有仓库共用这一份配置。 裸 <code>map</code> / <code>noremap</code> 与 vim
+            一致，同时作用于 normal 和 visual 模式。
           </>
         }
       >
@@ -302,7 +301,7 @@ export function VimTab() {
   );
 }
 
-const SNIPPETS_TEMPLATE = `// 仓库级 LaTeX 片段（.bnote/snippets.js），保存后立即生效。
+const SNIPPETS_TEMPLATE = `// 全局 LaTeX 片段（~/.bnote/snippets.js），保存后立即生效。
 // 格式与 obsidian-latex-suite 兼容；导出空数组可禁用全部内置片段。
 export default [
   // { trigger: "al", replacement: "\\alpha", options: "mA" },
@@ -320,7 +319,7 @@ export function SnippetsTab() {
   const patchLatex = (p: Partial<LatexConfig>) => patch({ latex: { ...settings.latex, ...p } });
 
   useEffect(() => {
-    void api.readVaultFile("snippets.js" as VaultConfigFile).then((v) => {
+    void api.readHomeConfig("snippets.js").then((v) => {
       setContent(v ?? SNIPPETS_TEMPLATE);
     });
   }, []);
@@ -328,7 +327,7 @@ export function SnippetsTab() {
   return (
     <div className="settings-section">
       <SettingsCard
-        title="仓库级 LaTeX 片段(.bnote/snippets.js)"
+        title="全局 LaTeX 片段(~/.bnote/snippets.js)"
         desc={
           <>
             片段格式与 <code>obsidian-latex-suite</code> 兼容：
@@ -353,7 +352,7 @@ export function SnippetsTab() {
               className="btn btn-ghost"
               onClick={() =>
                 void api
-                  .writeVaultFile("snippets.js", "")
+                  .writeHomeConfig("snippets.js", "")
                   .then(() => reloadSnippetsFromVault())
                   .then(() => {
                     setContent(SNIPPETS_TEMPLATE);
@@ -369,7 +368,7 @@ export function SnippetsTab() {
               disabled={!dirtyLocal}
               onClick={() =>
                 void api
-                  .writeVaultFile("snippets.js", content)
+                  .writeHomeConfig("snippets.js", content)
                   .then(() => reloadSnippetsFromVault())
                   .then((outcome) => {
                     setDirtyLocal(false);

@@ -142,10 +142,7 @@ fn importing_a_pdf_lands_in_the_materials_dir_reuses_the_title_and_returns_it_in
     let src = src_dir.join("LLM-TAP-v2.pdf");
     std::fs::write(&src, b"%PDF-1.4 test").unwrap();
     let a = import_pdf_sync(&vault, &src, None).unwrap();
-    assert_eq!(
-        a.rel_path,
-        ".bnote/materials/pdfs/llm_tap_v2/LLM-TAP-v2.pdf"
-    );
+    assert_eq!(a.rel_path, "materials/pdfs/llm_tap_v2/LLM-TAP-v2.pdf");
     assert!(Path::new(&a.pdf_path).is_file());
 
     // Importing the same file again opens the existing copy instead of
@@ -157,7 +154,7 @@ fn importing_a_pdf_lands_in_the_materials_dir_reuses_the_title_and_returns_it_in
     let src2 = src_dir.join("论文.pdf");
     std::fs::write(&src2, b"%PDF-1.4 other").unwrap();
     let c = import_pdf_sync(&vault, &src2, Some("论 文")).unwrap();
-    assert!(c.rel_path.starts_with(".bnote/materials/pdfs/lun_wen/"));
+    assert!(c.rel_path.starts_with("materials/pdfs/lun_wen/"));
 
     // A PDF already inside the materials directory is returned in place,
     // not copied again.
@@ -166,8 +163,9 @@ fn importing_a_pdf_lands_in_the_materials_dir_reuses_the_title_and_returns_it_in
 
     // The registry key is shaped like `identity()`, so ensureMaterial on the
     // copy hits the same directory.
-    let reg = Registry::load(&vault.join(".bnote/materials/index.json"));
-    let key = "pdf:.bnote/materials/pdfs/llm_tap_v2/LLM-TAP-v2.pdf";
+    let state = state_root(&vault);
+    let reg = Registry::load(&state.join("materials/index.json"));
+    let key = "pdf:state/materials/pdfs/llm_tap_v2/LLM-TAP-v2.pdf";
     let entry = reg
         .materials
         .get(key)
@@ -363,7 +361,7 @@ fn deleting_a_material_trashes_its_directory_and_forgets_the_identity() {
     // `ensure` only registers: the directory appears when a first
     // annotation / session is written, which the test does by hand.
     let info = ensure_material_sync(&vault, &study).unwrap();
-    let dir = vault.join(".bnote").join(&info.rel_dir);
+    let dir = state_root(&vault).join(&info.rel_dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("annotations.json"), "[]").unwrap();
 

@@ -84,10 +84,10 @@ export function useWebAnnotations(args: {
         await agentApi
           .setStudyPreviewZoom(normalizeWebZoom(useAppStore.getState().settings.studyWebZoom))
           .catch(() => {});
-        const vault = useAppStore.getState().vaultPath;
-        if (!vault || typeof url !== "string" || !url) return;
-        const dir = await urlMaterialDir(vault, url);
-        const list = await loadWebAnnotations(vault, dir);
+        const stateDir = useAppStore.getState().vaultStatePath;
+        if (!stateDir || typeof url !== "string" || !url) return;
+        const dir = await urlMaterialDir(stateDir, url);
+        const list = await loadWebAnnotations(stateDir, dir);
         if (list.length > 0) {
           await agentApi.mergeStudyPreviewAnnotations(url, list);
         }
@@ -95,15 +95,15 @@ export function useWebAnnotations(args: {
     });
 
     subscribe<{ url?: unknown; annotations?: unknown }>("study-web-annotations", (payload) => {
-      const vault = useAppStore.getState().vaultPath;
-      if (!vault || !payload || typeof payload.url !== "string") return;
+      const stateDir = useAppStore.getState().vaultStatePath;
+      if (!stateDir || !payload || typeof payload.url !== "string") return;
       const url = payload.url;
       const list = normalizeWebAnnotations(payload.annotations);
       // The material directory has to be resolved first (this may be the first
       // write of this web page); without it the annotation is simply not
       // persisted — there is no second location.
-      void urlMaterialDir(vault, url).then((dir) => {
-        saveWebAnnotations(vault, url, list, dir);
+      void urlMaterialDir(stateDir, url).then((dir) => {
+        saveWebAnnotations(stateDir, url, list, dir);
       });
     });
 

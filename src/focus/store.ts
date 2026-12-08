@@ -149,8 +149,8 @@ export async function openAccessibilitySettings(): Promise<void> {
 /** Interval of the tick. Half a second, so the second in which the time is up does not read as a whole stuck second. */
 const TICK_MS = 500;
 
-/** Vault-relative log of early exits: one JSON line per exit. */
-const EXIT_LOG_PATH = ".bnote/focus-exits.jsonl";
+/** Home-relative log of early exits: one JSON line per exit. */
+const EXIT_LOG_PATH = "focus-exits.jsonl";
 
 /** The block a moment belongs to. */
 function currentBlock(now: number): string {
@@ -163,11 +163,11 @@ function currentBlock(now: number): string {
  * not trap the user inside the lock, but the failure still has to reach them.
  */
 async function logExit(block: string, at: number, reason: string): Promise<void> {
-  const vault = useAppStore.getState().vaultPath;
-  if (!vault) return;
+  const home = useAppStore.getState().homePath;
+  if (!home) return;
   const line = `${JSON.stringify({ at: new Date(at).toISOString(), block, reason })}\n`;
   try {
-    await api.appendFile(joinPath(vault, EXIT_LOG_PATH), line);
+    await api.appendFile(joinPath(home, EXIT_LOG_PATH), line);
   } catch (e) {
     useAppStore.getState().showToast(`退出理由没有写入日志:${String(e)}`);
   }

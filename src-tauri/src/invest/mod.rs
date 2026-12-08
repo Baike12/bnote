@@ -29,12 +29,15 @@ pub mod quotes;
 pub mod sectors;
 pub mod skill;
 
-/// The SQLite file inside the vault (`.bnote/invest/invest.db`).
-pub fn db_path(vault_root: &std::path::Path) -> std::path::PathBuf {
-    vault_root.join(".bnote").join("invest").join("invest.db")
+/// The SQLite file in the agent home (`~/.bnote/invest/invest.db`).
+pub fn db_path() -> std::path::PathBuf {
+    root_dir().join("invest.db")
 }
 
-/// The invest document root inside the vault (`.bnote/invest/`).
-pub fn root_dir(vault_root: &std::path::Path) -> std::path::PathBuf {
-    vault_root.join(".bnote").join("invest")
+/// The invest document root in the agent home (`~/.bnote/invest/`).
+///
+/// The workspace is machine-level: it is a market-data and analysis store,
+/// not notebook content, so it does not move with a vault.
+pub fn root_dir() -> std::path::PathBuf {
+    crate::agent::home::home_dir().join("invest")
 }

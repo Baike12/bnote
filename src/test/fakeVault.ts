@@ -1,4 +1,4 @@
-import type { FileNode, SetImeOutcome, VaultConfigFile, VaultIndex, VaultInfo } from "@/lib/tauri";
+import type { FileNode, HomeConfigFile, SetImeOutcome, VaultIndex, VaultInfo } from "@/lib/tauri";
 
 /**
  * In-memory stand-in for the Rust vault commands.
@@ -46,7 +46,7 @@ const INDEX_IGNORED_DIRS = new Set([
   ".trash",
 ]);
 const TREE_IGNORED_DIRS = new Set([".git", ".obsidian", ".DS_Store", "node_modules", ".trash"]);
-const VAULT_CONFIG_FILES: readonly VaultConfigFile[] = [
+const HOME_CONFIG_FILES: readonly HomeConfigFile[] = [
   "vimrc",
   "snippets.js",
   "keybindings.json",
@@ -103,9 +103,14 @@ function stripExtension(name: string): { stem: string; ext: string } {
 
 export class FakeVault {
   root = "/fake/vault";
+  /** The agent home (`~/.bnote`), fixed so tests can assert absolute paths. */
+  readonly homeRoot = "/fake/home";
   readonly files = new Map<string, string>();
   /** Directories, vault-relative ("" is the root). */
   readonly dirs = new Set<string>([""]);
+  /** Files and directories under `homeRoot`, home-relative (`vaults/<key>/...`). */
+  readonly homeFiles = new Map<string, string>();
+  readonly homeDirs = new Set<string>([""]);
   readonly writes: WriteRecord[] = [];
   config: unknown = null;
   keybindings: unknown = null;
@@ -117,6 +122,9 @@ export class FakeVault {
     this.files.clear();
     this.dirs.clear();
     this.dirs.add("");
+    this.homeFiles.clear();
+    this.homeDirs.clear();
+    this.homeDirs.add("");
     this.writes.length = 0;
     this.config = null;
     this.keybindings = null;
@@ -128,6 +136,16 @@ export class FakeVault {
   seed(entries: Record<string, string>): this {
     for (const [rel, text] of Object.entries(entries)) {
       this.put(rel, text);
+    }
+    return this;
+  }
+
+  /** Seed home-relative paths (the agent home and the vault state dir). */
+  seedHome(entries: Record<string, string>): this {
+    for (const [rel, text] of Object.entries(entries)) {
+      const clean = normalizeRel(rel);
+      this.homeFiles.set(clean, text);
+      this.ensureHomeParents(clean);
     }
     return this;
   }
@@ -198,8 +216,78 @@ export class FakeVault {
     return path.slice(this.root.length + 1);
   }
 
+  /** The content state of the current vault: `<home>/vaults/<sanitized root>`. */
+  get stateDir(): string {
+    const key = this.root.replace(/[^a-zA-Z0-9]/g, "-");
+    return `${this.homeRoot}/vaults/${key}`;
+  }
+
+  private homeRelFromAbs(path: string): string {
+    if (path === this.homeRoot) return "";
+    if (!path.startsWith(`${this.homeRoot}/`)) throw new Error(`FORBIDDEN: ${path}`);
+    return path.slice(this.homeRoot.length + 1);
+  }
+
+  private isHomePath(path: string): boolean {
+    return path === this.homeRoot || path.startsWith(`${this.homeRoot}/`);
+  }
+
   private resolveCallPath(path: string): string {
     return path.startsWith("/") ? this.relFromAbs(path) : normalizeRel(path);
+  }
+
+  /** Vault-relative for vault paths; `home:<rel>` for paths under the home. */
+  private resolveAnyPath(path: string): string {
+    if (path.startsWith("/") && this.isHomePath(path)) {
+      return `home:${this.homeRelFromAbs(path)}`;
+    }
+    const rel = this.resolveCallPath(path);
+    return rel;
+  }
+
+  private readAny(path: string): string | undefined {
+    const key = this.resolveAnyPath(path);
+    return key.startsWith("home:")
+      ? this.homeFiles.get(normalizeRel(key.slice("home:".length)))
+      : this.files.get(key);
+  }
+
+  private putAny(path: string, text: string): string {
+    const key = this.resolveAnyPath(path);
+    if (key.startsWith("home:")) {
+      const rel = normalizeRel(key.slice("home:".length));
+      this.homeFiles.set(rel, text);
+      this.ensureHomeParents(rel);
+      return rel;
+    }
+    this.put(key, text);
+    return key;
+  }
+
+  private ensureHomeParents(rel: string): void {
+    const parts = normalizeRel(rel).split("/");
+    for (let i = 1; i < parts.length; i++) this.homeDirs.add(parts.slice(0, i).join("/"));
+  }
+
+  private childrenOfHome(rel: string): FileNode[] {
+    const prefix = rel ? `${rel}/` : "";
+    const nodes = new Map<string, FileNode>();
+    for (const dir of this.homeDirs) {
+      if (!dir || dir === rel || !dir.startsWith(prefix)) continue;
+      const rest = dir.slice(prefix.length);
+      if (rest.includes("/")) continue;
+      nodes.set(rest, { name: rest, relPath: dir, kind: "dir", children: null });
+    }
+    const files: FileNode[] = [];
+    for (const file of this.homeFiles.keys()) {
+      if (!file.startsWith(prefix)) continue;
+      const rest = file.slice(prefix.length);
+      if (rest.includes("/")) continue;
+      files.push({ name: rest, relPath: file, kind: "file", children: null });
+    }
+    const dirs = [...nodes.values()].sort((a, b) => a.name.localeCompare(b.name));
+    files.sort((a, b) => a.name.localeCompare(b.name));
+    return [...dirs, ...files];
   }
 
   private childrenOf(rel: string): FileNode[] {
@@ -244,12 +332,46 @@ export class FakeVault {
       this.fail("setVault");
       this.root = path.replace(/\/+$/, "") || "/";
       this.dirs.add("");
-      return { path: this.root, name: basename(this.root) };
+      return { path: this.root, name: basename(this.root), stateDir: this.stateDir };
     },
     getVault: async (): Promise<VaultInfo | null> => ({
       path: this.root,
       name: basename(this.root),
+      stateDir: this.stateDir,
     }),
+    homeRoot: async (): Promise<string> => this.homeRoot,
+    homeReadDir: async (dir: string): Promise<FileNode[]> => {
+      this.fail("homeReadDir");
+      return this.childrenOfHome(this.homeRelFromAbs(dir));
+    },
+    homeCreateFile: async (parent: string, name: string): Promise<string> => {
+      this.fail("homeCreateFile");
+      const relDir = this.homeRelFromAbs(parent);
+      const { stem, ext } = stripExtension(name);
+      let rel = relDir ? `${relDir}/${name}` : name;
+      let counter = 2;
+      while (this.homeFiles.has(rel) || this.homeDirs.has(rel)) {
+        const candidate = `${stem} ${counter}${ext ? `.${ext}` : ""}`;
+        rel = relDir ? `${relDir}/${candidate}` : candidate;
+        counter += 1;
+      }
+      this.homeFiles.set(rel, "");
+      this.ensureHomeParents(rel);
+      this.writes.push({
+        kind: "createFile",
+        parent: relDir,
+        name,
+        path: `${this.homeRoot}/${rel}`,
+      });
+      return `${this.homeRoot}/${rel}`;
+    },
+    homeEnsureDir: async (path: string): Promise<void> => {
+      this.fail("homeEnsureDir");
+      const rel = this.homeRelFromAbs(path);
+      this.ensureHomeParents(rel);
+      if (rel) this.homeDirs.add(rel);
+      this.writes.push({ kind: "ensureDir", relPath: rel });
+    },
     readTree: async (): Promise<FileNode[]> => {
       this.fail("readTree");
       return this.childrenOf("");
@@ -282,29 +404,34 @@ export class FakeVault {
     },
     readFile: async (path: string): Promise<string> => {
       this.fail("readFile");
-      const rel = this.resolveCallPath(path);
-      const text = this.files.get(rel);
+      const text = this.readAny(path);
       if (text === undefined) throw new Error(`READ_FAILED: ${path}`);
       return text;
     },
     readFileBase64: async (path: string): Promise<string> => {
       this.fail("readFileBase64");
-      const rel = this.resolveCallPath(path);
-      const text = this.files.get(rel);
+      const text = this.readAny(path);
       if (text === undefined) throw new Error(`READ_FAILED: ${path}`);
       return text;
     },
     writeFile: async (path: string, contents: string): Promise<void> => {
       this.fail("writeFile");
-      const rel = this.resolveCallPath(path);
-      this.put(rel, contents);
-      this.writes.push({ kind: "write", path: rel, contents });
+      const rel = this.putAny(path, contents);
+      this.writes.push({
+        kind: "write",
+        path: this.isHomePath(path) ? `${this.homeRoot}/${rel}` : rel,
+        contents,
+      });
     },
     appendFile: async (path: string, contents: string): Promise<void> => {
       this.fail("appendFile");
-      const rel = this.resolveCallPath(path);
-      this.put(rel, (this.files.get(rel) ?? "") + contents);
-      this.writes.push({ kind: "append", path: rel, contents });
+      const previous = this.readAny(path) ?? "";
+      const rel = this.putAny(path, previous + contents);
+      this.writes.push({
+        kind: "append",
+        path: this.isHomePath(path) ? `${this.homeRoot}/${rel}` : rel,
+        contents,
+      });
     },
     writeFileBase64: async (path: string, contentsBase64: string): Promise<void> => {
       this.fail("writeFileBase64");
@@ -369,6 +496,22 @@ export class FakeVault {
     },
     trashPath: async (path: string): Promise<void> => {
       this.fail("trashPath");
+      if (this.isHomePath(path)) {
+        const rel = this.homeRelFromAbs(path);
+        if (this.homeFiles.has(rel)) {
+          this.homeFiles.delete(rel);
+        } else if (this.homeDirs.has(rel)) {
+          const prefix = `${rel}/`;
+          for (const file of [...this.homeFiles.keys()])
+            if (file.startsWith(prefix)) this.homeFiles.delete(file);
+          for (const dir of [...this.homeDirs])
+            if (dir === rel || dir.startsWith(prefix)) this.homeDirs.delete(dir);
+        } else {
+          throw new Error(`TRASH_FAILED: ${path}`);
+        }
+        this.writes.push({ kind: "trash", path: `${this.homeRoot}/${rel}` });
+        return;
+      }
       const rel = this.resolveCallPath(path);
       if (this.files.has(rel)) {
         this.files.delete(rel);
@@ -383,16 +526,16 @@ export class FakeVault {
       }
       this.writes.push({ kind: "trash", path: rel });
     },
-    readVaultFile: async (name: VaultConfigFile): Promise<string | null> => {
-      this.fail("readVaultFile");
-      if (!VAULT_CONFIG_FILES.includes(name)) throw new Error(`INVALID_NAME: ${name}`);
-      return this.files.get(`.bnote/${name}`) ?? null;
+    readHomeConfig: async (name: HomeConfigFile): Promise<string | null> => {
+      this.fail("readHomeConfig");
+      if (!HOME_CONFIG_FILES.includes(name)) throw new Error(`INVALID_NAME: ${name}`);
+      return this.homeFiles.get(name) ?? null;
     },
-    writeVaultFile: async (name: VaultConfigFile, contents: string): Promise<void> => {
-      this.fail("writeVaultFile");
-      if (!VAULT_CONFIG_FILES.includes(name)) throw new Error(`INVALID_NAME: ${name}`);
-      this.put(`.bnote/${name}`, contents);
-      this.writes.push({ kind: "write", path: `.bnote/${name}`, contents });
+    writeHomeConfig: async (name: HomeConfigFile, contents: string): Promise<void> => {
+      this.fail("writeHomeConfig");
+      if (!HOME_CONFIG_FILES.includes(name)) throw new Error(`INVALID_NAME: ${name}`);
+      this.homeFiles.set(name, contents);
+      this.writes.push({ kind: "write", path: `${this.homeRoot}/${name}`, contents });
     },
     loadAppConfig: async (): Promise<unknown> => {
       this.fail("loadAppConfig");

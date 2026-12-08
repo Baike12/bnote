@@ -103,16 +103,11 @@ pub(super) fn mode_from(value: &str) -> Result<home::AgentMode, String> {
 /// roots. Everything the settings page shows about "where things live" comes
 /// from here, so the UI cannot disagree with the filesystem.
 #[tauri::command]
-pub async fn agent_mode_paths(
-    state: State<'_, AppState>,
-    mode: String,
-    workdir: Option<String>,
-) -> CmdResult<AgentModePaths> {
+pub async fn agent_mode_paths(mode: String, workdir: Option<String>) -> CmdResult<AgentModePaths> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
-        let root = home::mode_root(mode, vault.as_deref());
-        let default_root = home::default_mode_root(mode, vault.as_deref());
+        let root = home::mode_root(mode);
+        let default_root = home::default_mode_root(mode);
         let project = workdir.map(PathBuf::from);
         Ok(mode_paths(mode, &root, &default_root, project.as_deref()))
     })
@@ -125,12 +120,11 @@ pub async fn agent_mode_paths(
 /// cannot be turned into an arbitrary file writer.
 fn settings_scope_path(
     mode: home::AgentMode,
-    vault: Option<&Path>,
     workdir: Option<&Path>,
     scope: &str,
 ) -> Result<PathBuf, String> {
     match scope {
-        "user" => Ok(home::mode_settings_file(&home::mode_root(mode, vault))),
+        "user" => Ok(home::mode_settings_file(&home::mode_root(mode))),
         "project" | "local" => {
             if !mode.reads_project() {
                 return Err(format!("INVALID_SCOPE: {} 模式没有项目级设置", mode.id()));
@@ -155,16 +149,14 @@ fn settings_scope_path(
 /// project's two files.
 #[tauri::command]
 pub async fn agent_read_settings_scope(
-    state: State<'_, AppState>,
     mode: String,
     workdir: Option<String>,
     scope: String,
 ) -> CmdResult<String> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
         let project = workdir.map(PathBuf::from);
-        let path = settings_scope_path(mode, vault.as_deref(), project.as_deref(), &scope)?;
+        let path = settings_scope_path(mode, project.as_deref(), &scope)?;
         Ok(std::fs::read_to_string(path).unwrap_or_default())
     })
     .await
@@ -174,14 +166,12 @@ pub async fn agent_read_settings_scope(
 /// Writes one MCP scope's settings file after checking it is a JSON object.
 #[tauri::command]
 pub async fn agent_write_settings_scope(
-    state: State<'_, AppState>,
     mode: String,
     workdir: Option<String>,
     scope: String,
     contents: String,
 ) -> CmdResult<()> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
         let trimmed = contents.trim();
         let value: serde_json::Value = if trimmed.is_empty() {
@@ -193,7 +183,7 @@ pub async fn agent_write_settings_scope(
             return Err("INVALID_JSON: settings.json must be an object".to_string());
         }
         let project = workdir.map(PathBuf::from);
-        let path = settings_scope_path(mode, vault.as_deref(), project.as_deref(), &scope)?;
+        let path = settings_scope_path(mode, project.as_deref(), &scope)?;
         if let Some(parent) = path.parent() {
             home::ensure_dir(parent)?;
         }
@@ -206,14 +196,10 @@ pub async fn agent_write_settings_scope(
 
 /// The raw text of the mode's `settings.json` (empty when it does not exist).
 #[tauri::command]
-pub async fn agent_read_mode_settings(
-    state: State<'_, AppState>,
-    mode: String,
-) -> CmdResult<String> {
+pub async fn agent_read_mode_settings(mode: String) -> CmdResult<String> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
-        let root = home::mode_root(mode, vault.as_deref());
+        let root = home::mode_root(mode);
         Ok(std::fs::read_to_string(home::mode_settings_file(&root)).unwrap_or_default())
     })
     .await
@@ -224,13 +210,8 @@ pub async fn agent_read_mode_settings(
 /// broken file would silently disable permissions and hooks, so it is rejected
 /// before it reaches the disk.
 #[tauri::command]
-pub async fn agent_write_mode_settings(
-    state: State<'_, AppState>,
-    mode: String,
-    contents: String,
-) -> CmdResult<()> {
+pub async fn agent_write_mode_settings(mode: String, contents: String) -> CmdResult<()> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
         let trimmed = contents.trim();
         let value: serde_json::Value = if trimmed.is_empty() {
@@ -241,7 +222,7 @@ pub async fn agent_write_mode_settings(
         if !value.is_object() {
             return Err("INVALID_JSON: settings.json must be an object".to_string());
         }
-        let root = home::mode_root(mode, vault.as_deref());
+        let root = home::mode_root(mode);
         home::ensure_dir(&root)?;
         let path = home::mode_settings_file(&root);
         std::fs::write(&path, format!("{}\n", trimmed)).map_err(|e| format!("WRITE_FAILED: {}", e))
@@ -252,14 +233,10 @@ pub async fn agent_write_mode_settings(
 
 /// The mode's `AGENTS.md` (null when absent).
 #[tauri::command]
-pub async fn agent_read_mode_instructions(
-    state: State<'_, AppState>,
-    mode: String,
-) -> CmdResult<Option<String>> {
+pub async fn agent_read_mode_instructions(mode: String) -> CmdResult<Option<String>> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
-        let root = home::mode_root(mode, vault.as_deref());
+        let root = home::mode_root(mode);
         let path = home::mode_instructions_file(&root);
         if !path.is_file() {
             return Ok(None);
@@ -273,15 +250,10 @@ pub async fn agent_read_mode_instructions(
 }
 
 #[tauri::command]
-pub async fn agent_write_mode_instructions(
-    state: State<'_, AppState>,
-    mode: String,
-    contents: String,
-) -> CmdResult<()> {
+pub async fn agent_write_mode_instructions(mode: String, contents: String) -> CmdResult<()> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
-        let root = home::mode_root(mode, vault.as_deref());
+        let root = home::mode_root(mode);
         home::ensure_dir(&root)?;
         let path = home::mode_instructions_file(&root);
         std::fs::write(&path, contents).map_err(|e| format!("WRITE_FAILED: {}", e))
@@ -294,13 +266,8 @@ pub async fn agent_write_mode_instructions(
 /// the vault default. The directory is created so the settings page can write
 /// into it immediately.
 #[tauri::command]
-pub async fn agent_set_mode_root(
-    state: State<'_, AppState>,
-    mode: String,
-    path: Option<String>,
-) -> CmdResult<()> {
+pub async fn agent_set_mode_root(mode: String, path: Option<String>) -> CmdResult<()> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
         let mut cfg = crate::agent::AgentConfig::load();
         let next = path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
@@ -315,7 +282,7 @@ pub async fn agent_set_mode_root(
             return Ok(());
         }
         cfg.save()?;
-        let root = home::mode_root(mode, vault.as_deref());
+        let root = home::mode_root(mode);
         home::ensure_dir(&root)
     })
     .await
@@ -326,14 +293,12 @@ pub async fn agent_set_mode_root(
 /// root's files, then the code project's files).
 #[tauri::command]
 pub async fn agent_output_styles(
-    state: State<'_, AppState>,
     mode: String,
     project: Option<String>,
 ) -> CmdResult<Vec<crate::agent::output_style::StyleInfo>> {
     let mode = mode_from(&mode)?;
-    let vault = state.vault();
     tauri::async_runtime::spawn_blocking(move || {
-        let root = home::mode_root(mode, vault.as_deref());
+        let root = home::mode_root(mode);
         let project = project
             .map(PathBuf::from)
             .filter(|p| p.is_dir())
@@ -371,22 +336,22 @@ mod tests {
 
         for mode in [home::AgentMode::Study, home::AgentMode::Creative] {
             for scope in ["project", "local"] {
-                let err = settings_scope_path(mode, None, Some(&dir), scope)
+                let err = settings_scope_path(mode, Some(&dir), scope)
                     .expect_err("the mode has no project layer");
                 assert!(err.starts_with("INVALID_SCOPE"), "{scope}: {err}");
             }
         }
 
-        let err = settings_scope_path(home::AgentMode::Coding, None, None, "project")
+        let err = settings_scope_path(home::AgentMode::Coding, None, "project")
             .expect_err("no project is open");
         assert!(err.starts_with("INVALID_WORKDIR"), "{err}");
 
-        let err = settings_scope_path(home::AgentMode::Coding, None, Some(&file), "local")
+        let err = settings_scope_path(home::AgentMode::Coding, Some(&file), "local")
             .expect_err("a file is not a project");
         assert!(err.starts_with("INVALID_WORKDIR"), "{err}");
         assert!(err.contains("不是目录"), "{err}");
 
-        let err = settings_scope_path(home::AgentMode::Coding, None, Some(&dir), "global")
+        let err = settings_scope_path(home::AgentMode::Coding, Some(&dir), "global")
             .expect_err("unknown scope");
         assert!(err.starts_with("INVALID_SCOPE"), "{err}");
 
@@ -398,11 +363,11 @@ mod tests {
     #[test]
     fn project_and_local_scopes_name_their_own_file_inside_the_project() {
         let dir = temp_dir("names");
-        let project = settings_scope_path(home::AgentMode::Coding, None, Some(&dir), "project")
+        let project = settings_scope_path(home::AgentMode::Coding, Some(&dir), "project")
             .expect("project scope");
         assert_eq!(project, dir.join(".bnote").join("settings.json"));
-        let local = settings_scope_path(home::AgentMode::Coding, None, Some(&dir), "local")
-            .expect("local scope");
+        let local =
+            settings_scope_path(home::AgentMode::Coding, Some(&dir), "local").expect("local scope");
         assert_eq!(local, dir.join(".bnote").join("settings.local.json"));
         assert_ne!(project, local);
         let _ = std::fs::remove_dir_all(&dir);

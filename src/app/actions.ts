@@ -5,6 +5,7 @@ import { api, type FileNode } from "@/lib/tauri";
 import {
   useAppStore,
   getConfigSnapshot,
+  setConfigSnapshot,
   persistConfig,
   flushPersistConfig,
   type ThemeName,
@@ -40,6 +41,7 @@ import { loadKeymap } from "@/commands/keybindingOverrides";
 import { normalizeTemplateDir, renderTemplate } from "@/templates/template";
 import { perfEnd, perfFields, perfStart } from "@/perf/trace";
 import { migrateLegacyAnnotations } from "@/study/annotationMigration";
+import { migrateVaultStateRefs, rewritePersistedConfigPaths } from "@/study/vaultStateMigration";
 
 /** App-level operations shared by commands, components and bootstrap. */
 
@@ -57,23 +59,39 @@ export async function openVault(path: string): Promise<boolean> {
     const info = await api.setVault(path);
     const store = useAppStore.getState();
     store.setVault(info);
-    // The keybinding config is per-vault (same folder as vimrc / snippets),
-    // so opening a vault switches to another set. A failed config read must
-    // not take the whole open down: fall back to the default keybindings, the
+    // The backend has moved an old `<vault>/.bnote` into the home by now; the
+    // absolute paths saved in config.json and in the state files still point
+    // at the old location. Rewrite them before any store reads the files.
+    const homePath = store.homePath;
+    if (homePath) {
+      const snapshot = getConfigSnapshot();
+      const rewritten = rewritePersistedConfigPaths(snapshot, info.path, info.stateDir, homePath);
+      if (rewritten !== snapshot) {
+        setConfigSnapshot(rewritten);
+        persistConfig(rewritten);
+      }
+      await migrateVaultStateRefs(info.path, info.stateDir, homePath).catch((e) =>
+        console.warn("migrate state refs failed", e),
+      );
+    }
+    // The keybinding config is global (`~/.bnote/keybindings.json`). A failed
+    // read must not take the whole open down: fall back to the defaults, the
     // next save rewrites them.
-    await loadKeymap(info.path).catch((e) => console.warn("load keybindings failed", e));
+    await loadKeymap().catch((e) => console.warn("load keybindings failed", e));
     // The link table behind the cross-file todo sync: loaded when the vault
     // opens. The sync path in the updateListener reads it synchronously via
     // peekLinks, so the IPC is fired here early and is usually ready before
     // the user starts editing.
-    void ensureLinks(info.path).catch((e) => console.warn("load daily links failed", e));
+    void ensureLinks(info.stateDir).catch((e) => console.warn("load daily links failed", e));
     // Today's footprint: the baseline is read on open and rotated on demand
     // (done in the background, it does not block opening the vault).
-    void ensureFootprints(info.path).catch((e) => console.warn("load footprints failed", e));
-    // Annotations used to live in `.bnote/pdf-annotations` and
-    // `.bnote/web-annotations`; move them into the material directory they
+    void ensureFootprints(info.path, info.stateDir).catch((e) =>
+      console.warn("load footprints failed", e),
+    );
+    // Annotations used to live in `pdf-annotations/` and `web-annotations/`
+    // in the vault's content state; move them into the material directory they
     // belong to (in the background — opening the vault does not wait).
-    void migrateLegacyAnnotations(info.path).catch((e) =>
+    void migrateLegacyAnnotations(info.path, info.stateDir).catch((e) =>
       console.warn("migrate annotations failed", e),
     );
     // The vault MRU: recorded on open (opening is the moment the MRU is
@@ -297,7 +315,7 @@ export async function openNote(path: string, line?: number): Promise<void> {
  *
  * The target file is taken from `documentPath`, no longer from `currentFile`
  * alone: the editor focused in the project view holds
- * `.bnote/projects-manager/<project>.md` while `currentFile` still points at the
+ * `<state>/projects-manager/<project>.md` while `currentFile` still points at the
  * previous note — writing by currentFile would overwrite the project
  * document into that note. The global dirty flag is only touched when the
  * saved file is exactly the current note (the project / journal editors have
@@ -621,19 +639,18 @@ export async function applySettingsToEditor(target?: EditorView): Promise<void> 
 }
 
 /**
- * Loads `<vault>/.bnote/snippets.js` when present, falling back to builtin.
+ * Loads `~/.bnote/snippets.js` when present, falling back to builtin.
  * Returns the outcome so callers can report honestly (settings save toast,
  * watcher toast) instead of claiming "it took effect" while the load actually
  * failed.
  */
 export async function reloadSnippetsFromVault(): Promise<SnippetLoadOutcome | null> {
-  const { vaultPath, settings } = useAppStore.getState();
-  if (!vaultPath) return null;
+  const { settings } = useAppStore.getState();
   try {
-    const src = await api.readVaultFile("snippets.js");
+    const src = await api.readHomeConfig("snippets.js");
     return await snippetLoader.load(src, settings.snippets);
   } catch (e) {
-    console.warn("[bnote] failed to load vault snippets.js", e);
+    console.warn("[bnote] failed to load snippets.js", e);
     return await snippetLoader.load(null, settings.snippets);
   }
 }

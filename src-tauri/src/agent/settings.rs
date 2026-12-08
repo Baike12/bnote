@@ -5,7 +5,7 @@
 //!   `<project>/.bnote/settings.json`         coding only: the code project
 //!   `<project>/.bnote/settings.local.json`   coding only: local, not checked in
 //!
-//! The mode root is `<vault>/.bnote/agents/<mode>` unless `agent_roots`
+//! The mode root is `~/.bnote/agents/<mode>` unless `agent_roots`
 //! overrides it (see `home.rs`). The mode file holds what belongs to that
 //! agent: `mcpServers`, `skillDirs`, permissions, hooks, output style.
 //! Credentials and the model are shared by the modes and stay in the home's
@@ -296,23 +296,26 @@ fn merge(into: &mut Settings, from: Settings) {
 /// skills,output-styles}`) and the MCP/skill settings lived in `agent.json`; a
 /// user who already configured them must not lose them when the default moves
 /// into the mode roots. Never deletes the source, so nothing is lost if the
-/// user switches back. Runs after [`home::migrate_into_vault`], which is what
-/// brings those files from the machine-level home `~/.bnote` into the vault.
-pub fn migrate_legacy_home(vault: &Path) {
-    // Once per vault: a marker in the vault's agent directory means the
-    // migration already ran, so deleting a mode file is not undone by the next
-    // start.
-    let agents_dir = vault.join(".bnote").join("agents");
+/// user switches back. Runs after [`home::migrate_from_vault`], which is what
+/// brings those files from an old `<vault>/.bnote` into the home.
+pub fn migrate_legacy_home() {
+    migrate_legacy_home_at(&home::home_dir());
+}
+
+fn migrate_legacy_home_at(home: &std::path::Path) {
+    // Once per home: a marker in the agent directory means the migration
+    // already ran, so deleting a mode file is not undone by the next start.
+    let agents_dir = home.join("agents");
     let marker = agents_dir.join(".mode-roots-v1");
     if marker.exists() {
         return;
     }
-    let root = home::mode_root(AgentMode::Coding, Some(vault));
+    let root = home::mode_root_at(home, AgentMode::Coding);
     if let Err(e) = home::ensure_dir(&root) {
         eprintln!("[bnote] agent root: {e}");
         return;
     }
-    let legacy_home = home::home_dir();
+    let legacy_home = home.to_path_buf();
     copy_file_if_missing(
         &home::legacy_settings_file(),
         &home::mode_settings_file(&root),
@@ -327,20 +330,20 @@ pub fn migrate_legacy_home(vault: &Path) {
         &legacy_home.join("output-styles"),
         &home::mode_output_styles_dir(&root),
     );
-    // Study and creative used to read the vault's single `.bnote/AGENTS.md`
-    // (and creative also the vault's `.bnote/skills`). Those scopes are per
-    // mode now; copy the files into the mode roots so existing instructions
-    // keep working, without the two modes fighting over one file afterwards.
+    // Study and creative used to read one shared home-level `AGENTS.md` (and
+    // creative also the shared `skills`). Those scopes are per mode now; copy
+    // the files into the mode roots so existing instructions keep working,
+    // without the two modes fighting over one file afterwards.
     for mode in [AgentMode::Creative, AgentMode::Study] {
-        let mode_root = home::mode_root(mode, Some(vault));
+        let mode_root = home::mode_root_at(home, mode);
         copy_file_if_missing(
-            &vault.join(".bnote").join("AGENTS.md"),
+            &legacy_home.join("AGENTS.md"),
             &home::mode_instructions_file(&mode_root),
         );
     }
     copy_dir_if_missing(
-        &vault.join(".bnote").join("skills"),
-        &home::mode_skills_dir(&home::mode_root(AgentMode::Creative, Some(vault))),
+        &legacy_home.join("skills"),
+        &home::mode_skills_dir(&home::mode_root_at(home, AgentMode::Creative)),
     );
     // MCP servers and extra skill directories were in agent.json. Fold them
     // into the mode settings file when the user has no settings file yet (or
@@ -645,17 +648,11 @@ mod tests {
 
     #[test]
     fn an_agent_without_mcp_servers_still_writes_the_migration_marker() {
-        let vault = temp("marker");
-        // The legacy home is the source of the copies; an empty one keeps the
-        // test off the real `~/.bnote` and has no MCP servers or skill dirs.
         let empty_home = temp("marker-home");
-        std::env::set_var(home::HOME_ENV, &empty_home);
 
-        migrate_legacy_home(&vault);
+        migrate_legacy_home_at(&empty_home);
 
-        std::env::remove_var(home::HOME_ENV);
-        assert!(vault.join(".bnote/agents/.mode-roots-v1").exists());
-        std::fs::remove_dir_all(&vault).unwrap();
+        assert!(empty_home.join("agents/.mode-roots-v1").exists());
         std::fs::remove_dir_all(&empty_home).unwrap();
     }
 }

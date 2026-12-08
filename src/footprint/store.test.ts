@@ -20,7 +20,7 @@ const NOTE = `${VAULT}/Job/job todo.md`;
 const OTHER = `${VAULT}/研究/文献笔记.md`;
 
 function coreOf(files: Map<string, string>, today: string): FootprintCore {
-  return new FootprintCore({ io: fakeIO(files), today: () => today }, VAULT);
+  return new FootprintCore({ io: fakeIO(files), today: () => today }, VAULT, VAULT);
 }
 
 beforeEach(() => {
@@ -411,7 +411,7 @@ describe("FootprintCore: rotate is a no-op within the same day", () => {
         return { files: [...files.keys()].map((p) => p.slice(VAULT.length + 1)) };
       },
     };
-    const core = new FootprintCore({ io, today: () => day }, VAULT);
+    const core = new FootprintCore({ io, today: () => day }, VAULT, VAULT);
     await core.init();
     // The rotation started for 09-30 and saw 10-01 on the way back: it commits
     // nothing, and no baseline is invented for either day
@@ -574,7 +574,7 @@ describe("FootprintCore: v2 metadata, unchanged refreshes and failed writes", ()
         throw new Error("disk full");
       },
     };
-    const core = new FootprintCore({ io, today: () => "2026-09-30" }, VAULT);
+    const core = new FootprintCore({ io, today: () => "2026-09-30" }, VAULT, VAULT);
     await core.init();
 
     expect(() => core.flushPersist()).not.toThrow();

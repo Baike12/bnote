@@ -152,7 +152,7 @@ A hot-path change is not done without a test and a measurement:
 and `recent` spans filtered to **this key's** clock window.
 
 `src/perf/sink.ts` appends the records to
-`<vault>/.bnote/perf/editor-YYYY-MM-DD.jsonl` in 1.5 s batches, off the key
+`~/.bnote/perf/editor-YYYY-MM-DD.jsonl` in 1.5 s batches, off the key
 path. A missing or read-only vault disables persistence with one warning; the
 in-memory ring still serves `window.__bnotePerf.report()`.
 
@@ -175,8 +175,8 @@ missing span (add it in the same change).
 1. Reproduce with the **same document** and the **same keys** before and after.
 2. Start full tracing: command palette → 性能:开始详细追踪 2 分钟, reproduce the
    lag, then 性能:停止追踪并打印汇总.
-3. Read the newest JSONL: `pnpm perf:report` (default vault) or
-   `node scripts/perf-report.mjs --vault /path/to/vault --last 200`.
+3. Read the newest JSONL: `pnpm perf:report` (default `~/.bnote`) or
+   `node scripts/perf-report.mjs --home /path/to/home --last 200`.
 4. Attribute: sort keys by `ms`; compare with `updateMs`; read `recent`. A slow
    `math.scan` / `callout.scan` means a full-document scan is back. A slow
    `katex.render` means an un-cached formula. A small `updateMs` with a large
@@ -213,7 +213,7 @@ Run this against every diff that touches `src/editor`, `src/daily`,
 `imeSwitch` keeps ASCII in normal mode / formulas (ABC) and switches to the
 insert source (Sogou) on entering insert. The select is a Carbon TIS call that
 HIToolbox only allows on a main queue — and the app's own main thread is the
-UI thread, so running it there froze the whole app per switch. Real `.bnote/perf`
+UI thread, so running it there froze the whole app per switch. Real `~/.bnote/perf`
 traces (2026-11-12, one writing session) show the cost that used to land on the
 UI thread directly:
 

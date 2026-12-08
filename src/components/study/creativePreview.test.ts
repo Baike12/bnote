@@ -20,7 +20,7 @@ describe("readBblogAuth", () => {
     mockRead.mockResolvedValue('{"server":"http://10.1.1.1","token":"abc"}');
     const auth = await readBblogAuth("/vault");
     expect(auth).toEqual({ server: "http://10.1.1.1", token: "abc" });
-    expect(mockRead).toHaveBeenCalledWith("/vault/.bnote/bblog/auth.json");
+    expect(mockRead).toHaveBeenCalledWith("/vault/bblog/auth.json");
   });
 
   it("a missing file or bad JSON returns null (the publish dialog shows the setup instructions)", async () => {

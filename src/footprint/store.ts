@@ -12,7 +12,7 @@ import {
 
 /**
  * Runtime storage of today's footprint: the baseline on disk
- * (<vault>/.bnote/daily-footprints.json), the rotation across days, the in-memory
+ * (the vault's content state: `<state>/daily-footprints.json`), the rotation across days, the in-memory
  * incremental index and the change broadcast. It follows the same conventions as
  * daily/links.ts - a module level singleton, a 300ms write debounce and a
  * revision plus listeners broadcast to the editor decorations.
@@ -130,6 +130,8 @@ export class FootprintCore {
   constructor(
     private deps: FootprintDeps,
     readonly vault: string,
+    /** This vault's content state: the metadata file lives there, notes stay in the vault. */
+    readonly stateDir: string,
   ) {}
 
   /** Load the baseline metadata and rotate when needed; missing or corrupted metadata
@@ -139,7 +141,7 @@ export class FootprintCore {
    *  the archive stays empty - the days before the upgrade have no archive and none
    *  is invented. */
   async init(): Promise<void> {
-    const raw = await this.deps.io.readFile(footprintsFilePath(this.vault));
+    const raw = await this.deps.io.readFile(footprintsFilePath(this.stateDir));
     if (raw) {
       try {
         // v1 and v2 live side by side on disk (v1 has no history field), the shape
@@ -379,7 +381,7 @@ export class FootprintCore {
       ),
     };
     void this.deps.io
-      .writeFile(footprintsFilePath(this.vault), JSON.stringify(stored))
+      .writeFile(footprintsFilePath(this.stateDir), JSON.stringify(stored))
       .catch((e) => console.warn("footprint persist failed", e));
   }
 
@@ -405,10 +407,18 @@ export class FootprintCore {
 
 let cache: FootprintCore | null = null;
 
+function isCurrent(vaultRoot: string, stateDir: string): boolean {
+  return cache !== null && cache.vault === vaultRoot && cache.stateDir === stateDir;
+}
+
 /** Read (or rebuild after a vault swap) the footprint store; the rotation finishes in the background and does not block opening the vault. */
-export async function ensureFootprints(vaultRoot: string): Promise<void> {
-  if (cache && cache.vault === vaultRoot) return;
-  const core = new FootprintCore({ io: tauriFootprintIO, today: () => todayStamp() }, vaultRoot);
+export async function ensureFootprints(vaultRoot: string, stateDir: string): Promise<void> {
+  if (isCurrent(vaultRoot, stateDir)) return;
+  const core = new FootprintCore(
+    { io: tauriFootprintIO, today: () => todayStamp() },
+    vaultRoot,
+    stateDir,
+  );
   cache = core;
   try {
     await core.init();
@@ -424,9 +434,9 @@ export function noteDirtyPaths(paths: string[]): void {
 
 /** The full fallback when today's daily note is opened; the store is created first when it is not loaded (it does not depend on the timing of ensureFootprints). */
 export async function refreshFootprints(): Promise<void> {
-  const vaultRoot = useAppStore.getState().vaultPath;
-  if (!vaultRoot) return;
-  if (!cache || cache.vault !== vaultRoot) await ensureFootprints(vaultRoot);
+  const { vaultPath, vaultStatePath } = useAppStore.getState();
+  if (!vaultPath || !vaultStatePath) return;
+  if (!isCurrent(vaultPath, vaultStatePath)) await ensureFootprints(vaultPath, vaultStatePath);
   await cache?.refreshAll();
 }
 
@@ -470,7 +480,11 @@ export function setFootprintIndexForTest(
   if (cache && cache.vault === vaultRoot) {
     cache.installIndexForTest(index);
   } else {
-    const core = new FootprintCore({ io: tauriFootprintIO, today: () => todayStamp() }, vaultRoot);
+    const core = new FootprintCore(
+      { io: tauriFootprintIO, today: () => todayStamp() },
+      vaultRoot,
+      vaultRoot,
+    );
     cache = core;
     core.installIndexForTest(index);
   }

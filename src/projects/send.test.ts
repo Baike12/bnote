@@ -15,6 +15,7 @@ const editorMock = vi.hoisted(() => ({ views: new Map<string, unknown>() }));
 const refreshTreeMock = vi.hoisted(() => vi.fn(async () => {}));
 const appMock = vi.hoisted(() => ({
   vaultPath: null as string | null,
+  stateDir: "/vault/state" as string | null,
   toasts: [] as string[],
 }));
 
@@ -25,6 +26,7 @@ vi.mock("@/state/appStore", () => ({
   useAppStore: {
     getState: () => ({
       vaultPath: appMock.vaultPath,
+      vaultStatePath: appMock.stateDir,
       showToast: (msg: string) => appMock.toasts.push(msg),
     }),
   },
@@ -71,7 +73,7 @@ const { sendTodoToTodayFront } = await import("./send");
 
 const VAULT = "/vault";
 const DAILY = "/vault/Daily/2026-09-23.md";
-const PROJECT = "/vault/.bnote/projects-manager/读书.md";
+const PROJECT = "/vault/projects-manager/读书.md";
 
 function memIO(initial: Record<string, string> = {}) {
   const files = new Map<string, string>(Object.entries(initial));
@@ -106,6 +108,7 @@ function makeDeps(io: DailyIO) {
   return {
     io,
     vaultRoot: () => VAULT,
+    stateDir: () => VAULT,
     today: () => "2026-09-23",
     toast: () => {},
   };

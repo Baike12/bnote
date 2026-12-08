@@ -1,22 +1,27 @@
 //! Home file commands for the agent panel.
 //!
-//! A coding session's transcript lives in the agent home — the vault's
-//! `.bnote` — under `projects/<project>/`. The panel writes and reads those
-//! files through these commands, which are the only way the frontend can touch
+//! The agent home is `$HOME/.bnote` (see `agent::home`). The panel and the
+//! vault's content views (boards, materials, daily links) read and write files
+//! under it through these commands, which are the only way the frontend touches
 //! the home directory; every path is confined to it.
 
 use super::materials::{summarize_session, SessionMeta};
 use super::CmdResult;
 use crate::agent::home;
-use crate::state::AppState;
 use std::path::{Path, PathBuf};
-use tauri::State;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeWorkspace {
     /// `<agent home>/projects/<sanitized project root>`.
     pub dir: String,
+}
+
+/// The agent home root (`$HOME/.bnote`). Available at startup, before any
+/// vault is open: the frontend uses it to route global config reads.
+#[tauri::command]
+pub async fn agent_home_root() -> CmdResult<String> {
+    Ok(home::home_dir().to_string_lossy().to_string())
 }
 
 /// Resolves (and creates) the record directory of a code project.
@@ -242,6 +247,122 @@ pub async fn agent_home_append_file(path: String, contents: String) -> CmdResult
         use std::io::Write as _;
         file.write_all(contents.as_bytes())
             .map_err(|e| format!("WRITE_FAILED: {}", e))
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// One directory level under the home, in the vault tree's shape so the same
+/// sidebar/tree components can render it. Absolute paths; every entry is
+/// confined to the home.
+#[tauri::command]
+pub async fn agent_home_read_dir(path: String) -> CmdResult<Vec<super::vault::FileNode>> {
+    let full = confined(&path)?;
+    let root = home::home_dir();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dirs: Vec<super::vault::FileNode> = Vec::new();
+        let mut files: Vec<super::vault::FileNode> = Vec::new();
+        let entries = match std::fs::read_dir(&full) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(format!("READ_FAILED: {}", e)),
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let entry_path = entry.path();
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let rel = entry_path
+                .strip_prefix(&root)
+                .unwrap_or(&entry_path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let node = super::vault::FileNode {
+                name: name.clone(),
+                rel_path: rel,
+                kind: if file_type.is_dir() { "dir" } else { "file" }.into(),
+                children: None,
+            };
+            if file_type.is_dir() {
+                dirs.push(node);
+            } else if file_type.is_file() {
+                files.push(node);
+            }
+        }
+        dirs.sort_by_key(|n| n.name.to_lowercase());
+        files.sort_by_key(|n| n.name.to_lowercase());
+        dirs.extend(files);
+        Ok(dirs)
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// Creates `parent/name`, deduplicating as "name 2", "name 3", … The parent
+/// must exist (callers ensure it); a missing parent is an error, not a silent
+/// `mkdir -p` that could hide a wrong path.
+#[tauri::command]
+pub async fn agent_home_create_file(parent: String, name: String) -> CmdResult<String> {
+    super::validate_name(&name)?;
+    let dir = confined(&parent)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if !dir.is_dir() {
+            return Err(format!(
+                "INVALID_PATH: {} is not a directory",
+                dir.display()
+            ));
+        }
+        let mut candidate = dir.join(&name);
+        let mut counter = 2;
+        while candidate.exists() {
+            candidate = dir.join(format!("{} {}", name, counter));
+            counter += 1;
+        }
+        std::fs::write(&candidate, "").map_err(|e| format!("CREATE_FAILED: {}", e))?;
+        Ok(candidate.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// mkdir -p for an absolute home path.
+#[tauri::command]
+pub async fn agent_home_ensure_dir(path: String) -> CmdResult<()> {
+    let full = confined(&path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::create_dir_all(&full).map_err(|e| format!("CREATE_FAILED: {}", e))
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// Reads a binary home file (a PDF stored under `vaults/<key>/materials`) as
+/// base64; `None` when it does not exist.
+#[tauri::command]
+pub async fn agent_home_read_file_base64(path: String) -> CmdResult<Option<String>> {
+    use base64::Engine as _;
+    let full = confined(&path)?;
+    tauri::async_runtime::spawn_blocking(move || match std::fs::read(&full) {
+        Ok(bytes) => Ok(Some(
+            base64::engine::general_purpose::STANDARD.encode(bytes),
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("READ_FAILED: {}", e)),
+    })
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+/// Moves a home file or folder to the system trash.
+#[tauri::command]
+pub async fn agent_home_trash_path(path: String) -> CmdResult<()> {
+    let full = confined(&path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        trash::delete(&full).map_err(|e| format!("TRASH_FAILED: {}", e))
     })
     .await
     .map_err(|e| format!("JOIN_FAILED: {}", e))?

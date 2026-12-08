@@ -12,7 +12,7 @@ import { SettingsCard, Row } from "./primitives";
  * There is no key for it on purpose - the way out lives on the settings page,
  * costs a reason of at least twenty characters typed by hand (paste and drop
  * are refused here, the rule itself is in focus/exit.ts) and is appended to
- * `.bnote/focus-exits.jsonl`. It ends this hour only: the next hour starts a
+ * `~/.bnote/focus-exits.jsonl`. It ends this hour only: the next hour starts a
  * new stretch like any other.
  *
  * The reason form unfolds inside the card instead of a modal on top of the
@@ -114,7 +114,7 @@ export function FocusExitCard() {
         </div>
       )}
       <div className="setting-hint">
-        退出理由会追加到 vault 的 .bnote/focus-exits.jsonl，没有快捷键能跳过这一步。
+        退出理由会追加到 ~/.bnote/focus-exits.jsonl，没有快捷键能跳过这一步。
       </div>
     </SettingsCard>
   );

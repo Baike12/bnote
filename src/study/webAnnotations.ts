@@ -3,7 +3,7 @@ import { eventKeyName, parseBinding } from "@/commands/keys";
 // data URLs so the injected runtime needs no asset URL from the page's origin.
 import cursorHighlight from "@/assets/cursors/pdf-highlight.png?inline";
 import cursorNote from "@/assets/cursors/pdf-note.png?inline";
-import { createVaultJsonStore, vaultDotPath } from "./vaultJson";
+import { createVaultJsonStore, stateDotPath } from "./vaultJson";
 import { mergeLineRects } from "./pdfAnnotations";
 import { normalizePageStep, snapScrollTopToLine } from "./reading";
 import { webAnnotationRuntime } from "./webAnnotationRuntime";
@@ -24,7 +24,7 @@ import { webAnnotationRuntime } from "./webAnnotationRuntime";
  *     `document.title` behind the `bnote-anno:` prefix; Rust's title callback
  *     turns that into a Tauri event for the main window, which persists it to
  *     the page's material directory
- *     (`<vault>/.bnote/materials/webpages/<dir>/annotations.json`).
+ *     (`<state dir>/materials/webpages/<dir>/annotations.json`).
  *     No remote IPC is opened — an arbitrary web page must not get access to
  *     the app's commands.
  *  3. When a page is opened the main window pushes the stored anchors back
@@ -160,7 +160,7 @@ export function textPointAt<T>(
 }
 
 // ---------------------------------------------------------------------------
-// Persistence (<vault>/.bnote/web-annotations/<host>-<hash>.json, one file per URL)
+// Persistence (legacy `<state>/web-annotations/<host>-<hash>.json`)
 // ---------------------------------------------------------------------------
 
 export function parseWebAnnotationFile(raw: string | null): WebAnnotationFile {
@@ -210,13 +210,13 @@ export function mergeUrlAnnotations(
   return [...byId.values()].slice(0, 800);
 }
 
-/** The annotation file of one material: `<vault>/.bnote/materials/webpages/<dir>/annotations.json`. */
-export function webAnnotationMaterialPath(vaultRoot: string, materialDir: string): string {
-  return vaultDotPath(vaultRoot, `${materialDir}/annotations.json`);
+/** The annotation file of one material: `<state dir>/materials/webpages/<dir>/annotations.json`. */
+export function webAnnotationMaterialPath(stateDir: string, materialDir: string): string {
+  return stateDotPath(stateDir, `${materialDir}/annotations.json`);
 }
 
 const store = createVaultJsonStore<WebAnnotationFile>({
-  pathFor: (vaultRoot, materialDir) => webAnnotationMaterialPath(vaultRoot, materialDir),
+  pathFor: (stateDir, materialDir) => webAnnotationMaterialPath(stateDir, materialDir),
   empty: () => ({ version: 1, url: "", annotations: [] }),
   parse: parseWebAnnotationFile,
   serialize: (file) => JSON.stringify(file),
@@ -224,21 +224,21 @@ const store = createVaultJsonStore<WebAnnotationFile>({
 
 /** Read the annotations of one material (no material directory = nothing is persisted). */
 export async function loadWebAnnotations(
-  vaultRoot: string,
+  stateDir: string,
   materialDir: string | null,
 ): Promise<WebAnnotation[]> {
   if (!materialDir) return [];
-  return (await store.load(vaultRoot, materialDir)).annotations;
+  return (await store.load(stateDir, materialDir)).annotations;
 }
 
 export function saveWebAnnotations(
-  vaultRoot: string,
+  stateDir: string,
   url: string,
   list: WebAnnotation[],
   materialDir: string | null,
 ): void {
   if (!materialDir) return;
-  store.update(vaultRoot, materialDir, (file) => ({
+  store.update(stateDir, materialDir, (file) => ({
     version: 1,
     url: file.url || url,
     annotations: normalizeWebAnnotations(list),

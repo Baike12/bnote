@@ -221,11 +221,7 @@ export function AgentHeader({
             <path d="M12 8v4l3 2" />
           </svg>
         </button>
-        <button
-          className="icon-btn"
-          title="新会话(重读 .bnote/AGENTS.md 与配置)"
-          onClick={onNewSession}
-        >
+        <button className="icon-btn" title="新会话(重读 AGENTS.md 与配置)" onClick={onNewSession}>
           <svg
             viewBox="0 0 24 24"
             width="14"

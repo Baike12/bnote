@@ -63,10 +63,11 @@ const settings = {
   daily: { numberHeadings: false, sync: { enabled: true, server: "http://sync.local", key: "k" } },
 };
 let vaultPath: string | null = null;
+let vaultStatePath: string | null = null;
 
 vi.mock("@/state/appStore", () => ({
   useAppStore: {
-    getState: () => ({ settings, vaultPath }),
+    getState: () => ({ settings, vaultPath, vaultStatePath }),
   },
 }));
 
@@ -108,6 +109,7 @@ beforeEach(() => {
   connectResult = true;
   disconnects.mockClear();
   vaultPath = `/tmp/bnote-sync-test-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  vaultStatePath = `${vaultPath}/state`;
   settings.daily.sync = { enabled: true, server: "http://sync.local", key: "k" };
 });
 
@@ -156,7 +158,7 @@ describe("configureSync", () => {
     expect(writes.filter((w) => w.path.endsWith("2026-11-19.md"))).toHaveLength(0);
     // The state file records the revisions (written after the 300ms debounce).
     await vi.advanceTimersByTimeAsync(300);
-    const state = JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!);
+    const state = JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!);
     expect(state.days["2026-11-19"]).toEqual({ rev: 3 });
     expect(state.days["2026-11-18"]).toEqual({ rev: 2 });
   });
@@ -224,7 +226,7 @@ describe("push path", () => {
       },
     ]);
     await vi.advanceTimersByTimeAsync(300); // state persist debounce
-    const state = JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!);
+    const state = JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!);
     expect(state.days["2026-11-19"]).toEqual({ rev: 4 });
   });
 
@@ -291,7 +293,7 @@ describe("push path", () => {
     expect((pushes[0]!.days[0] as { baseRev: number }).baseRev).toBe(4);
     await vi.advanceTimersByTimeAsync(300);
     expect(
-      JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!).days["2026-11-19"],
+      JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!).days["2026-11-19"],
     ).toEqual({ rev: 5 });
   });
 });
@@ -319,7 +321,7 @@ describe("remote day events", () => {
     expect(merged).toContain("- [ ] 乙(手机改的)");
     await vi.advanceTimersByTimeAsync(300);
     expect(
-      JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!).days["2026-11-19"],
+      JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!).days["2026-11-19"],
     ).toEqual({ rev: 4 });
   });
 
@@ -336,7 +338,7 @@ describe("remote day events", () => {
     ];
     await configureSync();
     flushDailySyncPersist();
-    const state = JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!);
+    const state = JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!);
     const deviceId = state.deviceId;
     await handleSyncDayEvent({
       date: "2026-11-19",
@@ -347,7 +349,7 @@ describe("remote day events", () => {
     expect(files.get(`${vaultPath}/Daily/2026-11-19.md`)).toContain("- [ ] 甲");
     await vi.advanceTimersByTimeAsync(300);
     expect(
-      JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!).days["2026-11-19"],
+      JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!).days["2026-11-19"],
     ).toEqual({ rev: 9 });
   });
 
@@ -477,7 +479,7 @@ describe("state persistence", () => {
     flushDailySyncPersist();
     expect(stateWrites()).toBe(1);
     expect(
-      JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!).days["2026-11-19"],
+      JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!).days["2026-11-19"],
     ).toEqual({ rev: 3 });
   });
 
@@ -485,10 +487,10 @@ describe("state persistence", () => {
     pullResults = [];
     await configureSync();
     flushDailySyncPersist();
-    const first = JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!).deviceId;
+    const first = JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!).deviceId;
     __resetSyncForTests();
     await configureSync();
-    const second = JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!).deviceId;
+    const second = JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!).deviceId;
     expect(second).toBe(first);
   });
 });
@@ -571,7 +573,7 @@ describe("force alignment failures", () => {
 describe("state across sessions", () => {
   it("keeps the persisted device id and day revisions", async () => {
     files.set(
-      `${vaultPath}/.bnote/b-todo/sync-state.json`,
+      `${vaultStatePath}/b-todo/sync-state.json`,
       JSON.stringify({ version: 1, deviceId: "dev-1", days: { "2026-11-19": { rev: 4 } } }),
     );
     pullResults = [];
@@ -580,7 +582,7 @@ describe("state across sessions", () => {
     flushDailySyncPersist();
 
     expect(syncApi.connect).toHaveBeenCalledWith("http://sync.local", "k", "dev-1");
-    const state = JSON.parse(files.get(`${vaultPath}/.bnote/b-todo/sync-state.json`)!);
+    const state = JSON.parse(files.get(`${vaultStatePath}/b-todo/sync-state.json`)!);
     expect(state.deviceId).toBe("dev-1");
     expect(state.days["2026-11-19"]).toEqual({ rev: 4 });
   });

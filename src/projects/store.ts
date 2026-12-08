@@ -1,5 +1,5 @@
 import { api } from "@/lib/tauri";
-import { PROJECTS_DIR, projectNameOf, sanitizeProjectName } from "./model";
+import { projectNameOf, projectsDirAbs, sanitizeProjectName } from "./model";
 
 /**
  * The single writer of the project list.
@@ -9,7 +9,7 @@ import { PROJECTS_DIR, projectNameOf, sanitizeProjectName } from "./model";
  * to wait for an IPC round trip (a project file is usually only a few KB, but the
  * disk round trip leaves the card blank for a frame). The cache is only updated on
  * "written locally" and "just read", the disk is not watched - the refresh after a
- * project file changed outside is the job of the vault-changed branch of App.
+ * project file changed outside is the job of the home-changed branch of App.
  */
 
 export interface ProjectEntry {
@@ -67,12 +67,12 @@ function sameEntries(a: ProjectEntry[], b: ProjectEntry[]): boolean {
 /** List the directory again; a directory that does not exist is treated as an empty list (the directory is only created when the first project is created). */
 let loadSeq = 0;
 
-export async function loadProjects(vaultRoot: string): Promise<void> {
-  const root = vaultRoot.replace(/\/+$/, "");
+export async function loadProjects(stateDir: string): Promise<void> {
+  const dir = projectsDirAbs(stateDir);
   const seq = ++loadSeq;
-  let nodes: Awaited<ReturnType<typeof api.readDir>> = [];
+  let nodes: Awaited<ReturnType<typeof api.homeReadDir>> = [];
   try {
-    nodes = await api.readDir(PROJECTS_DIR);
+    nodes = await api.homeReadDir(dir);
   } catch {
     nodes = [];
   }
@@ -82,7 +82,7 @@ export async function loadProjects(vaultRoot: string): Promise<void> {
   if (seq !== loadSeq) return;
   const next = nodes
     .filter((n) => n.kind === "file" && /\.md$/i.test(n.name))
-    .map((n) => ({ name: projectNameOf(n.name), path: `${root}/${n.relPath}` }))
+    .map((n) => ({ name: projectNameOf(n.name), path: `${dir}/${n.name}` }))
     .sort((a, b) => a.name.localeCompare(b.name, "zh"));
   // Drop the cached documents of projects that no longer exist, so a deleted project
   // does not keep occupying memory.
@@ -147,21 +147,22 @@ export function writeProjectDoc(path: string, text: string): Promise<void> {
 
 /** Create a project file and return the entry that was created (the name may get a " 2" suffix when it collides). */
 export async function createProject(
-  vaultRoot: string,
+  stateDir: string,
   rawName: string,
 ): Promise<ProjectEntry | null> {
   const name = sanitizeProjectName(rawName);
   if (!name) return null;
-  await api.ensureDir(PROJECTS_DIR);
-  const created = await api.createFile(PROJECTS_DIR, `${name}.md`);
-  removed.delete(created.path);
+  const dir = projectsDirAbs(stateDir);
+  await api.homeEnsureDir(dir);
+  const path = await api.homeCreateFile(dir, `${name}.md`);
+  removed.delete(path);
   // Give it a todo line the user can type into right away; an empty document
   // would leave the first frame after the creation without a place to put the
   // caret.
-  await api.writeFile(created.path, "- [ ] ");
-  docs.set(created.path, "- [ ] ");
-  await loadProjects(vaultRoot);
-  return { name: projectNameOf(created.path), path: created.path };
+  await api.writeFile(path, "- [ ] ");
+  docs.set(path, "- [ ] ");
+  await loadProjects(stateDir);
+  return { name: projectNameOf(path), path };
 }
 
 /**
@@ -172,7 +173,7 @@ export async function createProject(
  * land -> then delete from the disk. The other way round a late autosave would
  * write the just deleted file back.
  */
-export async function deleteProject(vaultRoot: string, path: string): Promise<void> {
+export async function deleteProject(stateDir: string, path: string): Promise<void> {
   removed.add(path);
   deleting.add(path);
   try {
@@ -189,15 +190,15 @@ export async function deleteProject(vaultRoot: string, path: string): Promise<vo
   }
   docs.delete(path);
   writeChains.delete(path);
-  await loadProjects(vaultRoot);
+  await loadProjects(stateDir);
   // The view picks the focus again from the new list; clear it first, the
   // component falls back to the first project of the remaining list.
   setFocusedProject(null);
 }
 
 /** Only refresh the list, leave the document cache alone (used by the external watcher). */
-export function refreshProjects(vaultRoot: string): Promise<void> {
-  return loadProjects(vaultRoot);
+export function refreshProjects(stateDir: string): Promise<void> {
+  return loadProjects(stateDir);
 }
 
 // ------------------------------------------------------- the focused project

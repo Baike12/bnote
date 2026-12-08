@@ -71,30 +71,28 @@ pub async fn invest_event_add(
 
 #[tauri::command]
 pub async fn invest_ingest_run(state: State<'_, AppState>) -> CmdResult<IngestRunResult> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
     let db = state.invest_db.clone();
     tauri::async_runtime::spawn_blocking(move || {
         // block_on inside a blocking thread: the fetches are async, the writes
         // take the mutex briefly inside ingest_one.
-        tauri::async_runtime::block_on(invest::ingest::run(&db, &vault))
+        let root = invest::root_dir();
+        tauri::async_runtime::block_on(invest::ingest::run(&db, &root))
     })
     .await
     .map_err(|e| format!("JOIN_FAILED: {}", e))?
 }
 
 #[tauri::command]
-pub async fn invest_read_sources(state: State<'_, AppState>) -> CmdResult<String> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
-    let cfg = invest::ingest::read_sources(&vault)?;
+pub async fn invest_read_sources() -> CmdResult<String> {
+    let cfg = invest::ingest::read_sources(&invest::root_dir())?;
     Ok(invest::ingest::sources_to_yaml(&cfg))
 }
 
 #[tauri::command]
-pub async fn invest_save_sources(state: State<'_, AppState>, yaml: String) -> CmdResult<()> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
+pub async fn invest_save_sources(yaml: String) -> CmdResult<()> {
     // Validate before writing: a broken file never lands on disk.
     let cfg = invest::ingest::parse_sources(&yaml)?;
-    let path = invest::root_dir(&vault).join("sources.yaml");
+    let path = invest::root_dir().join("sources.yaml");
     std::fs::write(&path, &yaml)
         .map_err(|e| format!("WRITE_FAILED: {} ({})", path.display(), e))?;
     let _ = cfg;
@@ -103,16 +101,14 @@ pub async fn invest_save_sources(state: State<'_, AppState>, yaml: String) -> Cm
 
 /// H7: the raw quotes.yaml (the commented template on first read).
 #[tauri::command]
-pub async fn invest_read_quotes(state: State<'_, AppState>) -> CmdResult<String> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
-    Ok(invest::quotes::read_yaml(&vault))
+pub async fn invest_read_quotes() -> CmdResult<String> {
+    Ok(invest::quotes::read_yaml())
 }
 
 /// H7: validates before writing — a broken file never lands on disk.
 #[tauri::command]
-pub async fn invest_save_quotes(state: State<'_, AppState>, yaml: String) -> CmdResult<()> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
-    invest::quotes::save_yaml(&vault, &yaml)
+pub async fn invest_save_quotes(yaml: String) -> CmdResult<()> {
+    invest::quotes::save_yaml(&yaml)
 }
 
 // ---------------------------------------------------------------------------
@@ -124,9 +120,8 @@ pub async fn invest_read_skill(
     state: State<'_, AppState>,
     scope: String,
 ) -> CmdResult<SkillBundle> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
     db_task(state.invest_db.clone(), move |conn| {
-        invest::skill::read(conn, &vault, &scope)
+        invest::skill::read(conn, &invest::root_dir(), &scope)
     })
     .await
 }
@@ -139,23 +134,20 @@ pub async fn invest_write_skill(
     memory: String,
     snapshot: bool,
 ) -> CmdResult<i64> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
     db_task(state.invest_db.clone(), move |conn| {
-        invest::skill::write(conn, &vault, &scope, &skill, &memory, snapshot)
+        invest::skill::write(conn, &invest::root_dir(), &scope, &skill, &memory, snapshot)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn invest_skill_learned_edit(
-    state: State<'_, AppState>,
     scope: String,
     anchor: String,
     content: String,
     replace: bool,
 ) -> CmdResult<()> {
-    let vault = state.vault().ok_or("NO_VAULT: open a notebook first")?;
-    invest::skill::apply_learned_edit(&vault, &scope, &anchor, &content, replace)
+    invest::skill::apply_learned_edit(&invest::root_dir(), &scope, &anchor, &content, replace)
 }
 
 // ---------------------------------------------------------------------------

@@ -140,7 +140,11 @@ function installFakeVault(entries: string[]) {
     saveAppConfig: async () => {},
   });
 
-  useAppStore.getState().setVault({ path: FAKE_ROOT, name: "fake-vault" });
+  useAppStore.getState().setVault({
+    path: FAKE_ROOT,
+    name: "fake-vault",
+    stateDir: `${FAKE_ROOT}/.state`,
+  });
   return [...dirs].sort();
 }
 

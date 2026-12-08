@@ -5,7 +5,7 @@
 //! scope, never from a user-supplied path, so one scope can never read
 //! another's skill and no path traversal exists (the user's isolation
 //! requirement). Skills are invisible to the other agent modes because their
-//! roots (`<vault>/.bnote/agents/<mode>/`) never point into `.bnote/invest/`.
+//! roots (`<home>/agents/<mode>/`) never point into the invest root.
 
 use std::path::PathBuf;
 
@@ -19,8 +19,8 @@ const VERSIONS_DIR: &str = "versions";
 const LEARNED_START: &str = "<!-- INVEST:LEARNED START -->";
 const LEARNED_END: &str = "<!-- INVEST:LEARNED END -->";
 
-/// `.bnote/invest/skills/<kind>/<code>/` derived strictly from the scope.
-pub fn skill_dir(vault_root: &std::path::Path, scope: &str) -> Result<PathBuf, String> {
+/// `<invest root>/skills/<kind>/<code>/` derived strictly from the scope.
+pub fn skill_dir(root: &std::path::Path, scope: &str) -> Result<PathBuf, String> {
     let (kind, code) = parse_scope(scope)
         .filter(|(kind, _)| matches!(*kind, "stock" | "sector" | "portfolio"))
         .ok_or_else(|| format!("INVALID_SCOPE: {scope}"))?;
@@ -34,33 +34,26 @@ pub fn skill_dir(vault_root: &std::path::Path, scope: &str) -> Result<PathBuf, S
     if !safe {
         return Err(format!("INVALID_SCOPE: {scope}"));
     }
-    Ok(crate::invest::root_dir(vault_root)
-        .join("skills")
-        .join(kind)
-        .join(code))
+    Ok(root.join("skills").join(kind).join(code))
 }
 
 /// Reads the bundle, synthesizing an initial SKILL.md when absent (the
 /// scaffold follows SkillOpt's shape: frontmatter + rule sections + the
 /// protected learned block).
-pub fn read(
-    conn: &Connection,
-    vault_root: &std::path::Path,
-    scope: &str,
-) -> Result<SkillBundle, String> {
-    let dir = skill_dir(vault_root, scope)?;
+pub fn read(conn: &Connection, root: &std::path::Path, scope: &str) -> Result<SkillBundle, String> {
+    let dir = skill_dir(root, scope)?;
     let skill_path = dir.join(SKILL_FILE);
     if !skill_path.exists() {
-        scaffold(conn, vault_root, scope)?;
+        scaffold(conn, root, scope)?;
     }
-    read_bundle(vault_root, scope)
+    read_bundle(root, scope)
 }
 
 /// The file-only bundle read (no scaffold, no doc registration). The agent's
 /// `read_skill` tool uses this: it runs without a DB connection and must
 /// never create state as a side effect of reading.
-pub fn read_bundle(vault_root: &std::path::Path, scope: &str) -> Result<SkillBundle, String> {
-    let dir = skill_dir(vault_root, scope)?;
+pub fn read_bundle(root: &std::path::Path, scope: &str) -> Result<SkillBundle, String> {
+    let dir = skill_dir(root, scope)?;
     let skill_path = dir.join(SKILL_FILE);
     if !skill_path.exists() {
         return Err(format!("NOT_FOUND: no skill scaffold for {scope} yet"));
@@ -144,13 +137,13 @@ fn list_versions(dir: &std::path::Path) -> Result<Vec<SkillVersion>, String> {
 /// numbered copy into `versions/`.
 pub fn write(
     conn: &Connection,
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
     scope: &str,
     skill: &str,
     memory: &str,
     snapshot: bool,
 ) -> Result<i64, String> {
-    let dir = skill_dir(vault_root, scope)?;
+    let dir = skill_dir(root, scope)?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("WRITE_FAILED: {} ({})", dir.display(), e))?;
     let current = std::fs::read_to_string(dir.join(SKILL_FILE)).unwrap_or_default();
@@ -283,13 +276,13 @@ fn with_version(skill: &str, version: i64) -> String {
 /// path). `anchor` + `content` mirror SkillOpt's Edit ops; the block lives at
 /// the end of SKILL.md and is never moved.
 pub fn apply_learned_edit(
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
     scope: &str,
     anchor: &str,
     content: &str,
     replace: bool,
 ) -> Result<(), String> {
-    let dir = skill_dir(vault_root, scope)?;
+    let dir = skill_dir(root, scope)?;
     let path = dir.join(SKILL_FILE);
     let skill = if path.exists() {
         std::fs::read_to_string(&path)
@@ -355,8 +348,8 @@ fn append_into_learned(skill: &str, content: &str) -> Result<String, String> {
 }
 
 /// The initial SKILL.md scaffold (one per scope, written on first read).
-fn scaffold(conn: &Connection, vault_root: &std::path::Path, scope: &str) -> Result<(), String> {
-    let dir = skill_dir(vault_root, scope)?;
+fn scaffold(conn: &Connection, root: &std::path::Path, scope: &str) -> Result<(), String> {
+    let dir = skill_dir(root, scope)?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("WRITE_FAILED: {} ({})", dir.display(), e))?;
     let path = dir.join(SKILL_FILE);
@@ -369,15 +362,15 @@ fn scaffold(conn: &Connection, vault_root: &std::path::Path, scope: &str) -> Res
             .map_err(|e| format!("WRITE_FAILED: {} ({})", dir.display(), e))?;
     }
     // Register both files in the doc index so they are listed per scope.
-    register_skill_docs(conn, vault_root, scope)
+    register_skill_docs(conn, root, scope)
 }
 
 fn register_skill_docs(
     conn: &Connection,
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
     scope: &str,
 ) -> Result<(), String> {
-    let dir = skill_dir(vault_root, scope)?;
+    let dir = skill_dir(root, scope)?;
     for (file, kind, title) in [
         (SKILL_FILE, "skill", "SKILL"),
         (MEMORY_FILE, "skill_memory", "MEMORY"),
@@ -474,22 +467,22 @@ mod tests {
 
     #[test]
     fn scope_paths_are_isolated_and_safe() {
-        let vault = temp_vault("paths");
-        let d = skill_dir(&vault, "stock:600519").unwrap();
+        let root = temp_vault("paths");
+        let d = skill_dir(&root, "stock:600519").unwrap();
         assert!(d.ends_with("skills/stock/600519"));
-        assert!(skill_dir(&vault, "sector:801120").is_ok());
-        assert!(skill_dir(&vault, "market").is_err(), "market has no skill");
-        assert!(skill_dir(&vault, "stock:../etc").is_err(), "no traversal");
-        assert!(skill_dir(&vault, "noscope").is_err());
-        let _ = std::fs::remove_dir_all(&vault);
+        assert!(skill_dir(&root, "sector:801120").is_ok());
+        assert!(skill_dir(&root, "market").is_err(), "market has no skill");
+        assert!(skill_dir(&root, "stock:../etc").is_err(), "no traversal");
+        assert!(skill_dir(&root, "noscope").is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn scaffold_read_write_and_versions() {
         let conn = Connection::open_in_memory().unwrap();
         db::migrate(&conn).unwrap();
-        let vault = temp_vault("rw");
-        let bundle = read(&conn, &vault, "stock:600519").unwrap();
+        let root = temp_vault("rw");
+        let bundle = read(&conn, &root, "stock:600519").unwrap();
         assert_eq!(bundle.version, 1);
         assert!(bundle.skill.contains("## 信号 → 方向规则"));
         assert!(bundle.skill.contains(LEARNED_START));
@@ -497,7 +490,7 @@ mod tests {
 
         let v = write(
             &conn,
-            &vault,
+            &root,
             "stock:600519",
             &bundle.skill.replace(
                 "每条规则必须具体可验证（指标 + 阈值 + 方向 + 置信度）。",
@@ -508,23 +501,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(v, 2);
-        let updated = read(&conn, &vault, "stock:600519").unwrap();
+        let updated = read(&conn, &root, "stock:600519").unwrap();
         assert_eq!(updated.version, 2);
         assert!(updated.skill.contains("量比>1.2"));
         assert_eq!(updated.versions.len(), 1, "snapshot wrote one version file");
         assert_eq!(updated.versions[0].version, 2);
-        let _ = std::fs::remove_dir_all(&vault);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn learned_edits_stay_in_the_protected_block() {
         let conn = Connection::open_in_memory().unwrap();
         db::migrate(&conn).unwrap();
-        let vault = temp_vault("learned");
-        read(&conn, &vault, "sector:801050").unwrap();
+        let root = temp_vault("learned");
+        read(&conn, &root, "sector:801050").unwrap();
 
         apply_learned_edit(
-            &vault,
+            &root,
             "sector:801050",
             "",
             "- 当 LME 铜价周涨 >3% 时看涨，置信度 0.55。",
@@ -532,7 +525,7 @@ mod tests {
         )
         .unwrap();
         apply_learned_edit(
-            &vault,
+            &root,
             "sector:801050",
             "",
             "- OVERRIDE: 放量滞涨时上述规则置信度降至 0.4。",
@@ -540,7 +533,7 @@ mod tests {
         )
         .unwrap();
 
-        let bundle = read(&conn, &vault, "sector:801050").unwrap();
+        let bundle = read(&conn, &root, "sector:801050").unwrap();
         let learned_start = bundle.skill.find(LEARNED_START).unwrap();
         let learned_end = bundle.skill.find(LEARNED_END).unwrap();
         let block = &bundle.skill[learned_start..learned_end];
@@ -550,20 +543,20 @@ mod tests {
         assert!(bundle.skill.contains("## 输出契约"));
 
         // Replace requires an existing anchor.
-        assert!(apply_learned_edit(&vault, "sector:801050", "不存在的锚点", "x", true).is_err());
+        assert!(apply_learned_edit(&root, "sector:801050", "不存在的锚点", "x", true).is_err());
         let anchored = "- 当 LME 铜价周涨 >3% 时看涨，置信度 0.55。";
         apply_learned_edit(
-            &vault,
+            &root,
             "sector:801050",
             anchored,
             "- 当 LME 铜价周涨 >3% 且板块热度上升时看涨，置信度 0.6。",
             true,
         )
         .unwrap();
-        let bundle = read(&conn, &vault, "sector:801050").unwrap();
+        let bundle = read(&conn, &root, "sector:801050").unwrap();
         assert!(bundle.skill.contains("板块热度上升"));
         assert!(!bundle.skill.contains("置信度 0.55"));
-        let _ = std::fs::remove_dir_all(&vault);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

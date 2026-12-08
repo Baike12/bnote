@@ -213,8 +213,9 @@ export function AgentMcpTab({ mode, workdir }: { mode: AgentMode; workdir: strin
 
   const desc = (
     <>
-      用户级在仓库 <code>.bnote</code> 的本模式配置里,所有项目共用;编码模式还会合并当前代码项目的{" "}
-      <code>.mcp.json</code>(与其他编码 agent 共用的文件)、<code>.bnote/settings.json</code>
+      用户级在本模式配置 <code>~/.bnote/agents/&lt;mode&gt;/settings.json</code>{" "}
+      里,所有项目共用;编码模式还会合并当前代码项目的 <code>.mcp.json</code>(与其他编码 agent
+      共用的文件)、<code>.bnote/settings.json</code>
       (随仓库提交)与 <code>settings.local.json</code>(仅本机),同名服务器后者覆盖前者。
       项目级服务器要先批准(记录在 vault 的 <code>trusted-mcp.json</code>
       ,绑定当前这份配置),批准前不会连接也不会被检查; 开关只写 <code>disabledMcpServers</code>

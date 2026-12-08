@@ -25,7 +25,7 @@ import { isMarkdownPath } from "@/lib/path";
  * editor stay separate from the others".
  *
  * The commands themselves can be rebound in the `code` section of
- * `<vault>/.bnote/keybindings.json`:
+ * `~/.bnote/keybindings.json`:
  *
  * ```json
  * { "code": { "code.go-to-definition": "F12" } }

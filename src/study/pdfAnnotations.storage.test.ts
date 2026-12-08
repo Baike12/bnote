@@ -35,7 +35,7 @@ import {
 
 /**
  * Annotation persistence: one file per material under
- * `<vault>/.bnote/materials/pdfs/<dir>/annotations.json`, and nothing at all
+ * `<vault>/materials/pdfs/<dir>/annotations.json`, and nothing at all
  * without a material directory (no vault, a failed backend call). The write is
  * debounced and `flush` is the leave-the-page guarantee, so both are asserted
  * through the real IPC boundary.
@@ -56,7 +56,7 @@ function ann(id: string): PdfAnnotation {
 }
 
 function fileFor(materialDir: string): string {
-  return `/vault/.bnote/${materialDir}/annotations.json`;
+  return `/vault/${materialDir}/annotations.json`;
 }
 
 /** Wait for the store's queued read->write chain to land; no fixed sleeps. */

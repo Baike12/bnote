@@ -3,7 +3,7 @@ import path from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { $, $$, browser, expect } from "@wdio/globals";
-import { vaultRoot } from "../workspace";
+import { HOME_DIR } from "../paths";
 
 /**
  * The assistant panel's end-to-end turn lifecycle: send, conversation switch,
@@ -16,8 +16,8 @@ import { vaultRoot } from "../workspace";
  *
  * The provider is a local HTTP server speaking the Anthropic SSE shape, and
  * the agent config points at it. This keeps the nightly run hermetic: no API
- * key and no network. `agent.json` is written into the isolated vault's
- * `.bnote` (its agent home) before the panel mounts, so a turn reaches this
+ * key and no network. `agent.json` is written into the isolated agent home
+ * (`--bnote-home`) before the panel mounts, so a turn reaches this
  * server instead of any real endpoint.
  */
 
@@ -77,7 +77,7 @@ async function startProvider(): Promise<FakeProvider> {
 let provider: FakeProvider | null = null;
 
 function writeAgentConfig(baseUrl: string): void {
-  const home = path.join(vaultRoot(), ".bnote");
+  const home = HOME_DIR;
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(
     path.join(home, "agent.json"),

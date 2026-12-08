@@ -55,8 +55,9 @@ pub(super) fn import_pdf_sync(
     let canonical = source
         .canonicalize()
         .map_err(|e| format!("PDF_NOT_FOUND: {}", e))?;
-    let pdfs_root = vault.join(".bnote").join(MATERIALS_DIR).join(KIND_PDF);
-    let registry_path = vault.join(".bnote").join(MATERIALS_DIR).join(REGISTRY_FILE);
+    let state = state_root(vault);
+    let pdfs_root = state.join(MATERIALS_DIR).join(KIND_PDF);
+    let registry_path = state.join(MATERIALS_DIR).join(REGISTRY_FILE);
 
     let fallback_title = canonical
         .file_stem()
@@ -84,7 +85,7 @@ pub(super) fn import_pdf_sync(
             let dir = parts[0].clone();
             let mut registry = Registry::load(&registry_path);
             let key = format!(
-                "pdf:.bnote/{}/{}/{}",
+                "pdf:state/{}/{}/{}",
                 MATERIALS_DIR,
                 KIND_PDF,
                 parts.join("/")
@@ -102,7 +103,7 @@ pub(super) fn import_pdf_sync(
                 );
                 registry.save(&registry_path)?;
             }
-            let rel_path = format!(".bnote/{}/{}/{}", MATERIALS_DIR, KIND_PDF, parts.join("/"));
+            let rel_path = format!("{}/{}/{}", MATERIALS_DIR, KIND_PDF, parts.join("/"));
             return Ok(ImportedPdf {
                 pdf_path: canonical.to_string_lossy().to_string(),
                 rel_path,
@@ -129,7 +130,7 @@ pub(super) fn import_pdf_sync(
             .map(|(a, b)| a.len() == b.len())
             .unwrap_or(false);
         if same_size {
-            let rel_path = format!(".bnote/{}/{}/{}/{}", MATERIALS_DIR, KIND_PDF, dir, file);
+            let rel_path = format!("{}/{}/{}/{}", MATERIALS_DIR, KIND_PDF, dir, file);
             return Ok(ImportedPdf {
                 pdf_path: dest.to_string_lossy().to_string(),
                 rel_path,
@@ -159,14 +160,14 @@ pub(super) fn import_pdf_sync(
     // The target does not exist yet: the containment check is lexical, because
     // canonicalizing an existing path resolves symlinks (/var -> /private/var),
     // which would no longer match the unresolved vault prefix.
-    ensure_within(vault, &dest)?;
+    ensure_within(&state, &dest)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("MKDIR_FAILED: {}", e))?;
     std::fs::copy(&canonical, &dest).map_err(|e| format!("COPY_FAILED: {}", e))?;
 
     // Shaped like `identity()` (vault-relative path) so that opening this copy
     // later resolves to the same directory through `ensure_material_sync`.
     let key = format!(
-        "pdf:.bnote/{}/{}/{}/{}",
+        "pdf:state/{}/{}/{}/{}",
         MATERIALS_DIR, KIND_PDF, candidate, file_name
     );
     registry.materials.insert(
@@ -182,16 +183,14 @@ pub(super) fn import_pdf_sync(
 
     Ok(ImportedPdf {
         pdf_path: dest.to_string_lossy().to_string(),
-        rel_path: format!(
-            ".bnote/{}/{}/{}/{}",
-            MATERIALS_DIR, KIND_PDF, candidate, file_name
-        ),
+        rel_path: format!("{}/{}/{}/{}", MATERIALS_DIR, KIND_PDF, candidate, file_name),
         title,
     })
 }
 
 /// Files a PDF into the materials directory
-/// (`.bnote/materials/pdfs/<pinyin dir>/<original file name>`).
+/// (`materials/pdfs/<pinyin dir>/<original file name>` under the vault's
+/// content state).
 /// Materials, sessions and annotations share one place on disk, so they survive
 /// closing the app.
 #[tauri::command]
@@ -227,7 +226,8 @@ pub(super) fn ensure_material_sync(
         }
     };
     let key = identity(study, vault);
-    let registry_path = vault.join(".bnote").join(MATERIALS_DIR).join(REGISTRY_FILE);
+    let state = state_root(vault);
+    let registry_path = state.join(MATERIALS_DIR).join(REGISTRY_FILE);
     let mut registry = Registry::load(&registry_path);
 
     let existing = registry.materials.get(&key).cloned();
@@ -265,12 +265,12 @@ pub(super) fn ensure_material_sync(
     };
 
     let rel_dir = format!("{}/{}/{}", MATERIALS_DIR, entry.kind, entry.dir);
-    let abs = vault.join(".bnote").join(&rel_dir);
+    let abs = state.join(&rel_dir);
     // Register only, never create an empty directory: write_file/append_file
     // create the parent directory when an annotation or session is first
     // actually written. Otherwise every page and book the user merely browses
     // would leave an empty folder behind.
-    ensure_within(vault, &abs)?;
+    ensure_within(&state, &abs)?;
 
     Ok(MaterialInfo {
         kind: entry.kind,
@@ -315,17 +315,14 @@ pub async fn study_material_delete(
 pub(super) fn delete_material_sync(vault: &Path, study: &StudyContent) -> Result<bool, String> {
     let _guard = MATERIAL_LOCK.lock().map_err(|e| e.to_string())?;
     let key = identity(study, vault);
-    let registry_path = vault.join(".bnote").join(MATERIALS_DIR).join(REGISTRY_FILE);
+    let state = state_root(vault);
+    let registry_path = state.join(MATERIALS_DIR).join(REGISTRY_FILE);
     let mut registry = Registry::load(&registry_path);
     let Some(entry) = registry.materials.remove(&key) else {
         return Ok(false);
     };
-    let abs = vault
-        .join(".bnote")
-        .join(MATERIALS_DIR)
-        .join(&entry.kind)
-        .join(&entry.dir);
-    ensure_within(vault, &abs)?;
+    let abs = state.join(MATERIALS_DIR).join(&entry.kind).join(&entry.dir);
+    ensure_within(&state, &abs)?;
     // The directory may never have been created (a page that was only opened):
     // the registry entry is the only thing to drop then.
     if abs.exists() {

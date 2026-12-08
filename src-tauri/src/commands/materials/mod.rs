@@ -2,7 +2,7 @@
 //! records live side by side.
 //!
 //! ```text
-//! <vault>/.bnote/materials/
+//! <home>/vaults/<vault key>/materials/
 //!   index.json                    material identity -> dir name
 //!                                 (written once, reused forever)
 //!   pdfs/<slug>/annotations.json
@@ -96,18 +96,28 @@ impl Registry {
     }
 }
 
-/// Stable identity of a material inside the vault. A PDF is identified by its
-/// vault-relative path (moving the vault does not change it); web pages and
-/// WeRead books by their URL.
+/// Stable identity of a material. A PDF stored in this vault's content state
+/// is identified by its state-relative path (`pdf:state/materials/...`); a
+/// legacy PDF left in the vault by its vault-relative path (`pdf:pdfs/...`).
+/// Web pages and WeRead books by their URL.
 fn identity(study: &StudyContent, vault: &Path) -> String {
     match study {
         StudyContent::Pdf { path, .. } => {
             let p = PathBuf::from(path);
+            let state = crate::agent::home::vault_state_dir(vault);
+            if let Ok(rel) = p.strip_prefix(&state) {
+                return format!("pdf:state/{}", rel.to_string_lossy().replace('\\', "/"));
+            }
             let rel = p.strip_prefix(vault).unwrap_or(&p);
             format!("pdf:{}", rel.to_string_lossy().replace('\\', "/"))
         }
         StudyContent::Url { url, .. } => format!("url:{}", url.trim_end_matches('/')),
     }
+}
+
+/// `<home>/vaults/<key>`: this vault's content state (the materials root).
+pub(super) fn state_root(vault: &Path) -> PathBuf {
+    crate::agent::home::vault_state_dir(vault)
 }
 
 fn is_weread(url: &str) -> bool {

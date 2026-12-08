@@ -21,13 +21,13 @@ const fs = vi.hoisted(() => ({
 
 vi.mock("@/lib/tauri", () => ({
   api: {
-    readDir: async (rel: string) => {
-      const prefix = `/vault/${rel}/`;
+    homeReadDir: async (dir: string) => {
+      const prefix = `${dir}/`;
       return [...fs.files.keys()]
         .filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes("/"))
         .map((p) => ({
           name: p.slice(prefix.length),
-          relPath: `${rel}/${p.slice(prefix.length)}`,
+          relPath: `${prefix}${p.slice(prefix.length)}`,
           kind: "file",
           children: null,
         }));
@@ -42,11 +42,11 @@ vi.mock("@/lib/tauri", () => ({
       fs.files.set(path, text);
       fs.events.push(`write:${path}`);
     },
-    ensureDir: async () => {},
-    createFile: async (parent: string, name: string) => {
-      const path = `/vault/${parent}/${name}`;
+    homeEnsureDir: async () => {},
+    homeCreateFile: async (parent: string, name: string) => {
+      const path = `${parent}/${name}`;
       fs.files.set(path, "");
-      return { path, relPath: `${parent}/${name}` };
+      return path;
     },
     trashPath: async (path: string) => {
       if (fs.trashDelayMs) await new Promise((r) => setTimeout(r, fs.trashDelayMs));
@@ -57,8 +57,8 @@ vi.mock("@/lib/tauri", () => ({
 }));
 
 const VAULT = "/vault";
-const PROJECT = "/vault/.bnote/projects-manager/读书.md";
-const OTHER = "/vault/.bnote/projects-manager/写作.md";
+const PROJECT = "/vault/projects-manager/读书.md";
+const OTHER = "/vault/projects-manager/写作.md";
 
 let store: typeof import("./store");
 
@@ -160,11 +160,11 @@ describe("deleting a project", () => {
 describe("listing the projects", () => {
   it("keeps only markdown files, names them after the file and sorts by name", async () => {
     fs.files.clear();
-    fs.files.set("/vault/.bnote/projects-manager/写作.md", "");
-    fs.files.set("/vault/.bnote/projects-manager/读书.MD", "");
-    fs.files.set("/vault/.bnote/projects-manager/notes.txt", "");
-    fs.files.set("/vault/.bnote/projects-manager/.DS_Store", "");
-    fs.files.set("/vault/.bnote/projects-manager/sub/嵌套.md", "");
+    fs.files.set("/vault/projects-manager/写作.md", "");
+    fs.files.set("/vault/projects-manager/读书.MD", "");
+    fs.files.set("/vault/projects-manager/notes.txt", "");
+    fs.files.set("/vault/projects-manager/.DS_Store", "");
+    fs.files.set("/vault/projects-manager/sub/嵌套.md", "");
 
     await store.loadProjects(VAULT);
 
@@ -176,8 +176,8 @@ describe("listing the projects", () => {
       ["写作", "读书"].sort((a, b) => a.localeCompare(b, "zh")),
     );
     expect(entries.map((e) => e.path).sort()).toEqual([
-      "/vault/.bnote/projects-manager/写作.md",
-      "/vault/.bnote/projects-manager/读书.MD",
+      "/vault/projects-manager/写作.md",
+      "/vault/projects-manager/读书.MD",
     ]);
   });
 
@@ -189,16 +189,16 @@ describe("listing the projects", () => {
 
   it("an unreadable directory is an empty list, not a crash", async () => {
     const api = (await import("@/lib/tauri")).api as unknown as {
-      readDir: (rel: string) => Promise<unknown>;
+      homeReadDir: (rel: string) => Promise<unknown>;
     };
-    const original = api.readDir;
-    api.readDir = async () => {
+    const original = api.homeReadDir;
+    api.homeReadDir = async () => {
       throw new Error("EACCES");
     };
     try {
       await store.loadProjects(VAULT);
     } finally {
-      api.readDir = original;
+      api.homeReadDir = original;
     }
     expect(store.projectEntries()).toEqual([]);
   });
@@ -218,7 +218,7 @@ describe("listing the projects", () => {
     expect(store.projectsRevision()).toBe(before);
 
     fs.files.set(OTHER, "- [ ] 乙");
-    fs.files.set("/vault/.bnote/projects-manager/新.md", "");
+    fs.files.set("/vault/projects-manager/新.md", "");
     await store.loadProjects(VAULT);
     expect(seen).toHaveLength(1);
     expect(store.projectsRevision()).toBe(before + 1);
@@ -227,16 +227,16 @@ describe("listing the projects", () => {
 
   it("a listing that is overtaken by a newer one is dropped (stale snapshot)", async () => {
     const api = (await import("@/lib/tauri")).api as unknown as {
-      readDir: (rel: string) => Promise<unknown>;
+      homeReadDir: (rel: string) => Promise<unknown>;
     };
-    const original = api.readDir;
+    const original = api.homeReadDir;
     const gate: { open: (() => void) | null } = { open: null };
-    api.readDir = async () => {
+    api.homeReadDir = async () => {
       await new Promise<void>((resolve) => (gate.open = resolve));
       return [
         {
           name: "旧的.md",
-          relPath: ".bnote/projects-manager/旧的.md",
+          relPath: "projects-manager/旧的.md",
           kind: "file",
           children: null,
         },
@@ -244,8 +244,8 @@ describe("listing the projects", () => {
     };
 
     const stale = store.loadProjects(VAULT);
-    api.readDir = original;
-    fs.files.set("/vault/.bnote/projects-manager/新的.md", "");
+    api.homeReadDir = original;
+    fs.files.set("/vault/projects-manager/新的.md", "");
     await store.loadProjects(VAULT);
     gate.open?.();
     await stale;
@@ -270,7 +270,7 @@ describe("the document cache", () => {
   });
 
   it("a failed read is an empty document and it is cached as such", async () => {
-    const missing = "/vault/.bnote/projects-manager/没有.md";
+    const missing = "/vault/projects-manager/没有.md";
     expect(await store.readProjectDoc(missing)).toBe("");
     expect(store.cachedProjectDoc(missing)).toBe("");
   });
@@ -324,7 +324,7 @@ describe("the document cache", () => {
 
   it("the external refresh only reloads the list, keeping the document cache", async () => {
     await store.readProjectDoc(PROJECT);
-    fs.files.set("/vault/.bnote/projects-manager/新.md", "");
+    fs.files.set("/vault/projects-manager/新.md", "");
 
     await store.refreshProjects(VAULT);
 
@@ -337,7 +337,7 @@ describe("creating a project", () => {
   it("creates a file with a first todo line and returns the real entry", async () => {
     const created = await store.createProject(VAULT, "新项目");
 
-    expect(created).toEqual({ name: "新项目", path: "/vault/.bnote/projects-manager/新项目.md" });
+    expect(created).toEqual({ name: "新项目", path: "/vault/projects-manager/新项目.md" });
     expect(fs.files.get(created?.path ?? "")).toBe("- [ ] ");
     expect(store.projectEntries().map((e) => e.name)).toContain("新项目");
   });
@@ -347,17 +347,16 @@ describe("creating a project", () => {
     expect(created?.name).toBe("读 书 计划");
 
     const api = (await import("@/lib/tauri")).api as unknown as {
-      createFile: (parent: string, name: string) => Promise<{ path: string; relPath: string }>;
+      homeCreateFile: (parent: string, name: string) => Promise<string>;
     };
-    const original = api.createFile;
-    api.createFile = async (parent: string, name: string) => {
+    const original = api.homeCreateFile;
+    api.homeCreateFile = async (parent: string, name: string) => {
       // The backend refuses an existing name by deduplicating it.
-      if (name === "读书.md")
-        return { path: `${VAULT}/.bnote/projects-manager/读书 2.md`, relPath: "" };
+      if (name === "读书.md") return `${VAULT}/projects-manager/读书 2.md`;
       return original(parent, name);
     };
     const second = await store.createProject(VAULT, "读书");
-    api.createFile = original;
+    api.homeCreateFile = original;
 
     expect(second?.name).toBe("读书 2");
   });

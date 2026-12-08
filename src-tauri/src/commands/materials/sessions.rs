@@ -237,7 +237,9 @@ pub(crate) fn summarize_session(path: &Path) -> Option<SessionMeta> {
 }
 
 /// List the sessions saved under one material (newest first). The directory
-/// comes from `study_material_ensure`; only `.bnote/materials/...` is accepted.
+/// comes from `study_material_ensure`; only `materials/...` (this vault's
+/// content state) and `invest/...` (the machine-level invest root) are
+/// accepted.
 #[tauri::command]
 pub async fn study_sessions_list(
     state: State<'_, AppState>,
@@ -246,15 +248,19 @@ pub async fn study_sessions_list(
     let vault = require_vault(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
         let parts: Vec<&str> = rel_dir.split('/').filter(|p| !p.is_empty()).collect();
-        // Study materials live under `materials/`; invest sessions under
-        // `invest/` (the scope document directories, see invest::docs).
-        let allowed_root =
-            parts.first() == Some(&MATERIALS_DIR) || parts.first() == Some(&"invest");
-        if !allowed_root || parts.iter().any(|p| *p == ".." || *p == ".") {
+        if parts.iter().any(|p| *p == ".." || *p == ".") {
             return Err(format!("INVALID_DIR: {}", rel_dir));
         }
-        let dir = vault.join(".bnote").join(&rel_dir).join("sessions");
-        ensure_within(&vault, &dir)?;
+        // Study materials live in this vault's content state; invest sessions
+        // in the machine-level invest root (`~/.bnote/invest`, see
+        // invest::docs). One rel_dir namespace, two roots.
+        let root = match parts.first() {
+            Some(&MATERIALS_DIR) => state_root(&vault),
+            Some(&"invest") => crate::invest::root_dir(),
+            _ => return Err(format!("INVALID_DIR: {}", rel_dir)),
+        };
+        let dir = root.join(&rel_dir).join("sessions");
+        ensure_within(&root, &dir)?;
         let mut out = Vec::new();
         let Ok(entries) = std::fs::read_dir(&dir) else {
             return Ok(out);
@@ -333,20 +339,21 @@ pub async fn study_session_set_title(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let parts: Vec<&str> = rel_dir.split('/').filter(|p| !p.is_empty()).collect();
-        // Study materials and sessions live under .bnote; creative sessions
-        // never show up in the list, but the title is still written back to the
-        // file so the data is correct once that is supported. Invest sessions
-        // (the scope document directories) take the same title-write path.
-        let allowed_root = parts.first() == Some(&MATERIALS_DIR)
-            || parts.first() == Some(&"creative")
-            || parts.first() == Some(&"invest");
-        if !allowed_root || parts.iter().any(|p| *p == ".." || *p == ".") {
+        if parts.iter().any(|p| *p == ".." || *p == ".") {
             return Err(format!("INVALID_DIR: {}", rel_dir));
         }
-        let dir = vault.join(".bnote").join(&rel_dir).join("sessions");
-        ensure_within(&vault, &dir)?;
+        // Materials are content state; creative and invest sessions live in
+        // the machine-level home (creative) and invest root.
+        let root = match parts.first() {
+            Some(&MATERIALS_DIR) => state_root(&vault),
+            Some(&"creative") => crate::agent::home::home_dir(),
+            Some(&"invest") => crate::invest::root_dir(),
+            _ => return Err(format!("INVALID_DIR: {}", rel_dir)),
+        };
+        let dir = root.join(&rel_dir).join("sessions");
+        ensure_within(&root, &dir)?;
         let path = dir.join(format!("{}.jsonl", id));
-        ensure_within(&vault, &path)?;
+        ensure_within(&root, &path)?;
         let raw = std::fs::read_to_string(&path).map_err(|e| format!("IO: {}", e))?;
         let next = retitle_transcript(&raw, &title);
         if next == raw {

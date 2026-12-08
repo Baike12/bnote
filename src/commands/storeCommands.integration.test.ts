@@ -277,28 +277,34 @@ describe("focus mode", () => {
 
 describe("project navigation", () => {
   it("prev and next move the focused project, and the ends clamp instead of wrapping", async () => {
-    // Projects live under <vault>/.bnote/projects-manager; the list is the
-    // disk's answer, so the fake vault is the fixture and the traversal is the
-    // real one.
-    fakeVault.seed({ ".bnote/projects-manager/a.md": "", ".bnote/projects-manager/b.md": "" });
-    await loadProjects("/fake/vault");
+    // Projects live in the vault's content state under the home; the list is
+    // the disk's answer, so the fake home is the fixture and the traversal is
+    // the real one.
+    const stateDir = fakeVault.stateDir;
+    const stateRel = stateDir.slice(fakeVault.homeRoot.length + 1);
+    fakeVault
+      .seedHome({ [`${stateRel}/projects-manager/a.md`]: "" })
+      .seedHome({ [`${stateRel}/projects-manager/b.md`]: "" });
+    await loadProjects(stateDir);
     try {
       setFocusedProject(null);
       runCommand("project.next");
-      expect(focusedProjectPath()).toBe("/fake/vault/.bnote/projects-manager/a.md");
+      expect(focusedProjectPath()).toBe(`${stateDir}/projects-manager/a.md`);
 
       runCommand("project.next");
       runCommand("project.next");
-      expect(focusedProjectPath()).toBe("/fake/vault/.bnote/projects-manager/b.md");
+      expect(focusedProjectPath()).toBe(`${stateDir}/projects-manager/b.md`);
 
       // The end of the list is a stop, not a wrap-around: pressing again must
       // not teleport back to the first card.
       runCommand("project.prev");
       runCommand("project.prev");
-      expect(focusedProjectPath()).toBe("/fake/vault/.bnote/projects-manager/a.md");
+      expect(focusedProjectPath()).toBe(`${stateDir}/projects-manager/a.md`);
     } finally {
-      fakeVault.seed({});
-      await loadProjects("/fake/vault");
+      fakeVault.homeFiles.clear();
+      fakeVault.homeDirs.clear();
+      fakeVault.homeDirs.add("");
+      await loadProjects(stateDir);
       setFocusedProject(null);
     }
   });

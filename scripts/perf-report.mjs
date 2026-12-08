@@ -4,7 +4,7 @@
  *
  * Usage:
  *   pnpm perf:report
- *   node scripts/perf-report.mjs --vault /path/to/vault
+ *   node scripts/perf-report.mjs --home /path/to/home
  *   node scripts/perf-report.mjs --file <editor-YYYY-MM-DD.jsonl> --last 200
  *
  * The output is deliberately small: the slow keys first (the number the user
@@ -22,10 +22,10 @@ function arg(name, fallback) {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 }
 
-const vault = arg("--vault", join(homedir(), "Documents", "baike"));
+const home = arg("--home", join(homedir(), ".bnote"));
 const explicitFile = arg("--file", null);
 const last = Number(arg("--last", "0")) || 0;
-const dir = join(vault, ".bnote", "perf");
+const dir = join(home, "perf");
 
 function files() {
   if (explicitFile) return [explicitFile];

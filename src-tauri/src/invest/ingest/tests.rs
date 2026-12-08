@@ -205,9 +205,7 @@ fn read_sources_creates_the_default_file() {
     let vault = temp_vault("defaults");
     let cfg = read_sources(&vault).unwrap();
     assert_eq!(cfg.sources.len(), 1);
-    assert!(crate::invest::root_dir(&vault)
-        .join("sources.yaml")
-        .exists());
+    assert!(vault.join("sources.yaml").exists());
     // A second read parses the written file (no re-creation).
     let cfg2 = read_sources(&vault).unwrap();
     assert_eq!(cfg2.sources[0].id, cfg.sources[0].id);

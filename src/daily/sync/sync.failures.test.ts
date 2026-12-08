@@ -63,10 +63,11 @@ const settings = {
   daily: { numberHeadings: false, sync: { enabled: true, server: "http://sync.local", key: "k" } },
 };
 let vaultPath: string | null = null;
+let vaultStatePath: string | null = null;
 
 vi.mock("@/state/appStore", () => ({
   useAppStore: {
-    getState: () => ({ settings, vaultPath }),
+    getState: () => ({ settings, vaultPath, vaultStatePath }),
   },
 }));
 
@@ -103,6 +104,7 @@ beforeEach(() => {
   connectResult = true;
   disconnects.mockClear();
   vaultPath = `/tmp/bnote-sync-test-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  vaultStatePath = `${vaultPath}/state`;
   settings.daily.sync = { enabled: true, server: "http://sync.local", key: "k" };
 });
 

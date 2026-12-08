@@ -35,6 +35,25 @@ pub async fn save_app_config(state: State<'_, AppState>, config: Value) -> CmdRe
     .map_err(|e| format!("JOIN_FAILED: {}", e))?
 }
 
+/// `<home>/<name>`: a global config file. A missing file is seeded once from
+/// the legacy app-data copy, so an existing keybinding table or vimrc is not
+/// lost when the home moves from the app data directory to `~/.bnote`.
+fn global_config_path(state: &AppState, name: &str) -> std::path::PathBuf {
+    let home = crate::agent::home::home_dir();
+    let path = home.join(name);
+    if !path.exists() {
+        let legacy = state.data_dir().join(name);
+        if legacy.is_file() {
+            if let Err(e) = crate::agent::home::ensure_dir(&home) {
+                eprintln!("[bnote] agent home: {e}");
+            } else if let Err(e) = std::fs::copy(&legacy, &path) {
+                eprintln!("[bnote] seed {name} from app data: {e}");
+            }
+        }
+    }
+    path
+}
+
 /// Called from set_vault so the next launch reopens the same vault. Not a
 /// command: it runs inside set_vault's own (one-off, user-initiated) context.
 pub fn persist_last_vault(state: &State<'_, AppState>, vault: &str) -> CmdResult<()> {
@@ -139,7 +158,7 @@ fn on_screen(window: &tauri::Window, x: f64, y: f64) -> bool {
 /// User keybinding overrides; None means "use built-in defaults".
 #[tauri::command]
 pub async fn load_keybindings(state: State<'_, AppState>) -> CmdResult<Option<Value>> {
-    let path = state.data_dir().join("keybindings.json");
+    let path = global_config_path(&state, "keybindings.json");
     tauri::async_runtime::spawn_blocking(move || match std::fs::read_to_string(&path) {
         Ok(s) => serde_json::from_str(&s).map_err(|e| format!("CORRUPT_CONFIG: {}", e)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -151,7 +170,7 @@ pub async fn load_keybindings(state: State<'_, AppState>) -> CmdResult<Option<Va
 
 #[tauri::command]
 pub async fn save_keybindings(state: State<'_, AppState>, keybindings: Value) -> CmdResult<()> {
-    let path = state.data_dir().join("keybindings.json");
+    let path = global_config_path(&state, "keybindings.json");
     tauri::async_runtime::spawn_blocking(move || {
         let json = serde_json::to_string_pretty(&keybindings).map_err(|e| e.to_string())?;
         std::fs::write(&path, json).map_err(|e| format!("WRITE_FAILED: {}", e))
@@ -160,10 +179,10 @@ pub async fn save_keybindings(state: State<'_, AppState>, keybindings: Value) ->
     .map_err(|e| format!("JOIN_FAILED: {}", e))?
 }
 
-/// Global vimrc at `<app_data>/vimrc`; None when absent.
+/// Global vimrc at `<home>/vimrc`; None when absent.
 #[tauri::command]
 pub async fn read_vimrc(state: State<'_, AppState>) -> CmdResult<Option<String>> {
-    let path = state.data_dir().join("vimrc");
+    let path = global_config_path(&state, "vimrc");
     tauri::async_runtime::spawn_blocking(move || match std::fs::read_to_string(&path) {
         Ok(s) => Ok(Some(s)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -175,7 +194,7 @@ pub async fn read_vimrc(state: State<'_, AppState>) -> CmdResult<Option<String>>
 
 #[tauri::command]
 pub async fn save_vimrc(state: State<'_, AppState>, contents: String) -> CmdResult<()> {
-    let path = state.data_dir().join("vimrc");
+    let path = global_config_path(&state, "vimrc");
     tauri::async_runtime::spawn_blocking(move || {
         std::fs::write(&path, contents).map_err(|e| format!("WRITE_FAILED: {}", e))
     })
@@ -188,9 +207,22 @@ mod tests {
     use super::*;
     use crate::commands::test_support::{app, block_on};
 
+    /// The keybindings / vimrc tests write into the process-wide test home,
+    /// so they take this lock and start from a clean pair of files.
+    static GLOBAL_CONFIG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn clean_global_config() {
+        let home = crate::commands::test_support::test_home();
+        for name in ["keybindings.json", "vimrc"] {
+            let _ = std::fs::remove_file(home.join(name));
+        }
+    }
+
     #[test]
     fn a_missing_config_file_reads_as_null_instead_of_failing() {
+        let _guard = GLOBAL_CONFIG_TEST_LOCK.lock().unwrap();
         let app = app("config-missing");
+        clean_global_config();
         let config = block_on(load_app_config(app.state())).expect("absent config is not an error");
         assert_eq!(config, Value::Null);
         // The same rule for the optional files: absent means "use defaults".
@@ -267,8 +299,11 @@ mod tests {
     }
 
     #[test]
-    fn keybindings_and_vimrc_live_beside_the_config() {
+    fn keybindings_and_vimrc_live_in_the_agent_home() {
+        let _guard = GLOBAL_CONFIG_TEST_LOCK.lock().unwrap();
         let app = app("config-side-files");
+        clean_global_config();
+        let home = crate::commands::test_support::test_home();
         block_on(save_keybindings(
             app.state(),
             serde_json::json!({ "app.palette": "Mod-p" }),
@@ -291,14 +326,17 @@ mod tests {
             block_on(read_vimrc(app.state())).expect("load"),
             Some("set number\n".to_string())
         );
-        assert!(app.dir.join("keybindings.json").is_file());
-        assert!(app.dir.join("vimrc").is_file());
+        assert!(home.join("keybindings.json").is_file());
+        assert!(home.join("vimrc").is_file());
     }
 
     #[test]
     fn corrupt_keybindings_are_reported_instead_of_silently_defaulted() {
+        let _guard = GLOBAL_CONFIG_TEST_LOCK.lock().unwrap();
         let app = app("config-keybindings-corrupt");
-        std::fs::write(app.dir.join("keybindings.json"), "{").expect("write");
+        clean_global_config();
+        let home = crate::commands::test_support::test_home();
+        std::fs::write(home.join("keybindings.json"), "{").expect("write");
         let err = block_on(load_keybindings(app.state())).expect_err("corrupt must fail");
         assert!(err.starts_with("CORRUPT_CONFIG:"), "{err}");
     }

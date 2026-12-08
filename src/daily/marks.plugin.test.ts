@@ -26,11 +26,16 @@ const api = vi.hoisted(() => ({
   }),
   writeFile: vi.fn(async (_path: string, _content: string): Promise<void> => {}),
 }));
-const appState = vi.hoisted(() => ({ vaultPath: null as string | null }));
+const appState = vi.hoisted(() => ({
+  vaultPath: null as string | null,
+  vaultStatePath: null as string | null,
+}));
 
 vi.mock("@/lib/tauri", () => ({ api }));
 vi.mock("@/state/appStore", () => ({
-  useAppStore: { getState: () => ({ vaultPath: appState.vaultPath }) },
+  useAppStore: {
+    getState: () => ({ vaultPath: appState.vaultPath, vaultStatePath: appState.vaultStatePath }),
+  },
 }));
 
 import { dailyMarksExtension } from "./marks";
@@ -77,6 +82,7 @@ beforeEach(async () => {
   srcPath = `${vault}/p.md`;
   today = `${vault}/Daily/${DAY}.md`;
   appState.vaultPath = vault;
+  appState.vaultStatePath = vault;
   api.readFile.mockRejectedValue(new Error("missing"));
   await ensureLinks(vault);
   document.body.replaceChildren();
@@ -153,6 +159,7 @@ describe("the marks plugin", () => {
   it("without a vault nothing is marked even when the store holds the link", async () => {
     const store: LinkStore = await ensureLinks(vault);
     appState.vaultPath = null;
+    appState.vaultStatePath = null;
     const view = mount("- [ ] 甲\n", srcPath);
     store.upsert(link());
     await flush();

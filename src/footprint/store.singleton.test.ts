@@ -26,11 +26,16 @@ const api = vi.hoisted(() => ({
     truncated: false,
   })),
 }));
-const appState = vi.hoisted(() => ({ vaultPath: null as string | null }));
+const appState = vi.hoisted(() => ({
+  vaultPath: null as string | null,
+  vaultStatePath: null as string | null,
+}));
 
 vi.mock("@/lib/tauri", () => ({ api }));
 vi.mock("@/state/appStore", () => ({
-  useAppStore: { getState: () => ({ vaultPath: appState.vaultPath }) },
+  useAppStore: {
+    getState: () => ({ vaultPath: appState.vaultPath, vaultStatePath: appState.vaultStatePath }),
+  },
 }));
 
 import {
@@ -61,6 +66,7 @@ beforeEach(() => {
   api.listFiles.mockReset();
   api.listFiles.mockResolvedValue({ files: [], truncated: false });
   appState.vaultPath = null;
+  appState.vaultStatePath = null;
 });
 
 afterEach(() => {
@@ -75,6 +81,8 @@ function vault(name: string): string {
 function blocks(text: string, start = 1, end = 1): FootprintBlock[] {
   return [{ text, start, end }];
 }
+
+const stateDirOf = (root: string) => `${root}/.state`;
 
 describe("readers before the store is loaded", () => {
   /**
@@ -101,9 +109,9 @@ describe("readers before the store is loaded", () => {
 describe("ensureFootprints", () => {
   it("loads the vault once and answers the day from the clock", async () => {
     appState.vaultPath = vault("load");
-    await ensureFootprints(vault("load"));
+    await ensureFootprints(vault("load"), stateDirOf(vault("load")));
     expect(footprintDay()).toBe(DAY);
-    expect(api.readFile).toHaveBeenCalledWith(`${vault("load")}/.bnote/daily-footprints.json`);
+    expect(api.readFile).toHaveBeenCalledWith(`${stateDirOf(vault("load"))}/daily-footprints.json`);
     // The rotation wrote its baseline once (debounced by 300ms)
     await vi.advanceTimersByTimeAsync(301);
     expect(api.writeFile).toHaveBeenCalledTimes(1);
@@ -112,17 +120,17 @@ describe("ensureFootprints", () => {
   it("the same vault is not re-read; a vault swap rebuilds the store and the old vault stops answering", async () => {
     const first = vault("first");
     const second = vault("second");
-    await ensureFootprints(first);
+    await ensureFootprints(first, stateDirOf(first));
     setFootprintIndexForTest(first, new Map([[`${first}/a.md`, blocks("甲")]]));
     expect(footprintsFor(`${first}/a.md`)).toEqual(blocks("甲"));
 
-    await ensureFootprints(second);
+    await ensureFootprints(second, stateDirOf(second));
     expect(footprintDay()).toBe(DAY);
     // The injection belonged to the first vault
     expect(footprintsFor(`${first}/a.md`)).toEqual([]);
 
     const reads = api.readFile.mock.calls.length;
-    await ensureFootprints(second);
+    await ensureFootprints(second, stateDirOf(second));
     expect(api.readFile.mock.calls.length).toBe(reads); // cache hit
   });
 
@@ -131,7 +139,7 @@ describe("ensureFootprints", () => {
     const lost = vault("lost");
     api.readFile.mockRejectedValueOnce(new Error("metadata unreadable"));
     api.listFiles.mockRejectedValueOnce(new Error("vault unreadable"));
-    await ensureFootprints(lost);
+    await ensureFootprints(lost, stateDirOf(lost));
     expect(warn).toHaveBeenCalledWith("footprint init failed", expect.any(Error));
     expect(todayFootprintEntries()).toEqual([]);
     warn.mockRestore();
@@ -147,7 +155,7 @@ describe("noteDirtyPaths", () => {
       if (p !== `${root}/a.md`) throw new Error("missing");
       return "基线";
     });
-    await ensureFootprints(root);
+    await ensureFootprints(root, stateDirOf(root));
 
     api.readFile.mockImplementation(async (p: string) => {
       if (p !== `${root}/a.md`) throw new Error("missing");
@@ -168,6 +176,7 @@ describe("refreshFootprints", () => {
   it("creates the store itself when nothing was loaded and rebuilds the index", async () => {
     const root = vault("refresh");
     appState.vaultPath = root;
+    appState.vaultStatePath = stateDirOf(root);
     api.listFiles.mockResolvedValue({ files: ["a.md"], truncated: false });
     // The baseline is taken when the store loads; the offline edit happens after
     let reads = 0;
@@ -195,7 +204,7 @@ describe("harness hooks", () => {
   it("setFootprintHistoryForTest installs an archive the historical day then reads", async () => {
     const root = vault("history");
     appState.vaultPath = root;
-    await ensureFootprints(root); // the store knows its baseline day
+    await ensureFootprints(root, stateDirOf(root)); // the store knows its baseline day
     setFootprintHistoryForTest(root, "2026-09-20", new Map([[`${root}/a.md`, blocks("旧")]]));
     expect(footprintEntriesFor("2026-09-20")).toEqual([
       { path: `${root}/a.md`, blocks: blocks("旧") },
@@ -232,7 +241,7 @@ describe("quit/hide persistence", () => {
   it("a pending baseline write is flushed on demand and the debounce does not fire twice", async () => {
     const root = vault("flush");
     appState.vaultPath = root;
-    await ensureFootprints(root);
+    await ensureFootprints(root, stateDirOf(root));
     expect(hasPendingFootprintsPersist()).toBe(true);
     flushFootprintsPersist();
     expect(hasPendingFootprintsPersist()).toBe(false);

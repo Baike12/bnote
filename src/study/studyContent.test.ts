@@ -75,23 +75,23 @@ describe("normalizePersistedWereadBook", () => {
 
 describe("resolveRestoredStudyContent", () => {
   it("restores a PDF that belongs to the open vault", () => {
-    expect(resolveRestoredStudyContent(PDF, null, VAULT)).toEqual(PDF);
+    expect(resolveRestoredStudyContent(PDF, null, VAULT, null)).toEqual(PDF);
     // A trailing slash on the vault root must not break the containment test.
-    expect(resolveRestoredStudyContent(PDF, null, `${VAULT}/`)).toEqual(PDF);
+    expect(resolveRestoredStudyContent(PDF, null, `${VAULT}/`, null)).toEqual(PDF);
   });
 
   it("skips a PDF from another vault (the reader is vault confined)", () => {
-    expect(resolveRestoredStudyContent(PDF, null, "/Users/me/other")).toBeNull();
-    expect(resolveRestoredStudyContent(PDF, null, null)).toBeNull();
+    expect(resolveRestoredStudyContent(PDF, null, "/Users/me/other", null)).toBeNull();
+    expect(resolveRestoredStudyContent(PDF, null, null, null)).toBeNull();
   });
 
   it("restores a page as it is; the book only applies to WeRead", () => {
-    expect(resolveRestoredStudyContent(URL_CONTENT, BOOK, null)).toEqual(URL_CONTENT);
-    expect(resolveRestoredStudyContent(URL_CONTENT, null, VAULT)).toEqual(URL_CONTENT);
+    expect(resolveRestoredStudyContent(URL_CONTENT, BOOK, null, null)).toEqual(URL_CONTENT);
+    expect(resolveRestoredStudyContent(URL_CONTENT, null, VAULT, null)).toEqual(URL_CONTENT);
   });
 
   it("reopens the WeRead book rather than the shelf it was opened from", () => {
-    expect(resolveRestoredStudyContent(SHELF, BOOK, VAULT)).toEqual({
+    expect(resolveRestoredStudyContent(SHELF, BOOK, VAULT, null)).toEqual({
       kind: "url",
       url: BOOK.url,
       title: BOOK.title,
@@ -99,14 +99,14 @@ describe("resolveRestoredStudyContent", () => {
   });
 
   it("falls back to the shelf when the saved book is missing or invalid", () => {
-    expect(resolveRestoredStudyContent(SHELF, null, VAULT)).toEqual(SHELF);
-    expect(resolveRestoredStudyContent(SHELF, { url: SHELF.url, title: "x" }, VAULT)).toEqual(
+    expect(resolveRestoredStudyContent(SHELF, null, VAULT, null)).toEqual(SHELF);
+    expect(resolveRestoredStudyContent(SHELF, { url: SHELF.url, title: "x" }, VAULT, null)).toEqual(
       SHELF,
     );
   });
 
   it("returns null for a corrupt material", () => {
-    expect(resolveRestoredStudyContent({ kind: "pdf" }, BOOK, VAULT)).toBeNull();
+    expect(resolveRestoredStudyContent({ kind: "pdf" }, BOOK, VAULT, null)).toBeNull();
   });
 });
 

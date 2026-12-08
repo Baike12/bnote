@@ -150,14 +150,14 @@ describe("PDF annotation storage", () => {
       "materials/pdfs/ji_qi_xue_xi/annotations.json",
     );
     expect(pdfAnnotationPath("/vault", "materials/pdfs/ji_qi_xue_xi")).toBe(
-      "/vault/.bnote/materials/pdfs/ji_qi_xue_xi/annotations.json",
+      "/vault/materials/pdfs/ji_qi_xue_xi/annotations.json",
     );
   });
 
   it("the legacy path mirrors the vault and is only read by the one-time migration", () => {
     expect(legacyPdfAnnotationRelPath("pdfs/a.pdf")).toBe("pdf-annotations/pdfs/a.pdf.json");
     expect(legacyPdfAnnotationPath("/vault", "papers/deep/a.pdf")).toBe(
-      "/vault/.bnote/pdf-annotations/papers/deep/a.pdf.json",
+      "/vault/pdf-annotations/papers/deep/a.pdf.json",
     );
     // Out-of-bounds segments are dropped and never escape .bnote.
     expect(legacyPdfAnnotationRelPath("../../etc/passwd")).toBe("pdf-annotations/etc/passwd.json");

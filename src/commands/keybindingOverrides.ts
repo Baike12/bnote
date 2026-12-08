@@ -18,21 +18,20 @@ import {
 /**
  * The single writer of keybinding overrides.
  *
- * The config follows the vault: `<vault>/.bnote/keybindings.json` (the same
- * folder as vimrc / snippets.js), written through the whitelisted
- * `write_vault_file` command. Without an open vault it falls back to the
- * legacy `<app_data>/keybindings.json`, so rebinding on the welcome screen
- * is not lost either.
+ * The config is global: `<home>/keybindings.json` (`~/.bnote`, the same folder
+ * as vimrc / snippets.js), written through the whitelisted
+ * `write_home_config` command. It no longer follows the vault, so the
+ * keybindings are the same in every notebook.
  *
- * One-time migration on read: when the vault has no keybindings.json yet but
+ * One-time migration on read: when the home has no keybindings.json yet but
  * the app data still holds the legacy flat table (command → binding), the
- * table is split by each command's default region and written into the
- * vault, after which the legacy file is cleared — from then on there is one
- * source only and two configs can no longer overwrite each other.
+ * table is split by each command's default region and written into the home,
+ * after which the legacy file is cleared — from then on there is one source
+ * only and two configs can no longer overwrite each other.
  */
 
 let overrides: OverrideMap = {};
-let vaultRoot: string | null = null;
+const KEYBINDINGS_FILE = "keybindings.json";
 let revision = 0;
 
 const listeners = new Set<() => void>();
@@ -52,10 +51,6 @@ function notify(): void {
 /** The useSyncExternalStore snapshot: incremented on every override table change. */
 export function getKeymapRevision(): number {
   return revision;
-}
-
-export function keybindingsFilePath(vaultPath: string | null): string | null {
-  return vaultPath ? `${vaultPath}/.bnote/keybindings.json` : null;
 }
 
 function cloneOverrides(source: OverrideMap): OverrideMap {
@@ -82,7 +77,7 @@ function parseFile(text: string | null): OverrideMap | null {
   try {
     return normalizeOverrides(JSON.parse(text));
   } catch {
-    toast("快捷键配置解析失败,已改用默认键位(文件:.bnote/keybindings.json)");
+    toast("快捷键配置解析失败,已改用默认键位(文件:~/.bnote/keybindings.json)");
     return {};
   }
 }
@@ -95,18 +90,12 @@ function parseFile(text: string | null): OverrideMap | null {
 let writeChain: Promise<void> = Promise.resolve();
 
 function persist(): Promise<void> {
-  const path = vaultRoot;
   // The snapshot is taken when the write is queued: a write that is already
   // ahead in the queue cannot push out a newer change prematurely.
-  const text = path ? serializeOverrides(overrides) : null;
-  const flat = path ? null : flattenOverrides(overrides);
+  const text = serializeOverrides(overrides);
   writeChain = writeChain.then(async () => {
     try {
-      if (path && text !== null) {
-        await api.writeVaultFile("keybindings.json", text);
-      } else if (flat) {
-        await api.saveKeybindings(flat);
-      }
+      await api.writeHomeConfig(KEYBINDINGS_FILE, text);
     } catch (e) {
       toast(`保存快捷键失败: ${String(e)}`);
     }
@@ -115,31 +104,18 @@ function persist(): Promise<void> {
 }
 
 /**
- * Read the keybinding config of the current vault. Passing null means no
- * vault is open yet, so only the legacy app config is read.
- * Calling it repeatedly is safe (switching vaults and watcher triggers both
- * come through here).
+ * Read the global keybinding config. Calling it repeatedly is safe; the home
+ * watcher and the settings page both come through here.
  */
-export async function loadKeymap(vaultPath: string | null): Promise<void> {
-  vaultRoot = vaultPath;
-
-  if (!vaultPath) {
-    const legacy = (await api.loadKeybindings().catch(() => null)) as Record<
-      string,
-      BindingValue
-    > | null;
-    setOverrides(normalizeOverrides(legacy));
-    return;
-  }
-
-  const text = await api.readVaultFile("keybindings.json").catch(() => null);
+export async function loadKeymap(): Promise<void> {
+  const text = await api.readHomeConfig(KEYBINDINGS_FILE).catch(() => null);
   const parsed = parseFile(text);
   if (parsed !== null) {
     setOverrides(parsed);
     return;
   }
 
-  // The vault has no config file yet: migrate the legacy app config in
+  // The home has no config file yet: migrate the legacy app config in
   // (one-time).
   const legacy = (await api.loadKeybindings().catch(() => null)) as Record<
     string,
@@ -149,18 +125,18 @@ export async function loadKeymap(vaultPath: string | null): Promise<void> {
   setOverrides(migrated);
   if (Object.keys(flattenOverrides(migrated)).length === 0) return;
   try {
-    await api.writeVaultFile("keybindings.json", serializeOverrides(migrated));
+    await api.writeHomeConfig(KEYBINDINGS_FILE, serializeOverrides(migrated));
     // The legacy table is cleared only after a successful migration: if the
-    // vault write fails, the next startup can migrate again.
+    // home write fails, the next startup can migrate again.
     await api.saveKeybindings({});
   } catch (e) {
     toast(`迁移快捷键配置失败: ${String(e)}`);
   }
 }
 
-/** Re-read the config of the current vault (external edit / after switching vaults). */
+/** Re-read the global config (an external edit of the file). */
 export async function reloadKeymap(): Promise<void> {
-  await loadKeymap(vaultRoot);
+  await loadKeymap();
 }
 
 export async function setOverride(

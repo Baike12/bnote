@@ -136,8 +136,9 @@ const dailyMarksPlugin = ViewPlugin.fromClass(
       const state = this.view.state;
       const path = documentPath(state);
       const vaultRoot = useAppStore.getState().vaultPath;
-      if (!path || !vaultRoot) return Decoration.none;
-      const store = peekLinks(vaultRoot);
+      const stateDir = useAppStore.getState().vaultStatePath;
+      if (!path || !vaultRoot || !stateDir) return Decoration.none;
+      const store = peekLinks(stateDir);
       if (!store) return Decoration.none; // the link store is not loaded: mark nothing yet, the subscription wakes us once it is
       return buildDailyMarks(this.view, {
         path,

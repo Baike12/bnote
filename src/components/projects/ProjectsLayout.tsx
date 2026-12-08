@@ -65,10 +65,10 @@ const PROJECT_EXTENSIONS = [projectTodoDragExtension()];
  * projects/store, which makes sure a late write does not resurrect the file.
  */
 async function trashProject(project: ProjectEntry): Promise<void> {
-  const root = useAppStore.getState().vaultPath;
-  if (!root) return;
+  const stateDir = useAppStore.getState().vaultStatePath;
+  if (!stateDir) return;
   try {
-    await deleteProject(root, project.path);
+    await deleteProject(stateDir, project.path);
     useAppStore.getState().showToast(`已删除项目「${project.name}」,可在废纸篓恢复`);
   } catch (e) {
     useAppStore.getState().showToast(`删除项目失败: ${String(e)}`);
@@ -83,7 +83,7 @@ function trashFocusedProject(): Promise<void> | void {
 }
 
 export function ProjectsLayout() {
-  const vaultRoot = useAppStore((s) => s.vaultPath);
+  const vaultStatePath = useAppStore((s) => s.vaultStatePath);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const sideWidth = useAppStore((s) => s.settings.projectsSideWidth);
   const dailyWidth = useAppStore((s) => s.settings.projectsDailyWidth);
@@ -116,8 +116,8 @@ export function ProjectsLayout() {
   }, [focused?.path, focusedPath]);
 
   useEffect(() => {
-    if (vaultRoot) void loadProjects(vaultRoot);
-  }, [vaultRoot]);
+    if (vaultStatePath) void loadProjects(vaultStatePath);
+  }, [vaultStatePath]);
 
   // The command layer only emits a signal (it cannot reach the editor instance inside the card or the new-project input).
   useEffect(() => {
@@ -237,8 +237,8 @@ export function ProjectsLayout() {
     const name = draft.trim();
     setCreating(false);
     setDraft("");
-    if (!name || !vaultRoot) return;
-    const created = await createProject(vaultRoot, name).catch(() => null);
+    if (!name || !vaultStatePath) return;
+    const created = await createProject(vaultStatePath, name).catch(() => null);
     if (created) setFocusedProject(created.path);
     else useAppStore.getState().showToast("新建项目失败");
   };

@@ -35,7 +35,7 @@ import {
  * history must not grow the file without bound.
  */
 
-const FILE = "/vault/.bnote/read-positions.json";
+const FILE = "/vault/read-positions.json";
 
 async function writesLanded(count: number): Promise<void> {
   await vi.waitFor(() => expect(disk.writes).toHaveLength(count));
@@ -63,7 +63,7 @@ describe("loadReadPositions", () => {
     // A separate vault root: the store caches each file, so a root already
     // read in another test would answer from its cache instead of the disk.
     disk.files.set(
-      "/seeded/.bnote/read-positions.json",
+      "/seeded/read-positions.json",
       JSON.stringify({
         version: 1,
         pdfs: { "papers/a.pdf": { page: 3.9, offset: 1.4, at: 7 } },
@@ -77,7 +77,7 @@ describe("loadReadPositions", () => {
   });
 
   it("a hand-edited file cannot take the reader down", async () => {
-    disk.files.set("/broken/.bnote/read-positions.json", "{not json");
+    disk.files.set("/broken/read-positions.json", "{not json");
 
     await expect(loadReadPositions("/broken")).resolves.toEqual(emptyReadPositions());
   });

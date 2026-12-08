@@ -6,7 +6,7 @@
 //!
 //! Scope:
 //!   - every mode reads its own root's `AGENTS.md` + `rules/*.md`
-//!     (`<vault>/.bnote/agents/<mode>/`);
+//!     (`~/.bnote/agents/<mode>/`);
 //!   - coding sessions additionally read the repository, walking from the git
 //!     root down to the project root (AGENTS.md / .bnote/AGENTS.md /
 //!     .bnote/rules / AGENTS.local.md); `CLAUDE.md` is not read, because
@@ -38,7 +38,7 @@ const RULE_DESC: &str = " (project rule)";
 
 /// Collects the effective instruction files.
 ///
-/// `root` is the mode root (`<vault>/.bnote/agents/<mode>`): its `AGENTS.md`
+/// `root` is the mode root (`~/.bnote/agents/<mode>`): its `AGENTS.md`
 /// (plus `rules/*.md`) is the mode's own instructions for every mode, so the
 /// study agent reads `…/agents/study/AGENTS.md` and the creative agent reads
 /// `…/agents/creative/AGENTS.md`. Only coding sessions additionally walk the

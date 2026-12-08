@@ -39,8 +39,7 @@ pub use provider::Provider;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Agent configuration persisted at `<agent home>/agent.json` (the open vault's
-/// `.bnote`, else `~/.bnote`).
+/// Agent configuration persisted at `<agent home>/agent.json` (`~/.bnote`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AgentConfig {
     /// The catalog: several suppliers, each with several models
@@ -86,7 +85,7 @@ pub struct AgentConfig {
     #[serde(default)]
     pub skill_dirs: Vec<String>,
     /// Per-mode configuration roots (mode id → absolute path). Absent = the
-    /// vault default `<vault>/.bnote/agents/<mode>`.
+    /// default `~/.bnote/agents/<mode>`.
     #[serde(default)]
     pub agent_roots: std::collections::BTreeMap<String, String>,
     /// Debug switch (settings page「请求记录」): write every model request and

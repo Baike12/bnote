@@ -11,7 +11,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const boundary = vi.hoisted(() => {
   const api = {
-    readDir: vi.fn(async (_relPath: string) => [] as unknown[]),
+    readDir: vi.fn(async (_dir: string) => [] as unknown[]),
+    homeReadDir: vi.fn(async (_dir: string) => [] as unknown[]),
     readFile: vi.fn(async (_path: string) => ""),
     writeFile: vi.fn(async (_path: string, _text: string) => {}),
     trashPath: vi.fn(async (_path: string) => {}),
@@ -32,9 +33,11 @@ vi.mock("@/lib/tauri", () => ({ api: boundary.api, agentApi: boundary.agentApi }
 import { migrateLegacyAnnotations } from "./annotationMigration";
 
 const VAULT = "/vault";
+/** This vault's content state. */
+const STATE = "/home/.bnote/vaults/-vault";
 
 beforeEach(() => {
-  boundary.api.readDir.mockReset();
+  boundary.api.homeReadDir.mockReset();
   boundary.api.readFile.mockReset();
   boundary.api.writeFile.mockReset();
   boundary.api.trashPath.mockReset();
@@ -48,14 +51,14 @@ beforeEach(() => {
 });
 
 describe("the default migration IO", () => {
-  it("walks the two legacy trees through api.readDir with vault-relative paths", async () => {
-    boundary.api.readDir.mockResolvedValue([]);
+  it("walks the two legacy trees through the home directory command with absolute paths", async () => {
+    boundary.api.homeReadDir.mockResolvedValue([]);
 
-    await migrateLegacyAnnotations(VAULT);
+    await migrateLegacyAnnotations(VAULT, STATE);
 
-    expect(boundary.api.readDir.mock.calls.map(([rel]) => rel)).toEqual([
-      ".bnote/pdf-annotations",
-      ".bnote/web-annotations",
+    expect(boundary.api.homeReadDir.mock.calls.map(([dir]) => dir)).toEqual([
+      `${STATE}/pdf-annotations`,
+      `${STATE}/web-annotations`,
     ]);
     // Nothing to migrate: no write and no trash.
     expect(boundary.api.writeFile).not.toHaveBeenCalled();
@@ -77,15 +80,15 @@ describe("the default migration IO", () => {
       ],
     });
     // First readDir: the pdf tree; second: its only file is returned by readDir at vault level.
-    boundary.api.readDir.mockReset();
-    boundary.api.readDir
+    boundary.api.homeReadDir.mockReset();
+    boundary.api.homeReadDir
       .mockResolvedValueOnce([
-        { name: "pdfs", relPath: ".bnote/pdf-annotations/pdfs", kind: "dir", children: null },
+        { name: "pdfs", relPath: `${STATE}/pdf-annotations/pdfs`, kind: "dir", children: null },
       ])
       .mockResolvedValueOnce([
         {
           name: "a.pdf.json",
-          relPath: ".bnote/pdf-annotations/pdfs/a.pdf.json",
+          relPath: `${STATE}/pdf-annotations/pdfs/a.pdf.json`,
           kind: "file",
           children: null,
         },
@@ -93,7 +96,7 @@ describe("the default migration IO", () => {
       .mockResolvedValueOnce([]);
     boundary.api.readFile.mockResolvedValue(legacy);
 
-    await migrateLegacyAnnotations(VAULT);
+    await migrateLegacyAnnotations(VAULT, STATE);
 
     // The PDF's vault-relative path is recovered from the legacy file name.
     expect(boundary.agentApi.materialEnsure).toHaveBeenCalledWith({
@@ -101,26 +104,22 @@ describe("the default migration IO", () => {
       path: `${VAULT}/pdfs/a.pdf`,
       title: "",
     });
-    expect(boundary.api.readFile).toHaveBeenCalledWith(
-      `${VAULT}/.bnote/pdf-annotations/pdfs/a.pdf.json`,
-    );
+    expect(boundary.api.readFile).toHaveBeenCalledWith(`${STATE}/pdf-annotations/pdfs/a.pdf.json`);
     expect(boundary.api.writeFile).toHaveBeenCalledWith(
-      `${VAULT}/.bnote/materials/pdfs/a/annotations.json`,
+      `${STATE}/materials/pdfs/a/annotations.json`,
       expect.any(String),
     );
     // The legacy file is trashed through the real command.
-    expect(boundary.api.trashPath).toHaveBeenCalledWith(
-      `${VAULT}/.bnote/pdf-annotations/pdfs/a.pdf.json`,
-    );
+    expect(boundary.api.trashPath).toHaveBeenCalledWith(`${STATE}/pdf-annotations/pdfs/a.pdf.json`);
   });
 
   it("trashes the emptied legacy tree through api.trashPath", async () => {
-    boundary.api.readDir.mockReset();
-    boundary.api.readDir
+    boundary.api.homeReadDir.mockReset();
+    boundary.api.homeReadDir
       .mockResolvedValueOnce([
         {
           name: "a.pdf.json",
-          relPath: ".bnote/pdf-annotations/a.pdf.json",
+          relPath: `${STATE}/pdf-annotations/a.pdf.json`,
           kind: "file",
           children: null,
         },
@@ -131,8 +130,8 @@ describe("the default migration IO", () => {
       .mockResolvedValue([]);
     boundary.api.readFile.mockResolvedValue(JSON.stringify({ version: 1, annotations: [] }));
 
-    await migrateLegacyAnnotations(VAULT);
+    await migrateLegacyAnnotations(VAULT, STATE);
 
-    expect(boundary.api.trashPath).toHaveBeenCalledWith(`${VAULT}/.bnote/pdf-annotations`);
+    expect(boundary.api.trashPath).toHaveBeenCalledWith(`${STATE}/pdf-annotations`);
   });
 });

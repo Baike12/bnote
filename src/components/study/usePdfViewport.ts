@@ -129,7 +129,7 @@ export function usePdfViewport(args: {
   setCurrentPage: Dispatch<SetStateAction<number>>;
   currentPageRef: RefObject<number>;
   applyReadPosition: () => void;
-  vaultPath: string | null;
+  stateDir: string | null;
   docKey: string;
   positionLoaded: RefObject<boolean>;
   positionApplied: RefObject<boolean>;
@@ -155,7 +155,7 @@ export function usePdfViewport(args: {
     setCurrentPage,
     currentPageRef,
     applyReadPosition,
-    vaultPath,
+    stateDir,
     docKey,
     positionLoaded,
     positionApplied,
@@ -329,9 +329,9 @@ export function usePdfViewport(args: {
     let saveTimer: ReturnType<typeof setTimeout> | null = null;
     const saveNow = () => {
       saveTimer = null;
-      if (!vaultPath || !positionLoaded.current || !positionApplied.current) return;
+      if (!stateDir || !positionLoaded.current || !positionApplied.current) return;
       const position = pdfPositionAt(pageMetrics(scroll, pageEls.current), scroll.scrollTop);
-      if (position) savePdfReadPosition(vaultPath, docKey, position);
+      if (position) savePdfReadPosition(stateDir, docKey, position);
     };
     const scheduleSave = () => {
       if (!positionLoaded.current || !positionApplied.current) return;
@@ -366,7 +366,7 @@ export function usePdfViewport(args: {
   }, [
     doc,
     numPages,
-    vaultPath,
+    stateDir,
     docKey,
     scrollRef,
     stageRef,

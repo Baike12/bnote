@@ -78,7 +78,7 @@ export function usePdfReadingPosition(args: {
   scrollRef: RefObject<HTMLDivElement | null>;
   pageEls: RefObject<Map<number, HTMLDivElement>>;
   docKey: string;
-  vaultPath: string | null;
+  stateDir: string | null;
   doc: PDFDocumentProxy | null;
   targetWidth: number;
   cropShown: PdfCrop | null;
@@ -97,7 +97,7 @@ export function usePdfReadingPosition(args: {
     scrollRef,
     pageEls,
     docKey,
-    vaultPath,
+    stateDir,
     doc,
     targetWidth,
     cropShown,
@@ -119,7 +119,7 @@ export function usePdfReadingPosition(args: {
     positionApplied.current = false;
     userScrolled.current = false;
     const key = docKey;
-    if (!vaultPath) {
+    if (!stateDir) {
       positionLoaded.current = true;
       positionApplied.current = true;
       return;
@@ -132,7 +132,7 @@ export function usePdfReadingPosition(args: {
     const fallback = setTimeout(() => {
       positionApplied.current = true;
     }, 2000);
-    void loadReadPositions(vaultPath)
+    void loadReadPositions(stateDir)
       .then((data) => {
         if (cancelled) return;
         const saved = data.pdfs[key];
@@ -154,7 +154,7 @@ export function usePdfReadingPosition(args: {
       clearTimeout(fallback);
     };
   }, [
-    vaultPath,
+    stateDir,
     docKey,
     positionAnchor,
     positionLoaded,

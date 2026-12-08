@@ -245,14 +245,16 @@ describe("wikilinks", () => {
 });
 
 describe("reloadSnippetsFromVault", () => {
-  it("falls back to built-in snippets when the vault has no snippets.js", async () => {
+  it("falls back to built-in snippets when the home has no snippets.js", async () => {
     await seedVault({});
+    fakeVault.homeFiles.delete("snippets.js");
     const outcome = await reloadSnippetsFromVault();
     expect(outcome?.status).toBe("builtin");
   });
 
   it("an invalid snippets.js is reported as an error and falls back to built-in", async () => {
-    await seedVault({ ".bnote/snippets.js": "export default 42" });
+    await seedVault({});
+    fakeVault.homeFiles.set("snippets.js", "export default 42");
     const outcome = await reloadSnippetsFromVault();
     expect(outcome?.status).toBe("error");
   });

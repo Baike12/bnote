@@ -1,6 +1,7 @@
 //! The document index + FTS5 retrieval plane.
 //!
-//! The Markdown files under `.bnote/invest/` are the source of truth; this
+//! The Markdown files under the invest root (`~/.bnote/invest/`) are the
+//! source of truth; this
 //! module keeps the index rows and the FTS5 mirror. FTS5 runs with
 //! `tokenize='unicode61'`, which has no CJK word boundaries — the WeKnora
 //! trick applies: index and query text both get overlapped **bigrams** for
@@ -236,7 +237,7 @@ fn is_cjk(c: char) -> bool {
 
 /// The directory of one scope (`stocks/<code>` / `sectors/<code>`), derived
 /// strictly from the parsed scope — a scope string is never used as a path.
-pub fn scope_dir(vault_root: &std::path::Path, scope: &str) -> Result<std::path::PathBuf, String> {
+pub fn scope_dir(root: &std::path::Path, scope: &str) -> Result<std::path::PathBuf, String> {
     let (kind, code) = crate::invest::model::parse_scope(scope)
         .filter(|(k, _)| matches!(*k, "stock" | "sector"))
         .ok_or_else(|| format!("INVALID_SCOPE: {scope}"))?;
@@ -252,20 +253,18 @@ pub fn scope_dir(vault_root: &std::path::Path, scope: &str) -> Result<std::path:
         "stock" => "stocks",
         _ => "sectors",
     };
-    Ok(crate::invest::root_dir(vault_root)
-        .join(dir_name)
-        .join(code))
+    Ok(root.join(dir_name).join(code))
 }
 
 /// Creates the scope's document skeleton when missing and registers every
 /// file in the index. Returns the directory (absolute).
 pub fn ensure_scope_docs(
     conn: &Connection,
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
     scope: &str,
     title: &str,
 ) -> Result<std::path::PathBuf, String> {
-    let dir = scope_dir(vault_root, scope)?;
+    let dir = scope_dir(root, scope)?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("WRITE_FAILED: {} ({})", dir.display(), e))?;
     for (file, kind, default_body) in [
@@ -278,7 +277,7 @@ pub fn ensure_scope_docs(
             std::fs::write(&path, default_body)
                 .map_err(|e| format!("WRITE_FAILED: {} ({})", path.display(), e))?;
         }
-        register_file(conn, scope, kind, &path)?;
+        register_file(conn, root, scope, kind, &path)?;
     }
     Ok(dir)
 }
@@ -286,15 +285,21 @@ pub fn ensure_scope_docs(
 /// Registers one file of a scope directory in the index (content-addressed).
 fn register_file(
     conn: &Connection,
+    root: &std::path::Path,
     scope: &str,
     kind: &str,
     path: &std::path::Path,
 ) -> Result<(), String> {
     let Some(rel) = path
-        .to_str()
-        .and_then(|p| p.rsplit(".bnote/invest/").next().map(|s| s.to_string()))
+        .strip_prefix(root)
+        .ok()
+        .and_then(|p| p.to_str())
+        .map(|p| p.replace('\\', "/"))
     else {
-        return Err("INVALID_PATH: doc path is not UTF-8".to_string());
+        return Err(format!(
+            "INVALID_PATH: {} is outside the invest root",
+            path.display()
+        ));
     };
     let content = std::fs::read_to_string(path).unwrap_or_default();
     let mtime = std::fs::metadata(path)
@@ -318,10 +323,10 @@ fn register_file(
 /// "open the directory, see every document" the right column tabs read).
 pub fn list_scope_files(
     conn: &Connection,
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
     scope: &str,
 ) -> Result<Vec<DocInfo>, String> {
-    let dir = scope_dir(vault_root, scope)?;
+    let dir = scope_dir(root, scope)?;
     if !dir.exists() {
         return Ok(Vec::new());
     }
@@ -333,10 +338,12 @@ pub fn list_scope_files(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        register_file(conn, scope, "note", &path)?;
+        register_file(conn, root, scope, "note", &path)?;
         let rel = path
-            .to_str()
-            .and_then(|p| p.rsplit(".bnote/invest/").next().map(|s| s.to_string()))
+            .strip_prefix(root)
+            .ok()
+            .and_then(|p| p.to_str())
+            .map(|p| p.replace('\\', "/"))
             .unwrap_or_default();
         let mtime = entry
             .metadata()
@@ -379,11 +386,10 @@ fn doc_order(title: &str) -> i32 {
 }
 
 /// Reads one document by its index-relative path. Only paths under
-/// `.bnote/invest/` are allowed, and `..` never passes.
-pub fn read_doc(vault_root: &std::path::Path, rel_path: &str) -> Result<String, String> {
-    let root = crate::invest::root_dir(vault_root);
+/// the invest root are allowed, and `..` never passes.
+pub fn read_doc(root: &std::path::Path, rel_path: &str) -> Result<String, String> {
     let path = root.join(rel_path);
-    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.clone());
+    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let canonical = path
         .canonicalize()
         .map_err(|e| format!("READ_FAILED: {} ({})", path.display(), e))?;
@@ -398,7 +404,7 @@ pub fn read_doc(vault_root: &std::path::Path, rel_path: &str) -> Result<String, 
 /// refreshing the index row.
 pub fn write_doc(
     conn: &Connection,
-    vault_root: &std::path::Path,
+    root: &std::path::Path,
     rel_path: &str,
     content: &str,
     scope: &str,
@@ -410,14 +416,14 @@ pub fn write_doc(
     {
         return Err(format!("INVALID_PATH: {rel_path}"));
     }
-    let path = crate::invest::root_dir(vault_root).join(rel_path);
+    let path = root.join(rel_path);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("WRITE_FAILED: {} ({})", parent.display(), e))?;
     }
     std::fs::write(&path, content)
         .map_err(|e| format!("WRITE_FAILED: {} ({})", path.display(), e))?;
-    register_file(conn, scope, kind, &path)?;
+    register_file(conn, root, scope, kind, &path)?;
     Ok(())
 }
 

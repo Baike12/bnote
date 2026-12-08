@@ -12,8 +12,7 @@ import { TranslateCard } from "./TranslateCard";
 import { loadPdfCrop } from "@/study/crop";
 import { loadPdfAnnotations } from "@/study/pdfAnnotations";
 import { resetAnnotationHistory } from "@/study/annotationHistory";
-import { vaultRelPath } from "@/lib/path";
-import { ensureMaterial } from "@/study/materials";
+import { ensureMaterial, studyDocKey } from "@/study/materials";
 import { basePageWidth } from "@/study/layoutModel";
 import { loadOutlineWidth } from "@/study/pdfLayout";
 import { filterOutline, type PdfOutlineNode } from "@/study/pdfOutline";
@@ -107,7 +106,8 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
   const translateEnabled = translation.translateEnabled;
   const stageRef = useRef<HTMLDivElement>(null);
   const vaultPath = useAppStore((s) => s.vaultPath);
-  const docKey = vaultRelPath(path, vaultPath ?? "");
+  const stateDir = useAppStore((s) => s.vaultStatePath);
+  const docKey = studyDocKey(path, vaultPath, stateDir);
   const { translateCard, closeTranslateCard, requestTranslation } = usePdfTranslationRequest({
     path,
     tool,
@@ -242,12 +242,12 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
     setTool(null);
     resetAnnotationHistory(history);
     setAnnotationsLoaded(false);
-    if (!vaultPath) {
+    if (!stateDir) {
       setAnnotationsLoaded(true);
       return;
     }
     if (!materialReady) return;
-    void loadPdfAnnotations(vaultPath, materialDir)
+    void loadPdfAnnotations(stateDir, materialDir)
       .then((list) => {
         if (annotationsEpoch.current !== epoch) return;
         annotationsRef.current = list;
@@ -260,7 +260,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
         if (annotationsEpoch.current === epoch) setAnnotationsLoaded(true);
       });
   }, [
-    vaultPath,
+    stateDir,
     docKey,
     history,
     materialReady,
@@ -276,7 +276,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
   useEffect(() => {
     setMaterialDir(null);
     setMaterialReady(false);
-    if (!vaultPath) {
+    if (!stateDir) {
       setMaterialReady(true);
       return;
     }
@@ -286,7 +286,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
         .split("/")
         .pop()
         ?.replace(/\.pdf$/i, "") ?? "";
-    void ensureMaterial(vaultPath, { kind: "pdf", path, title }).then((info) => {
+    void ensureMaterial(stateDir, { kind: "pdf", path, title }).then((info) => {
       if (cancelled) return;
       setMaterialDir(info?.relDir ?? null);
       setMaterialReady(true);
@@ -294,13 +294,13 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
     return () => {
       cancelled = true;
     };
-  }, [vaultPath, path]);
+  }, [stateDir, path]);
 
   const { applyReadPosition, captureReflowAnchor } = usePdfReadingPosition({
     scrollRef,
     pageEls,
     docKey,
-    vaultPath,
+    stateDir,
     doc,
     targetWidth,
     cropShown,
@@ -315,7 +315,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
 
   const { addHighlight, removeAnnotation, annotationsByPage } = usePdfAnnotationActions({
     annotations,
-    vaultPath,
+    stateDir,
     materialDir,
     history,
     annotationsRef,
@@ -343,7 +343,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
     setCurrentPage,
     currentPageRef,
     applyReadPosition,
-    vaultPath,
+    stateDir,
     docKey,
     positionLoaded,
     positionApplied,

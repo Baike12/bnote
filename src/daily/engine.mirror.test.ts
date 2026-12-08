@@ -157,7 +157,7 @@ describe("link map persistence", () => {
     await sendTodoToDaily(view, deps(io), store);
     expect(hasPendingLinksPersist()).toBe(true);
     flushLinksPersist();
-    expect(writtenBytes().map(([p]) => p)).toEqual(["/vault/.bnote/daily-links.json"]);
+    expect(writtenBytes().map(([p]) => p)).toEqual(["/vault/daily-links.json"]);
     expect(LinkStore.fromJSON(writtenBytes()[0]?.[1] ?? "").all()).toMatchObject([
       { kind: "copied", text: "甲", srcPath: "/vault/p.md" },
     ]);

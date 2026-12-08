@@ -61,17 +61,17 @@ describe("studyIdentity", () => {
 });
 
 describe("the materials directory path", () => {
-  it("it lands in <vault>/.bnote/materials/<kind>/<dir>", () => {
+  it("it lands in <vault>/materials/<kind>/<dir>", () => {
     expect(materialAbsDir("/v", "materials/pdfs/ji_qi_xue_xi")).toBe(
-      "/v/.bnote/materials/pdfs/ji_qi_xue_xi",
+      "/v/materials/pdfs/ji_qi_xue_xi",
     );
     expect(sessionFilePath("/v", "materials/wxreads/san_ti", "s1-0")).toBe(
-      "/v/.bnote/materials/wxreads/san_ti/sessions/s1-0.jsonl",
+      "/v/materials/wxreads/san_ti/sessions/s1-0.jsonl",
     );
   });
 
   it("a trailing slash on the vault path does not produce a double slash", () => {
-    expect(materialAbsDir("/v/", "materials/pdfs/a")).toBe("/v/.bnote/materials/pdfs/a");
+    expect(materialAbsDir("/v/", "materials/pdfs/a")).toBe("/v/materials/pdfs/a");
   });
 });
 

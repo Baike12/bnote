@@ -221,15 +221,21 @@ export const isUnderVault = (path: unknown, root: string) =>
   (path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`));
 
 /**
- * PDFs of the currently open vault only: `read_file_base64` is vault-confined,
- * so listing an entry from another vault would only produce a dead row.
+ * PDFs of the currently open vault only (the vault itself or its content
+ * state): the file commands are confined to those roots, so listing an entry
+ * from another vault would only produce a dead row.
  */
 export function pdfHistoryForVault(
   history: StudyHistory,
   vaultPath: string | null,
+  stateDir: string | null,
 ): StudyPdfEntry[] {
-  if (!vaultPath) return history.pdfs;
-  return history.pdfs.filter((e) => isUnderVault(e.path, vaultPath));
+  if (!vaultPath && !stateDir) return history.pdfs;
+  return history.pdfs.filter(
+    (e) =>
+      (vaultPath && isUnderVault(e.path, vaultPath)) ||
+      (stateDir && isUnderVault(e.path, stateDir)),
+  );
 }
 
 /**
@@ -263,9 +269,16 @@ export function materialKey(material: StudyMaterial): string {
  * `pdfHistoryForVault`); a URL that an old configuration left in both the web
  * and the weread list appears once, with its newest record.
  */
-export function recentMaterials(history: StudyHistory, vaultPath: string | null): StudyMaterial[] {
+export function recentMaterials(
+  history: StudyHistory,
+  vaultPath: string | null,
+  stateDir: string | null,
+): StudyMaterial[] {
   const rows: StudyMaterial[] = [
-    ...pdfHistoryForVault(history, vaultPath).map((entry) => ({ kind: "pdf" as const, ...entry })),
+    ...pdfHistoryForVault(history, vaultPath, stateDir).map((entry) => ({
+      kind: "pdf" as const,
+      ...entry,
+    })),
     ...history.urls.map((entry) => ({ kind: "url" as const, ...entry })),
     ...history.weread.map((entry) => ({ kind: "weread" as const, ...entry })),
   ];

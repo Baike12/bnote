@@ -3,7 +3,8 @@ import { isTodo, parseListLine, todoText } from "@/daily/model";
 /**
  * Data model of the project view.
  *
- * A project = one todo list in `<vault>/.bnote/projects-manager/<project name>.md`.
+ * A project = one todo list in `<home>/vaults/<key>/projects-manager/<project name>.md`
+ * (the vault's content state).
  * Using markdown instead of a custom JSON format is deliberate: a project todo has
  * to be editable with vim, has to be checkable and has to be recognized by the
  * cross-file todo sync (mirror/send) - that chain only understands markdown list
@@ -11,16 +12,17 @@ import { isTodo, parseListLine, todoText } from "@/daily/model";
  * in the daily note needs no extra mapping.
  */
 
-/** Directory the project files live in (vault relative). */
-export const PROJECTS_DIR = ".bnote/projects-manager";
+/** Directory name of the project files inside a vault's content state. */
+export const PROJECTS_DIR = "projects-manager";
 
-export function projectsDirAbs(vaultRoot: string): string {
-  return `${vaultRoot.replace(/\/+$/, "")}/${PROJECTS_DIR}`;
+/** Absolute path of the board directory. */
+export function projectsDirAbs(stateDir: string): string {
+  return `${stateDir.replace(/\/+$/, "")}/${PROJECTS_DIR}`;
 }
 
 /** Absolute path of a project file. */
-export function projectPathFor(vaultRoot: string, name: string): string {
-  return `${projectsDirAbs(vaultRoot)}/${name}.md`;
+export function projectPathFor(stateDir: string, name: string): string {
+  return `${projectsDirAbs(stateDir)}/${name}.md`;
 }
 
 /** Project file -> project name (directory and .md extension stripped). */
@@ -29,9 +31,10 @@ export function projectNameOf(path: string): string {
   return base.replace(/\.md$/i, "");
 }
 
-/** Whether the absolute path points at a project file. */
-export function isProjectPath(path: string): boolean {
-  return path.startsWith("/") && path.includes(`/${PROJECTS_DIR}/`);
+/** Whether the absolute path points at a project file of the open vault. */
+export function isProjectPath(path: string, stateDir: string | null): boolean {
+  if (!path.startsWith("/") || !stateDir) return false;
+  return path.startsWith(`${projectsDirAbs(stateDir)}/`);
 }
 
 /** Characters that may not appear in a file name; runs of whitespace are also collapsed into one, so no weird names show up in the menu. */

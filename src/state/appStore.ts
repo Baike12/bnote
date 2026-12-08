@@ -35,6 +35,16 @@ export * from "./persist";
 interface AppState {
   vaultPath: string | null;
   vaultName: string;
+  /**
+   * The agent home root (`~/.bnote`). Known before any vault opens; absolute
+   * paths under it are routed to the home file commands by `lib/tauri`.
+   */
+  homePath: string | null;
+  /**
+   * This vault's content state (`<home>/vaults/<key>`): materials, boards,
+   * daily links, reading positions. Null without an open vault.
+   */
+  vaultStatePath: string | null;
   tree: FileNode[];
   /** Flat note paths across the vault (quick switcher / wikilinks). */
   flatFiles: string[];
@@ -160,6 +170,7 @@ interface AppState {
   mainColumn: MainColumn;
 
   setVault: (info: VaultInfo) => void;
+  setHomePath: (path: string | null) => void;
   closeVault: () => void;
   setTree: (tree: FileNode[]) => void;
   setFlatFiles: (files: string[]) => void;
@@ -226,6 +237,8 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   vaultPath: null,
   vaultName: "",
+  homePath: null,
+  vaultStatePath: null,
   tree: [],
   flatFiles: [],
   flatAssets: [],
@@ -260,6 +273,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       vaultPath: info.path,
       vaultName: info.name,
+      vaultStatePath: info.stateDir || null,
       tree: [],
       flatFiles: [],
       flatAssets: [],
@@ -273,6 +287,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       vaultPath: null,
       vaultName: "",
+      vaultStatePath: null,
       tree: [],
       flatFiles: [],
       flatAssets: [],
@@ -282,6 +297,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       linkBack: [],
       dailyBackFrom: null,
     }),
+  setHomePath: (homePath) => set({ homePath }),
   setTree: (tree) => set({ tree }),
   setFlatFiles: (flatFiles) => set({ flatFiles }),
   setFlatAssets: (flatAssets) => set({ flatAssets }),
@@ -490,6 +506,7 @@ function restoreStudyContentIfNeeded(): void {
     config.studyContent,
     config.studyWereadBook,
     store.vaultPath,
+    store.vaultStatePath,
   );
   if (restored) store.setStudyContent(restored);
 }

@@ -365,6 +365,9 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_dir(tag: &str) -> PathBuf {
+        // Session transcripts resolve under the agent home; point it at the
+        // test tree so a run can never write into the user's real `~/.bnote`.
+        let _home = crate::commands::test_support::test_home();
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)

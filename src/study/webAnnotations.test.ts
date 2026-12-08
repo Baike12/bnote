@@ -117,7 +117,7 @@ describe("web annotation data", () => {
     expect(webAnnotationFileName(a)).not.toBe(webAnnotationFileName(b));
     expect(webAnnotationFileName(a)).toMatch(/^example\.com-[a-z0-9]+\.json$/);
     expect(webAnnotationMaterialPath("/vault", "materials/webpages/x_com_201075")).toBe(
-      "/vault/.bnote/materials/webpages/x_com_201075/annotations.json",
+      "/vault/materials/webpages/x_com_201075/annotations.json",
     );
     expect(webAnnotationFileName("not a url")).toMatch(/^page-[a-z0-9]+\.json$/);
   });

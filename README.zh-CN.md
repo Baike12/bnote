@@ -41,7 +41,7 @@
 | **学习模式** | 三栏：左问 agent、中读 PDF / 网页 / 微信读书、右记笔记；批注、阅读位置、历史按材料持久化。 |
 | **选中翻译** | 单词查内置 ECDICT（59k 条目，离线）；句子走可配置的模型 API（OpenAI 兼容 / DeepSeek / GLM / Qwen / Anthropic / Ollama）。 |
 | **代码模式** | 独立的三栏（agent \| 代码 \| 笔记）：文件树、tree-sitter 高亮、LSP 跳转与补全、git 差异、集成终端。 |
-| **编码 Agent** | 工具、权限、计划模式、hooks、输出风格、自动记忆、提示词历史按 Claude Code 的结构实现；运行时落在仓库的 `.bnote`，跟着笔记走。 |
+| **编码 Agent** | 工具、权限、计划模式、hooks、输出风格、自动记忆、提示词历史按 Claude Code 的结构实现；运行时落在机器级的 `~/.bnote`，不写进笔记仓库。 |
 | **项目管理** | 每个项目是一份 Markdown 待办清单，看板横向排列，待办可拖动、可直接发送到今日日记。 |
 | **日记与待办** | 跨文件待办双向同步到今日日记；未发送的完成项自动记录；当天改动汇总为「今日足迹」。 |
 | **画布与附件** | Excalidraw 画布以文件保存并导出预览图，回到笔记自动插入；兼容 Obsidian `.excalidraw.md`。 |
@@ -121,7 +121,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 
 - 内置 220+ 片段：`Tab` 展开、输入即展开、占位符镜像、正则捕获、Visual 模式包裹、正文/公式/代码上下文识别
 - 括号自动放大、矩阵快捷键、Tabout、括号配对高亮、双美元符删除、片段空白清理
-- Vault 中存在 `.bnote/snippets.js` 时**完全取代**内置片段；保存后热加载，加载失败会在界面里给出原因
+- `~/.bnote/snippets.js`（全局）存在时**完全取代**内置片段；保存后热加载，加载失败会在界面里给出原因
 - 设置中可以逐项开关 LaTeX Suite 行为，无需重启
 
 ### Vim 与输入法
@@ -131,7 +131,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 - `o` / `O` 新建行保留缩进；视觉模式、跳转列表、剪贴板与像素级垂直运动均为原生实现
 - macOS 下可配置 insert / normal 使用的输入法：进入 insert 切中文，回到 normal / visual 切英文；光标在公式或代码块内时保持英文
 - 输入法切换走进程内 Carbon TIS（毫秒级、后台线程，已是目标输入源时直接跳过），并限定在 bnote 内：窗口失焦恢复原输入源，重新聚焦再套用
-- 仓库级映射写在 `.bnote/vimrc`，全局映射写在应用数据目录的 `vimrc`
+- Vim 映射写在 `~/.bnote/vimrc`，一份配置服务所有仓库
 
 ### 命令、导航与工作区
 
@@ -152,7 +152,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 
 ### PDF
 
-- 导入的 PDF 复制进材料目录 `.bnote/materials/pdfs/<拼音目录>/`，与批注、会话放在一起；不做 Markdown 转换
+- 导入的 PDF 复制进该仓库的内容状态目录 `~/.bnote/vaults/<仓库键>/materials/pdfs/<拼音目录>/`，与批注、会话放在一起；不做 Markdown 转换
 - pdf.js 渲染，支持书签大纲、缩放、文本选择、护眼底色
 - **批注**：亮黄色高亮 + 亮蓝色文字批注，整页比例坐标存盘 —— 缩放、裁剪、DPR 变化都不影响位置；右侧留白区展示批注内容
 - **阅读位置**：记录「第几页 + 页内偏移」，重排后仍从同一处继续读
@@ -162,8 +162,8 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 ### 网页与微信读书
 
 - 网页在**原生子 webview**中打开，不是 iframe：`X-Frame-Options` / CSP `frame-ancestors` 都拦不住；滚动、尺寸随内容栏同步
-- **本地 HTML**：网址框输入绝对路径或拖入 `.html` 即打开（也可用 `＋ HTML`），原地读取、不拷进 vault；同目录的 CSS／图片和页面里的相对链接照常加载，批注与会话按该文件路径存进 `.bnote/materials/webpages/`
-- **批注**：高亮与文字批注按「原文片段 + 前后 40 字上下文 + 偏移」定位，广告和懒加载不会让批注错位；按网址存进材料目录的 `.bnote/materials/webpages/<目录>/annotations.json`，页面内另有 localStorage 兜底
+- **本地 HTML**：网址框输入绝对路径或拖入 `.html` 即打开（也可用 `＋ HTML`），原地读取、不拷进 vault；同目录的 CSS／图片和页面里的相对链接照常加载，批注与会话按该文件路径存进仓库内容状态 `~/.bnote/vaults/<仓库键>/materials/webpages/`
+- **批注**：高亮与文字批注按「原文片段 + 前后 40 字上下文 + 偏移」定位，广告和懒加载不会让批注错位；按网址存进材料目录的 `materials/webpages/<目录>/annotations.json`（仓库内容状态），页面内另有 localStorage 兜底
 - **阅读位置**：网页记录可滚动高度的比例，重开回到同一段文字
 - **按步长翻页**：`PageUp` / `PageDown` 按设置的比例滚动，并对齐到文字行；页面上半屏有渐变提示
 - **页面缩放**：顶部 `− / 读数 / +` 控件，或 `Cmd+=` / `Cmd+-` / `Cmd+0`；浏览器级缩放，文字重排、整页一起放大（50%–300%）
@@ -187,7 +187,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 - 页脚显示上下文占用（最近一次请求的 input + output，对照设置的上下文窗口）
 - 支持粘贴截图、选择图片作为消息附件
 - **创作模式**（`Cmd+Shift+G`）：同一个面板换成创作助手定义，带读写文件、bash、技能、MCP 与 HTML 预览工具，产出文章或 HTML 并在面板里实时预览
-- 自定义指令写在 Vault 的 `.bnote/AGENTS.md`（旧的 `.bnote/agent.md` 仍会被读取）
+- 自定义指令写在模式根目录 `~/.bnote/agents/<模式>/AGENTS.md`（旧的 `agent.md` 仍会被读取）
 
 ## 代码模式
 
@@ -217,12 +217,12 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 - 中栏打开仓库后，左栏 agent 自动切到 coding 定义：会话以仓库根为 workdir（相对路径与 bash 都锚在这里），tasks / 历史 / 记忆都记在这个项目名下
 - 工具全开：读写文件、glob / grep、bash（可后台、可 kill）、todo、子代理派发、技能、MCP、计划模式、向用户提问
 - 项目根就是沙箱边界：项目根内可读写、根外一律拒绝（相对路径会做词法规范化再 canonicalize，符号链接指向根外也挡得住）
-- 会话记录写在仓库的 `.bnote/projects/<项目键>/<会话>.jsonl`，Vault 里不会出现代码项目的材料目录
+- 会话记录写在 `~/.bnote/projects/<项目键>/<会话>.jsonl`，Vault 和代码仓库里都不会出现 Agent 的运行时目录
 
 ## 项目管理
 
 - 布局：**项目列表 | 看板 | 日记**，两侧分隔条可拖
-- 一个项目 = `<vault>/.bnote/projects-manager/<项目名>.md` 里的一份待办清单；用 Markdown 是为了能用 Vim 改、能被勾选、能被跨文件待办同步认领
+- 一个项目 = 仓库内容状态里 `~/.bnote/vaults/<仓库键>/projects-manager/<项目名>.md` 的一份待办清单；用 Markdown 是为了能用 Vim 改、能被勾选、能被跨文件待办同步认领
 - 看板是真多列：当前列居中且可编辑（CodeMirror，支持 Vim），其余列是纯 DOM 预览，点一下切过去；切换项目只换文档，不重建编辑器
 - 待办可在列间拖动（带着子待办一起走）；列头显示项目名与未完成数量
 - 新建 / 删除：`Cmd+Shift+N` 新建，`Cmd+Backspace` 移到废纸篓（只在项目区生效），右键与列头 `⋯` 菜单同款操作
@@ -232,12 +232,12 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 
 - 布局：**标的列表 | K 线 + 详情 | 笔记**，`Cmd+Alt+I` 进入/退出。左栏在「标的列表」与「AI 分析」之间切换（`Cmd+Alt+A` 分析 / `Cmd+Alt+R` 回列表），中栏 K 线 + 详情常驻；⌘⌥←/→ 连续切换标的/板块
 - 键盘工作流（同花顺/TradingView 惯例）：裸 ↑/↓ 在**当前过滤结果**内逐个浏览标的，敲代码/名称直接呼出搜索（键盘精灵），`Enter` 打开当前标的文档；K 线 `←`/`→` 平移、`-`/`=` 缩放；详情 tab `Cmd+Alt+1..7` 直达，`Cmd+Alt+F` 回放预测、`Cmd+Alt+B` 跑回测、`Cmd+Alt+P` 全局知识检索
-- 本地优先的行情数据：全部落在 `<vault>/.bnote/invest/invest.db`（SQLite）加 `.bnote/invest/` 下的纯 Markdown。用「导入数据」写离线导出（akshare JSON：K 线 / 快照 / 资金流 / 财务 / 板块与标的主数据，板块指数 K 线加 `bar_kind: "sector"`；标的主数据的 `market` 字段决定 K 线/财务/资金流归属的市场，hk = 港股（5 位代码）、us = 美股（字母代码））；实时快照从腾讯公开行情接口拉取，**A 股 / 港股 / 美股**三市场支持（A 股含涨跌停/换手/量比；港美股按上市地币种 HKD/USD 计价并标注，无涨跌停制度）
+- 本地优先的行情数据：全部落在 `~/.bnote/invest/invest.db`（SQLite）加 `~/.bnote/invest/` 下的纯 Markdown。用「导入数据」写离线导出（akshare JSON：K 线 / 快照 / 资金流 / 财务 / 板块与标的主数据，板块指数 K 线加 `bar_kind: "sector"`；标的主数据的 `market` 字段决定 K 线/财务/资金流归属的市场，hk = 港股（5 位代码）、us = 美股（字母代码））；实时快照从腾讯公开行情接口拉取，**A 股 / 港股 / 美股**三市场支持（A 股含涨跌停/换手/量比；港美股按上市地币种 HKD/USD 计价并标注，无涨跌停制度）
 - 板块分类内置申万一级行业 31 个；板块与标的共用一个 scope 地址（`stock:600519` / `sector:801010`），驱动 K 线、详情、笔记 tab 与 Agent 会话
 - 详情面板：快照、资金流、财务、事件流、知识检索（FTS5 全文 + CJK bigram 分词）、预测回放命中率、回测记录
-- 热点摄取：在 `.bnote/invest/sources.yaml` 配置 RSS/JSON/HTML 信息源，点「摄取热点」——抓取、过滤、打标、入库，并按天沉淀到 `.bnote/invest/feed/<日期>/`
-- 可配置行情源：`<vault>/.bnote/invest/quotes.yaml` 用声明式 provider（每个市场一条 URL 模板 + 字段映射表达式 `path:a.b[0].c` / `idx:N`，可带 `*倍数` / `/除数`）接入任意行情接口；内置腾讯行情只是默认 provider 集，接雅虎财经或内部数据源无需改代码，`invest_read_quotes` / `invest_save_quotes` 落盘前校验
-- 按 scope 隔离的分析 Skill：每个标的/板块一套 `SKILL.md` + `MEMORY.md`（`.bnote/invest/skills/` 下），带版本快照与受保护的 LEARNED 区块；Agent 的 `read_skill` 工具只读当前会话绑定的 scope
+- 热点摄取：在 `~/.bnote/invest/sources.yaml` 配置 RSS/JSON/HTML 信息源，点「摄取热点」——抓取、过滤、打标、入库，并按天沉淀到 `~/.bnote/invest/feed/<日期>/`
+- 可配置行情源：`~/.bnote/invest/quotes.yaml` 用声明式 provider（每个市场一条 URL 模板 + 字段映射表达式 `path:a.b[0].c` / `idx:N`，可带 `*倍数` / `/除数`）接入任意行情接口；内置腾讯行情只是默认 provider 集，接雅虎财经或内部数据源无需改代码，`invest_read_quotes` / `invest_save_quotes` 落盘前校验
+- 按 scope 隔离的分析 Skill：每个标的/板块一套 `SKILL.md` + `MEMORY.md`（`~/.bnote/invest/skills/` 下），带版本快照与受保护的 LEARNED 区块；Agent 的 `read_skill` 工具只读当前会话绑定的 scope
 - 预测闭环：回放 T-10 个交易日截至日的规则预测，与实际走势对比打分（方向 + 幅度），让 Agent 修订 Skill；`skill_signal` 策略把 Skill 接进内置回测器（T+1 撮合、手续费、Sharpe/回撤/胜率），与 `ma_cross` 基线并列
 
 ## 日记、待办与今日足迹
@@ -247,7 +247,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 - 未显式发送的待办在勾选后也会记录到当天日记，取消完成时自动清理
 - 日记末尾提供「今日足迹」：按源文件汇总当天新增或修改的非待办内容，点击可跳回原文
 - 新建日记时，上一篇日记里未完成的待办会跟随过来
-- 待办映射保存在 `.bnote/daily-links.json`，足迹基线保存在 `.bnote/daily-footprints.json`
+- 待办映射保存在仓库内容状态 `~/.bnote/vaults/<仓库键>/daily-links.json`，足迹基线保存在同目录的 `daily-footprints.json`
 
 ## 画布与附件
 
@@ -262,7 +262,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 
 ## Agent
 
-Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。每种模式拥有自己的配置——默认在 `<仓库>/.bnote/agents/<模式>/{settings.json, AGENTS.md, skills/, output-styles/}`，跟着笔记仓库走；会话记录等运行状态也在同一个 `.bnote` 里——一个目录，笔记仓库带着 Agent 的整个家。
+Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。Agent 的家固定在 `~/.bnote`，一份机器级目录服务所有仓库；仓库自己的内容状态（材料、看板、阅读位置、待办同步）在 `~/.bnote/vaults/<仓库键>/`，笔记仓库本身保持纯 Markdown。每种模式拥有自己的配置——`~/.bnote/agents/<模式>/{settings.json, AGENTS.md, skills/, output-styles/}`；会话记录等运行状态在家目录根部。
 
 ### 三种模式、三套范围
 
@@ -272,7 +272,7 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。�
 | 创作 | 共用 | 自己的 `mcpServers` | 只读模式目录 | 只读模式目录 |
 | 学习 | 共用 | 无（不注册工具） | 无 | 只读模式目录 |
 
-模型、端点与 API Key 存在家目录配置 `agent.json`（`<仓库>/.bnote/agent.json`）里，三种模式共用；同一个文件还保存每种模式可选的 `agent_roots` 路径覆盖。
+模型、端点与 API Key 存在家目录配置 `~/.bnote/agent.json` 里，各模式共用；同一个文件还保存每种模式可选的 `agent_roots` 路径覆盖。
 
 ### 模型与协议
 
@@ -282,7 +282,7 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。�
 
 ### 指令文件（AGENTS.md）
 
-- **每种模式**读自己的 `<仓库>/.bnote/agents/<模式>/AGENTS.md` 与 `rules/*.md`（首次打开仓库时从旧的家目录根与 `.bnote/AGENTS.md` 复制一次）
+- **每种模式**读自己的 `~/.bnote/agents/<模式>/AGENTS.md` 与 `rules/*.md`
 - **编码会话**再读代码仓库从根到工作目录的 `AGENTS.md` / `.bnote/AGENTS.md` / `.bnote/rules/*.md` / `AGENTS.local.md`;不读 `CLAUDE.md`(`AGENTS.md` 是 Codex、Zed、grok-build 都读的文件,两个都读等于同一份指令付两次 token)
 - **学习与创作会话**不读取任何代码仓库的指令文件
 - 支持 `@import`（最多 5 层，跳过代码块与注释），`settings.instructionsExcludes` 用 glob 排除
@@ -291,48 +291,49 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。�
 ### 工具、权限与计划模式
 
 - **工具**：`read_file` / `write_file` / `edit_file` / `list_files` / `glob` / `grep` / `bash`（含 `bash_output`、`bash_kill`）、`todo`、`task`、`skill`、每个已连接 MCP 服务器的工具（名字是 `mcp__<server>__<tool>`）、`task_*`、`ask_user_question`、`send_message`、`EnterPlanMode` / `ExitPlanMode`
-- **子代理**：`general-purpose`（全工具）、`explore`（只读）、`plan`（只读计划）、`fork`（继承当前上下文），可并行、可后台，记录落在 `.bnote/projects/<项目键>/<会话>/subagents/`
+- **子代理**：`general-purpose`（全工具）、`explore`（只读）、`plan`（只读计划）、`fork`（继承当前上下文），可并行、可后台，记录落在 `~/.bnote/projects/<项目键>/<会话>/subagents/`
 - **权限四档**（盾牌菜单）：变更前确认 / 自主模式 / 完全访问 / 计划模式；设置文件里的 `permissions.allow / ask / deny` 规则先于档位判定，支持 `Bash(git push:*)`、路径 glob 这类写法
-- **计划模式**：只读调研，写文件与有副作用的命令一律拒绝；`ExitPlanMode` 把计划写进 `.bnote/plans/<slug>.md` 并弹批准卡，批准后才恢复原档位
+- **计划模式**：只读调研，写文件与有副作用的命令一律拒绝；`ExitPlanMode` 把计划写进 `~/.bnote/plans/<slug>.md` 并弹批准卡，批准后才恢复原档位
 - **上下文**：三层预算——占用到窗口 55% 先清旧工具结果（不调模型），到阈值再摘要并原样保留最近一轮和正在编辑的文件，provider 真报超长时依次降级重试后才报错；摘要请求复用会话前缀以命中 prompt 缓存。大工具结果落盘只回一条引用，Anthropic 的系统提示分静态/动态两块并给静态块加 `cache_control`
 
 ### 设置分层、hooks 与输出风格
 
 - **逐层合并**：模式的 `settings.json`，再叠加（仅编码）`<代码项目>/.mcp.json`、`<代码项目>/.bnote/settings.json` 与 `settings.local.json`；数组拼接去重、对象深合并、标量后者覆盖。`.mcp.json` 只贡献 `mcpServers`，其他 agent 也会写的这个文件不能给 bnote 注入权限或 hooks。字段：`mcpServers`、`disabledMcpServers`、`skillDirs`、`disabledSkills`、`env`、`permissions`、`hooks`、`outputStyle`、`instructionsExcludes`、`cleanupPeriodDays`、`plansDirectory`、`autoMemoryEnabled`、`autoMemoryDirectory`
-- **MCP 分用户级与项目级**：用户级写在仓库里本模式的 `settings.json`，所有项目共用；编码模式再合并 `<代码项目>/.mcp.json`（跨 agent 共用，`type` 可省略：有 `command` 即 stdio，有 `url` 即 HTTP）、`<代码项目>/.bnote/settings.json`（随仓库提交）与 `settings.local.json`（仅本机），同名以后者为准。项目级服务器要批准后才启动：vault 里的 `trusted-mcp.json` 记的是配置摘要，改了配置就要重新批准，批准前连通检查也不会 spawn 它。设置页按作用域分组，每行显示一次真实连接检查的结果（连接、`tools/list`、断开）与工具数；开关写进 `disabledMcpServers`，停用但不删除配置。MCP 服务器的工具和内置工具一样写进请求，排在它们后面，模型直接按 `mcp__<server>__<tool>` 调用；缓存断点打在最后一个内置工具上，服务器变化只重发 MCP 这一段。目录按限定名排序、去重，描述截断到 2 KB，未变化的服务器每次产生完全相同的字节。流式 HTTP 服务器忘掉会话时（空闲清理后返回 `404 Session not found`）会重新握手、重读目录并把那次调用重试一次
+- **MCP 分用户级与项目级**：用户级写在模式根目录的 `settings.json`（`~/.bnote/agents/<模式>/settings.json`），所有项目共用；编码模式再合并 `<代码项目>/.mcp.json`（跨 agent 共用，`type` 可省略：有 `command` 即 stdio，有 `url` 即 HTTP）、`<代码项目>/.bnote/settings.json`（随仓库提交）与 `settings.local.json`（仅本机），同名以后者为准。项目级服务器要批准后才启动：家目录的 `trusted-mcp.json` 记的是配置摘要，改了配置就要重新批准，批准前连通检查也不会 spawn 它。设置页按作用域分组，每行显示一次真实连接检查的结果（连接、`tools/list`、断开）与工具数；开关写进 `disabledMcpServers`，停用但不删除配置。MCP 服务器的工具和内置工具一样写进请求，排在它们后面，模型直接按 `mcp__<server>__<tool>` 调用；缓存断点打在最后一个内置工具上，服务器变化只重发 MCP 这一段。目录按限定名排序、去重，描述截断到 2 KB，未变化的服务器每次产生完全相同的字节。流式 HTTP 服务器忘掉会话时（空闲清理后返回 `404 Session not found`）会重新握手、重读目录并把那次调用重试一次
 - **hooks**：`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`UserPromptSubmit`、`SessionStart`、`Stop`、`SubagentStart`、`SubagentStop`、`PreCompact`、`PostCompact`。`sh -c` 执行，stdin 收 JSON，默认 60 秒超时；可返回 `permissionDecision`、`additionalContext`、`updatedInput`，非零退出可以拦住工具
 - **输出风格**：内置 default / Explanatory / Learning，自定义文件放 `<模式目录>/output-styles/*.md` 与（编码）`<代码项目>/.bnote/output-styles/*.md`（frontmatter：`name` / `description` / `keep-coding-instructions`）；`settings.outputStyle` 选中后注入动态段
 - **设置页随模式变化**：`设置 → Agent` 在编码模式是 `模型 | MCP | 技能 | AGENTS.md | 高级`，创作模式是 `模型 | MCP | 技能 | AGENTS.md`，学习模式只有 `模型 | AGENTS.md`。每个页面直接读写真实文件（配置目录与路径覆盖、settings.json 编辑器与解析状态、逐个 MCP 开关）；弹窗高度固定，内容多了滚动而不是改变窗口大小。MCP 页按用户级 / 项目级 / 项目本地分组，显示每个服务器的连通状态，项目级服务器在连接前给出批准按钮，并编辑所选作用域的文件
 
 ### 记忆、历史与技能
 
-- **自动记忆**：`.bnote/projects/<项目键>/memory/MEMORY.md` 是唯一索引，一条记忆一个文件，`[[name]]` 互链；编码会话每轮注入索引与记忆行为提示
-- **提示词历史**：每次发送追加 `.bnote/history.jsonl`；输入框为空时按 `↑` 召回本项目的历史提示词，`↓` 往回走，发送后清空
-- **技能**：编码模式扫描 `<仓库>/.bnote/agents/coding/skills/`、从代码项目到 git 根每层的 `.agents/skills/`（近的优先）、`~/.agents/skills/`（Agent Skills 约定）与 `skillDirs`；创作模式只扫描自己的目录；同名技能保留优先级最高的一份，设置页按来源分组展示。输入框的 `/` 选择器按名称模糊匹配（首字母串、错字也能命中，不再只认子串），打开时切到英文输入法，选中后交还中文
+- **自动记忆**：`~/.bnote/projects/<项目键>/memory/MEMORY.md` 是唯一索引，一条记忆一个文件，`[[name]]` 互链；编码会话每轮注入索引与记忆行为提示
+- **提示词历史**：每次发送追加 `~/.bnote/history.jsonl`；输入框为空时按 `↑` 召回本项目的历史提示词，`↓` 往回走，发送后清空
+- **技能**：编码模式扫描 `~/.bnote/agents/coding/skills/`、从代码项目到 git 根每层的 `.agents/skills/`（近的优先）、`~/.agents/skills/`（Agent Skills 约定）与 `skillDirs`；创作模式只扫描自己的目录；同名技能保留优先级最高的一份，设置页按来源分组展示。输入框的 `/` 选择器按名称模糊匹配（首字母串、错字也能命中，不再只认子串），打开时切到英文输入法，选中后交还中文
 
 ### 家目录布局
 
-Agent 的家就是当前仓库的 `.bnote`（下面这块就在笔记库里面）；没有打开仓库时退回
-`~/.bnote`，`BNOTE_HOME` 可覆盖两者。
+Agent 的家固定在 `~/.bnote`，一份机器级目录服务所有仓库；`BNOTE_HOME` 可覆盖。
 
 ```text
-<仓库>/.bnote/
+~/.bnote/
 ├── agent.json            协议 / 模型 / API Key / 各模式目录覆盖
 ├── trusted-mcp.json      已批准的项目级 MCP 服务器（项目路径 → 名称 → 摘要）
 ├── history.jsonl         提示词历史
+├── keybindings.json      快捷键覆盖（按区域分组）
+├── vimrc                 Vim 映射
+├── snippets.js           LaTeX 片段；存在时取代内置片段
 ├── plans/<slug>.md       计划模式的产出
 ├── tasks/<list>/         待办的落盘状态
-└── projects/<项目键>/
-    ├── memory/MEMORY.md  自动记忆索引
-    ├── <会话>.jsonl      编码会话记录
-    └── <会话>/           subagents/ 与 tool-results/
-
-<仓库>/.bnote/agents/<模式>/
-├── settings.json         MCP、技能目录、权限、hooks、输出风格
-├── AGENTS.md             该模式的指令
-├── rules/*.md
-├── skills/<name>/SKILL.md
-└── output-styles/*.md
+├── projects/<项目键>/
+│   ├── memory/MEMORY.md  自动记忆索引
+│   ├── <会话>.jsonl      编码会话记录
+│   └── <会话>/           subagents/ 与 tool-results/
+└── agents/<模式>/
+    ├── settings.json     MCP、技能目录、权限、hooks、输出风格
+    ├── AGENTS.md         该模式的指令
+    ├── rules/*.md
+    ├── skills/<name>/SKILL.md
+    └── output-styles/*.md
 ```
 
 ## 专注模式
@@ -349,7 +350,7 @@ Agent 的家就是当前仓库的 `.bnote`（下面这块就在笔记库里面�
 每个操作都是一条命令：命令面板（`Cmd+P`）可搜到、可绑键、可改绑。默认键位表从 keymap 生成，不在本文件手写：**[docs/keybindings.md](docs/keybindings.md)**。
 
 - **按区域区分**：同一把键因焦点不同而含义不同——`global` / `notes` / `reading` / `agent` / `project` / `code`。在助手面板 `Cmd+[` 是回到上层会话，在笔记区是回退到上一次链接跳转。
-- **改绑**：设置 → 快捷键可按区域录制新键、解绑、恢复默认；覆盖写进 `<vault>/.bnote/keybindings.json`，随仓库走，也可以手改。
+- **改绑**：设置 → 快捷键可按区域录制新键、解绑、恢复默认；覆盖写进 `~/.bnote/keybindings.json`，一份全局表，也可以手改。
 - **故意不绑**：`view.toggle-code-mode` 没有默认键（`Cmd+Shift+C` 是插入代码块）；`app.quit` 也不绑，避免误按 `Cmd+Q` 退出应用（专注模式硬锁期间本来也会吞掉它）。
 
 ## 数据与配置
@@ -361,42 +362,50 @@ Agent 的家就是当前仓库的 `.bnote`（下面这块就在笔记库里面�
 | 文件 | 用途 |
 | --- | --- |
 | `config.json` | 最近仓库、上次文件、设置、光标位置、窗口几何、代码项目 |
-| `keybindings.json` | 全局快捷键覆盖（按区域分组） |
-| `vimrc` | 全局 Vim 映射 |
 | `translate.json` | 句子翻译：协议、Base URL、模型、API Key、思考开关、超时 |
 
 ### Agent 运行时（`.bnote` 家目录）
 
 | 路径 | 用途 |
 | --- | --- |
-| `agent.json` | 协议、Base URL、模型、API Key、上下文窗口，以及各模式可选的 `agent_roots` |
-| `history.jsonl` | 提示词历史（输入框 `↑` 召回） |
-| `plans/` | 计划模式的计划文件 |
-| `tasks/<list>/` | 后台任务列表的落盘状态 |
-| `projects/<项目键>/` | 每个项目：`memory/`、会话 `.jsonl`、子代理与工具结果 |
+| `~/.bnote/agent.json` | 协议、Base URL、模型、API Key、上下文窗口，以及各模式可选的 `agent_roots` |
+| `~/.bnote/history.jsonl` | 提示词历史（输入框 `↑` 召回） |
+| `~/.bnote/plans/` | 计划模式的计划文件 |
+| `~/.bnote/tasks/<list>/` | 后台任务列表的落盘状态 |
+| `~/.bnote/projects/<项目键>/` | 每个项目：`memory/`、会话 `.jsonl`、子代理与工具结果 |
 
-家目录就是当前仓库的 `.bnote`；没有打开仓库时退回 `~/.bnote`，设置项 `BNOTE_HOME` 覆盖两者。迁移后第一次启动会把旧的 `~/.bnote` 搬进仓库：目录合并，两边都有的同名文件保留仓库那份、另一份存进 `.bnote/.home-v1-conflicts/`，家目录不留东西。
+家目录固定是 `~/.bnote`，`BNOTE_HOME` 可覆盖。迁移后第一次打开仓库会自动搬走旧的
+`<仓库>/.bnote`：下表中的内容状态条目移进 `~/.bnote/vaults/<仓库键>/`，其余移到
+家目录根部（同名冲突保留仓库那份，另一份停到 `.from-vault-conflicts/`），最后删掉
+`<仓库>/.bnote`。
 
-### Vault 内配置
+### 仓库内容状态
+
+`<仓库键>` = 仓库绝对路径中每个非字母数字字符替换为 `-`。仓库移动到别的路径后，
+内容状态按新路径从空开始。
 
 | 路径 | 用途 |
 | --- | --- |
-| `.bnote/keybindings.json` | 仓库级快捷键覆盖（按 `global` / `notes` / `reading` / `agent` / `project` / `code` 分区） |
-| `.bnote/vimrc` | 仓库级 Vim 映射（优先于全局） |
-| `.bnote/snippets.js` | 仓库级 LaTeX 片段；存在时取代内置片段 |
-| `.bnote/agents/<模式>/` | 该模式的配置目录：`settings.json`、`AGENTS.md`、`skills/`、`rules/`、`output-styles/` |
+| `~/.bnote/vaults/<仓库键>/projects-manager/<项目名>.md` | 项目待办清单 |
+| `~/.bnote/vaults/<仓库键>/materials/index.json` | 材料登记表：材料身份 → 目录名 |
+| `~/.bnote/vaults/<仓库键>/materials/pdfs/<目录>/` | PDF 原文、`annotations.json`、`sessions/*.jsonl` |
+| `~/.bnote/vaults/<仓库键>/materials/webpages/<目录>/` | 网页材料的 `annotations.json` 与会话记录 |
+| `~/.bnote/vaults/<仓库键>/materials/wxreads/<目录>/` | 微信读书材料的会话记录 |
+| `~/.bnote/vaults/<仓库键>/read-positions.json` | 阅读位置（PDF 页码 + 页内比例；网页滚动比例） |
+| `~/.bnote/vaults/<仓库键>/daily-links.json` | 跨文件待办同步映射 |
+| `~/.bnote/vaults/<仓库键>/daily-footprints.json` | 今日足迹基线 |
+| `~/.bnote/vaults/<仓库键>/b-todo/sync-state.json` | 日记同步的设备 id 与每日版本 |
+
+### 代码仓库内配置
+
+以下留在仓库里（按项目、与其他 agent 共用，属于代码而不属于本机）：
+
+| 路径 | 用途 |
+| --- | --- |
 | `.bnote/settings.json`、`.bnote/settings.local.json` | 代码项目的 agent 设置（叠加在编码模式目录之上） |
 | `.mcp.json` | 代码项目的 MCP 服务器，其他 agent 也读这个文件（先于 `.bnote/settings.json` 合并） |
 | `.agents/skills/` | 代码项目的技能（Agent Skills 约定），从项目到 git 根每层都扫描 |
 | `.bnote/lsp.json` | 语言服务器启动命令（跟着仓库走） |
-| `.bnote/projects-manager/<项目名>.md` | 项目待办清单 |
-| `.bnote/materials/index.json` | 材料登记表：材料身份 → 目录名 |
-| `.bnote/materials/pdfs/<目录>/` | PDF 原文、`annotations.json`、`sessions/*.jsonl` |
-| `.bnote/materials/webpages/<目录>/` | 网页材料的 `annotations.json` 与会话记录 |
-| `.bnote/materials/wxreads/<目录>/` | 微信读书材料的会话记录 |
-| `.bnote/read-positions.json` | 阅读位置（PDF 页码 + 页内比例；网页滚动比例） |
-| `.bnote/daily-links.json` | 跨文件待办同步映射 |
-| `.bnote/daily-footprints.json` | 今日足迹基线 |
 
 ## 架构与性能
 

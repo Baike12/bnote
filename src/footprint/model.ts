@@ -143,7 +143,7 @@ export interface StoredFootprints {
   history: Record<string, Record<string, FootprintBlock[]>>;
 }
 
-/** Path of the baseline metadata file (inside the vault, travels with the repo). */
-export function footprintsFilePath(vaultRoot: string): string {
-  return `${vaultRoot.replace(/\/+$/, "")}/.bnote/daily-footprints.json`;
+/** Path of the baseline metadata file (this vault's content state). */
+export function footprintsFilePath(stateDir: string): string {
+  return `${stateDir.replace(/\/+$/, "")}/daily-footprints.json`;
 }

@@ -13,7 +13,7 @@ const findEditorFor = vi.hoisted(() => vi.fn());
 vi.mock("@/state/appStore", () => ({
   // The store only reads vaultPath and delegates file opening through the
   // app store (the editor owns currentFile).
-  useAppStore: { getState: () => ({ vaultPath: "/vault", openFile }) },
+  useAppStore: { getState: () => ({ vaultPath: "/vault", homePath: "/vault/.bnote", openFile }) },
 }));
 
 vi.mock("@/editor/api", () => ({ findEditorFor }));

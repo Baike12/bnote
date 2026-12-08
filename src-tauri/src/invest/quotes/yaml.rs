@@ -232,39 +232,37 @@ impl QuotesConfig {
 }
 
 /// The on-disk path of the quotes file.
-pub fn quotes_path(vault_root: &std::path::Path) -> std::path::PathBuf {
-    crate::invest::root_dir(vault_root).join("quotes.yaml")
+pub fn quotes_path() -> std::path::PathBuf {
+    crate::invest::root_dir().join("quotes.yaml")
 }
 
 /// The raw quotes.yaml text (writes the commented template on first read).
-pub fn read_yaml(vault_root: &std::path::Path) -> String {
-    let path = quotes_path(vault_root);
+pub fn read_yaml() -> String {
+    let path = quotes_path();
     if let Ok(text) = std::fs::read_to_string(&path) {
         return text;
     }
     let template = default_yaml();
-    let _ = std::fs::create_dir_all(crate::invest::root_dir(vault_root));
+    let _ = std::fs::create_dir_all(crate::invest::root_dir());
     let _ = std::fs::write(&path, &template);
     template
 }
 
 /// The effective config: the user's file when it parses, the built-in set
 /// otherwise (offline-first — a broken config never blocks a refresh).
-pub fn read_config(vault_root: Option<&std::path::Path>) -> QuotesConfig {
-    if let Some(root) = vault_root {
-        if let Ok(text) = std::fs::read_to_string(quotes_path(root)) {
-            if let Ok(cfg) = parse_yaml(&text) {
-                return cfg;
-            }
+pub fn read_config() -> QuotesConfig {
+    if let Ok(text) = std::fs::read_to_string(quotes_path()) {
+        if let Ok(cfg) = parse_yaml(&text) {
+            return cfg;
         }
     }
     builtin()
 }
 
 /// Validates then writes; an invalid file never lands on disk.
-pub fn save_yaml(vault_root: &std::path::Path, yaml: &str) -> Result<(), String> {
+pub fn save_yaml(yaml: &str) -> Result<(), String> {
     parse_yaml(yaml)?;
-    let path = quotes_path(vault_root);
+    let path = quotes_path();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("WRITE_FAILED: {} ({})", parent.display(), e))?;

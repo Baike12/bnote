@@ -329,28 +329,19 @@ describe("goBackLink", () => {
 });
 
 describe("reloadSnippetsFromVault", () => {
-  it("returns null without a vault (nothing to load)", async () => {
-    expect(await reloadSnippetsFromVault()).toBeNull();
-    expect(snippetsMock.snippetLoader.load).not.toHaveBeenCalled();
-  });
-
-  it("loads the vault snippets.js when it exists", async () => {
-    const info = await fakeVault.api.setVault("/fake/vault");
-    useAppStore.getState().setVault(info);
-    fakeVault.seed({ ".bnote/snippets.js": "export const a = 1" });
-    snippetsMock.snippetLoader.load.mockResolvedValue({ status: "vault" });
+  it("loads the global home snippets.js without an open vault", async () => {
+    fakeVault.homeFiles.set("snippets.js", "export const a = 1");
+    snippetsMock.snippetLoader.load.mockResolvedValue({ status: "global" });
 
     const outcome = await reloadSnippetsFromVault();
 
-    expect(outcome).toMatchObject({ status: "vault" });
+    expect(outcome).toMatchObject({ status: "global" });
     expect(snippetsMock.snippetLoader.load).toHaveBeenCalledWith("export const a = 1", true);
   });
 
   it("a read failure falls back to the builtin snippets and still reports an outcome", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const info = await fakeVault.api.setVault("/fake/vault");
-    useAppStore.getState().setVault(info);
-    fakeVault.failNext("readVaultFile", "ENOENT");
+    fakeVault.failNext("readHomeConfig", "ENOENT");
     snippetsMock.snippetLoader.load.mockResolvedValue({ status: "builtin" });
 
     const outcome = await reloadSnippetsFromVault();

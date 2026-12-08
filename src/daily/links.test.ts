@@ -151,13 +151,13 @@ describe("runtime singleton and persistence", () => {
       JSON.stringify({ version: 1, links: [link({ id: "cached", text: "旧仓库" })] }),
     );
     const first = await ensureLinks("/vault-a");
-    expect(api.readFile).toHaveBeenCalledWith("/vault-a/.bnote/daily-links.json");
+    expect(api.readFile).toHaveBeenCalledWith("/vault-a/daily-links.json");
     expect(first.all().map((l) => l.id)).toEqual(["cached"]);
     expect(peekLinks("/vault-a")).toBe(first);
 
     api.readFile.mockResolvedValueOnce(JSON.stringify({ version: 1, links: [] }));
     const second = await ensureLinks("/vault-b");
-    expect(api.readFile).toHaveBeenLastCalledWith("/vault-b/.bnote/daily-links.json");
+    expect(api.readFile).toHaveBeenLastCalledWith("/vault-b/daily-links.json");
     expect(second).not.toBe(first);
     // The old vault no longer answers: a stale sync round is dropped by the caller
     expect(peekLinks("/vault-a")).toBeNull();
@@ -188,10 +188,7 @@ describe("runtime singleton and persistence", () => {
     expect(api.writeFile).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2);
     expect(api.writeFile).toHaveBeenCalledTimes(1);
-    expect(api.writeFile).toHaveBeenCalledWith(
-      "/vault-debounce/.bnote/daily-links.json",
-      store.toJSON(),
-    );
+    expect(api.writeFile).toHaveBeenCalledWith("/vault-debounce/daily-links.json", store.toJSON());
     expect(hasPendingLinksPersist()).toBe(false);
   });
 

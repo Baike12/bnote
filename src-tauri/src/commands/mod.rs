@@ -66,13 +66,34 @@ pub(crate) mod test_support {
         dir
     }
 
+    /// The process-wide agent home for unit tests, installed on first use.
+    ///
+    /// Without it every test that touches `agent::home` would write into the
+    /// user's real `~/.bnote` (this is how 129 recorder-transcript directories
+    /// once landed there). One temp home is shared by the whole test binary;
+    /// tests that need their own tree call the pure `*_at` helpers with an
+    /// explicit path.
+    pub(crate) fn test_home() -> std::path::PathBuf {
+        static HOME: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        HOME.get_or_init(|| {
+            let dir = std::env::temp_dir().join(format!("bnote-test-home-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("test home");
+            std::env::set_var(crate::agent::home::HOME_ENV, &dir);
+            dir
+        })
+        .clone()
+    }
+
     /// A mock app whose data directory is fresh, with no vault open.
     pub(crate) fn app(tag: &str) -> TestApp {
+        let _home = test_home();
         let dir = temp_dir(tag);
         let app = tauri::test::mock_app();
         app.manage(AppState {
             vault: std::sync::RwLock::new(None),
             watcher: std::sync::Mutex::new(None),
+            home_watcher: std::sync::Mutex::new(None),
             data_dir: dir.clone(),
             sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
             current_note: std::sync::Mutex::new(None),

@@ -226,7 +226,7 @@ export function AgentAdvancedTab({ mode, workdir }: { mode: AgentMode; workdir: 
             <div className="setting-hint">读取失败</div>
           )}
           <div className="setting-hint">
-            会话记录、tasks、plans 与记忆仍在笔记库的 <code>.bnote</code>
+            会话记录、tasks、plans 与记忆仍在 <code>~/.bnote</code>
             (它们属于运行状态,不属于笔记)。
           </div>
         </div>

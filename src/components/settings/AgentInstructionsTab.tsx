@@ -13,7 +13,7 @@ const AGENTS_MD_TEMPLATE: Record<AgentMode, string> = {
   study: `<!-- AGENTS.md — 学习助手的指令,保存在本模式的配置目录。
      学习会话只读取这个文件。留空 = 只用内置要求。 -->`,
   invest: `<!-- AGENTS.md — 投资助手的指令,保存在本模式的配置目录。
-     投资会话只读取这个文件;标的与板块的分析技能放在 .bnote/invest/skills/ 下,
+     投资会话只读取这个文件;标的与板块的分析技能放在 ~/.bnote/invest/skills/ 下,
      按作用域(stock:<代码> / sector:<代码>)隔离。留空 = 只用内置要求。 -->`,
 };
 
@@ -66,7 +66,7 @@ export function AgentInstructionsTab({
       .then(() => {
         setRootDraft(null);
         reload();
-        showToast(next ? "配置目录已切换" : `已恢复默认目录(仓库内 .bnote/agents/${mode})`);
+        showToast(next ? "配置目录已切换" : `已恢复默认目录(~/.bnote/agents/${mode})`);
       })
       .catch((e) => setError(String(e).replace(/^[A-Z_]+:\s*/, "")));
   };

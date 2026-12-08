@@ -7,8 +7,8 @@ import { linksFilePath } from "./model";
  * other through the todo identity text (the line content with the checkbox and
  * the done stamp stripped), the line numbers are only a proximity hint.
  *
- * Persisted inside the vault at `<vault>/.bnote/daily-links.json` - it travels with
- * the repo and survives a restart. Writes are debounced by 300ms and flushed by
+ * Persisted in the vault's content state (`daily-links.json` under
+ * `<home>/vaults/<key>/`) and survives a restart. Writes are debounced by 300ms and flushed by
  * App.tsx on quit/hide (the same convention as the config persistence). Concurrent
  * writes from several instances of the same vault are last-write-wins, matching the
  * concurrency semantics of the editor itself.
@@ -139,27 +139,27 @@ export class LinkStore {
 
 // -------------------------------------------------------- runtime singleton + persistence
 
-let cache: { vault: string; store: LinkStore } | null = null;
+let cache: { stateDir: string; store: LinkStore } | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Read the link store (or re-read it after a vault swap); a failure yields an empty store. */
-export async function ensureLinks(vaultRoot: string): Promise<LinkStore> {
-  if (cache && cache.vault === vaultRoot) return cache.store;
+export async function ensureLinks(stateDir: string): Promise<LinkStore> {
+  if (cache && cache.stateDir === stateDir) return cache.store;
   let raw: string | null = null;
   try {
-    raw = await api.readFile(linksFilePath(vaultRoot));
+    raw = await api.readFile(linksFilePath(stateDir));
   } catch {
     raw = null; // missing file = no mapping exists yet
   }
   const store = LinkStore.fromJSON(raw);
-  cache = { vault: vaultRoot, store };
+  cache = { stateDir, store };
   markLinksChanged(); // the store holds new content (after a vault swap): rendered marks recompute from it
   return store;
 }
 
 /** Synchronously return the loaded link store; null when it is not loaded yet or the vault changed (the caller skips this sync round). */
-export function peekLinks(vaultRoot: string): LinkStore | null {
-  return cache && cache.vault === vaultRoot ? cache.store : null;
+export function peekLinks(stateDir: string): LinkStore | null {
+  return cache && cache.stateDir === stateDir ? cache.store : null;
 }
 
 export function hasPendingLinksPersist(): boolean {
@@ -177,7 +177,7 @@ export function flushLinksPersist(): void {
 function writeNow(): void {
   if (!cache) return;
   void api
-    .writeFile(linksFilePath(cache.vault), cache.store.toJSON())
+    .writeFile(linksFilePath(cache.stateDir), cache.store.toJSON())
     .catch((e) => console.warn("daily links persist failed", e));
 }
 
