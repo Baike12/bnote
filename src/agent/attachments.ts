@@ -86,6 +86,17 @@ export function promptTextOf(doc: Text): string {
   return doc.length > first.to ? doc.sliceString(first.to + 1) : "";
 }
 
+/**
+ * Where the prompt begins: 0, or just after the attachment row when the
+ * document has one. A decoration that belongs to the prompt (the `/name`
+ * skill pill) anchors here, so the row above it is never mistaken for text.
+ */
+export function promptStartOf(doc: Text): number {
+  const first = doc.line(1);
+  if (!hasImageToken(first.text)) return 0;
+  return doc.length > first.to ? first.to + 1 : doc.length;
+}
+
 /** What a transaction does to the document's attachment shape. */
 export type AttachmentEdit =
   | { kind: "keep" }

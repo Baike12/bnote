@@ -350,14 +350,17 @@ pub async fn agent_list_project_entries(
     .map_err(|e| format!("JOIN_FAILED: {}", e))?
 }
 
-/// The body of one skill (the `/name` expansion, CC's
-/// `processPromptSlashCommand`): the SKILL.md content the prompt refers to,
-/// with the base directory line a file-backed skill needs.
+/// The body of one skill, rendered exactly as the `Skill` tool would: the
+/// base directory its relative paths resolve against, its body with `args`
+/// substituted, and its sibling files. The client expands `/name` with it
+/// before sending (CC's `processPromptSlashCommand`); the model calls the
+/// `Skill` tool only for a skill it picks itself.
 #[tauri::command]
 pub async fn agent_read_skill(
     mode: Option<String>,
     workdir: Option<String>,
     name: String,
+    args: Option<String>,
 ) -> CmdResult<String> {
     let agent_mode = crate::agent::home::AgentMode::parse(mode.as_deref().unwrap_or("study"))
         .ok_or_else(|| "INVALID_MODE".to_string())?;
@@ -378,7 +381,7 @@ pub async fn agent_read_skill(
             &settings.disabled_skills,
         );
         registry
-            .load(&name)
+            .load(&name, args.as_deref().unwrap_or(""))
             .ok_or_else(|| format!("SKILL_NOT_FOUND: {}", name))
     })
     .await

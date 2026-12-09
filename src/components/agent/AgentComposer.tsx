@@ -35,6 +35,7 @@ import { ensureVimrcLoaded, onVimMappingsChanged, vimMappings } from "@/editor/v
 import { registerVimSurface } from "@/editor/vim/surfaces";
 import { imeOnComposerFocus, imeSwitchExtension } from "@/editor/imeSwitch";
 import { useAppStore } from "@/state/appStore";
+import { skillChipExtension } from "@/agent/skillChip";
 import type { AgentImage } from "@/study/agentImages";
 import {
   IMAGE_TOKEN_SLOTS,
@@ -102,6 +103,8 @@ export interface AgentComposerProps {
   composing: RefObject<boolean>;
   placeholder: string;
   readOnly: boolean;
+  /** User-invocable skill names: a `/name` prompt opens with one gets a pill. */
+  skillNames?: readonly string[];
   /** Mirrors the document and the caret; `docChanged` separates typing from
    *  a mere caret move (the completion index resets only on a real change). */
   onChange: (text: string, caret: number, docChanged: boolean) => void;
@@ -211,6 +214,7 @@ export function AgentComposer({
   composing,
   placeholder,
   readOnly,
+  skillNames = [],
   onChange,
   onBlur,
   onKeyDownCapture,
@@ -224,6 +228,10 @@ export function AgentComposer({
   // Latest props for the update listener, which is created once with the view.
   const handlers = useRef({ onChange });
   handlers.current = { onChange };
+  // The view is created once; the skill pill's names are re-read through this
+  // ref when the mode's skills change (the compartment effect below).
+  const skillNamesRef = useRef(skillNames);
+  skillNamesRef.current = skillNames;
 
   /**
    * slot → image data. The document says which images are pending (and in
@@ -243,6 +251,7 @@ export function AgentComposer({
     placeholder: new Compartment(),
     readOnly: new Compartment(),
     contentAttributes: new Compartment(),
+    skillChips: new Compartment(),
   }).current;
 
   // The shared vimrc: the loader notifies after each load, so a note switch or
@@ -341,6 +350,7 @@ export function AgentComposer({
           compartments.placeholder.of([]),
           compartments.readOnly.of([]),
           compartments.contentAttributes.of([]),
+          compartments.skillChips.of(skillChipExtension(skillNamesRef.current)),
           imeSwitchExtension(),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged && !update.selectionSet) return;
@@ -473,6 +483,15 @@ export function AgentComposer({
       ]),
     });
   }, [readOnly, compartments]);
+
+  // The mode's skill list changing (a switch between coding and invest, a
+  // settings save) re-draws the pill; the extension is rebuilt, so the plugin
+  // re-reads the document once.
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: compartments.skillChips.reconfigure(skillChipExtension(skillNames)),
+    });
+  }, [skillNames, compartments]);
 
   // The text focus attributes: with vim off this is the Chinese writing field
   // it always was — `data-ime-chinese` must sit on the focused element itself

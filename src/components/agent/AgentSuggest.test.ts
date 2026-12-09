@@ -4,7 +4,15 @@ import { buildSuggestItems, BUILTIN_COMMANDS, type SuggestItem } from "./AgentSu
 import type { SkillInfo } from "@/lib/tauri";
 
 function skill(name: string, description = `${name} 的说明`): SkillInfo {
-  return { name, description, path: `/skills/${name}/SKILL.md`, source: "home", root: "/skills" };
+  return {
+    name,
+    description,
+    path: `/skills/${name}/SKILL.md`,
+    source: "home",
+    root: "/skills",
+    userInvocable: true,
+    disableModelInvocation: false,
+  };
 }
 
 function input(partial: {
@@ -65,6 +73,15 @@ describe("buildSuggestItems: / commands and skills", () => {
     const items = buildSuggestItems(input({ trigger: { kind: "skill", query: "cache" }, skills }));
     expect(names(items)[0]).toBe("/cache-warm");
     expect(names(items)).toContain("/zzz");
+  });
+
+  it("a model-only skill (user-invocable: false) is not offered to the user", () => {
+    const modelOnly = { ...skill("internal"), userInvocable: false };
+    const items = buildSuggestItems(
+      input({ trigger: { kind: "skill", query: "" }, skills: [modelOnly, skill("public")] }),
+    );
+    expect(names(items)).toContain("/public");
+    expect(names(items)).not.toContain("/internal");
   });
 });
 

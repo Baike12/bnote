@@ -294,6 +294,12 @@ export function AgentPanel({
     mode === "code" ? "coding" : mode === "invest" ? "invest" : creativeMode ? "creative" : "study";
   const agentWorkdir = agentMode === "coding" ? (codeProject?.path ?? null) : null;
   const { skills, agentConfig } = usePanelCatalog(agentConfigVersion, agentMode, agentWorkdir);
+  // The `/name` pill marks a skill the user can pick (a model-only skill is
+  // not the user's to invoke).
+  const skillNames = useMemo(
+    () => skills.filter((s) => s.userInvocable).map((s) => s.name),
+    [skills],
+  );
 
   const [suggestTrigger, setSuggestTrigger] = useState<SuggestTrigger | null>(null);
   const [suggestIndex, setSuggestIndex] = useState(0);
@@ -759,6 +765,7 @@ export function AgentPanel({
       }}
       composerRef={composerRef}
       composingRef={composingRef}
+      skillNames={skillNames}
       input={input}
       cancelEdit={editPath.cancelEdit}
       onComposerChange={onComposerChange}

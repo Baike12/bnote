@@ -282,9 +282,10 @@ async fn execute_text(
                 .as_str()
                 .or_else(|| input["name"].as_str())
                 .unwrap_or_default();
-            match skills.load(skill_name) {
-                Some(content) => (true, content),
-                None => (false, format!("unknown skill: {}", skill_name)),
+            let args = input["args"].as_str().unwrap_or_default();
+            match skills.model_load(skill_name, args) {
+                Ok(content) => (true, content),
+                Err(e) => (false, e),
             }
         }
         _ => (false, format!("unknown tool: {}", name)),

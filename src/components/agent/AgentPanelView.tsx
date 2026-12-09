@@ -105,6 +105,8 @@ export type AgentPanelViewProps = {
   onSendNowQueued: (id: number) => void;
   composerRef: RefObject<ComposerController | null>;
   composingRef: RefObject<boolean>;
+  /** The user-invocable skill names: a `/name` prompt opens with one is marked. */
+  skillNames: readonly string[];
   input: string;
   cancelEdit: () => void;
   onComposerChange: (text: string, caret: number, docChanged: boolean) => void;
@@ -193,6 +195,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     onSendNowQueued,
     composerRef,
     composingRef,
+    skillNames,
     input,
     cancelEdit,
     onComposerChange,
@@ -530,6 +533,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         <AgentComposer
           controller={composerRef}
           composing={composingRef}
+          skillNames={skillNames}
           placeholder={
             activeConv?.agent
               ? "子代理会话只读:选中文字可复制,返回主会话继续对话"

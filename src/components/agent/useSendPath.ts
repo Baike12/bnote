@@ -46,6 +46,7 @@ export type SendPathArgs = {
   editing: PanelEditing | null;
   setEditing: Dispatch<SetStateAction<PanelEditing | null>>;
   setSuggestTrigger: (trigger: null) => void;
+  /** The mode's skills: a `/name` that matches one is expanded before sending. */
   skills: { name: string }[];
   mode: "study" | "code" | "invest";
   codeProject: CodeProjectRef | null;
@@ -325,21 +326,26 @@ export function useSendPath(args: SendPathArgs) {
 
   /**
    * `/name args` for a known skill expands to the skill's body (CC's
-   * processPromptSlashCommand): the transcript keeps what the user typed, the
-   * model sees the command metadata plus the expanded instructions. Expanded
-   * when the message actually runs — a queued message may wait a whole turn.
+   * `processPromptSlashCommand`): the transcript keeps what the user typed,
+   * the model sees the command metadata (`<command-name>`, which tells it the
+   * body is already loaded) plus the expanded instructions. The backend
+   * renders the body — base directory, `$ARGUMENTS` substitution — exactly as
+   * the `Skill` tool would. Expanded when the message actually runs: a queued
+   * message may wait a whole turn.
    */
   async function expandSkill(text: string): Promise<string> {
     const slash = /^\/([A-Za-z0-9_-]+)(?:\s+([\s\S]*))?$/.exec(text);
     const skillMatch = slash ? skills.find((s) => s.name === slash[1]) : undefined;
     if (!skillMatch) return text;
     try {
+      const args = slash?.[2]?.trim() ?? "";
       const body = await agentApi.readSkill(
         agentModeRef.current,
         mode === "code" ? (codeProject?.path ?? null) : null,
         skillMatch.name,
+        args,
       );
-      return buildSkillPrompt(body, skillMatch.name, slash?.[2]?.trim() ?? "");
+      return buildSkillPrompt(body, skillMatch.name, args);
     } catch {
       // The skill body cannot be read (backend gone / removed meanwhile): the
       // trigger text itself still explains the intent to the model.

@@ -237,6 +237,14 @@ export interface SkillInfo {
   source: SkillSource;
   /** The scanned root the skill belongs to (the settings page groups by it). */
   root: string;
+  /** Frontmatter `user-invocable` (default true): offered in the `/` menu. */
+  userInvocable: boolean;
+  /**
+   * Frontmatter `disable-model-invocation`: hidden from the model's catalog
+   * and refused by the `Skill` tool. `/name` still works — the client expands
+   * the body itself.
+   */
+  disableModelInvocation: boolean;
 }
 
 export interface SessionInfo {
@@ -694,9 +702,13 @@ export const agentApi = {
   /** The list of skills currently available on disk (settings page and input field / completion). */
   listSkills: (mode: AgentMode, workdir?: string | null) =>
     invoke<SkillInfo[]>("agent_list_skills", { mode, workdir: workdir ?? null }),
-  /** The SKILL.md body of one skill (the `/name` expansion, CC's processPromptSlashCommand). */
-  readSkill: (mode: AgentMode, workdir: string | null, name: string) =>
-    invoke<string>("agent_read_skill", { mode, workdir, name }),
+  /**
+   * The rendered body of one skill — the base directory, the body with `args`
+   * substituted, the sibling files — which the client inlines for a `/name`
+   * send (CC's `processPromptSlashCommand`).
+   */
+  readSkill: (mode: AgentMode, workdir: string | null, name: string, args = "") =>
+    invoke<string>("agent_read_skill", { mode, workdir, name, args }),
   /**
    * The code project's `@` index: files to reference directly and directories
    * to reference as `@dir/` (gitignore respected, both halves capped).

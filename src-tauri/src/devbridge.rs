@@ -478,7 +478,8 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             json_ok!(agent::agent_read_skill(
                 optional_str(args, "mode"),
                 optional_str(args, "workdir"),
-                arg_str(args, "name")?
+                arg_str(args, "name")?,
+                optional_str(args, "args")
             )
             .await)
         },

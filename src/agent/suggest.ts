@@ -3,8 +3,10 @@
  * - `/skill-name`: pick a skill (only when / appears at the start of the text or after whitespace, so paths and code are not swallowed);
  * - `@path/to/file`: reference a vault file (triggers anywhere).
  *
- * The trigger is sent to the model verbatim; the semantics (/ invokes the skill
- * tool, @ reads the file) are explained by the creative-mode system prompt.
+ * A `/name` is expanded client-side into the skill body (CC's
+ * `processPromptSlashCommand`): the box keeps the typed text, the model gets
+ * the command metadata plus the body. `@path` is sent verbatim; the backend
+ * attaches the file.
  */
 
 export interface SuggestTrigger {
@@ -83,34 +85,14 @@ export function insertSlashCommand(
 }
 
 /**
- * CC's argumentSubstitution for a skill body: `$ARGUMENTS` is the whole
- * argument string, `$1`–`$9` the positional parts. A body without any
- * placeholder that still gets arguments gets them appended (CC's behavior),
- * so a skill author opt into arguments by writing the placeholder.
- */
-export function expandSkillTemplate(body: string, args: string): string {
-  const positional = args
-    .trim()
-    .split(/\s+/)
-    .filter((p) => p !== "");
-  let used = false;
-  let out = body.replace(/\$ARGUMENTS|\$(\d)/g, (_match, index: string | undefined) => {
-    used = true;
-    if (index != null) return positional[Number(index) - 1] ?? "";
-    return args;
-  });
-  if (!used && positional.length > 0) {
-    out = `${out}\n\nARGUMENTS: ${args}`;
-  }
-  return out;
-}
-
-/**
- * The message the model receives for a `/name args` submit (CC's
- * `getMessagesForPromptSlashCommand`, flattened into one message): command
- * metadata first, then the expanded skill body.
+ * The message the model receives when the client has to deliver a skill body
+ * itself — a mode without the Skill tool, or a `disable-model-invocation`
+ * skill — CC's `getMessagesForPromptSlashCommand` flattened into one message:
+ * command metadata first, then the body. The `$ARGUMENTS` substitution is the
+ * backend's (`agent_read_skill` renders the body the same way the tool does),
+ * so both delivery paths carry one implementation.
  */
 export function buildSkillPrompt(body: string, name: string, args: string): string {
   const meta = `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>`;
-  return `${meta}${args ? `\n<command-args>${args}</command-args>` : ""}\n\n${expandSkillTemplate(body, args)}`;
+  return `${meta}${args ? `\n<command-args>${args}</command-args>` : ""}\n\n${body}`;
 }

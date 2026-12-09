@@ -91,7 +91,10 @@ export function buildSuggestItems(input: {
         score,
       });
     }
-    for (const skill of [...skills].sort((a, b) => a.name.localeCompare(b.name))) {
+    // A model-only skill (`user-invocable: false`) is not the user's to pick.
+    for (const skill of skills
+      .filter((s) => s.userInvocable)
+      .sort((a, b) => a.name.localeCompare(b.name))) {
       const score = skillScore(skill, q);
       if (score === null) continue;
       scored.push({

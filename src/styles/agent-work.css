@@ -1187,6 +1187,24 @@
 .agent-input .cm-line { padding: 0; }
 .agent-input .cm-placeholder { color: var(--text-faint); }
 
+/* The `/name` a prompt opens with, when it names a skill the user can pick:
+   a pill, so the selection is visible even though the box only holds the
+   command text (the body is attached on send) — ZCode's mention chip. A mark,
+   not a widget: the text stays a word for vim and undo. */
+.agent-input .agent-skill-chip {
+  border-radius: 6px;
+  padding: 1px 5px 1px 4px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.agent-input .agent-skill-chip::before {
+  content: "✦";
+  margin-right: 3px;
+  opacity: 0.75;
+}
+
 .agent-composer-foot {
   display: flex;
   align-items: center;

@@ -23,7 +23,7 @@ if (typeof Range.prototype.getClientRects !== "function") {
 
 const image = (data: string): AgentImage => ({ mediaType: "image/png", data });
 
-async function mount(): Promise<{
+async function mount(skillNames: readonly string[] = []): Promise<{
   controller: ComposerController;
   host: HTMLDivElement;
   unmount: () => Promise<void>;
@@ -41,6 +41,7 @@ async function mount(): Promise<{
         composing,
         placeholder: "询问当前内容…",
         readOnly: false,
+        skillNames,
         onChange: () => {},
         onBlur: () => {},
         onKeyDownCapture: () => {},
@@ -163,6 +164,46 @@ describe("the attachment row lives in the document", () => {
     expect(controller.text()).toBe("上一条消息");
     expect(controller.images()).toHaveLength(1);
     expect(controller.selection().from).toBe(controller.rawText().length);
+    await unmount();
+  });
+});
+
+/**
+ * The skill pill: `/name` is sent as typed and the model loads the skill with
+ * the Skill tool, so the box itself shows that a skill is selected (ZCode's
+ * mention chip). The mark never changes the document.
+ */
+describe("a prompt that opens with a skill name", () => {
+  it("marks the name the user can pick", async () => {
+    const { controller, host, unmount } = await mount(["structured-explainer"]);
+    act(() => controller.setText("/structured-explainer 解释这个项目"));
+    const chip = host.querySelector(".agent-skill-chip");
+    expect(chip?.textContent).toBe("/structured-explainer");
+    // The mark is a decoration: the text is still plain and editable.
+    expect(controller.rawText()).toBe("/structured-explainer 解释这个项目");
+    await unmount();
+  });
+
+  it("leaves a word that is not a listed skill alone", async () => {
+    const { controller, host, unmount } = await mount(["structured-explainer"]);
+    act(() => controller.setText("/data/2026 看一下"));
+    expect(host.querySelector(".agent-skill-chip")).toBeNull();
+    await unmount();
+  });
+
+  it("drops the mark while the name is still being typed", async () => {
+    const { controller, host, unmount } = await mount(["structured-explainer"]);
+    act(() => controller.setText("/structured"));
+    expect(host.querySelector(".agent-skill-chip")).toBeNull();
+    act(() => controller.setText("/structured-explainer"));
+    expect(host.querySelector(".agent-skill-chip")?.textContent).toBe("/structured-explainer");
+    await unmount();
+  });
+
+  it("finds the name below the attachment row", async () => {
+    const { controller, host, unmount } = await mount(["structured-explainer"]);
+    act(() => controller.setContent("/structured-explainer 解释", [image("AAAA")]));
+    expect(host.querySelector(".agent-skill-chip")?.textContent).toBe("/structured-explainer");
     await unmount();
   });
 });

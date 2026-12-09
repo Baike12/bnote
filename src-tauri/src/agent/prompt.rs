@@ -229,7 +229,7 @@ fn tool_rules(tools: &[String]) -> String {
     }
     if has("Skill") {
         r.push_str(
-            "- Two conventions in user messages:\n  - `/skill-name`: the user picked a skill. Call the Skill tool to load it, then follow its guidance exactly; never guess names outside the listed skills.\n  - `@path/to/file`: the user referenced a file — its contents are attached to their message automatically. `@path/to/dir/` (trailing slash) references a directory: a one-level listing of its entries is attached, and the files you need are read with Read or Glob.\n",
+            "- Two conventions in user messages:\n  - `/skill-name args`: the user picked a skill. It is expanded into the message before it reaches you (a `<command-name>` tag marks that) — follow the expanded instructions directly, and call the Skill tool only for a skill you choose yourself; never guess names outside the listed skills.\n  - `@path/to/file`: the user referenced a file — its contents are attached to their message automatically. `@path/to/dir/` (trailing slash) references a directory: a one-level listing of its entries is attached, and the files you need are read with Read or Glob.\n",
         );
     }
     r.push_str(
@@ -265,12 +265,19 @@ fn tool_rules(tools: &[String]) -> String {
 
 /// The skill inventory, sent in the conversation's first `<system-reminder>`
 /// (Claude Code sends it as an attachment too, never as a system segment).
+/// Only skills the model may load itself are listed: a
+/// `disable-model-invocation` skill is the user's to invoke, and the tool
+/// refuses it either way.
 pub fn skills_section(skills: &[SkillInfo]) -> String {
-    if skills.is_empty() {
+    let loadable: Vec<&SkillInfo> = skills
+        .iter()
+        .filter(|skill| !skill.disable_model_invocation)
+        .collect();
+    if loadable.is_empty() {
         return "The following skills are available for use with the Skill tool:\n(none)".into();
     }
     let mut s = String::from("## 可用技能\n\n用户可以用 /技能名 调用,你也可以按描述主动匹配:\n\n");
-    for skill in skills {
+    for skill in loadable {
         let desc = skill.description.trim();
         s.push_str(&format!(
             "- {}: {}\n",
@@ -446,9 +453,16 @@ mod tests {
             name: "html-blog".into(),
             description: "把 markdown 排版成博客 HTML".into(),
             path: "/x/SKILL.md".into(),
+            user_invocable: true,
+            disable_model_invocation: false,
         }];
         let listing = skills_section(&skills);
         assert!(listing.contains("- html-blog: 把 markdown 排版成博客 HTML"));
+
+        // A user-only skill never reaches the model's catalog.
+        let mut user_only = skills.clone();
+        user_only[0].disable_model_invocation = true;
+        assert!(!skills_section(&user_only).contains("html-blog"));
 
         let p = assemble(&input(&creative, &["mcp__volcano__shell".to_string()]));
         assert!(

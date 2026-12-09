@@ -15,6 +15,7 @@ use super::home::{self, AgentMode};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SkillInfo {
     pub name: String,
     pub description: String,
@@ -23,6 +24,13 @@ pub struct SkillInfo {
     pub source: String,
     /// The scanned root this skill belongs to.
     pub root: String,
+    /// Frontmatter `user-invocable` (default true): may the user pick it in the
+    /// `/` menu. A skill with `false` is model-only, as in CC and Zed.
+    pub user_invocable: bool,
+    /// Frontmatter `disable-model-invocation` (default false): hidden from the
+    /// model's catalog and refused by the `Skill` tool. `/name` still works —
+    /// the client expands the body itself, as CC does.
+    pub disable_model_invocation: bool,
 }
 
 pub struct SkillRegistry {
@@ -132,8 +140,9 @@ impl SkillRegistry {
                 let Ok(content) = std::fs::read_to_string(&skill_md) else {
                     continue;
                 };
-                let (name, description) = parse_frontmatter(&content);
-                let name = name.unwrap_or_else(|| {
+                let (block, _) = split_frontmatter(&content);
+                let front = parse_frontmatter(block);
+                let name = front.name.unwrap_or_else(|| {
                     path.file_name()
                         .map(|s| s.to_string_lossy().to_string())
                         .unwrap_or_default()
@@ -146,10 +155,12 @@ impl SkillRegistry {
                 }
                 skills.push(SkillInfo {
                     name,
-                    description: description.unwrap_or_default(),
+                    description: front.description.unwrap_or_default(),
                     path: skill_md.to_string_lossy().to_string(),
                     source: root.source.to_string(),
                     root: root.path.to_string_lossy().to_string(),
+                    user_invocable: front.user_invocable.unwrap_or(true),
+                    disable_model_invocation: front.disable_model_invocation.unwrap_or(false),
                 });
             }
         }
@@ -157,13 +168,25 @@ impl SkillRegistry {
         SkillRegistry { skills }
     }
 
-    /// Full skill content (the model reads this via the `skill` tool).
-    pub fn load(&self, name: &str) -> Option<String> {
+    /// The skill as the reader (the model, or the client for a skill the model
+    /// must not load) receives it: its identity, the directory its relative
+    /// paths resolve against, its body with `args` substituted, and the
+    /// sibling files it may read. `None` when the name is unknown or unreadable.
+    pub fn load(&self, name: &str, args: &str) -> Option<String> {
         let info = self.skills.iter().find(|s| s.name == name)?;
         let content = std::fs::read_to_string(&info.path).ok()?;
-        let mut out = format!("# Skill: {}\n\n{}", info.name, content);
+        // The frontmatter is the registry's input, not the reader's: only the
+        // body is instructions.
+        let (_, body) = split_frontmatter(&content);
+        let dir = Path::new(&info.path).parent();
+        let mut out = format!(
+            "# Skill: {}\n\nBase directory for this skill: {}\nRelative paths in this skill resolve against that directory.\n\n{}",
+            info.name,
+            dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default(),
+            substitute_args(body.trim(), args)
+        );
         // mention sibling files so the model can read_file them
-        if let Some(dir) = std::path::Path::new(&info.path).parent() {
+        if let Some(dir) = dir {
             if let Ok(rd) = std::fs::read_dir(dir) {
                 let mut files = Vec::new();
                 for e in rd.flatten() {
@@ -181,36 +204,120 @@ impl SkillRegistry {
         }
         Some(out)
     }
+
+    /// The same body, gated for the `Skill` tool: a skill with
+    /// `disable-model-invocation` is the user's to invoke, never the model's.
+    pub fn model_load(&self, name: &str, args: &str) -> Result<String, String> {
+        let info = self
+            .skills
+            .iter()
+            .find(|s| s.name == name)
+            .ok_or_else(|| format!("unknown skill: {}", name))?;
+        if info.disable_model_invocation {
+            return Err(format!(
+                "skill '{}' has disable-model-invocation set; only the user can invoke it",
+                name
+            ));
+        }
+        self.load(name, args)
+            .ok_or_else(|| format!("skill '{}' could not be read", name))
+    }
 }
 
-fn parse_frontmatter(content: &str) -> (Option<String>, Option<String>) {
-    let mut name = None;
-    let mut description = None;
-    let mut in_fm = false;
-    let mut fm_ended = false;
-    let mut prev_dash = false;
-    for line in content.lines() {
-        if !in_fm {
-            if line.trim() == "---" {
-                if prev_dash || content.starts_with("---") {
-                    in_fm = true;
-                }
-                prev_dash = true;
-                continue;
-            }
-        } else if line.trim() == "---" {
-            fm_ended = true;
-            break;
-        } else if in_fm {
-            if let Some(rest) = line.strip_prefix("name:") {
-                name = Some(rest.trim().trim_matches('"').trim_matches('\'').to_string());
-            } else if let Some(rest) = line.strip_prefix("description:") {
-                description = Some(rest.trim().trim_matches('"').trim_matches('\'').to_string());
-            }
+/// The skill body's `$ARGUMENTS` / `$1`–`$9` substitution (CC's
+/// `argumentSubstitution`): with no placeholder at all the arguments are
+/// appended, so an author opts in by writing one.
+fn substitute_args(body: &str, args: &str) -> String {
+    let positional: Vec<&str> = args.split_whitespace().collect();
+    let mut used = false;
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 1..];
+        if let Some(after) = tail.strip_prefix("ARGUMENTS") {
+            used = true;
+            out.push_str(args);
+            rest = after;
+            continue;
+        }
+        if let Some(digit) = tail.chars().next().filter(|c| ('1'..='9').contains(c)) {
+            used = true;
+            let index = digit as usize - '1' as usize;
+            out.push_str(positional.get(index).copied().unwrap_or(""));
+            rest = &tail[digit.len_utf8()..];
+            continue;
+        }
+        out.push('$');
+        rest = tail;
+    }
+    out.push_str(rest);
+    if !used && !args.trim().is_empty() {
+        out.push_str("\n\nARGUMENTS: ");
+        out.push_str(args);
+    }
+    out
+}
+
+/// Where a `SKILL.md`'s frontmatter ends: the fenced block (fences included)
+/// and the body after it. A file without a leading fence is all body.
+fn split_frontmatter(content: &str) -> (&str, &str) {
+    let mut lines = content.split_inclusive('\n');
+    let Some(first) = lines.next() else {
+        return ("", content);
+    };
+    if first.trim_end_matches(['\r', '\n']).trim() != "---" {
+        return ("", content);
+    }
+    let mut offset = first.len();
+    for line in lines {
+        let end = offset + line.len();
+        if line.trim_end_matches(['\r', '\n']).trim() == "---" {
+            return (&content[..end], &content[end..]);
+        }
+        offset = end;
+    }
+    ("", content)
+}
+
+/// The frontmatter fields the registry cares about. `None` keeps the default
+/// (`user-invocable` true, `disable-model-invocation` false), as in CC/Zed.
+#[derive(Debug, Default)]
+struct Frontmatter {
+    name: Option<String>,
+    description: Option<String>,
+    user_invocable: Option<bool>,
+    disable_model_invocation: Option<bool>,
+}
+
+fn parse_frontmatter(block: &str) -> Frontmatter {
+    let mut front = Frontmatter::default();
+    for line in block.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.trim() == "---" {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"').trim_matches('\'');
+        match key.trim() {
+            "name" => front.name = Some(value.to_string()),
+            "description" => front.description = Some(value.to_string()),
+            "user-invocable" => front.user_invocable = parse_bool(value),
+            "disable-model-invocation" => front.disable_model_invocation = parse_bool(value),
+            _ => {}
         }
     }
-    let _ = fm_ended;
-    (name, description)
+    front
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -336,5 +443,118 @@ mod tests {
         assert_eq!(creative.skills[0].name, "mine");
         let study = SkillRegistry::discover(AgentMode::Study, &root, Some(&project), &[], &[]);
         assert!(study.skills.is_empty());
+    }
+
+    fn skill_with(root: &Path, name: &str, frontmatter: &str, body: &str) {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\n{frontmatter}---\n\n{body}\n"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn frontmatter_flags_decide_who_may_load_a_skill() {
+        let root = temp("flags");
+        let skills = home::mode_skills_dir(&root);
+        skill_with(&skills, "plain", "", "plain body");
+        skill_with(
+            &skills,
+            "model-only",
+            "user-invocable: false\n",
+            "model body",
+        );
+        skill_with(
+            &skills,
+            "user-only",
+            "disable-model-invocation: true\n",
+            "user body",
+        );
+        let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
+        let by_name = |name: &str| {
+            registry
+                .skills
+                .iter()
+                .find(|s| s.name == name)
+                .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        assert!(by_name("plain").user_invocable);
+        assert!(!by_name("plain").disable_model_invocation);
+        assert!(!by_name("model-only").user_invocable);
+        assert!(by_name("user-only").user_invocable);
+        assert!(by_name("user-only").disable_model_invocation);
+    }
+
+    #[test]
+    fn a_loaded_skill_names_its_directory_and_takes_the_arguments() {
+        let root = temp("load");
+        skill_with(
+            &home::mode_skills_dir(&root),
+            "translate",
+            "description: translate\n",
+            "Target: $1\nText: $ARGUMENTS\n",
+        );
+        let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
+        let body = registry.load("translate", "en hello world").unwrap();
+        assert!(body.contains("# Skill: translate"));
+        assert!(body.contains("Base directory for this skill:"));
+        assert!(body.contains(
+            &home::mode_skills_dir(&root)
+                .join("translate")
+                .display()
+                .to_string()
+        ));
+        assert!(body.contains("Target: en\nText: en hello world"));
+        assert!(
+            !body.contains("name: translate"),
+            "the frontmatter is not instructions"
+        );
+        let short = registry.load("translate", "x").unwrap();
+        assert!(short.contains("Text: x"));
+        assert!(
+            !short.contains("ARGUMENTS: x"),
+            "a used placeholder is not duplicated"
+        );
+    }
+
+    #[test]
+    fn arguments_without_a_placeholder_are_appended() {
+        let root = temp("append");
+        skill_with(
+            &home::mode_skills_dir(&root),
+            "summarize",
+            "description: summarize\n",
+            "Summarize the repository.",
+        );
+        let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
+        let body = registry.load("summarize", "--all").unwrap();
+        assert!(body.contains("Summarize the repository.\n\nARGUMENTS: --all"));
+        let bare = registry.load("summarize", "").unwrap();
+        assert!(!bare.contains("ARGUMENTS:"), "no arguments, no trailer");
+    }
+
+    #[test]
+    fn the_model_path_refuses_a_skill_it_must_not_load() {
+        let root = temp("refuse");
+        let skills = home::mode_skills_dir(&root);
+        skill_with(
+            &skills,
+            "secret",
+            "disable-model-invocation: true\n",
+            "body",
+        );
+        let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
+        let error = registry.model_load("secret", "").unwrap_err();
+        assert!(error.contains("disable-model-invocation"));
+        assert!(
+            registry.load("secret", "").is_some(),
+            "the user path still reads it"
+        );
+        assert!(registry
+            .model_load("nope", "")
+            .unwrap_err()
+            .contains("unknown skill"));
     }
 }

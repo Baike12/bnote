@@ -348,7 +348,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Skill",
-        "Load a skill's full instructions by name. Available skills are listed in the system prompt. When users reference a \"slash command\" or \"/<something>\", they mean a skill — load it with this tool before acting on their request.",
+        "Load a skill's full instructions by name. Available skills are listed in the system-reminder. When users reference a \"slash command\" or \"/<something>\", they mean a skill — load it with this tool before acting on their request, passing any text they typed after the name in `args`. If the current message already contains a `<command-name>` tag, the skill has ALREADY been expanded into the conversation — follow those instructions directly instead of calling this tool again.",
         json!({
             "type": "object",
             "properties": {
