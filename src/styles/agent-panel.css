@@ -650,6 +650,55 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+/* CC's option preview: a markdown pane beside the options, shown for the
+   focused/picked option of a single-select question. */
+.agent-question-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+}
+.agent-question-preview {
+  /* Local scale: the preview is a narrow reference card, not a reply. */
+  --agent-text: 12px;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg0);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+/* A question whose options carry previews keeps the pane mounted and sized,
+   so hover cannot resize the option column under the pointer and retrigger
+   mouseenter in a loop. */
+.agent-question-body.is-preview .agent-question-options {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.agent-question-body.is-preview .agent-question-preview {
+  flex: 0 0 260px;
+  height: 180px;
+}
+.agent-question-preview.is-empty {
+  visibility: hidden;
+}
+.agent-question-preview pre {
+  overflow-x: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg2);
+}
+.agent-question-preview > :first-child {
+  margin-top: 0;
+}
+.agent-question-preview > :last-child {
+  margin-bottom: 0;
+}
 .agent-question-option {
   padding: 5px 10px;
   border: 1px solid var(--border);

@@ -84,4 +84,49 @@ describe("a failed tool card", () => {
     const host = mountOpen({ ...FAILED_EDIT, ok: true, output: "" });
     expect(host.querySelector(".agent-tool-io.is-error")).toBeNull();
   });
+
+  it("exposes every parameter a special view does not draw", () => {
+    const host = mountOpen({
+      id: "t3",
+      name: "Edit",
+      input: { file_path: "a.md", old_string: "x", new_string: "y", replace_all: true },
+      output: "edited",
+      ok: true,
+    });
+    const args = host.querySelector(".agent-tool-args pre");
+    expect(args?.textContent).toContain('"replace_all": true');
+    expect(args?.textContent).toContain('"file_path": "a.md"');
+  });
+
+  it("shows a command's cwd and timeout beside its output", () => {
+    const host = mountOpen({
+      id: "t4",
+      name: "Bash",
+      input: { command: "pnpm test", cwd: "src", timeout: 600, description: "run tests" },
+      output: "ok",
+      ok: true,
+    });
+    const args = host.querySelector(".agent-tool-args pre");
+    expect(args?.textContent).toContain('"cwd": "src"');
+    expect(args?.textContent).toContain('"timeout": 600');
+    expect(host.querySelector(".agent-tool-io")?.textContent).toContain("pnpm test");
+  });
+
+  it("shows a plain call's arguments and result", () => {
+    const host = mountOpen({
+      id: "t5",
+      name: "Read",
+      input: { file_path: "a.md", offset: 2 },
+      output: "     2\thello",
+      ok: true,
+    });
+    const io = host.querySelector(".agent-tool-io");
+    expect(io?.textContent).toContain('"offset": 2');
+    expect(io?.textContent).toContain("→      2\thello");
+  });
+
+  it("shows a placeholder instead of an empty body while arguments arrive", () => {
+    const host = mountOpen({ id: "t6", name: "TodoRead", input: {}, ok: undefined });
+    expect(host.querySelector(".agent-tool-empty")?.textContent).toContain("运行中");
+  });
 });

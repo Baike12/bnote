@@ -319,12 +319,11 @@ describe("MCP tool calls", () => {
   });
 
   it("opens like a normal call so its arguments and result are visible", () => {
-    expect(toolCanExpand("mcp__browseros-neo__tabs", undefined)).toBe(true);
-    expect(toolCanExpand("Read", undefined)).toBe(false);
-    expect(toolCanExpand("Grep", undefined)).toBe(false);
-    expect(toolCanExpand("Bash", undefined)).toBe(true);
-    expect(toolCanExpand("Write", undefined)).toBe(true);
-    // An image result gives any row something to open.
-    expect(toolCanExpand("Read", [{}])).toBe(true);
+    expect(toolCanExpand("mcp__browseros-neo__tabs")).toBe(true);
+    expect(toolCanExpand("Read")).toBe(true);
+    expect(toolCanExpand("Grep")).toBe(true);
+    expect(toolCanExpand("Bash")).toBe(true);
+    expect(toolCanExpand("Write")).toBe(true);
+    expect(toolCanExpand("")).toBe(false);
   });
 });

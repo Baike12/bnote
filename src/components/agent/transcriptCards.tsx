@@ -9,7 +9,7 @@ import { ThinkingBlock } from "./ThinkingBlock";
 import { EditDiff } from "./EditDiff";
 import { lineDiff } from "./fileDiff";
 import { fileIconSrc } from "@/code/fileIcon";
-import { canonicalToolName, stripAgentTrailer, toolCanExpand, toolSummary } from "./toolSummary";
+import { canonicalToolName, toolCanExpand, toolSummary } from "./toolSummary";
 import { useDisclosure } from "./transcriptDisclosure";
 import { type ToolRecord, type Turn, type TurnStep } from "./model";
 import { TodoRowView } from "./TodoPanel";
@@ -124,16 +124,33 @@ export function RowIcon({ kind }: { kind: "terminal" | "search" }) {
 }
 
 /**
+ * The call's exact arguments, folded. The special views (a diff, a command, a
+ * todo list) draw the readable part; this keeps every parameter they do not
+ * draw — `replace_all`, a command's `cwd`/`timeout`/`description` — one click
+ * away, so no call is ever opaque.
+ */
+function ToolArgs({ input }: { input: unknown }) {
+  const text = useMemo(() => JSON.stringify(input ?? {}, null, 2), [input]);
+  return (
+    <details className="agent-tool-args">
+      <summary>调用参数</summary>
+      <pre className="agent-tool-io">{text}</pre>
+    </details>
+  );
+}
+
+/**
  * One tool call, ZCode's ToolSummaryRow: a single line — category word (a
  * shimmer sweep while running, never a spinner: dozens of cards update per
  * turn and rotating loaders would keep re-rendering), a file chip or the plain
  * primary text, the change's +N/−N counts, the failure word only when it
  * failed — and what the call did collapsed inside.
  *
- * What opens depends on the call, as in ZCode: an edit or a write opens to the
- * diff its own old/new strings describe, a command to its output, a todo write
- * to the list; a read has nothing the row does not already say, so it has no
- * expander at all.
+ * What opens depends on the call: an edit or a write opens to the diff its own
+ * old/new strings describe, a command to its output, a todo write to the list;
+ * every other call opens to its raw arguments and result. The special views
+ * carry a folded "调用参数" block as well, so parameters they do not draw
+ * (`replace_all`, a command's `cwd`/`timeout`, …) stay reachable.
  *
  * The collapsed body is **not built until the card is opened**: a restored
  * transcript can hold hundreds of cards whose payloads outweigh the prose by
@@ -158,11 +175,9 @@ export const ToolCard = memo(function ToolCard({
   const isChange = canonical === "Edit" || canonical === "Write" || canonical === "NotebookEdit";
   const isTodo = canonical === "TodoWrite";
   const isCommand = canonical === "Bash";
-  // A read says everything in its row; the shapes with a payload (a diff, a
-  // command, an MCP call's arguments and result, a rendered image) open. A
-  // failed call also opens even when its success payload would be a one-liner:
-  // its result carries the reason it failed, and that is the row's only news.
-  const expandable = failed || toolCanExpand(tool.name, tool.images);
+  // Every named call opens to its arguments and result; a failed call uses the
+  // error block below for the reason it failed.
+  const expandable = failed || toolCanExpand(tool.name);
   // A todo write is a plan, not a payload: the card shows the list the call
   // wrote (the same rows as the panel) instead of a wall of JSON.
   const todos = open && isTodo ? todoFromInput(tool.input) : null;
@@ -179,12 +194,9 @@ export const ToolCard = memo(function ToolCard({
   }, [open, isChange, canonical, tool.input]);
   const input =
     open && !isChange && !isTodo && !isCommand ? JSON.stringify(tool.input ?? {}, null, 2) : "{}";
-  // An Agent's output is model-addressed (it carries the agent id for a later
-  // SendMessage); the card is read by the user, so the id line is dropped.
-  const output =
-    open && tool.output !== undefined && canonical === "Agent"
-      ? stripAgentTrailer(tool.output)
-      : tool.output;
+  // The result is shown whole, including an Agent's id trailer: the user
+  // asked to see exactly what the tool returned.
+  const output = tool.output;
   const command = isCommand
     ? String((tool.input as Record<string, unknown> | undefined)?.command ?? "")
     : "";
@@ -244,35 +256,43 @@ export const ToolCard = memo(function ToolCard({
             <pre className="agent-tool-io is-error">{tool.output}</pre>
           )}
           {todos ? (
-            <div className="agent-tool-todos">
-              {todos.length === 0 ? (
-                <div className="agent-todos-empty">清单已清空</div>
-              ) : (
-                todos.map((row, i) => <TodoRowView key={`${i}:${row.content}`} row={row} />)
+            <>
+              <div className="agent-tool-todos">
+                {todos.length === 0 ? (
+                  <div className="agent-todos-empty">清单已清空</div>
+                ) : (
+                  todos.map((row, i) => <TodoRowView key={`${i}:${row.content}`} row={row} />)
+                )}
+              </div>
+              {!failed && tool.output !== undefined && (
+                <pre className="agent-tool-io">{tool.output}</pre>
               )}
-            </div>
+            </>
           ) : isChange ? (
-            diff && diff.length > 0 ? (
-              <EditDiff lines={diff} />
-            ) : (
-              !failed &&
-              tool.output !== undefined && <pre className="agent-tool-io">{tool.output}</pre>
-            )
+            <>
+              {diff && diff.length > 0 && <EditDiff lines={diff} />}
+              {!failed && tool.output !== undefined && (
+                <pre className="agent-tool-io">{tool.output}</pre>
+              )}
+            </>
           ) : isCommand ? (
             <pre className="agent-tool-io">
               <span className="agent-tool-prompt">$ </span>
               {command}
               {!failed && tool.output !== undefined && `\n\n${tool.output}`}
             </pre>
+          ) : input !== "{}" || (!failed && output !== undefined) ? (
+            <pre className="agent-tool-io">
+              {input !== "{}" && input}
+              {input !== "{}" && !failed && output !== undefined && "\n"}
+              {!failed && output !== undefined && `→ ${output}`}
+            </pre>
           ) : (
-            (input !== "{}" || (!failed && output !== undefined)) && (
-              <pre className="agent-tool-io">
-                {input !== "{}" && input}
-                {input !== "{}" && !failed && output !== undefined && "\n"}
-                {!failed && output !== undefined && `→ ${output}`}
-              </pre>
-            )
+            <div className="agent-tool-empty">
+              {running ? "运行中,参数尚未到达" : "没有可显示的参数或结果"}
+            </div>
           )}
+          {(isChange || isTodo || isCommand) && <ToolArgs input={tool.input} />}
         </>
       )}
       {open && tool.images && tool.images.length > 0 && (

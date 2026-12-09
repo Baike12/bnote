@@ -52,6 +52,22 @@ describe("a TodoWrite call's input", () => {
     expect(rows[1]?.activeForm).toBe("修 bug 中");
   });
 
+  it("accepts CC's camelCase activeForm", () => {
+    const rows = todoFromInput({
+      todos: [{ content: "修 bug", status: "in_progress", activeForm: "修 bug 中" }],
+    });
+    expect(rows[0]?.activeForm).toBe("修 bug 中");
+  });
+
+  it("falls through an empty activeForm to the legacy spelling", () => {
+    const rows = todoFromInput({
+      todos: [
+        { content: "修 bug", status: "in_progress", activeForm: "  ", active_form: "修 bug 中" },
+      ],
+    });
+    expect(rows[0]?.activeForm).toBe("修 bug 中");
+  });
+
   it("drops anything the writer would reject instead of drawing an empty row", () => {
     const rows = todoFromInput({
       todos: [

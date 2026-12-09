@@ -93,24 +93,12 @@ export function mcpToolName(name: string): { server: string; tool: string } | nu
 }
 
 /**
- * Whether the row has anything to open. A built-in's one-line summary often
- * says everything (a read's file, a search's pattern), so only the shapes with
- * a payload open — but an MCP call's summary is just "server · tool", and its
- * arguments and result are the only way to see what it did.
+ * Every tool call opens: its arguments and result are what the user reviews,
+ * and a one-line summary is a label, not a record. The only exception is a
+ * call with no name to show at all.
  */
-export function toolCanExpand(name: string, images: readonly unknown[] | undefined): boolean {
-  const canonical = canonicalToolName(name);
-  if (
-    canonical === "Edit" ||
-    canonical === "Write" ||
-    canonical === "NotebookEdit" ||
-    canonical === "TodoWrite" ||
-    canonical === "Bash"
-  ) {
-    return true;
-  }
-  if (mcpToolName(name)) return true;
-  return (images?.length ?? 0) > 0;
+export function toolCanExpand(name: string): boolean {
+  return canonicalToolName(name).trim().length > 0;
 }
 
 /**

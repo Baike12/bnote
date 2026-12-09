@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { renderAgentMarkdown } from "@/study/agentMarkdown";
 
 export interface AskQuestion {
   question: string;
   header?: string;
   multiSelect?: boolean;
-  options: { label: string; description?: string }[];
+  options: { label: string; description?: string; preview?: string }[];
 }
 
 /** `ask_user_question` is waiting for an answer. */
@@ -25,7 +26,7 @@ export function parseQuestions(raw: unknown): AskQuestion[] {
     const record = item as Record<string, unknown>;
     const question = typeof record.question === "string" ? record.question : "";
     if (!question) continue;
-    const options: { label: string; description?: string }[] = [];
+    const options: { label: string; description?: string; preview?: string }[] = [];
     if (Array.isArray(record.options)) {
       for (const option of record.options) {
         if (!option || typeof option !== "object") continue;
@@ -34,6 +35,7 @@ export function parseQuestions(raw: unknown): AskQuestion[] {
         options.push({
           label: entry.label,
           description: typeof entry.description === "string" ? entry.description : undefined,
+          preview: typeof entry.preview === "string" ? entry.preview : undefined,
         });
       }
     }
@@ -60,6 +62,18 @@ export function AgentQuestionCard({
   onSubmit: (answer: string) => void;
 }) {
   const [answers, setAnswers] = useState<Record<number, string[]>>({});
+  // The preview pane follows the option under the pointer or keyboard focus;
+  // a pick is only the fallback, so comparing alternatives after choosing one
+  // does not require changing the answer.
+  const [focused, setFocused] = useState<Record<number, string>>({});
+
+  const clearFocused = (index: number) =>
+    setFocused((prev) => {
+      if (!(index in prev)) return prev;
+      const next = { ...prev };
+      delete next[index];
+      return next;
+    });
 
   const toggle = (index: number, label: string) => {
     const q = pending.questions[index];
@@ -93,20 +107,53 @@ export function AgentQuestionCard({
                 <span className="agent-approval-title">{q.header || `问题 ${index + 1}`}</span>
               </div>
               <p className="agent-question-text">{q.question}</p>
-              <div className="agent-question-options">
-                {q.options.map((option) => (
-                  <button
-                    key={option.label}
-                    className={`agent-question-option${
-                      picked.includes(option.label) ? " is-picked" : ""
-                    }`}
-                    title={option.description}
-                    onClick={() => toggle(index, option.label)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+              {(() => {
+                // CC's rule: a preview belongs to a single-select question.
+                const hasPreview = !q.multiSelect && q.options.some((option) => option.preview);
+                const activeLabel = focused[index] ?? picked[0];
+                const preview = q.multiSelect
+                  ? undefined
+                  : q.options.find((option) => option.label === activeLabel)?.preview;
+                return (
+                  <div className={`agent-question-body${hasPreview ? " is-preview" : ""}`}>
+                    <div
+                      className="agent-question-options"
+                      onMouseLeave={() => clearFocused(index)}
+                    >
+                      {q.options.map((option) => (
+                        <button
+                          key={option.label}
+                          className={`agent-question-option${
+                            picked.includes(option.label) ? " is-picked" : ""
+                          }`}
+                          title={option.description}
+                          onMouseEnter={() =>
+                            setFocused((prev) => ({ ...prev, [index]: option.label }))
+                          }
+                          onFocus={() => setFocused((prev) => ({ ...prev, [index]: option.label }))}
+                          onClick={() => toggle(index, option.label)}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    {hasPreview && (
+                      // Always mounted when the question has a preview: the
+                      // pane's width and height stay fixed, so moving the
+                      // pointer between options cannot reflow the button under
+                      // the cursor (which would retrigger mouseenter).
+                      <div
+                        className={`agent-question-preview agent-md${preview ? "" : " is-empty"}`}
+                        // The renderer escapes every character before applying
+                        // markdown rules, so model text is never executed.
+                        dangerouslySetInnerHTML={{
+                          __html: preview ? renderAgentMarkdown(preview) : "",
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           );
         })}

@@ -78,7 +78,12 @@ export function todoFromInput(input: unknown): TodoRow[] {
   let seenActive = false;
   for (const raw of list) {
     if (!raw || typeof raw !== "object") continue;
-    const item = raw as { content?: unknown; status?: unknown; active_form?: unknown };
+    const item = raw as {
+      content?: unknown;
+      status?: unknown;
+      activeForm?: unknown;
+      active_form?: unknown;
+    };
     const content = typeof item.content === "string" ? item.content.trim() : "";
     const status = STATUSES.find((candidate) => candidate === item.status);
     if (content === "" || !status) continue;
@@ -86,8 +91,12 @@ export function todoFromInput(input: unknown): TodoRow[] {
       if (seenActive) continue;
       seenActive = true;
     }
-    const activeForm = typeof item.active_form === "string" ? item.active_form.trim() : "";
-    rows.push({ content, activeForm: activeForm || content, status });
+    // CC's camelCase first; the wire struct keeps sending active_form. An
+    // empty value falls through to the other spelling instead of winning.
+    const active = [item.activeForm, item.active_form].find(
+      (value): value is string => typeof value === "string" && value.trim() !== "",
+    );
+    rows.push({ content, activeForm: active?.trim() ?? content, status });
   }
   return rows;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { canonicalToolName, stripAgentTrailer, workDurationLabel } from "./toolSummary";
 import { type ToolRecord } from "./model";
 import { createAgentCards, type AgentCardData, type AgentCards } from "./agentCards";
@@ -145,6 +145,18 @@ export function SubagentCard({
   const answered = entries.some((entry) => entry.role === "assistant" && entry.text.trim() !== "");
   const report =
     !running && !answered && tool.output !== undefined ? stripAgentTrailer(tool.output).trim() : "";
+  // The card re-renders on every child delta and on the 1s timer; serializing
+  // the raw I/O is only worth doing while the block is open, and only when the
+  // values it shows changed.
+  const io = useMemo(
+    () =>
+      open
+        ? `${JSON.stringify(tool.input ?? {}, null, 2)}${
+            tool.output !== undefined ? `\n→ ${tool.output}` : ""
+          }`
+        : "",
+    [open, tool.input, tool.output],
+  );
 
   return (
     <div className="agent-sub" data-status={run.status}>
@@ -192,6 +204,12 @@ export function SubagentCard({
       </div>
       {open && (
         <>
+          {/* The card shows the run, not the request: a collapsed block keeps
+              the exact dispatch arguments and result reachable. */}
+          <details className="agent-sub-input">
+            <summary>调用参数与结果</summary>
+            <pre>{io}</pre>
+          </details>
           <div
             className="agent-sub-body"
             ref={bodyRef}

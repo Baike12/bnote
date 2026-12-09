@@ -165,6 +165,23 @@
   background: var(--danger-soft);
   color: var(--text);
 }
+/* Folded exact arguments of a call whose readable view draws only part of
+   them (an edit's replace_all, a command's cwd/timeout). */
+.agent-tool-args summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+  font-size: calc(var(--agent-text) * 0.72);
+  color: var(--text-faint);
+}
+.agent-tool-args pre {
+  margin-top: 2px;
+}
+.agent-tool-empty {
+  margin: 4px 0 6px;
+  font-size: calc(var(--agent-text) * 0.73);
+  color: var(--text-faint);
+}
 
 /* A screenshot attached to a tool result (a preview render): the same small
    image style as the images of a user message, only the spacing hooks onto
@@ -335,6 +352,32 @@
   font-size: calc(var(--agent-text) * 0.68);
   color: var(--text-faint);
   white-space: nowrap;
+}
+.agent-sub-input {
+  margin: 0;
+  padding: 4px 10px 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  font-size: calc(var(--agent-text) * 0.72);
+  color: var(--text-faint);
+}
+.agent-sub-input summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+}
+.agent-sub-input pre {
+  max-height: 160px;
+  overflow: auto;
+  margin: 4px 0 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg0);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: calc(var(--agent-text) * 0.68);
+  color: var(--text-dim);
 }
 .agent-sub-body {
   max-height: 240px;
