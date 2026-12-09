@@ -1,6 +1,6 @@
 import { editorApi } from "@/editor/api";
 import { getConfigSnapshot, setConfigSnapshot, useAppStore } from "@/state/appStore";
-import { api, agentApi, focusApi, type FileNode } from "@/lib/tauri";
+import { api, agentApi, focusApi, homeApi, type FileNode, type SkillInfo } from "@/lib/tauri";
 import { FocusChip } from "@/components/focus/FocusChip";
 import { createTimerState } from "@/focus/timer";
 import { useFocusStore } from "@/focus/store";
@@ -24,6 +24,7 @@ import { AgentComposer, type ComposerController } from "@/components/agent/Agent
 import { ProjectsLayout } from "@/components/projects/ProjectsLayout";
 import { runCommand } from "@/commands/registry";
 import { SettingsModal } from "@/components/SettingsModal";
+import { AgentSkillsTab } from "@/components/settings/AgentSkillsTab";
 import DrawingCanvas from "@/components/study/DrawingCanvas";
 import { documentPath } from "@/editor/docPath";
 import { view } from "./harnessCore";
@@ -686,5 +687,48 @@ window.__mountAgentComposer = (spec) => {
   return () => {
     root.unmount();
     host.remove();
+  };
+};
+
+/**
+ * The real skill settings tab with stub rows: the tab reads the IPC itself, so
+ * the three calls it makes are replaced for the mount. The flags on the rows
+ * decide the visibility badges, which is what this hook exists to check.
+ */
+window.__mountAgentSkillsTab = (skills: SkillInfo[]) => {
+  for (const stale of document.querySelectorAll("#skills-tab-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "skills-tab-host";
+  host.style.cssText =
+    "position:fixed;left:0;top:0;width:560px;z-index:9999;background:var(--bg);padding:16px";
+  document.body.appendChild(host);
+  const previous = {
+    modePaths: homeApi.modePaths,
+    readSettingsScope: homeApi.readSettingsScope,
+    listSkills: agentApi.listSkills,
+  };
+  homeApi.modePaths = async () => ({
+    mode: "coding",
+    root: "/tmp/harness-home/agents/coding",
+    defaultRoot: "/tmp/harness-home/agents/coding",
+    overridePath: null,
+    files: [],
+    instructions: "/tmp/harness-home/agents/coding/AGENTS.md",
+    instructionsExists: false,
+    skillsDir: "/tmp/harness-home/agents/coding/skills",
+    skillRoots: [
+      { path: "/tmp/harness-home/agents/coding/skills", source: "custom", exists: true },
+    ],
+  });
+  homeApi.readSettingsScope = async () => "";
+  agentApi.listSkills = async () => skills;
+  const root = createRoot(host);
+  root.render(createElement(AgentSkillsTab, { mode: "coding", workdir: null }));
+  return () => {
+    root.unmount();
+    host.remove();
+    homeApi.modePaths = previous.modePaths;
+    homeApi.readSettingsScope = previous.readSettingsScope;
+    agentApi.listSkills = previous.listSkills;
   };
 };

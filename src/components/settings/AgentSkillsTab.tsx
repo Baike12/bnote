@@ -4,6 +4,26 @@ import { useAppStore } from "@/state/appStore";
 import { SettingsCard } from "./primitives";
 import { SOURCE_LABEL, displayPath, useModePaths } from "./agentTabsShared";
 import { disabledNames, scopesDisablingKey, settingsObject, withDisabledKey } from "./mcpScopes";
+import { skillVisibility, type SkillVisibility } from "./skillVisibility";
+
+/** The author-declared states the switch cannot express; `auto` needs no badge. */
+const VISIBILITY_BADGE: Record<
+  Exclude<SkillVisibility, "auto">,
+  { label: string; hint: string }
+> = {
+  manual: {
+    label: "仅手动",
+    hint: "frontmatter 设置了 disable-model-invocation: 模型看不到它; 仍可用 / 菜单或手打 /name",
+  },
+  "model-only": {
+    label: "仅模型",
+    hint: "frontmatter 设置了 user-invocable: false, 所以不在 / 菜单里; 模型仍可调用",
+  },
+  "command-only": {
+    label: "仅 /name",
+    hint: "不在 / 菜单里, 模型也看不到它; 只能手打 /name 调用",
+  },
+};
 
 /**
  * Agent / skills: grouped by where each skill comes from. Coding scans the
@@ -23,6 +43,9 @@ export function AgentSkillsTab({ mode, workdir }: { mode: AgentMode; workdir: st
   const showToast = useAppStore((s) => s.showToast);
   const { paths, error, reload } = useModePaths(mode, workdir);
   const project = mode === "coding" && workdir ? workdir : null;
+  // Invest registers no Skill tool: there the model dimension does not exist,
+  // so only the `/` menu gate can hide a row.
+  const modelHasSkillTool = mode !== "invest";
   const scopes: McpScope[] = project ? ["user", "project", "local"] : ["user"];
   const [skills, setSkills] = useState<SkillInfo[] | null>(null);
   const [raw, setRaw] = useState<Partial<Record<McpScope, string>>>({});
@@ -97,10 +120,10 @@ export function AgentSkillsTab({ mode, workdir }: { mode: AgentMode; workdir: st
 
   const desc =
     mode === "coding"
-      ? "每个技能是一个目录下的 SKILL.md(frontmatter 提供 name 与 description)。按仓库、项目、家目录的顺序扫描,同名技能以仓库优先;额外目录写进 settings.json 的 skillDirs。开关写 disabledSkills,停用后在模型、/ 菜单和 /name 里都不可用。"
+      ? "每个技能是一个目录下的 SKILL.md(frontmatter 提供 name 与 description)。按仓库、项目、家目录的顺序扫描,同名技能以仓库优先;额外目录写进 settings.json 的 skillDirs。开关写 disabledSkills,停用后在模型、/ 菜单和 /name 里都不可用。行内标签来自 frontmatter,开关只控制启用/停用。"
       : mode === "invest"
-        ? "每个技能是一个目录下的 SKILL.md,只读取本模式的 skills 目录。按标的的技能不在这里:它们在 ~/.bnote/invest/skills/<市场>/<代码>/ 下,由 read_skill 读取。开关写 disabledSkills,停用后在 / 菜单和 /name 里都不可用。"
-        : "每个技能是一个目录下的 SKILL.md(frontmatter 提供 name 与 description),只读取本模式的 skills 目录。开关写本模式 settings.json 的 disabledSkills,停用后在模型、/ 菜单和 /name 里都不可用。";
+        ? "每个技能是一个目录下的 SKILL.md,只读取本模式的 skills 目录。按标的的技能不在这里:它们在 ~/.bnote/invest/skills/<市场>/<代码>/ 下,由 read_skill 读取。开关写 disabledSkills,停用后在 / 菜单和 /name 里都不可用。行内标签来自 frontmatter,开关只控制启用/停用。"
+        : "每个技能是一个目录下的 SKILL.md(frontmatter 提供 name 与 description),只读取本模式的 skills 目录。开关写本模式 settings.json 的 disabledSkills,停用后在模型、/ 菜单和 /name 里都不可用。行内标签来自 frontmatter,开关只控制启用/停用。";
 
   return (
     <div className="settings-section">
@@ -148,6 +171,8 @@ export function AgentSkillsTab({ mode, workdir }: { mode: AgentMode; workdir: st
                           // The scanned flag is the disk truth; the loaded
                           // settings catch a write that has not been rescanned.
                           const off = skill.disabled || disabled.has(skill.name);
+                          const visibility = skillVisibility(skill, modelHasSkillTool);
+                          const badge = visibility === "auto" ? null : VISIBILITY_BADGE[visibility];
                           return (
                             <li
                               className={`skill-row${off ? " off" : ""}`}
@@ -155,6 +180,15 @@ export function AgentSkillsTab({ mode, workdir }: { mode: AgentMode; workdir: st
                               title={skill.path}
                             >
                               <code className="skill-name">/{skill.name}</code>
+                              {badge && (
+                                <span
+                                  className="skill-badge"
+                                  data-visibility={visibility}
+                                  title={badge.hint}
+                                >
+                                  {badge.label}
+                                </span>
+                              )}
                               <span className="skill-desc">{skill.description || "(无描述)"}</span>
                               <button
                                 className={`row-toggle${off ? "" : " on"}`}

@@ -9,7 +9,7 @@ import { getContextAt, mathRegions } from "@/editor/context";
 import { autoFraction } from "@/editor/snippets/autofraction";
 import { tryAutoExpand } from "@/editor/snippets/extension";
 import { useAppStore } from "@/state/appStore";
-import { api, agentApi } from "@/lib/tauri";
+import { api, agentApi, type SkillInfo } from "@/lib/tauri";
 import * as actions from "@/app/actions";
 import { useCodeStore } from "@/code/store";
 import { TranscriptLine } from "@/study/transcript";
@@ -176,6 +176,8 @@ declare global {
       skills?: string[];
       width?: number;
     }) => () => void;
+    /** Mount the real skill settings tab with stub rows (exact frontmatter flags), to verify the visibility badges. */
+    __mountAgentSkillsTab: (skills: SkillInfo[]) => () => void;
     /** Mount the real project management view (project list / card lane / daily notes), returns the unmount function.
      *  contents preloads the file contents of the fake vault (vault-relative path -> text). */
     __mountProjects: (entries: string[], contents?: Record<string, string>) => Promise<() => void>;
