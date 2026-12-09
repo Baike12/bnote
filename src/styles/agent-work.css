@@ -1192,11 +1192,22 @@
    command text (the body is attached on send) — ZCode's mention chip. A mark,
    not a widget: the text stays a word for vim and undo. */
 .agent-input .agent-skill-chip {
+  /* The pill is a selected token, so it borrows the selection blue rather
+     than the amber accent: the composer's own blue border and the sidebar's
+     selected rows stay the same family. The box is inline-block so its text
+     can be optically centered: the font's em ascent is taller than its cap
+     height, which leaves the ink riding low in an em-centered pill, so the
+     bottom padding carries the extra optical space. `text-bottom` keeps the
+     pill inside the 1.5 line box, so the line does not grow when the chip
+     appears. */
+  display: inline-block;
+  line-height: 1.05;
+  padding: 0 0.4em 0.18em;
+  vertical-align: text-bottom;
   border-radius: 6px;
-  padding: 1px 5px 1px 4px;
-  background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--selected-bg) 32%, transparent);
+  border: 1px solid color-mix(in srgb, var(--selected-bg) 70%, transparent);
+  color: var(--selected-ink);
   font-weight: 600;
 }
 .agent-input .agent-skill-chip::before {

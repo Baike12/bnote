@@ -171,14 +171,15 @@ describe("the attachment row lives in the document", () => {
 /**
  * The skill pill: `/name` is sent as typed and the model loads the skill with
  * the Skill tool, so the box itself shows that a skill is selected (ZCode's
- * mention chip). The mark never changes the document.
+ * mention chip). The document is never rewritten; only the command's slash is
+ * collapsed, so the pill reads as the name.
  */
 describe("a prompt that opens with a skill name", () => {
   it("marks the name the user can pick", async () => {
     const { controller, host, unmount } = await mount(["structured-explainer"]);
     act(() => controller.setText("/structured-explainer 解释这个项目"));
     const chip = host.querySelector(".agent-skill-chip");
-    expect(chip?.textContent).toBe("/structured-explainer");
+    expect(chip?.textContent).toBe("structured-explainer");
     // The mark is a decoration: the text is still plain and editable.
     expect(controller.rawText()).toBe("/structured-explainer 解释这个项目");
     await unmount();
@@ -196,14 +197,14 @@ describe("a prompt that opens with a skill name", () => {
     act(() => controller.setText("/structured"));
     expect(host.querySelector(".agent-skill-chip")).toBeNull();
     act(() => controller.setText("/structured-explainer"));
-    expect(host.querySelector(".agent-skill-chip")?.textContent).toBe("/structured-explainer");
+    expect(host.querySelector(".agent-skill-chip")?.textContent).toBe("structured-explainer");
     await unmount();
   });
 
   it("finds the name below the attachment row", async () => {
     const { controller, host, unmount } = await mount(["structured-explainer"]);
     act(() => controller.setContent("/structured-explainer 解释", [image("AAAA")]));
-    expect(host.querySelector(".agent-skill-chip")?.textContent).toBe("/structured-explainer");
+    expect(host.querySelector(".agent-skill-chip")?.textContent).toBe("structured-explainer");
     await unmount();
   });
 });

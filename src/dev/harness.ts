@@ -170,6 +170,12 @@ declare global {
       /** Conversation font scale (--agent-fs, 1 by default). */
       fontScale?: number;
     }) => () => void;
+    /** Mount the real agent composer over a fake panel (no backend), to measure the skill pill. The host turns data-ready="1" once the prompt is set. */
+    __mountAgentComposer: (spec?: {
+      text?: string;
+      skills?: string[];
+      width?: number;
+    }) => () => void;
     /** Mount the real project management view (project list / card lane / daily notes), returns the unmount function.
      *  contents preloads the file contents of the fake vault (vault-relative path -> text). */
     __mountProjects: (entries: string[], contents?: Record<string, string>) => Promise<() => void>;

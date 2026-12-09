@@ -63,8 +63,12 @@ export function skillChipExtension(names: readonly string[]): Extension {
     const token = skillToken(view.state.doc.sliceString(start), wanted);
     if (!token) return Decoration.none;
     const builder = new RangeSetBuilder<Decoration>();
+    // The leading slash is the command's syntax, not part of the name: so it is
+    // collapsed to zero width while the document keeps `/name` for the send
+    // path and the `/` popup.
+    builder.add(start + token.from, start + token.from + 1, Decoration.replace({}));
     builder.add(
-      start + token.from,
+      start + token.from + 1,
       start + token.to,
       Decoration.mark({ class: "agent-skill-chip" }),
     );

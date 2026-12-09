@@ -20,6 +20,7 @@ import { StudyMaterialsSwitcher } from "@/components/study/StudyMaterialsSwitche
 import { CodeLayout } from "@/components/code/CodeLayout";
 import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
 import { AgentHeader } from "@/components/agent/AgentHeader";
+import { AgentComposer, type ComposerController } from "@/components/agent/AgentComposer";
 import { ProjectsLayout } from "@/components/projects/ProjectsLayout";
 import { runCommand } from "@/commands/registry";
 import { SettingsModal } from "@/components/SettingsModal";
@@ -636,4 +637,54 @@ window.__openStudyPdf = async (
 window.__readFakeFile = (path: string) => {
   const rel = path.startsWith(FAKE_ROOT) ? path.slice(FAKE_ROOT.length + 1) : path;
   return fakeContents?.get(rel) ?? null;
+};
+
+/**
+ * The real agent composer over a fake panel: the skill pill is a decoration
+ * inside the composer's CodeMirror, so its geometry can only be measured with
+ * the real styles and the real extension tree mounted. The prompt is written
+ * once the controller exists (the first render is scheduled), and the host
+ * then flips data-ready so a measurement knows the editor holds the text.
+ */
+window.__mountAgentComposer = (spec) => {
+  for (const stale of document.querySelectorAll("#agent-composer-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "agent-composer-host";
+  host.className = "agent-panel";
+  host.style.cssText = `position:fixed;left:0;top:0;width:${spec?.width ?? 560}px;z-index:9999;background:var(--bg0);padding:16px`;
+  document.body.appendChild(host);
+  const card = document.createElement("div");
+  card.className = "agent-composer";
+  host.appendChild(card);
+  const controller: { current: ComposerController | null } = { current: null };
+  const composing = { current: false };
+  const root = createRoot(card);
+  root.render(
+    createElement(AgentComposer, {
+      controller,
+      composing,
+      placeholder: "询问当前内容…",
+      readOnly: false,
+      skillNames: spec?.skills ?? ["structured-explainer"],
+      onChange: () => {},
+      onBlur: () => {},
+      onKeyDownCapture: () => {},
+      onPasteCapture: () => {},
+    }),
+  );
+  const setPrompt = (attempt = 0) => {
+    if (controller.current) {
+      controller.current.setText(spec?.text ?? "/structured-explainer 解释这个项目");
+      host.dataset.ready = "1";
+      return;
+    }
+    // The controller is filled in the composer's first effect, which lands a
+    // frame after render.
+    if (attempt < 30) setTimeout(() => setPrompt(attempt + 1), 16);
+  };
+  setTimeout(setPrompt, 0);
+  return () => {
+    root.unmount();
+    host.remove();
+  };
 };
