@@ -410,7 +410,9 @@ mod tests {
             vault_name: "test".into(),
             current_note: None,
             mcp_names: Vec::new(),
-            skills: Arc::new(SkillRegistry { skills: Vec::new() }),
+            skills: crate::agent::skills::SkillCatalog::from_registry(SkillRegistry {
+                skills: Vec::new(),
+            }),
             mcp: Arc::new(crate::agent::mcp::McpManager::empty()),
             provider: Arc::new(crate::agent::provider::Provider::from_resolved(&resolved)),
             selection: ModelSelection {

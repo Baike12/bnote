@@ -515,7 +515,9 @@ fn dispatch_session(id: &str) -> Session {
         vault_name: "test".into(),
         current_note: None,
         mcp_names: Vec::new(),
-        skills: Arc::new(crate::agent::skills::SkillRegistry { skills: Vec::new() }),
+        skills: crate::agent::skills::SkillCatalog::from_registry(
+            crate::agent::skills::SkillRegistry { skills: Vec::new() },
+        ),
         mcp: Arc::new(super::McpManager::empty()),
         provider: Arc::new(Provider::from_resolved(&resolved)),
         selection: crate::agent::models::ModelSelection {

@@ -277,21 +277,26 @@ fn tool_rules(tools: &[String]) -> String {
 pub fn skills_section(skills: &[SkillInfo]) -> String {
     let loadable: Vec<&SkillInfo> = skills
         .iter()
-        .filter(|skill| !skill.disable_model_invocation && !skill.disabled)
+        .filter(|skill| skill.model_visible())
         .collect();
     if loadable.is_empty() {
         return "The following skills are available for use with the Skill tool:\n(none)".into();
     }
     let mut s = String::from("## 可用技能\n\n用户可以用 /技能名 调用,你也可以按描述主动匹配:\n\n");
     for skill in loadable {
-        let desc = skill.description.trim();
-        s.push_str(&format!(
-            "- {}: {}\n",
-            skill.name,
-            if desc.is_empty() { "(无描述)" } else { desc }
-        ));
+        s.push_str(&skill_line(skill));
     }
     s
+}
+
+/// One catalog row, the shape the opening listing and a live delta share.
+pub fn skill_line(skill: &SkillInfo) -> String {
+    let desc = skill.description.trim();
+    format!(
+        "- {}: {}\n",
+        skill.name,
+        if desc.is_empty() { "(无描述)" } else { desc }
+    )
 }
 
 /// The MCP block is deliberately constant per session: the catalog itself is

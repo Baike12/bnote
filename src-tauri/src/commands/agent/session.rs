@@ -135,13 +135,25 @@ pub(crate) async fn start_session(
     } else {
         Arc::new(McpManager::empty())
     };
-    let skills = Arc::new(SkillRegistry::discover(
+    // The live inventory: one shared catalog (with its watcher) per root set,
+    // so a skill added or edited on disk reaches the open sessions. The hook
+    // refreshes the panel's `/` menu and the settings page.
+    let skills_changed = {
+        let handle = app.clone();
+        Arc::new(move || {
+            if let Err(e) = handle.emit("skills-changed", ()) {
+                eprintln!("[agent] skills-changed emit failed: {e}");
+            }
+        }) as crate::agent::skills::SkillChangeHook
+    };
+    let skills = crate::agent::skills::shared_catalog(
         agent_mode,
         &mode_root,
         workdir.as_deref(),
         &layered.settings.skill_dirs,
         &layered.settings.disabled_skills,
-    ));
+        Some(skills_changed),
+    );
 
     let provider = Arc::new(Provider::from_resolved(&resolved));
 
@@ -275,9 +287,10 @@ pub(crate) async fn start_session(
         .map(|g| crate::agent::todo::render(&g))
         .unwrap_or_default();
 
+    let (_, skills_snapshot) = session.skills.snapshot();
     Ok(serde_json::json!({
         "sessionId": id,
-        "skills": session.skills.skills,
+        "skills": skills_snapshot.skills,
         "mcpTools": mcp.tools().iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
         "mcpErrors": mcp.errors.clone(),
         "definition": {

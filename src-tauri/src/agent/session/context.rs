@@ -642,10 +642,16 @@ impl Session {
             // The skill inventory travels in the conversation (CC's
             // `skill_listing` attachment), never as a system segment.
             if self.def.tool_enabled("skill") {
+                let (generation, snapshot) = self.skills.snapshot();
                 sections.push_str(&format!(
                     "# skills\n{}\n\n",
-                    crate::agent::prompt::skills_section(&self.skills.skills).trim()
+                    crate::agent::prompt::skills_section(&snapshot.skills).trim()
                 ));
+                // This listing is what the model has seen; a later refresh
+                // announces only what is newer than this snapshot.
+                if let Ok(mut seen) = self.skills_seen.lock() {
+                    seen.reset(generation, &snapshot);
+                }
             }
         }
         if sections.trim().is_empty() {
@@ -692,6 +698,13 @@ impl Session {
         if let Ok(mut pending) = self.hook_context.lock() {
             out.extend(std::mem::take(&mut *pending));
         }
+        // Skills added or edited while the session runs. Appended as a delta,
+        // never rewritten into the opening listing: the cached prefix stays.
+        if !self.omit_user_instructions && self.def.tool_enabled("skill") {
+            if let Some(delta) = self.take_skill_delta() {
+                out.push(delta);
+            }
+        }
         // Reading a file under a directory with its own AGENTS.md loads it
         // (CC's nested_memory attachment): a subdirectory's rules reach the
         // model as soon as it starts working there, not only at session start.
@@ -717,6 +730,36 @@ impl Session {
             }
         }
         out
+    }
+
+    /// The model-visible skills added or updated since the opening listing.
+    /// Announcing only after that listing exists keeps the first turn from
+    /// repeating the whole catalog.
+    fn take_skill_delta(&self) -> Option<String> {
+        let built = {
+            let slot = match self.context_message.lock() {
+                Ok(slot) => slot,
+                Err(e) => e.into_inner(),
+            };
+            slot.as_deref().is_some_and(|text| !text.is_empty())
+        };
+        if !built {
+            return None;
+        }
+        let (generation, snapshot) = self.skills.snapshot();
+        let mut seen = match self.skills_seen.lock() {
+            Ok(seen) => seen,
+            Err(e) => e.into_inner(),
+        };
+        let added = seen.take_delta(generation, &snapshot);
+        if added.is_empty() {
+            return None;
+        }
+        let lines: String = added.iter().map(crate::agent::prompt::skill_line).collect();
+        Some(format!(
+            "The following skills were added or updated since the session started:\n{}",
+            lines.trim_end()
+        ))
     }
 
     /// Records a successful write so the next request can remind the model

@@ -229,8 +229,10 @@ impl Session {
                 Err(e) => ToolOutput::text(false, tool_use_error(e)),
             };
         }
-        crate::agent::tools::execute(&self.ctx, &self.skills, name, input, self.permission_mode())
-            .await
+        // The live inventory, so a skill added after the session started is
+        // loadable on the very next call.
+        let (_, skills) = self.skills.snapshot();
+        crate::agent::tools::execute(&self.ctx, &skills, name, input, self.permission_mode()).await
     }
 
     async fn run_mcp(&self, server: &str, tool: &str, input: &Value) -> ToolOutput {

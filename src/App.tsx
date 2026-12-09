@@ -114,6 +114,7 @@ export default function App() {
     registerVimExCommands((id) => runCommand(id));
     let unlisten: (() => void) | undefined;
     let unlistenHome: (() => void) | undefined;
+    let unlistenSkills: (() => void) | undefined;
     let unlistenSyncStatus: (() => void) | undefined;
     let unlistenSyncDay: (() => void) | undefined;
     let unlistenWindow: (() => void) | undefined;
@@ -313,6 +314,11 @@ export default function App() {
       unlistenHome = await listen<string[]>("home-changed", (event) => {
         handleHomeChanged(event.payload);
       });
+      // A skill added or edited on disk: re-read the inventory behind the
+      // composer's `/` menu and the settings page.
+      unlistenSkills = await listen("skills-changed", () => {
+        useAppStore.getState().bumpAgentConfigVersion();
+      });
       // The remembered code project is reopened in the background: code mode
       // stays where it is (the app always starts on the note), but entering
       // code mode later finds the repository ready with its tabs' file tree.
@@ -326,6 +332,7 @@ export default function App() {
       stopScheduler?.();
       unlisten?.();
       unlistenHome?.();
+      unlistenSkills?.();
       unlistenSyncStatus?.();
       unlistenSyncDay?.();
       unlistenWindow?.();

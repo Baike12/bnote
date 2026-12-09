@@ -10,9 +10,18 @@
 //!   creative  `<mode root>/skills` only (a creative agent must not inherit the
 //!             coding agent's skills)
 //!   study     `<mode root>/skills` only (the same isolation as creative)
+//!
+//! [`catalog`] keeps that inventory live for running sessions.
 
 use super::home::{self, AgentMode};
 use std::path::{Path, PathBuf};
+
+mod catalog;
+
+pub use catalog::{shared_catalog, SeenSkills, SkillCatalog, SkillChangeHook, SkillWatch};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +43,28 @@ pub struct SkillInfo {
     /// Listed in the mode's `disabledSkills`: the settings page still shows it
     /// (so the switch can turn it back on), but nothing can load it.
     pub disabled: bool,
+}
+
+impl SkillInfo {
+    /// Whether the model's catalog may list this skill.
+    pub fn model_visible(&self) -> bool {
+        !self.disable_model_invocation && !self.disabled
+    }
+
+    /// Everything a change could alter: a changed description, path or flag
+    /// must count as "updated" for the live catalog.
+    pub fn fingerprint(&self) -> String {
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            self.name,
+            self.description,
+            self.path,
+            self.root,
+            self.user_invocable,
+            self.disable_model_invocation,
+            self.disabled
+        )
+    }
 }
 
 pub struct SkillRegistry {
@@ -129,8 +160,14 @@ impl SkillRegistry {
         extra: &[String],
         disabled: &[String],
     ) -> SkillRegistry {
+        Self::scan(&roots_for(mode, root, workdir, extra), disabled)
+    }
+
+    /// The scan itself, over roots the caller resolved once (the live catalog
+    /// keeps them across refreshes).
+    pub fn scan(roots: &[SkillRoot], disabled: &[String]) -> SkillRegistry {
         let mut skills: Vec<SkillInfo> = Vec::new();
-        for root in roots_for(mode, root, workdir, extra) {
+        for root in roots {
             let Ok(rd) = std::fs::read_dir(&root.path) else {
                 continue;
             };
@@ -168,6 +205,12 @@ impl SkillRegistry {
         }
         skills.sort_by(|a, b| a.name.cmp(&b.name));
         SkillRegistry { skills }
+    }
+
+    /// The inventory's identity: a refresh that produces the same signature
+    /// adopted nothing, so no generation and no announcement is spent on it.
+    pub fn signature(&self) -> Vec<String> {
+        self.skills.iter().map(SkillInfo::fingerprint).collect()
     }
 
     /// The skill as the reader (the model, or the client for a skill the model
@@ -330,255 +373,5 @@ fn parse_bool(value: &str) -> Option<bool> {
         "true" => Some(true),
         "false" => Some(false),
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn temp(tag: &str) -> PathBuf {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "bnote-skills-{}-{}-{}",
-            tag,
-            std::process::id(),
-            unique
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    fn skill(root: &Path, name: &str, description: &str) {
-        let dir = root.join(name);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("SKILL.md"),
-            format!("---\nname: {name}\ndescription: {description}\n---\n\nbody\n"),
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn coding_scans_vault_then_project_then_home_with_sources() {
-        let vault_root = temp("vault");
-        let project = temp("project");
-        skill(
-            &home::mode_skills_dir(&vault_root),
-            "shared",
-            "from the vault",
-        );
-        skill(&project.join(".agents/skills"), "local", "from the project");
-        let registry =
-            SkillRegistry::discover(AgentMode::Coding, &vault_root, Some(&project), &[], &[]);
-        let by_name = |name: &str| {
-            registry
-                .skills
-                .iter()
-                .find(|s| s.name == name)
-                .unwrap_or_else(|| panic!("missing {name}"))
-        };
-        assert_eq!(by_name("shared").source, "vault");
-        assert_eq!(by_name("local").source, "project");
-    }
-
-    #[test]
-    fn a_higher_precedence_skill_wins_and_disabled_names_are_listed_but_refused() {
-        let vault_root = temp("precedence");
-        let project = temp("precedence-project");
-        skill(&home::mode_skills_dir(&vault_root), "dup", "vault copy");
-        skill(&project.join(".agents/skills"), "dup", "project copy");
-        skill(&project.join(".agents/skills"), "hidden", "hidden one");
-        let registry = SkillRegistry::discover(
-            AgentMode::Coding,
-            &vault_root,
-            Some(&project),
-            &[],
-            &["hidden".to_string()],
-        );
-        let dup: Vec<&SkillInfo> = registry.skills.iter().filter(|s| s.name == "dup").collect();
-        assert_eq!(dup.len(), 1);
-        assert_eq!(dup[0].description, "vault copy");
-        // The switch needs the row: the name stays in the inventory, flagged.
-        let hidden = registry
-            .skills
-            .iter()
-            .find(|s| s.name == "hidden")
-            .expect("a disabled skill is still listed");
-        assert!(hidden.disabled);
-        assert!(!dup[0].disabled);
-        assert!(registry.load("hidden", "").is_none());
-        assert!(registry
-            .model_load("hidden", "")
-            .unwrap_err()
-            .contains("disabled"));
-    }
-
-    #[test]
-    fn every_level_from_the_git_root_down_offers_its_agents_skills() {
-        let vault_root = temp("chain-vault");
-        let repo = temp("chain-repo");
-        std::fs::create_dir_all(repo.join(".git")).unwrap();
-        skill(
-            &repo.join(".agents/skills"),
-            "root-skill",
-            "at the repo root",
-        );
-        let nested = repo.join("apps/web");
-        std::fs::create_dir_all(&nested).unwrap();
-        skill(&nested.join(".agents/skills"), "near", "nearest");
-        skill(
-            &nested.join(".agents/skills"),
-            "root-skill",
-            "shadowed copy",
-        );
-        let registry =
-            SkillRegistry::discover(AgentMode::Coding, &vault_root, Some(&nested), &[], &[]);
-        let by_name = |name: &str| {
-            registry
-                .skills
-                .iter()
-                .find(|s| s.name == name)
-                .unwrap_or_else(|| panic!("missing {name}"))
-        };
-        assert_eq!(by_name("near").source, "project");
-        assert_eq!(
-            by_name("root-skill").description,
-            "shadowed copy",
-            "the nearest definition wins"
-        );
-        std::fs::remove_dir_all(&vault_root).unwrap();
-        std::fs::remove_dir_all(&repo).unwrap();
-    }
-
-    #[test]
-    fn creative_and_study_read_only_their_own_root() {
-        let root = temp("creative");
-        skill(&home::mode_skills_dir(&root), "mine", "the mode's own root");
-        let project = temp("creative-project");
-        skill(&project.join(".agents/skills"), "borrowed", "coding only");
-        for mode in [AgentMode::Creative, AgentMode::Study] {
-            let registry = SkillRegistry::discover(mode, &root, Some(&project), &[], &[]);
-            assert_eq!(registry.skills.len(), 1, "{}", mode.id());
-            assert_eq!(registry.skills[0].name, "mine", "{}", mode.id());
-        }
-    }
-
-    fn skill_with(root: &Path, name: &str, frontmatter: &str, body: &str) {
-        let dir = root.join(name);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("SKILL.md"),
-            format!("---\nname: {name}\n{frontmatter}---\n\n{body}\n"),
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn frontmatter_flags_decide_who_may_load_a_skill() {
-        let root = temp("flags");
-        let skills = home::mode_skills_dir(&root);
-        skill_with(&skills, "plain", "", "plain body");
-        skill_with(
-            &skills,
-            "model-only",
-            "user-invocable: false\n",
-            "model body",
-        );
-        skill_with(
-            &skills,
-            "user-only",
-            "disable-model-invocation: true\n",
-            "user body",
-        );
-        let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
-        let by_name = |name: &str| {
-            registry
-                .skills
-                .iter()
-                .find(|s| s.name == name)
-                .unwrap_or_else(|| panic!("missing {name}"))
-        };
-        assert!(by_name("plain").user_invocable);
-        assert!(!by_name("plain").disable_model_invocation);
-        assert!(!by_name("model-only").user_invocable);
-        assert!(by_name("user-only").user_invocable);
-        assert!(by_name("user-only").disable_model_invocation);
-    }
-
-    #[test]
-    fn a_loaded_skill_names_its_directory_and_takes_the_arguments() {
-        let root = temp("load");
-        skill_with(
-            &home::mode_skills_dir(&root),
-            "translate",
-            "description: translate\n",
-            "Target: $1\nText: $ARGUMENTS\n",
-        );
-        let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
-        let body = registry.load("translate", "en hello world").unwrap();
-        assert!(body.contains("# Skill: translate"));
-        assert!(body.contains("Base directory for this skill:"));
-        assert!(body.contains(
-            &home::mode_skills_dir(&root)
-                .join("translate")
-                .display()
-                .to_string()
-        ));
-        assert!(body.contains("Target: en\nText: en hello world"));
-        assert!(
-            !body.contains("name: translate"),
-            "the frontmatter is not instructions"
-        );
-        let short = registry.load("translate", "x").unwrap();
-        assert!(short.contains("Text: x"));
-        assert!(
-            !short.contains("ARGUMENTS: x"),
-            "a used placeholder is not duplicated"
-        );
-    }
-
-    #[test]
-    fn arguments_without_a_placeholder_are_appended() {
-        let root = temp("append");
-        skill_with(
-            &home::mode_skills_dir(&root),
-            "summarize",
-            "description: summarize\n",
-            "Summarize the repository.",
-        );
-        let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
-        let body = registry.load("summarize", "--all").unwrap();
-        assert!(body.contains("Summarize the repository.\n\nARGUMENTS: --all"));
-        let bare = registry.load("summarize", "").unwrap();
-        assert!(!bare.contains("ARGUMENTS:"), "no arguments, no trailer");
-    }
-
-    #[test]
-    fn the_model_path_refuses_a_skill_it_must_not_load() {
-        let root = temp("refuse");
-        let skills = home::mode_skills_dir(&root);
-        skill_with(
-            &skills,
-            "secret",
-            "disable-model-invocation: true\n",
-            "body",
-        );
-        let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
-        let error = registry.model_load("secret", "").unwrap_err();
-        assert!(error.contains("disable-model-invocation"));
-        assert!(
-            registry.load("secret", "").is_some(),
-            "the user path still reads it"
-        );
-        assert!(registry
-            .model_load("nope", "")
-            .unwrap_err()
-            .contains("unknown skill"));
     }
 }

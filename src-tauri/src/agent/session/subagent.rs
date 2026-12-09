@@ -282,6 +282,9 @@ impl Session {
             mcp_names: self.mcp_names.clone(),
             ctx: child_ctx,
             skills: self.skills.clone(),
+            // The child shares the parent's live inventory; its context
+            // carries no listing, so it never announces a delta.
+            skills_seen: Mutex::new(Default::default()),
             output_style: Mutex::new(style.clone()),
             mcp: self.mcp.clone(),
             provider: RwLock::new(child_provider),

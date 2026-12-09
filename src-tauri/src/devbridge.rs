@@ -80,6 +80,7 @@ fn subscribe_events(app: &AppHandle) {
     for name in [
         "vault-changed",
         "home-changed",
+        "skills-changed",
         "agent-event",
         "remote-event",
         "code-lsp-diagnostics",

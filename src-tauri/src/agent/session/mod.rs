@@ -270,7 +270,12 @@ pub struct Session {
     pub current_note: Option<String>,
     pub mcp_names: Vec<String>,
     pub ctx: Arc<ToolContext>,
-    pub skills: Arc<super::skills::SkillRegistry>,
+    /// The live inventory: a skill added, edited or removed while the session
+    /// runs reaches the `Skill` tool and the model's catalog after a refresh.
+    pub skills: Arc<super::skills::SkillCatalog>,
+    /// What the model has been told about the inventory: the opening listing
+    /// (recorded when the context is assembled) plus every announced delta.
+    skills_seen: Mutex<super::skills::SeenSkills>,
     /// The resolved output style; re-resolved on every request so editing a
     /// style file or the setting takes effect on the next message.
     pub output_style: Mutex<super::output_style::OutputStyle>,
@@ -584,7 +589,7 @@ pub struct SessionSeed {
     pub vault_name: String,
     pub current_note: Option<String>,
     pub mcp_names: Vec<String>,
-    pub skills: Arc<super::skills::SkillRegistry>,
+    pub skills: Arc<super::skills::SkillCatalog>,
     pub mcp: Arc<McpManager>,
     pub provider: Arc<Provider>,
     /// The catalog selection the provider was resolved from (the subagent
@@ -695,6 +700,7 @@ pub fn create_session(seed: SessionSeed) -> Session {
         mcp_names: seed.mcp_names,
         ctx: seed.ctx,
         skills: seed.skills,
+        skills_seen: Mutex::new(super::skills::SeenSkills::default()),
         output_style: Mutex::new(style),
         mcp: seed.mcp,
         provider: RwLock::new(seed.provider),
