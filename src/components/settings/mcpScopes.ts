@@ -1,13 +1,19 @@
 import type { McpScope, McpServerStatus } from "@/lib/tauri";
 
 /**
- * The pure half of the MCP settings page: parsing the scope files, computing
- * the effective list (a later scope wins a name, the disabled lists union) and
- * editing one file without touching the rest of it. The component only wires
- * these to the DOM.
+ * The pure half of the settings pages that toggle named entries: parsing the
+ * scope files, computing the effective MCP list (a later scope wins a name,
+ * the disabled lists union) and editing one file without touching the rest of
+ * it. The components only wire these to the DOM.
+ *
+ * `disabledMcpServers` and `disabledSkills` are the same shape — a union of
+ * names across layers — so one pair of helpers serves both switches.
  */
 
 export type McpEntry = Record<string, unknown>;
+
+/** The two disabled-name lists a settings file can carry. */
+export type DisabledKey = "disabledMcpServers" | "disabledSkills";
 
 /** A settings file as an object; a broken file is reported elsewhere, the list shows what parses. */
 export function settingsObject(raw: string | undefined): Record<string, unknown> {
@@ -30,8 +36,13 @@ export function serversOf(file: Record<string, unknown>): Record<string, McpEntr
     : {};
 }
 
+export function disabledNames(file: Record<string, unknown>, key: DisabledKey): string[] {
+  const value = file[key];
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
 export function disabledOf(file: Record<string, unknown>): string[] {
-  return Array.isArray(file.disabledMcpServers) ? file.disabledMcpServers.map(String) : [];
+  return disabledNames(file, "disabledMcpServers");
 }
 
 export function mcpTransport(value: McpEntry): "stdio" | "http" {
@@ -78,13 +89,38 @@ export function effectiveServers(
   return [...merged.values()];
 }
 
-/** The scopes holding `name` in their disabled list (where enabling must edit). */
+/** The scopes holding `name` in one disabled list (where enabling must edit). */
+export function scopesDisablingKey(
+  files: Partial<Record<McpScope, Record<string, unknown>>>,
+  scopes: McpScope[],
+  key: DisabledKey,
+  name: string,
+): McpScope[] {
+  return scopes.filter((scope) => disabledNames(files[scope] ?? {}, key).includes(name));
+}
+
+/** The scopes holding `name` in their `disabledMcpServers`. */
 export function scopesDisabling(
   files: Partial<Record<McpScope, Record<string, unknown>>>,
   scopes: McpScope[],
   name: string,
 ): McpScope[] {
-  return scopes.filter((scope) => disabledOf(files[scope] ?? {}).includes(name));
+  return scopesDisablingKey(files, scopes, "disabledMcpServers", name);
+}
+
+/** One file with `name` added to (or removed from) one disabled list. */
+export function withDisabledKey(
+  file: Record<string, unknown>,
+  key: DisabledKey,
+  name: string,
+  on: boolean,
+): Record<string, unknown> {
+  const next = { ...file };
+  const list = disabledNames(next, key);
+  const updated = on ? list.filter((n) => n !== name) : [...new Set([...list, name])];
+  if (updated.length > 0) next[key] = updated;
+  else delete next[key];
+  return next;
 }
 
 /** One file with `name` added to (or removed from) its `disabledMcpServers`. */
@@ -93,12 +129,7 @@ export function withDisabled(
   name: string,
   on: boolean,
 ): Record<string, unknown> {
-  const next = { ...file };
-  const list = disabledOf(next);
-  const updated = on ? list.filter((n) => n !== name) : [...new Set([...list, name])];
-  if (updated.length > 0) next.disabledMcpServers = updated;
-  else delete next.disabledMcpServers;
-  return next;
+  return withDisabledKey(file, "disabledMcpServers", name, on);
 }
 
 /** One file with its `mcpServers` replaced; every other key is preserved. */

@@ -97,18 +97,29 @@ const MODE_NAV_GROUPS: Partial<Record<AppMode, NavGroup>> = {
  *
  *   coding    model, MCP, skills, AGENTS.md, and the raw settings.json
  *   creative  model, MCP, skills, AGENTS.md
- *   study     model, AGENTS.md (the study agent has no tools)
+ *   study     model, MCP, skills, AGENTS.md
+ *   invest    model, skills (its mode root), AGENTS.md; its tool set registers
+ *             no MCP server, so there is no MCP page
  */
+const AGENT_LABEL: Record<AgentMode, string> = {
+  coding: "Agent · 编码",
+  creative: "Agent · 创作",
+  study: "Agent · 学习",
+  invest: "Agent · 投资",
+};
+
+/** The modes whose tool set registers `mcp` and therefore connects servers. */
+const MCP_MODES: AgentMode[] = ["coding", "creative", "study"];
+
 export function agentNavGroup(mode: AgentMode): NavGroup {
-  const label =
-    mode === "coding" ? "Agent · 编码" : mode === "creative" ? "Agent · 创作" : "Agent · 学习";
   const items: NavItem[] = [{ id: "agent-model", label: "模型" }];
-  if (mode !== "study") {
-    items.push({ id: "agent-mcp", label: "MCP" }, { id: "agent-skills", label: "技能" });
-  }
-  items.push({ id: "agent-instructions", label: "AGENTS.md" });
+  if (MCP_MODES.includes(mode)) items.push({ id: "agent-mcp", label: "MCP" });
+  items.push(
+    { id: "agent-skills", label: "技能" },
+    { id: "agent-instructions", label: "AGENTS.md" },
+  );
   if (mode === "coding") items.push({ id: "agent-advanced", label: "高级" });
-  return { label, items };
+  return { label: AGENT_LABEL[mode], items };
 }
 
 /**

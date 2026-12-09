@@ -181,7 +181,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 
 ### 学习助手与创作模式
 
-- 学习助手是**纯问答**：不注册工具，围绕当前 PDF / 网页回答；支持 Anthropic Messages 与 OpenAI 兼容协议，SSE 流式回复
+- 学习助手围绕当前 PDF / 网页回答：能读文件、按需加载技能、调用 MCP 工具，但不能写仓库、不能跑 shell；支持 Anthropic Messages 与 OpenAI 兼容协议，SSE 流式回复
 - **按材料保存会话**：一份 PDF / 一个网址的会话落在该材料的 `sessions/<会话>.jsonl`，首行是元数据（标题 + 模型配置快照）；切换材料自动切回它的会话
 - 支持从任意一条消息**分叉**出辅助会话、主/辅会话来回切换、历史会话抽屉
 - 页脚显示上下文占用（最近一次请求的 input + output，对照设置的上下文窗口）
@@ -270,7 +270,7 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。A
 | --- | --- | --- | --- | --- |
 | 编码 | 共用 | 自己的 `mcpServers` | 模式目录 + 从项目到 git 根每层的 `.agents/skills` + `~/.agents/skills` | 模式目录，再叠加代码仓库层级 |
 | 创作 | 共用 | 自己的 `mcpServers` | 只读模式目录 | 只读模式目录 |
-| 学习 | 共用 | 无（不注册工具） | 无 | 只读模式目录 |
+| 学习 | 共用 | 自己的 `mcpServers` | 只读模式目录 | 只读模式目录 |
 
 模型、端点与 API Key 存在家目录配置 `~/.bnote/agent.json` 里，各模式共用；同一个文件还保存每种模式可选的 `agent_roots` 路径覆盖。
 
@@ -302,13 +302,13 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。A
 - **MCP 分用户级与项目级**：用户级写在模式根目录的 `settings.json`（`~/.bnote/agents/<模式>/settings.json`），所有项目共用；编码模式再合并 `<代码项目>/.mcp.json`（跨 agent 共用，`type` 可省略：有 `command` 即 stdio，有 `url` 即 HTTP）、`<代码项目>/.agents/settings.json`（随仓库提交）与 `settings.local.json`（仅本机），同名以后者为准。项目级服务器要批准后才启动：家目录的 `trusted-mcp.json` 记的是配置摘要，改了配置就要重新批准，批准前连通检查也不会 spawn 它。设置页按作用域分组，每行显示一次真实连接检查的结果（连接、`tools/list`、断开）与工具数；开关写进 `disabledMcpServers`，停用但不删除配置。MCP 服务器的工具和内置工具一样写进请求，排在它们后面，模型直接按 `mcp__<server>__<tool>` 调用；缓存断点打在最后一个内置工具上，服务器变化只重发 MCP 这一段。目录按限定名排序、去重，描述截断到 2 KB，未变化的服务器每次产生完全相同的字节。流式 HTTP 服务器忘掉会话时（空闲清理后返回 `404 Session not found`）会重新握手、重读目录并把那次调用重试一次
 - **hooks**：`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`UserPromptSubmit`、`SessionStart`、`Stop`、`SubagentStart`、`SubagentStop`、`PreCompact`、`PostCompact`。`sh -c` 执行，stdin 收 JSON，默认 60 秒超时；可返回 `permissionDecision`、`additionalContext`、`updatedInput`，非零退出可以拦住工具
 - **输出风格**：内置 default / Explanatory / Learning，自定义文件放 `<模式目录>/output-styles/*.md` 与（编码）`<代码项目>/.agents/output-styles/*.md`（frontmatter：`name` / `description` / `keep-coding-instructions`）；`settings.outputStyle` 选中后注入动态段
-- **设置页随模式变化**：`设置 → Agent` 在编码模式是 `模型 | MCP | 技能 | AGENTS.md | 高级`，创作模式是 `模型 | MCP | 技能 | AGENTS.md`，学习模式只有 `模型 | AGENTS.md`。每个页面直接读写真实文件（配置目录与路径覆盖、settings.json 编辑器与解析状态、逐个 MCP 开关）；弹窗高度固定，内容多了滚动而不是改变窗口大小。MCP 页按用户级 / 项目级 / 项目本地分组，显示每个服务器的连通状态，项目级服务器在连接前给出批准按钮，并编辑所选作用域的文件
+- **设置页随模式变化**：`设置 → Agent` 在编码模式是 `模型 | MCP | 技能 | AGENTS.md | 高级`，创作和学习模式是 `模型 | MCP | 技能 | AGENTS.md`，投资模式是 `模型 | 技能 | AGENTS.md`（没有 MCP 页，它的工具集不注册 MCP）。每个页面直接读写真实文件（配置目录与路径覆盖、settings.json 编辑器与解析状态、逐个 MCP 与技能开关）；弹窗高度固定，内容多了滚动而不是改变窗口大小。MCP 页按用户级 / 项目级 / 项目本地分组，显示每个服务器的连通状态，项目级服务器在连接前给出批准按钮，并编辑所选作用域的文件；技能页的开关写 `disabledSkills`，停用后模型目录、`/` 菜单和手输 `/name` 都不可用
 
 ### 记忆、历史与技能
 
 - **自动记忆**：`~/.bnote/projects/<项目键>/memory/MEMORY.md` 是唯一索引，一条记忆一个文件，`[[name]]` 互链；编码会话每轮注入索引与记忆行为提示
 - **提示词历史**：每次发送追加 `~/.bnote/history.jsonl`；输入框为空时按 `↑` 召回本项目的历史提示词，`↓` 往回走，发送后清空
-- **技能**：编码模式扫描 `~/.bnote/agents/coding/skills/`、从代码项目到 git 根每层的 `.agents/skills/`（近的优先）、`~/.agents/skills/`（Agent Skills 约定）与 `skillDirs`；创作模式只扫描自己的目录；同名技能保留优先级最高的一份，设置页按来源分组展示。输入框的 `/` 选择器按名称模糊匹配（首字母串、错字也能命中，不再只认子串），打开时切到英文输入法，选中后交还中文
+- **技能**：编码模式扫描 `~/.bnote/agents/coding/skills/`、从代码项目到 git 根每层的 `.agents/skills/`（近的优先）、`~/.agents/skills/`（Agent Skills 约定）与 `skillDirs`；创作、学习和投资模式只扫描自己的目录（投资的按标的技能另有 `read_skill` 读取）；同名技能保留优先级最高的一份，设置页按来源分组展示并逐个开关。输入框的 `/` 选择器按名称模糊匹配（首字母串、错字也能命中，不再只认子串），打开时切到英文输入法，选中后交还中文
 
 ### 家目录布局
 

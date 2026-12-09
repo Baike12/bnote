@@ -357,7 +357,8 @@
   border-radius: 999px;
   padding: 0 6px;
 }
-.mcp-toggle {
+/* The switch shared by the MCP servers and the skills rows. */
+.row-toggle {
   flex-shrink: 0;
   width: 30px;
   height: 17px;
@@ -369,28 +370,26 @@
   position: relative;
   transition: background 0.12s ease;
 }
-.mcp-toggle.on {
+.row-toggle.on {
   background: var(--accent-dim);
   border-color: var(--accent-dim);
 }
-.mcp-toggle-knob {
+.row-toggle-knob {
   position: absolute;
   top: 1px;
   left: 1px;
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  /* Same knob color as the row toggles: the MCP list draws its own smaller
-     switch, but a knob of a different color would read as a different state. */
   background: var(--toggle-knob);
   box-shadow: 0 1px 2px var(--shadow);
   transition: transform 0.12s ease;
 }
-.mcp-toggle.on .mcp-toggle-knob {
+.row-toggle.on .row-toggle-knob {
   transform: translateX(13px);
   background: var(--on-accent);
 }
-.mcp-toggle:focus-visible {
+.row-toggle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -461,13 +460,18 @@
 }
 .skill-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   padding: 4px 10px;
   min-width: 0;
 }
 .skill-row + .skill-row {
   border-top: 1px solid var(--border);
+}
+/* A disabled skill dims its text but keeps the switch at full contrast. */
+.skill-row.off .skill-name,
+.skill-row.off .skill-desc {
+  opacity: 0.55;
 }
 .skill-name {
   flex-shrink: 0;

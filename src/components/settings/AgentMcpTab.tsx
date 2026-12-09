@@ -313,14 +313,14 @@ export function AgentMcpTab({ mode, workdir }: { mode: AgentMode; workdir: strin
                           )}
                           <span className="mcp-row-type">{row.transport}</span>
                           <button
-                            className={`mcp-toggle${row.enabled ? " on" : ""}`}
+                            className={`row-toggle${row.enabled ? " on" : ""}`}
                             role="switch"
                             aria-checked={row.enabled}
                             aria-label={`${row.enabled ? "停用" : "启用"} ${row.name}`}
                             title={row.enabled ? "停用" : "启用"}
                             onClick={() => toggle(row, !row.enabled)}
                           >
-                            <span className="mcp-toggle-knob" />
+                            <span className="row-toggle-knob" />
                           </button>
                         </li>
                       );

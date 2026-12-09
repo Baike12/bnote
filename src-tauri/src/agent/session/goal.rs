@@ -54,8 +54,8 @@ impl Session {
         });
     }
 
-    /// Whether this session can own a goal at all: a tool-enabled definition
-    /// (study has no tools and no way to claim completion) that is not a child.
+    /// Whether this session can own a goal at all: a definition that can claim
+    /// completion (study has no `UpdateGoal`) and is not a child.
     fn goal_capable(&self) -> bool {
         !self.is_subagent() && self.def.tool_enabled("UpdateGoal")
     }

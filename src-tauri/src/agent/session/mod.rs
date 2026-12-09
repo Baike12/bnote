@@ -450,8 +450,8 @@ pub fn tool_use_error(message: impl AsRef<str>) -> String {
 fn tool_defs_for(def: &super::defs::AgentDefinition, mcp: &super::mcp::McpManager) -> Vec<ToolDef> {
     let tools = def.effective_tools();
     if tools.is_empty() {
-        // The study assistant is pure Q&A: it registers no tools and the prompt
-        // does not steer toward them; the model answers from its own knowledge.
+        // Defensive: a definition may deliberately register no tools. The
+        // provider then omits the tools field instead of sending an empty one.
         return Vec::new();
     }
     let mut defs: Vec<ToolDef> = super::tools::tool_schemas()

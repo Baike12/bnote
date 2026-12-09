@@ -133,7 +133,7 @@ export function AgentGoalButton({
   onEdit,
 }: {
   goal: AgentGoal | null;
-  /** Study sessions have no tools and cannot close a goal. */
+  /** Study sessions have no `UpdateGoal` and cannot close a goal. */
   capable: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;

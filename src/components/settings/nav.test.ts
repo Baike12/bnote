@@ -18,8 +18,9 @@ function allIds(mode: AppMode): string[] {
 
 /**
  * The Agent pages are not cosmetic variants of one form: each mode's pages
- * have to match the files that mode reads (study has no tools at all, so no
- * MCP or skills page; only coding has the raw settings.json page).
+ * have to match the files that mode reads (invest's skills are per-instrument
+ * bundles, so it has no MCP or skills page; only coding has the raw
+ * settings.json page).
  */
 describe("the agent navigation follows the mode", () => {
   const ids = (mode: AgentMode) => agentNavGroup(mode).items.map((item) => item.id);
@@ -45,9 +46,19 @@ describe("the agent navigation follows the mode", () => {
     expect(agentNavGroup("creative").label).toBe("Agent · 创作");
   });
 
-  it("gives study only the model and AGENTS.md", () => {
-    expect(ids("study")).toEqual(["agent-model", "agent-instructions"]);
+  it("gives study the shared surface without the raw settings page", () => {
+    expect(ids("study")).toEqual([
+      "agent-model",
+      "agent-mcp",
+      "agent-skills",
+      "agent-instructions",
+    ]);
     expect(agentNavGroup("study").label).toBe("Agent · 学习");
+  });
+
+  it("gives invest no MCP page (its tool set registers no server) but keeps its skills", () => {
+    expect(ids("invest")).toEqual(["agent-model", "agent-skills", "agent-instructions"]);
+    expect(agentNavGroup("invest").label).toBe("Agent · 投资");
   });
 
   it("keeps the shared groups in front of the agent group", () => {

@@ -19,10 +19,9 @@ export type { SessionModelConfig } from "@/lib/tauri";
  * is needed.
  *
  * The line structure is for display; the model-side history is rebuilt by
- * `historyFromTranscript`. The study assistant registers no tools (plain
- * Q&A, see the backend's session.rs tool_defs), so the rebuild matches the
- * real backend history; per-turn tool grouping only comes back if tools are
- * restored later.
+ * `historyFromTranscript`, which replays a round's tool calls in the same
+ * shape the backend sends (tool_use in the assistant message, tool_result in
+ * the user message after it), so a restored session matches the real history.
  */
 export interface StoredTool {
   id: string;

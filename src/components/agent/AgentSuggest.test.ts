@@ -12,6 +12,7 @@ function skill(name: string, description = `${name} 的说明`): SkillInfo {
     root: "/skills",
     userInvocable: true,
     disableModelInvocation: false,
+    disabled: false,
   };
 }
 

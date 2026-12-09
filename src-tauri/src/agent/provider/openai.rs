@@ -49,8 +49,8 @@ impl Provider {
         // setting would do nothing here).
         body["max_tokens"] = json!(opts.max_tokens.unwrap_or(self.max_tokens));
         self.apply_thinking(&mut body, opts.thinking);
-        // A pure Q&A session has no tools: omit the tools field entirely instead of
-        // sending an empty array.
+        // A session with no tools (an empty whitelist): omit the field entirely
+        // instead of sending an empty array.
         if !tools_json.is_empty() {
             body["tools"] = json!(tools_json);
         }

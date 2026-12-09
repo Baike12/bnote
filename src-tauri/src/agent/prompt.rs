@@ -173,11 +173,17 @@ fn tool_rules(tools: &[String]) -> String {
             .any(|t| super::tools::canonical(t) == super::tools::canonical(n))
     };
     let mut r = String::from("## Tools\n\n");
-    if has("Read") {
+    if has("Read") && (has("Write") || has("Edit")) {
         r.push_str(
             "- Prefer the dedicated tools over Bash: Read a file, Write it whole, Edit it in place; Bash is for what genuinely needs a shell. Read any file before editing it.\n",
         );
         r.push_str("- Make all of the independent calls in the same block, otherwise wait for previous calls to finish.\n");
+    } else if has("Read") {
+        // A read-only agent must not be told to write or edit files it cannot
+        // touch (the study agent's surface).
+        r.push_str(
+            "- Read the file first instead of guessing at its contents; Read returns text, or an image as a picture.\n",
+        );
     }
     if has("Glob") || has("Grep") {
         r.push_str(
@@ -271,7 +277,7 @@ fn tool_rules(tools: &[String]) -> String {
 pub fn skills_section(skills: &[SkillInfo]) -> String {
     let loadable: Vec<&SkillInfo> = skills
         .iter()
-        .filter(|skill| !skill.disable_model_invocation)
+        .filter(|skill| !skill.disable_model_invocation && !skill.disabled)
         .collect();
     if loadable.is_empty() {
         return "The following skills are available for use with the Skill tool:\n(none)".into();
@@ -423,17 +429,21 @@ mod tests {
     }
 
     #[test]
-    fn the_qa_only_prompt_contains_no_tool_instructions() {
-        // The study assistant registers no tools; the assembled prompt must not
-        // invite any (the historical defect this locks out: a prompt steering
-        // toward tools that do not exist).
+    fn the_study_prompt_steers_only_toward_its_own_tools() {
+        // The study assistant reads files and loads skills; the prompt must
+        // describe that surface and none of the tools it does not have (the
+        // historical defect this locks out: guidance toward a missing tool).
         let study = find("study");
         let p = assemble(&input(&study, &[]));
-        assert!(!p.contains("tool"), "{}", p);
-        assert!(!p.contains("read_study_content"));
-        assert!(!p.contains("skill"));
-        assert!(!p.contains("mcp__"));
-        assert!(!p.contains("MCP"));
+        assert!(p.contains("## Tools"), "{}", p);
+        assert!(p.contains("## MCP"), "{}", p);
+        assert!(p.contains("Skill"), "{}", p);
+        // Read without Write/Edit must not promise an edit.
+        assert!(p.contains("Read the file first"), "{}", p);
+        assert!(!p.contains("Write it whole"), "{}", p);
+        assert!(!p.contains("Bash's working directory"), "{}", p);
+        assert!(!p.contains("TodoWrite"), "{}", p);
+        assert!(!p.contains("read_study_content"), "{}", p);
     }
 
     #[test]
@@ -455,6 +465,7 @@ mod tests {
             path: "/x/SKILL.md".into(),
             user_invocable: true,
             disable_model_invocation: false,
+            disabled: false,
         }];
         let listing = skills_section(&skills);
         assert!(listing.contains("- html-blog: 把 markdown 排版成博客 HTML"));

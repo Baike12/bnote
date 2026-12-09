@@ -68,8 +68,21 @@ fn mcp_tools_are_declared_like_builtins_after_them() {
         "the advertised list must be byte-stable for an unchanged catalog"
     );
 
+    // The study agent's narrow surface: its own built-ins, then the MCP tools.
     let study = crate::agent::defs::definition("study").expect("study");
-    assert!(tool_defs_for(&study, &empty).is_empty());
+    let with_mcp = tool_defs_for(&study, &mcp);
+    let builtins: Vec<&str> = with_mcp
+        .iter()
+        .filter(|d| d.mcp_server.is_none())
+        .map(|d| d.name.as_str())
+        .collect();
+    assert_eq!(builtins, vec!["Read", "Skill"]);
+    assert_eq!(with_mcp.len(), builtins.len() + 2);
+    let without = tool_defs_for(&study, &empty);
+    assert_eq!(
+        without.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+        vec!["Read", "Skill"]
+    );
 }
 
 /// The "edit and resend" rewind: the prompt and the whole turn it opened

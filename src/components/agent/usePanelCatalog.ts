@@ -27,7 +27,9 @@ export function usePanelCatalog(
     void agentApi
       .listSkills(agentMode, agentWorkdir)
       .then((list) => {
-        if (!cancelled) setSkills(list);
+        // The settings page needs the disabled rows to render their switch;
+        // the composer must not offer them.
+        if (!cancelled) setSkills(list.filter((skill) => !skill.disabled));
       })
       .catch(() => {
         if (!cancelled) setSkills([]);

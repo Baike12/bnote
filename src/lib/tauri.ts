@@ -245,6 +245,11 @@ export interface SkillInfo {
    * the body itself.
    */
   disableModelInvocation: boolean;
+  /**
+   * Listed in the mode's `disabledSkills`: the settings page shows it with the
+   * switch off, and nothing (model, `/` menu, `/name`) can load it.
+   */
+  disabled: boolean;
 }
 
 export interface SessionInfo {

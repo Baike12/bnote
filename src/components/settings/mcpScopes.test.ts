@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { McpScope } from "@/lib/tauri";
 import {
+  disabledNames,
   disabledOf,
   effectiveServers,
   mcpTarget,
@@ -8,6 +9,7 @@ import {
   serversOf,
   settingsObject,
   withDisabled,
+  withDisabledKey,
   withServers,
 } from "./mcpScopes";
 
@@ -114,5 +116,28 @@ describe("mcpScopes", () => {
       hooks: {},
       mcpServers: { a: {} },
     });
+  });
+});
+
+/**
+ * The skill switch writes `disabledSkills` in the same file shape, so it uses
+ * the same list helpers: one union per layer, names only.
+ */
+describe("the disabledSkills list", () => {
+  it("reads names and ignores a missing or non-array value", () => {
+    expect(disabledNames({ disabledSkills: ["a", 1] }, "disabledSkills")).toEqual(["a", "1"]);
+    expect(disabledNames({}, "disabledSkills")).toEqual([]);
+    expect(disabledNames({ disabledSkills: "a" }, "disabledSkills")).toEqual([]);
+  });
+
+  it("toggles a skill without touching the MCP list or the rest of the file", () => {
+    const file = { mcpServers: { s: {} }, disabledMcpServers: ["s"] };
+    const off = withDisabledKey(file, "disabledSkills", "blog", false);
+    expect(off).toEqual({
+      mcpServers: { s: {} },
+      disabledMcpServers: ["s"],
+      disabledSkills: ["blog"],
+    });
+    expect(withDisabledKey(off, "disabledSkills", "blog", true)).toEqual(file);
   });
 });

@@ -225,8 +225,8 @@ export function AgentPanelView(props: AgentPanelViewProps) {
   const [goalOpen, setGoalOpen] = useState(false);
   useEffect(() => setGoalOpen(false), [activeKey]);
   const goal = activeConv?.goal ?? null;
-  // Study without creative mode is pure Q&A (no tools, no way to close a
-  // goal); a subagent conversation is read-only.
+  // Study without creative mode cannot close a goal (no UpdateGoal); a
+  // subagent conversation is read-only.
   const goalCapable = !activeConv?.agent && (mode !== "study" || creativeMode);
   const { setGoal, editGoal, goalAction } = goalActions;
 

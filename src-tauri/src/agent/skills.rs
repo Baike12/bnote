@@ -9,7 +9,7 @@
 //!             (project), `~/.agents/skills` (home), plus `skillDirs`
 //!   creative  `<mode root>/skills` only (a creative agent must not inherit the
 //!             coding agent's skills)
-//!   study     none (no tools)
+//!   study     `<mode root>/skills` only (the same isolation as creative)
 
 use super::home::{self, AgentMode};
 use std::path::{Path, PathBuf};
@@ -31,6 +31,9 @@ pub struct SkillInfo {
     /// model's catalog and refused by the `Skill` tool. `/name` still works —
     /// the client expands the body itself, as CC does.
     pub disable_model_invocation: bool,
+    /// Listed in the mode's `disabledSkills`: the settings page still shows it
+    /// (so the switch can turn it back on), but nothing can load it.
+    pub disabled: bool,
 }
 
 pub struct SkillRegistry {
@@ -89,17 +92,16 @@ pub fn roots_for(
             }));
             roots
         }
-        AgentMode::Creative => vec![SkillRoot {
+        // Creative and study read only their own root: a mode must not inherit
+        // another mode's skills, and neither reads a code project.
+        AgentMode::Creative | AgentMode::Study => vec![SkillRoot {
             path: home::mode_skills_dir(root),
             source: "vault",
         }],
-        // The invest agent reads the mode's own skills plus the **per-scope**
-        // skill directories the session is scoped to (the caller passes them
-        // via `extra`, e.g. `~/.bnote/invest/skills/stock/600519`). The scope
-        // isolation is the caller's job: it only ever passes the scope of the
-        // instrument currently on screen, and no other mode's roots contain
-        // `~/.bnote/invest/skills/`, so a coding / creative / study session can
-        // never see another scope's skills.
+        // The invest agent's **per-instrument** bundles are not skills of this
+        // registry: `read_skill` reads them by the session's scope, so one
+        // instrument can never reach another's. Here the route is the same as
+        // the other non-project modes: its own root plus `skillDirs`.
         AgentMode::Invest => {
             let mut roots = vec![SkillRoot {
                 path: home::mode_skills_dir(root),
@@ -111,14 +113,15 @@ pub fn roots_for(
             }));
             roots
         }
-        AgentMode::Study => Vec::new(),
     }
 }
 
 impl SkillRegistry {
     /// Scans the mode's roots. Each direct subdirectory may hold a `SKILL.md`.
-    /// A duplicated name keeps the first (highest-precedence) definition; a
-    /// name listed in `disabled` is skipped.
+    /// A duplicated name keeps the first (highest-precedence) definition. A
+    /// name listed in `disabled` is still collected but marked, so the settings
+    /// page can show the switch that turns it back on; [`SkillInfo::disabled`]
+    /// is what the readers gate on.
     pub fn discover(
         mode: AgentMode,
         root: &Path,
@@ -147,12 +150,10 @@ impl SkillRegistry {
                         .map(|s| s.to_string_lossy().to_string())
                         .unwrap_or_default()
                 });
-                if disabled.iter().any(|d| d == &name) {
-                    continue;
-                }
                 if skills.iter().any(|s| s.name == name) {
                     continue;
                 }
+                let is_disabled = disabled.iter().any(|d| d == &name);
                 skills.push(SkillInfo {
                     name,
                     description: front.description.unwrap_or_default(),
@@ -161,6 +162,7 @@ impl SkillRegistry {
                     root: root.path.to_string_lossy().to_string(),
                     user_invocable: front.user_invocable.unwrap_or(true),
                     disable_model_invocation: front.disable_model_invocation.unwrap_or(false),
+                    disabled: is_disabled,
                 });
             }
         }
@@ -174,6 +176,11 @@ impl SkillRegistry {
     /// sibling files it may read. `None` when the name is unknown or unreadable.
     pub fn load(&self, name: &str, args: &str) -> Option<String> {
         let info = self.skills.iter().find(|s| s.name == name)?;
+        // Off means off everywhere: the model, the `/` menu and a typed
+        // `/name` all read through this registry, so one gate closes them.
+        if info.disabled {
+            return None;
+        }
         let content = std::fs::read_to_string(&info.path).ok()?;
         // The frontmatter is the registry's input, not the reader's: only the
         // body is instructions.
@@ -213,6 +220,12 @@ impl SkillRegistry {
             .iter()
             .find(|s| s.name == name)
             .ok_or_else(|| format!("unknown skill: {}", name))?;
+        if info.disabled {
+            return Err(format!(
+                "skill '{}' is disabled in the settings; the user can re-enable it",
+                name
+            ));
+        }
         if info.disable_model_invocation {
             return Err(format!(
                 "skill '{}' has disable-model-invocation set; only the user can invoke it",
@@ -375,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn a_higher_precedence_skill_wins_and_disabled_names_are_hidden() {
+    fn a_higher_precedence_skill_wins_and_disabled_names_are_listed_but_refused() {
         let vault_root = temp("precedence");
         let project = temp("precedence-project");
         skill(&home::mode_skills_dir(&vault_root), "dup", "vault copy");
@@ -391,7 +404,19 @@ mod tests {
         let dup: Vec<&SkillInfo> = registry.skills.iter().filter(|s| s.name == "dup").collect();
         assert_eq!(dup.len(), 1);
         assert_eq!(dup[0].description, "vault copy");
-        assert!(!registry.skills.iter().any(|s| s.name == "hidden"));
+        // The switch needs the row: the name stays in the inventory, flagged.
+        let hidden = registry
+            .skills
+            .iter()
+            .find(|s| s.name == "hidden")
+            .expect("a disabled skill is still listed");
+        assert!(hidden.disabled);
+        assert!(!dup[0].disabled);
+        assert!(registry.load("hidden", "").is_none());
+        assert!(registry
+            .model_load("hidden", "")
+            .unwrap_err()
+            .contains("disabled"));
     }
 
     #[test]
@@ -432,17 +457,16 @@ mod tests {
     }
 
     #[test]
-    fn creative_only_reads_its_own_root_and_study_reads_nothing() {
+    fn creative_and_study_read_only_their_own_root() {
         let root = temp("creative");
-        skill(&home::mode_skills_dir(&root), "mine", "creative only");
+        skill(&home::mode_skills_dir(&root), "mine", "the mode's own root");
         let project = temp("creative-project");
         skill(&project.join(".agents/skills"), "borrowed", "coding only");
-        let creative =
-            SkillRegistry::discover(AgentMode::Creative, &root, Some(&project), &[], &[]);
-        assert_eq!(creative.skills.len(), 1);
-        assert_eq!(creative.skills[0].name, "mine");
-        let study = SkillRegistry::discover(AgentMode::Study, &root, Some(&project), &[], &[]);
-        assert!(study.skills.is_empty());
+        for mode in [AgentMode::Creative, AgentMode::Study] {
+            let registry = SkillRegistry::discover(mode, &root, Some(&project), &[], &[]);
+            assert_eq!(registry.skills.len(), 1, "{}", mode.id());
+            assert_eq!(registry.skills[0].name, "mine", "{}", mode.id());
+        }
     }
 
     fn skill_with(root: &Path, name: &str, frontmatter: &str, body: &str) {

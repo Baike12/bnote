@@ -290,14 +290,16 @@ pub fn registry() -> Vec<AgentDefinition> {
         AgentDefinition {
             id: "study".into(),
             name: "学习助手".into(),
-            description: "围绕当前 PDF / 网页的纯问答助手,不注册任何工具。".into(),
-            // The empty list is deliberate: pure Q&A, no tool surface at all.
-            tools: Some(Vec::new()),
+            description: "围绕当前 PDF / 网页的问答助手:可读文件、按需加载技能并调用 MCP 工具。"
+                .into(),
+            // The narrowest useful surface: read the material and a skill's
+            // supporting files, load a skill, call MCP tools. No write, no
+            // shell — the study agent answers questions, it does not change
+            // the vault.
+            tools: tools(&["Read", "Skill", "mcp"]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
             subagents: Vec::new(),
-            // The study prompt runs inside the prompt pipeline; with no tools
-            // it must stay free of tool guidance.
             prompts: vec![include_str!(
                 "../../resources/agents/study/SYSTEM_PROMPT.md"
             )],
@@ -421,10 +423,17 @@ mod tests {
     }
 
     #[test]
-    fn the_study_agent_registers_no_tools() {
+    fn the_study_agent_gets_only_the_read_and_skill_surface() {
         let study = definition("study").unwrap();
-        assert_eq!(study.tools, Some(Vec::new()));
-        assert!(study.effective_tools().is_empty());
+        let tools = study.effective_tools();
+        for name in ["Read", "Skill", "mcp"] {
+            assert!(tools.iter().any(|t| t == name), "missing {name}");
+        }
+        // No shell and no write: Bash would drag in the background family and
+        // let the untrusted web/PDF content change the vault.
+        for name in ["Bash", "Write", "Edit", "Terminal"] {
+            assert!(!tools.iter().any(|t| t == name), "unexpected {name}");
+        }
     }
 
     #[test]

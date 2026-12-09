@@ -28,11 +28,11 @@ import {
  * Agent group follows the mode's agent. Code mode therefore lists the code
  * pane's settings and not the note editor's.
  *
- * The Agent group follows the mode the app is in: the coding agent has MCP,
- * skills, AGENTS.md and the raw settings.json; the creative agent has the same
- * without the advanced page; the study agent only has the model and
- * AGENTS.md. The pages are the modes' real configuration files, not a subset
- * of one shared form.
+ * The Agent group follows the mode the app is in: coding, creative and study
+ * share the model, MCP, skills and AGENTS.md pages (coding adds the raw
+ * settings.json); the invest agent has the model, skills and AGENTS.md but no
+ * MCP page, because its tool set registers no MCP server. The pages are the
+ * modes' real configuration files, not a subset of one shared form.
  */
 export function SettingsModal() {
   const open = useAppStore((s) => s.modal === "settings");
@@ -114,12 +114,8 @@ export function SettingsModal() {
           {tab === "translate" && <TranslateTab />}
           {tab === "remote" && <RemoteTab />}
           {tab === "agent-model" && <AgentModelTab mode={agentMode} />}
-          {tab === "agent-mcp" && agentMode !== "study" && (
-            <AgentMcpTab mode={agentMode} workdir={workdir} />
-          )}
-          {tab === "agent-skills" && agentMode !== "study" && (
-            <AgentSkillsTab mode={agentMode} workdir={workdir} />
-          )}
+          {tab === "agent-mcp" && <AgentMcpTab mode={agentMode} workdir={workdir} />}
+          {tab === "agent-skills" && <AgentSkillsTab mode={agentMode} workdir={workdir} />}
           {tab === "agent-instructions" && (
             <AgentInstructionsTab mode={agentMode} workdir={workdir} />
           )}
