@@ -4,8 +4,8 @@ import { createTimerState } from "./timer";
 
 /**
  * The scheduler is the only automatic start path. The native side is faked
- * here; what is locked down is the clock rule: every 25-minute focus window
- * starts a stretch that ends with it, the five-minute break starts nothing
+ * here; what is locked down is the clock rule: every 50-minute focus window
+ * starts a stretch that ends with it, the ten-minute break starts nothing
  * but keeps the display clock alive, and a stretch that is already running
  * (or a cycle that was already observed) is not replaced by a late start.
  */
@@ -101,20 +101,20 @@ afterEach(async () => {
 });
 
 describe("scheduled focus", () => {
-  it("starts the open cycle and ends the stretch at its :25", async () => {
+  it("starts the open cycle and ends the stretch at its :50", async () => {
     stop = installFocusScheduler();
     await vi.advanceTimersByTimeAsync(1_500);
 
     const timer = useFocusStore.getState().timer;
     expect(timer.phase).toBe("focus");
-    expect(timer.endsAt).toBe(at(9, 25));
+    expect(timer.endsAt).toBe(at(9, 50));
     expect(focusMock.setHardLock).toHaveBeenCalledWith(true);
     expect(focusMock.lock).toHaveBeenCalledTimes(1);
     expect(useFocusStore.getState().hardActive).toBe(true);
   });
 
-  it("starts nothing during the five-minute break", async () => {
-    vi.setSystemTime(at(9, 25));
+  it("starts nothing during the ten-minute break", async () => {
+    vi.setSystemTime(at(9, 50));
     useFocusStore.setState({ now: Date.now() });
 
     stop = installFocusScheduler();
@@ -147,48 +147,48 @@ describe("scheduled focus", () => {
     vi.setSystemTime(at(10) + 5_000);
     await vi.advanceTimersByTimeAsync(1_500);
     expect(useFocusStore.getState().timer.phase).toBe("focus");
-    expect(useFocusStore.getState().timer.endsAt).toBe(at(10, 25));
+    expect(useFocusStore.getState().timer.endsAt).toBe(at(10, 50));
   });
 
   it("does not queue a late start after a manual stretch covered the cycle", async () => {
-    // A manual 25-minute stretch starting at 09:00:05 is the focus of the
-    // first cycle, and when it ends at 09:25 the break is not filled with a
-    // late start of the same cycle.
-    await useFocusStore.getState().start(25);
+    // A manual 50-minute stretch starting at 09:00:05 is the focus of the
+    // hour, and when it ends at 09:50 the break is not filled with a late
+    // start of the same cycle.
+    await useFocusStore.getState().start(50);
     stop = installFocusScheduler();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(focusMock.lock).toHaveBeenCalledTimes(1);
 
-    vi.setSystemTime(at(9, 26));
+    vi.setSystemTime(at(9, 51));
     await vi.advanceTimersByTimeAsync(2_000);
 
     expect(useFocusStore.getState().timer.phase).toBe("idle");
     expect(focusMock.lock).toHaveBeenCalledTimes(1);
     expect(focusMock.unlock).toHaveBeenCalled();
 
-    // The second cycle is a new one: it starts on its own at 09:30.
-    vi.setSystemTime(at(9, 30) + 5_000);
+    // The next block is a new one: it starts on its own at 10:00.
+    vi.setSystemTime(at(10) + 5_000);
     await vi.advanceTimersByTimeAsync(1_500);
-    expect(useFocusStore.getState().timer.endsAt).toBe(at(9, 55));
+    expect(useFocusStore.getState().timer.endsAt).toBe(at(10, 50));
     expect(focusMock.lock).toHaveBeenCalledTimes(2);
   });
 
-  it("starts the second cycle after the first one ran out", async () => {
+  it("starts the next block after the break", async () => {
     stop = installFocusScheduler();
     await vi.advanceTimersByTimeAsync(1_500);
-    expect(useFocusStore.getState().timer.endsAt).toBe(at(9, 25));
+    expect(useFocusStore.getState().timer.endsAt).toBe(at(9, 50));
 
-    // The stretch ran out at 09:25; the break starts nothing, the next cycle
-    // does at 09:30.
-    await vi.advanceTimersByTimeAsync(26 * 60_000);
+    // The stretch ran out at 09:50; the break starts nothing, the next block
+    // does at 10:00.
+    await vi.advanceTimersByTimeAsync(50 * 60_000);
     expect(useFocusStore.getState().timer.phase).toBe("idle");
-    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(useFocusStore.getState().timer.phase).toBe("focus");
-    expect(useFocusStore.getState().timer.endsAt).toBe(at(9, 55));
+    expect(useFocusStore.getState().timer.endsAt).toBe(at(10, 50));
   });
 
   it("the break counts down: the display clock advances while nothing runs", async () => {
-    vi.setSystemTime(at(9, 25) + 200);
+    vi.setSystemTime(at(9, 50) + 200);
     useFocusStore.setState({ now: Date.now() });
 
     stop = installFocusScheduler();
@@ -196,7 +196,7 @@ describe("scheduled focus", () => {
 
     // The scheduler observed the break and the store's chain took over.
     expect(useFocusStore.getState().timer.phase).toBe("idle");
-    expect(useFocusStore.getState().now).toBe(at(9, 25) + 1_700);
+    expect(useFocusStore.getState().now).toBe(at(9, 50) + 1_700);
   });
 
   it("a failed start is not retried on every tick", async () => {

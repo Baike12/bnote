@@ -118,7 +118,7 @@ export function stopTimer(state: TimerState): TimerState {
 /**
  * Start a stretch that must end at an absolute timestamp. The scheduled cycles
  * use it so a start that was observed a few seconds late still ends at the
- * cycle's own :25 / :55 instead of pushing the whole cycle; a window that is
+ * cycle's own :50 instead of pushing the whole cycle; a window that is
  * already over starts nothing (the idle state comes back unchanged).
  */
 export function startTimerUntil(state: TimerState, now: number, endsAt: number): TimerState {

@@ -8,9 +8,9 @@
  * saving a selection without it.
  *
  * One block is one local hour and holds whole pomodoro cycles: focus the
- * first 25 minutes, then 5 minutes with the lock off, twice per hour. Only
- * the focus stretch of a cycle is a focus window, so a rest hour and the
- * breaks both report no window.
+ * first 50 minutes, then 10 minutes with the lock off. Only the focus stretch
+ * of a cycle is a focus window, so a rest hour and the breaks both report no
+ * window.
  *
  * Dates are local (`YYYY-MM-DD`) and every row is derived from the wall clock
  * through `new Date(y, m, d)` instead of millisecond arithmetic: the window
@@ -28,10 +28,10 @@ export const HOURS_PER_DAY = 24;
 export const BLOCK_MINUTES = 60;
 
 /** The focus stretch of a cycle (the pomodoro length). */
-export const BLOCK_FOCUS_MINUTES = 25;
+export const BLOCK_FOCUS_MINUTES = 50;
 
 /** The break after a focus stretch: the lock is off. */
-export const BLOCK_BREAK_MINUTES = 5;
+export const BLOCK_BREAK_MINUTES = 10;
 
 /** One pomodoro: the focus stretch plus the break after it. */
 export const CYCLE_MINUTES = BLOCK_FOCUS_MINUTES + BLOCK_BREAK_MINUTES;
@@ -63,7 +63,7 @@ export interface FocusBlock {
   cycle: number;
   /** Epoch ms of the cycle's start (the focus window's start). */
   start: number;
-  /** Epoch ms of the focus window's end (`start` + 25 minutes). */
+  /** Epoch ms of the focus window's end (`start` + 50 minutes). */
   end: number;
   /** Epoch ms of the cycle's end: the break ends and the next cycle starts. */
   cycleEnd: number;

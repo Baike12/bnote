@@ -24,10 +24,10 @@ import { SettingsCard } from "./primitives";
  * cancelled (a selection without it). A click toggles exactly one hour - there
  * is no drag selection, so a mistake can never spread over a rectangle.
  *
- * Hovering a cell shows the hour's two pomodoro cycles at once. The tooltip is
- * drawn by this component instead of the native `title`: the browser waits
- * about a second before showing a title, and the cell is far too small to read
- * a time range from without one.
+ * Hovering a cell shows the hour's focus and break windows at once. The
+ * tooltip is drawn by this component instead of the native `title`: the
+ * browser waits about a second before showing a title, and the cell is far
+ * too small to read a time range from without one.
  */
 
 type CellState = "empty" | "draft" | "saved" | "removing";
@@ -46,12 +46,12 @@ function dayMeta(day: DayKey, today: DayKey): { name: string; date: string } {
   return { name: day === today ? "今天" : "明天", date: `${pad2(month)}/${pad2(date)}${weekday}` };
 }
 
-/** "12:25" from minutes since midnight; 23:55 + 5 reads as "24:00". */
+/** "12:50" from minutes since midnight; 23:50 + 10 reads as "24:00". */
 function clockOf(totalMinutes: number): string {
   return `${pad2(Math.floor(totalMinutes / 60))}:${pad2(totalMinutes % 60)}`;
 }
 
-/** The hour's focus windows: "12:00–12:25 · 12:30–12:55". */
+/** The hour's focus windows: "12:00–12:50". */
 function focusRanges(hour: number): string {
   const ranges: string[] = [];
   for (let cycle = 0; cycle < CYCLES_PER_HOUR; cycle++) {
@@ -61,7 +61,7 @@ function focusRanges(hour: number): string {
   return ranges.join(" · ");
 }
 
-/** The breaks between them: "12:25–12:30 · 12:55–13:00". */
+/** The breaks after them: "12:50–13:00". */
 function breakRanges(hour: number): string {
   const ranges: string[] = [];
   for (let cycle = 0; cycle < CYCLES_PER_HOUR; cycle++) {
@@ -192,7 +192,7 @@ export function FocusScheduleCard() {
   return (
     <SettingsCard
       title="专注计划"
-      desc={`默认全天专注。点亮的小时不专注（今天和明天两行）；每格 1 小时，含两个 ${BLOCK_FOCUS_MINUTES} 分钟专注 + ${BLOCK_BREAK_MINUTES} 分钟休息的循环。`}
+      desc={`默认全天专注。点亮的小时不专注（今天和明天两行）；每格 1 小时，前 ${BLOCK_FOCUS_MINUTES} 分钟专注，后 ${BLOCK_BREAK_MINUTES} 分钟休息。`}
       actions={
         <button className="btn primary" disabled={!dirty} onClick={save}>
           保存
@@ -319,8 +319,8 @@ export function FocusScheduleCard() {
 
         <p className="focus-schedule-note">
           保存后每个没点亮的小时自动进入专注：以 {BLOCK_FOCUS_MINUTES} 分钟为一个专注块，随后休息{" "}
-          {BLOCK_BREAK_MINUTES} 分钟，每小时两个循环。专注时独占屏幕 + 硬锁，休息时解锁。计划只在
-          bnote 运行时生效；到点时若已有专注在进行，这一轮不会重复开始。
+          {BLOCK_BREAK_MINUTES} 分钟。专注时独占屏幕 + 硬锁，休息时解锁。计划只在 bnote
+          运行时生效；到点时若已有专注在进行，这一轮不会重复开始。
         </p>
       </div>
     </SettingsCard>

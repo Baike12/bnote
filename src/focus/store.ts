@@ -14,8 +14,8 @@
  *
  * **Scheduled blocks** (schedule.ts) enter through `startScheduled`, and the
  * scheduler is the only caller. A scheduled stretch names its absolute end, so a
- * tick that arrives a few seconds late still ends at :25 / :55 instead of
- * shifting the cycle.
+ * tick that arrives a few seconds late still ends at :50 instead of shifting
+ * the cycle.
  *
  * **Starting is a promise**: pressing start takes effect as "own the screen + hard
  * lock + timing" all at once, and there is no pause and no early end. The only

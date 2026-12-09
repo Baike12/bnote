@@ -13,9 +13,9 @@ import { formatClock, isActive, remainingMs } from "@/focus/timer";
  * settings page's 「退出当前时段」 with a written reason. The durations
  * themselves live in the settings page, both locks are always fully on.
  *
- * Between two cycles of a focusing hour the plan rests for five minutes; a
- * break chip then counts that down, so the row never goes blank between the
- * blocks. A manual stretch has no break phase of its own.
+ * Between two focus blocks the plan rests for the rest of the hour; a break
+ * chip then counts that down, so the row never goes blank between the blocks.
+ * A manual stretch has no break phase of its own.
  */
 export function FocusChip() {
   const timer = useFocusStore((s) => s.timer);

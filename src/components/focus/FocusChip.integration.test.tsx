@@ -62,8 +62,8 @@ describe("the focus row", () => {
     await unmount();
   });
 
-  it("counts a plan break down to the next cycle", async () => {
-    useFocusStore.setState({ now: local(9, 26), exitedBlock: null });
+  it("counts a plan break down to the next block", async () => {
+    useFocusStore.setState({ now: local(9, 56), exitedBlock: null });
     const { host, unmount } = await mount();
     const rest = host.querySelector(".focus-chip.rest");
     expect(rest?.textContent).toContain("休息");
@@ -74,7 +74,7 @@ describe("the focus row", () => {
   });
 
   it("shows no break in an hour the user exited", async () => {
-    useFocusStore.setState({ now: local(9, 26), exitedBlock: `${DAY}:9` });
+    useFocusStore.setState({ now: local(9, 56), exitedBlock: `${DAY}:9` });
     const { host, unmount } = await mount();
     expect(host.querySelector(".focus-chip.rest")).toBeNull();
     await unmount();

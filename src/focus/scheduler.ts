@@ -8,10 +8,10 @@
  *
  * The rules are deliberately small:
  *
- * - Every hour focuses unless the plan marks it as rest, and each of its two
- *   cycles can start a stretch in its 25-minute focus window; the end comes
+ * - Every hour focuses unless the plan marks it as rest, and each of its
+ *   cycles can start a stretch in its 50-minute focus window; the end comes
  *   from the cycle itself (see `schedule.ts`), so even a start observed
- *   twenty minutes late ends at :25 / :55 and the rest of the window stays
+ *   thirty minutes late ends at :50 and the rest of the window stays
  *   unlocked.
  * - A cycle is observed **once**. A running stretch (manual or scheduled)
  *   already is the focus for that cycle, a failed start leaves its toast as
@@ -20,7 +20,7 @@
  * - The store stays the single writer: this module calls `startScheduled`
  *   for a start and `syncNow` for the display clock, never touching the timer
  *   or the native locks itself.
- * - During a break the status bar counts down to the next cycle; this 1 s
+ * - During a break the status bar counts down to the next block; this 1 s
  *   tick is the plan's observer, so it refreshes the display clock instead of
  *   the store keeping a chain alive all day.
  */
@@ -80,9 +80,10 @@ export function installFocusScheduler(): () => void {
         // cycle unobserved and decide on the next tick.
       }
     } else {
-      // The break between two cycles: the status bar counts it down. The store
-      // has no tick of its own outside a stretch, so this observer refreshes
-      // the display clock; from there the store's chain keeps it going.
+      // The break at the end of a block: the status bar counts it down. The
+      // store has no tick of its own outside a stretch, so this observer
+      // refreshes the display clock; from there the store's chain keeps it
+      // going.
       const brk = breakBlockAt(state.schedule, now);
       if (brk !== null && blockId(brk.cell) !== state.exitedBlock) state.syncNow();
     }
