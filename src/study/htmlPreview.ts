@@ -7,6 +7,17 @@
  * screen at once. The script is appended after the code verbatim: the parser
  * keeps executing a script placed after </html>.
  *
+ * The height is the **body's own box**, never `documentElement.scrollHeight`:
+ * that value is floored by the viewport, and this frame's viewport is the
+ * height the report itself sets — the two feed back, so a document that was
+ * once measured tall (the reply streamed while the column was narrow) would
+ * stay tall after the content reflowed shorter, leaving a blank band under
+ * it that no later report can remove. A normal body is content-sized, so its
+ * box is the document height; its margins sit outside the box and are added
+ * back. A document that sizes its own body against the viewport
+ * (`height: 100%`, `min-height: 100vh`) is viewport-shaped by definition and
+ * keeps whatever height the frame gives it.
+ *
  * Pure string work, locked by htmlPreview.test.ts.
  */
 
@@ -22,11 +33,16 @@ function heightScript(token: string): string {
   return [
     "<script>(function(){",
     `var f=${flag},t=${json(token)};`,
-    // Height = the larger of the two scrollHeights: html may collapse to the
-    // viewport while body carries the content (and the reverse).
-    "function send(){var h=Math.max(document.documentElement.scrollHeight,",
-    "document.body?document.body.scrollHeight:0);",
-    'parent.postMessage({[f]:t,height:h},"*")}',
+    "function contentHeight(){",
+    "var b=document.body;",
+    "if(!b)return document.documentElement.scrollHeight;",
+    "var cs=getComputedStyle(b);",
+    "var h=b.getBoundingClientRect().height",
+    "+(parseFloat(cs.marginTop)||0)+(parseFloat(cs.marginBottom)||0);",
+    "return Math.max(h,b.scrollHeight)",
+    "}",
+    "function send(){var h=Math.round(contentHeight());",
+    'if(h>0)parent.postMessage({[f]:t,height:h},"*")}',
     "function watch(){send();",
     "if(window.ResizeObserver){new ResizeObserver(send).observe(document.body)}",
     'window.addEventListener("load",send);setTimeout(send,300)}',

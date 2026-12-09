@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { MermaidConfig } from "mermaid";
-import { holdViewOverBlock } from "./panelScroll";
+import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 import {
   mermaidCacheKey,
   nextMermaidId,
@@ -28,14 +28,6 @@ import {
 } from "./mermaidView";
 
 const MERMAID_FIELDS = perfFields("chars");
-
-/**
- * The scroll container a diagram lives in: the agent transcript, a subagent
- * card's body, or the code pane's markdown preview (which renders this same
- * block). Nearness and the view-holding both measure against it, so every
- * caller of this component must have one of these above the figure.
- */
-const SCROLL_ROOT = ".agent-scroll, .agent-sub-body, .code-md-preview";
 
 function CloseIcon() {
   return (

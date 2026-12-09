@@ -31,8 +31,14 @@ describe("wrapPreviewDocument", () => {
     expect(doc.slice(0, -1).lastIndexOf("<script>")).toBeLessThan(doc.lastIndexOf("</script>"));
   });
 
-  it("the height is the max of the two scrollHeights (either side may carry the content)", () => {
+  it("measures the body's content-sized box, never the viewport it is given", () => {
     const doc = wrapPreviewDocument("<p>x</p>", "t");
-    expect(doc).toContain("Math.max(document.documentElement.scrollHeight");
+    // `documentElement.scrollHeight` is floored by the iframe viewport, and the
+    // frame's height is this report — reading it would let the height only
+    // grow (a narrower measurement locking in a blank band after a reflow).
+    // It survives only as the no-body fallback.
+    expect(doc).toContain("getBoundingClientRect");
+    expect(doc.match(/documentElement\.scrollHeight/g)).toHaveLength(1);
+    expect(doc).toContain("ResizeObserver(send).observe(document.body)");
   });
 });

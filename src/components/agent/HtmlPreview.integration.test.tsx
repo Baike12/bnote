@@ -1,0 +1,111 @@
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { HtmlPreview } from "./HtmlPreview";
+import { clearPreviewHeights, knownPreviewHeight, rememberPreviewHeight } from "./htmlPreviewCache";
+
+/**
+ * An agent HTML preview inside the virtualized transcript.
+ *
+ * The 2026-12-08 report — HTML blocks make the panel stutter and show a large
+ * blank band — came from two properties this test locks down: the frame must
+ * paint at its last measured height on a remount (the virtualizer's spacers
+ * already hold it; a short first frame shrinks the scroller's range and clamps
+ * the reader), and a height report must update both the frame and the cache.
+ * Measured in the harness, the old remount dipped the scroller's height by
+ * 461px for ~40ms.
+ */
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+let blobs: Blob[] = [];
+
+beforeEach(() => {
+  clearPreviewHeights();
+  blobs = [];
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    writable: true,
+    value: (blob: Blob) => {
+      blobs.push(blob);
+      return `blob:preview-${blobs.length}`;
+    },
+  });
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  host = null;
+});
+
+async function mount(code: string): Promise<HTMLDivElement> {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(HtmlPreview, { code }));
+  });
+  return host;
+}
+
+/** The height token the frame was built with (the script's `t` literal). */
+async function tokenOfLatestDocument(): Promise<string> {
+  const blob = blobs[blobs.length - 1];
+  if (!blob) throw new Error("no preview document was uploaded");
+  const document_ = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+  const match = document_.match(/var f="__bnotePreview",t="([^"]+)"/);
+  if (!match) throw new Error("the height token is missing from the document");
+  return match[1];
+}
+
+describe("HtmlPreview", () => {
+  it("paints a remounted preview at its remembered height", async () => {
+    const code = "<p>remembered</p>";
+    rememberPreviewHeight(code, 612);
+    const el = await mount(code);
+    const frame = el.querySelector<HTMLIFrameElement>("iframe.agent-html-frame");
+    expect(frame?.style.height).toBe("612px");
+  });
+
+  it("leaves the frame at its default box until the first report arrives", async () => {
+    const el = await mount("<p>first time</p>");
+    const frame = el.querySelector<HTMLIFrameElement>("iframe.agent-html-frame");
+    expect(frame).not.toBeNull();
+    // No remembered height yet: the frame keeps the CSS box until it reports.
+    expect(frame?.style.height).toBe("");
+  });
+
+  it("applies a reported height to the frame and remembers it for the next mount", async () => {
+    const code = "<p>measured</p>";
+    const el = await mount(code);
+    const token = await tokenOfLatestDocument();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { __bnotePreview: token, height: 640.4 } }),
+      );
+    });
+    const frame = el.querySelector<HTMLIFrameElement>("iframe.agent-html-frame");
+    expect(frame?.style.height).toBe("640px");
+    expect(knownPreviewHeight(code)).toBe(640);
+  });
+
+  it("ignores a report from a frame it is not showing", async () => {
+    const code = "<p>current</p>";
+    const el = await mount(code);
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { __bnotePreview: "stale-input", height: 900 } }),
+      );
+    });
+    const frame = el.querySelector<HTMLIFrameElement>("iframe.agent-html-frame");
+    expect(frame?.style.height).toBe("");
+    expect(knownPreviewHeight(code)).toBeNull();
+  });
+});

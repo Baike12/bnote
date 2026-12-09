@@ -449,6 +449,10 @@
   min-height: 40px;
 }
 .agent-html-frame-loading {
+  /* The placeholder carries the remembered frame height before the iframe
+     loads; border-box keeps that box exactly as tall as the frame it stands in
+     for, so the row does not change height when the frame replaces it. */
+  box-sizing: border-box;
   color: var(--text-faint);
   font-size: calc(var(--agent-text) * 0.85);
   padding: 10px;

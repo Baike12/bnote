@@ -9,6 +9,14 @@
 const TRANSCRIPT_GAP = 12;
 
 /**
+ * The scroll containers an agent reply can be rendered in: the transcript, a
+ * subagent card's body, the code pane's markdown preview. A block that grows
+ * after paint holds the view against the container that owns it, whichever
+ * one that is.
+ */
+export const SCROLL_ROOT = ".agent-scroll, .agent-sub-body, .code-md-preview";
+
+/**
  * The scroll cap for a streaming turn: the scrollTop that puts the reply start
  * on the shade line. Measured once per turn from the live DOM — the shade line
  * is the bottom edge of the read shade (50% of the column), the reply start is

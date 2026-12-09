@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { agentApi } from "@/lib/tauri";
 import { PREVIEW_HEIGHT_FLAG, wrapPreviewDocument } from "@/study/htmlPreview";
+import { knownPreviewHeight, rememberPreviewHeight } from "./htmlPreviewCache";
+import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 
 type Mode = "preview" | "code";
 
@@ -28,17 +30,32 @@ function isTauriRuntime(): boolean {
  * ties a message to the frame that sent it — every mounted preview hears every
  * message, and only the owner of the token accepts it. Browser mode (no custom
  * scheme, no inherited CSP) falls back to a blob: URL — dev-only.
+ *
+ * The frame's height is laid out from the first paint: the last measured
+ * height is remembered per source (htmlPreviewCache), so a remount inside the
+ * virtualized transcript occupies the size its geometry already holds instead
+ * of collapsing to a placeholder and growing back. A height that still changes
+ * after paint is paid in the scroller, like a rendered diagram — never by
+ * pushing the rows the reader is looking at.
  */
 export function HtmlPreview({ code }: { code: string }) {
   const [mode, setMode] = useState<Mode>("preview");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [height, setHeight] = useState<number | null>(null);
+  const [height, setHeight] = useState<number | null>(() => knownPreviewHeight(code));
+  const rootRef = useRef<HTMLDivElement>(null);
   // The upload is async; a stale answer must not overwrite the URL of newer
   // code (single writer: the effect owns `loaded` and proves freshness by its
   // own sequence number).
   const seq = useRef(0);
-  // Token of the document this component is currently showing (height channel).
-  const tokenRef = useRef<string | null>(null);
+  // The document this component is currently showing. A height report belongs
+  // to the code that document was built from, which may already be superseded
+  // when the report lands.
+  const shown = useRef<{ token: string; code: string } | null>(null);
+
+  // A new source starts from its own remembered height, not the old block's.
+  useEffect(() => {
+    setHeight(knownPreviewHeight(code));
+  }, [code]);
 
   useEffect(() => {
     if (mode !== "preview") return;
@@ -52,7 +69,7 @@ export function HtmlPreview({ code }: { code: string }) {
     upload
       .then((url) => {
         if (seq.current !== mine) return;
-        tokenRef.current = token;
+        shown.current = { token, code };
         setLoaded({ code, url });
       })
       .catch(() => {
@@ -66,17 +83,33 @@ export function HtmlPreview({ code }: { code: string }) {
       const data: unknown = event.data;
       if (!data || typeof data !== "object") return;
       const record = data as Record<string, unknown>;
-      if (record[PREVIEW_HEIGHT_FLAG] !== tokenRef.current) return;
+      const current = shown.current;
+      if (current === null || record[PREVIEW_HEIGHT_FLAG] !== current.token) return;
       const value = record.height;
       if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return;
-      setHeight(value);
+      const next = Math.round(value);
+      rememberPreviewHeight(current.code, next);
+      setHeight(next);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // A late height (a first measurement, a reflow after a column resize) moves
+  // every row below the block; the enclosing scroll container pays it in
+  // scrollTop. The transcript's unit observer deliberately leaves a straddling
+  // unit's growth to the block, so this is the only writer for that case.
+  useEffect(() => {
+    const element = rootRef.current;
+    const scroller = element?.closest(SCROLL_ROOT);
+    if (!element || !(scroller instanceof HTMLElement)) return;
+    return holdViewOverBlock(scroller, element);
+  }, []);
+
+  const frameStyle = height !== null ? { height } : undefined;
+
   return (
-    <div className="agent-html-preview">
+    <div className="agent-html-preview" ref={rootRef}>
       <div className="agent-html-preview-bar">
         <div className="agent-html-preview-tabs" role="tablist">
           <button
@@ -98,12 +131,14 @@ export function HtmlPreview({ code }: { code: string }) {
           <iframe
             className="agent-html-frame"
             src={loaded.url}
-            style={height !== null ? { height } : undefined}
+            style={frameStyle}
             sandbox="allow-scripts allow-modals allow-forms"
             title="HTML 预览"
           />
         ) : (
-          <div className="agent-html-frame agent-html-frame-loading">预览生成中…</div>
+          <div className="agent-html-frame agent-html-frame-loading" style={frameStyle}>
+            预览生成中…
+          </div>
         )
       ) : (
         <pre className="agent-code">
