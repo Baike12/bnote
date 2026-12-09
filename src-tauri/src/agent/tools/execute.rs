@@ -3,6 +3,7 @@
 use super::read::*;
 use super::web::*;
 use super::*;
+use crate::agent::search::{GrepOptions, GrepOutput};
 
 pub async fn execute(
     ctx: &ToolContext,
@@ -120,11 +121,44 @@ async fn execute_text(
                 .as_str()
                 .or_else(|| input["include"].as_str())
                 .map(|s| s.to_string());
-            match ctx.root() {
-                Ok(root) => match crate::agent::search::grep(&root, &pattern, include).await {
-                    Ok(text) => (true, text),
-                    Err(e) => (false, e),
+            let output = match input["output_mode"].as_str() {
+                None | Some("") | Some("content") => GrepOutput::Content,
+                Some("files_with_matches") => GrepOutput::Files,
+                Some("count") => GrepOutput::Count,
+                Some(other) => return (false, format!("invalid output_mode: {other}")),
+            };
+            let options = GrepOptions {
+                include,
+                output,
+                // `context` is the CC name; `-C` is the flag spelling.
+                context: input["context"]
+                    .as_u64()
+                    .or_else(|| input["-C"].as_u64())
+                    .unwrap_or(0) as usize,
+                ignore_case: input["-i"].as_bool().unwrap_or(false),
+                head_limit: input["head_limit"].as_u64().map(|n| n as usize),
+            };
+            // A scoped search is what keeps the model out of the shell: the
+            // walk starts at `path` instead of the whole project.
+            let scope = input["path"]
+                .as_str()
+                .map(str::trim)
+                .filter(|p| !p.is_empty());
+            let root = match scope {
+                Some(path) => match ctx.resolve(path) {
+                    Ok(p) => p,
+                    Err(e) => return (false, e),
                 },
+                None => match ctx.root() {
+                    Ok(r) => r,
+                    Err(e) => return (false, e),
+                },
+            };
+            if !root.is_dir() {
+                return (false, format!("not a directory: {}", root.display()));
+            }
+            match crate::agent::search::grep(&root, &pattern, options).await {
+                Ok(text) => (true, text),
                 Err(e) => (false, e),
             }
         }

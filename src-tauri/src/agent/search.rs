@@ -12,8 +12,43 @@ use std::path::{Path, PathBuf};
 
 /// Hard caps shared by both tools.
 const MAX_ENTRIES: usize = 500;
-const MAX_MATCHES: usize = 200;
+/// Grep's default emitted-line budget (CC's `head_limit`). The model raises it
+/// explicitly or narrows with `path` / `glob`; silence never means unbounded.
+const DEFAULT_HEAD_LIMIT: usize = 250;
+const MAX_GREP_BYTES: usize = 60_000;
 const MAX_LINE_BYTES: usize = 300;
+
+/// What a Grep call asks for beyond the pattern: the subset of `rg` flags the
+/// model actually uses. A content search is the default.
+#[derive(Debug, Clone, Default)]
+pub struct GrepOptions {
+    /// File filter, matched against the path relative to the search root.
+    pub include: Option<String>,
+    pub output: GrepOutput,
+    /// Lines of context before and after each match (content mode only).
+    pub context: usize,
+    pub ignore_case: bool,
+    /// Emitted-entry cap; `None` is [`DEFAULT_HEAD_LIMIT`], `Some(0)` lifts it.
+    pub head_limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GrepOutput {
+    #[default]
+    Content,
+    Files,
+    Count,
+}
+
+impl GrepOptions {
+    fn cap(&self) -> Option<usize> {
+        match self.head_limit {
+            None => Some(DEFAULT_HEAD_LIMIT),
+            Some(0) => None,
+            Some(n) => Some(n),
+        }
+    }
+}
 
 /// Lists files matching a glob pattern under `root` (relative paths, sorted).
 pub async fn glob(root: &Path, pattern: &str) -> Result<String, String> {
@@ -24,8 +59,20 @@ pub async fn glob(root: &Path, pattern: &str) -> Result<String, String> {
         .map_err(|e| format!("join failed: {}", e))?
 }
 
+/// A pattern with no slash matches the file name at any depth, as rg and
+/// CC's Glob do: `*.rs` must find `src/main.rs`. Without this, the model's
+/// first `*.ts` returns nothing and it falls back to a shell `find`.
+fn any_depth(pattern: &str) -> String {
+    if pattern.contains('/') {
+        pattern.to_string()
+    } else {
+        format!("**/{pattern}")
+    }
+}
+
 fn glob_sync(root: &Path, pattern: &str) -> Result<String, String> {
-    let matcher = globset::GlobBuilder::new(pattern)
+    let scoped = any_depth(pattern);
+    let matcher = globset::GlobBuilder::new(&scoped)
         .literal_separator(true)
         .build()
         .map_err(|e| format!("invalid glob: {}", e))?
@@ -110,22 +157,25 @@ fn list_sync(root: &Path) -> Result<String, String> {
     Ok(out)
 }
 
-/// Greps a regex over the files under `root`. `include` optionally filters the
-/// file names by glob (e.g. `*.rs`). Output is `path:line: text`.
-pub async fn grep(root: &Path, pattern: &str, include: Option<String>) -> Result<String, String> {
+/// Greps a regex over the files under `root` (a directory: the caller scopes
+/// `path` before calling). `content` returns `path:line: text`, `files`
+/// returns matching paths, `count` returns `path: N`. Hidden and gitignored
+/// entries are skipped, as `rg` does.
+pub async fn grep(root: &Path, pattern: &str, options: GrepOptions) -> Result<String, String> {
     let root = root.to_path_buf();
     let pattern = pattern.to_string();
-    tokio::task::spawn_blocking(move || grep_sync(&root, &pattern, include))
+    tokio::task::spawn_blocking(move || grep_sync(&root, &pattern, &options))
         .await
         .map_err(|e| format!("join failed: {}", e))?
 }
 
-fn grep_sync(root: &Path, pattern: &str, include: Option<String>) -> Result<String, String> {
+fn grep_sync(root: &Path, pattern: &str, options: &GrepOptions) -> Result<String, String> {
     let re = regex::RegexBuilder::new(pattern)
+        .case_insensitive(options.ignore_case)
         .size_limit(4 << 20)
         .build()
         .map_err(|e| format!("invalid regex: {}", e))?;
-    let include = match include.as_deref() {
+    let include = match options.include.as_deref() {
         Some(g) if !g.is_empty() => Some(
             globset::GlobBuilder::new(g)
                 .literal_separator(false)
@@ -135,16 +185,18 @@ fn grep_sync(root: &Path, pattern: &str, include: Option<String>) -> Result<Stri
         ),
         _ => None,
     };
+    let cap = options.cap();
     let mut out = String::new();
     let mut matched_files = 0usize;
     let mut matches = 0usize;
+    let mut emitted = 0usize;
     let mut truncated = false;
     'files: for entry in crate::code::project::walk_for_agent(root.to_path_buf()) {
         let Ok(path) = entry else { continue };
         if !path.is_file() {
             continue;
         }
-        let rel = match path.strip_prefix(&root) {
+        let rel = match path.strip_prefix(root) {
             Ok(r) => r.to_string_lossy().to_string(),
             Err(_) => continue,
         };
@@ -163,25 +215,64 @@ fn grep_sync(root: &Path, pattern: &str, include: Option<String>) -> Result<Stri
         let Ok(text) = String::from_utf8(content) else {
             continue;
         };
-        let mut file_matches = 0usize;
-        for (i, line) in text.lines().enumerate() {
-            if re.is_match(line) {
-                if file_matches == 0 {
-                    matched_files += 1;
-                }
-                file_matches += 1;
-                matches += 1;
-                out.push_str(&format!("{}:{}: {}\n", rel, i + 1, clip(line)));
-                if matches >= MAX_MATCHES {
+        let hits: Vec<usize> = text
+            .lines()
+            .enumerate()
+            .filter_map(|(i, line)| re.is_match(line).then_some(i))
+            .collect();
+        if hits.is_empty() {
+            continue;
+        }
+        match options.output {
+            GrepOutput::Files => {
+                if cap.is_some_and(|n| emitted >= n) || out.len() > MAX_GREP_BYTES {
                     truncated = true;
                     break 'files;
                 }
-                // One match per line is enough; report the first hit line.
+                matched_files += 1;
+                matches += 1;
+                out.push_str(&rel);
+                out.push('\n');
+                emitted += 1;
             }
-        }
-        if out.len() > 60_000 {
-            truncated = true;
-            break;
+            GrepOutput::Count => {
+                if cap.is_some_and(|n| emitted >= n) || out.len() > MAX_GREP_BYTES {
+                    truncated = true;
+                    break 'files;
+                }
+                matched_files += 1;
+                matches += hits.len();
+                let _ = writeln!(out, "{rel}: {}", hits.len());
+                emitted += 1;
+            }
+            GrepOutput::Content => {
+                matched_files += 1;
+                matches += hits.len();
+                let lines: Vec<&str> = text.lines().collect();
+                let mut next = 0usize;
+                'hits: for &i in &hits {
+                    let start = i.saturating_sub(options.context);
+                    let end = (i + options.context).min(lines.len() - 1);
+                    // `:` marks a match line, `-` a context line, as rg does.
+                    for j in start.max(next)..=end {
+                        if cap.is_some_and(|n| emitted >= n) || out.len() > MAX_GREP_BYTES {
+                            truncated = true;
+                            break 'hits;
+                        }
+                        // A line emitted as another match's context can still
+                        // be a match itself: mark it by membership, not by the
+                        // hit currently being expanded.
+                        let sep = if hits.binary_search(&j).is_ok() {
+                            ':'
+                        } else {
+                            '-'
+                        };
+                        let _ = writeln!(out, "{rel}:{}{sep} {}", j + 1, clip(lines[j]));
+                        emitted += 1;
+                    }
+                    next = next.max(end + 1);
+                }
+            }
         }
     }
     if matches == 0 {
@@ -190,9 +281,11 @@ fn grep_sync(root: &Path, pattern: &str, include: Option<String>) -> Result<Stri
     if truncated {
         let _ = writeln!(
             out,
-            "…(已截断:命中 {} 处 / {} 个文件后停止;缩小 pattern 或 include)",
+            "…(已截断:命中 {} 处 / {} 个文件后停止;用 path、glob 或 head_limit 缩小范围)",
             matches, matched_files
         );
+    } else if options.output == GrepOutput::Files {
+        let _ = writeln!(out, "({matched_files} 个文件)");
     } else {
         let _ = writeln!(out, "({matches} 处命中,{matched_files} 个文件)");
     }
@@ -295,11 +388,11 @@ mod tests {
         // .gitignore hides node_modules from the agent on purpose.
         assert!(out.contains("no files match"), "{}", out);
         let out = glob(&root, "*.{md,rs}").await.unwrap();
-        // `*` does not cross path separators (literal_separator): top level only.
-        assert_eq!(out, "README.md", "{}", out);
-        let out = glob(&root, "**/*.{md,rs}").await.unwrap();
+        // A slash-free pattern matches at any depth, as rg and CC's Glob do.
         assert!(
-            out.contains("README.md") && out.contains("src/main.rs"),
+            out.contains("README.md")
+                && out.contains("src/main.rs")
+                && out.contains("src/deep/util.rs"),
             "{}",
             out
         );
@@ -308,23 +401,153 @@ mod tests {
     #[tokio::test]
     async fn grep_finds_matches_with_file_line_and_reports_counts() {
         let root = tree();
-        let out = grep(&root, "alpha", None).await.unwrap();
+        let out = grep(&root, "alpha", GrepOptions::default()).await.unwrap();
         assert!(out.contains("src/main.rs:2:"), "{}", out);
         assert!(out.contains("README.md:1:"), "{}", out);
         assert!(!out.contains("node_modules"), "{}", out);
         assert!(out.contains("(2 处命中,2 个文件)"), "{}", out);
 
-        let out = grep(&root, "beta", Some("*.rs".into())).await.unwrap();
+        let out = grep(
+            &root,
+            "beta",
+            GrepOptions {
+                include: Some("*.rs".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
         assert!(out.contains("src/deep/util.rs:1:"), "{}", out);
 
-        let out = grep(&root, "nomatch-xyz", None).await.unwrap();
+        let out = grep(&root, "nomatch-xyz", GrepOptions::default())
+            .await
+            .unwrap();
         assert!(out.contains("no matches"), "{}", out);
+    }
+
+    #[tokio::test]
+    async fn grep_scopes_to_a_subdirectory_and_skips_hidden_entries() {
+        let root = tree();
+        std::fs::create_dir_all(root.join(".agents/skills")).unwrap();
+        std::fs::write(root.join(".agents/skills/x.md"), "alpha\n").unwrap();
+
+        let out = grep(&root.join("src"), "alpha", GrepOptions::default())
+            .await
+            .unwrap();
+        // Paths are relative to the scope the caller passed, not the project.
+        assert!(out.contains("main.rs:2:"), "{}", out);
+        assert!(!out.contains("README.md"), "outside the scope: {out}");
+
+        let out = grep(&root, "alpha", GrepOptions::default()).await.unwrap();
+        assert!(
+            !out.contains(".agents"),
+            "hidden entries are skipped: {out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn grep_output_modes_context_and_case_insensitivity() {
+        let root = tree();
+        let files = grep(
+            &root,
+            "alpha",
+            GrepOptions {
+                output: GrepOutput::Files,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            files.contains("README.md") && files.contains("src/main.rs"),
+            "{files}"
+        );
+        assert!(files.contains("(2 个文件)"), "{files}");
+        assert!(
+            !files.contains("src/main.rs:"),
+            "paths only, no line numbers: {files}"
+        );
+
+        let counts = grep(
+            &root,
+            "alpha",
+            GrepOptions {
+                output: GrepOutput::Count,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(counts.contains("src/main.rs: 1"), "{}", counts);
+
+        let context = grep(
+            &root,
+            "let alpha",
+            GrepOptions {
+                context: 1,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(context.contains("src/main.rs:1- fn main() {"), "{context}");
+        assert!(
+            context.contains("src/main.rs:2:     let alpha = 1;"),
+            "{context}"
+        );
+        assert!(context.contains("src/main.rs:3- }"), "{context}");
+
+        let insensitive = grep(
+            &root,
+            "ALPHA",
+            GrepOptions {
+                ignore_case: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(insensitive.contains("src/main.rs:2:"), "{insensitive}");
+
+        // Two adjacent matches: the second line was already emitted as the
+        // first one's context, and must still carry the match marker.
+        std::fs::write(root.join("notes.txt"), "alpha one\nalpha two\ntail\n").unwrap();
+        let adjacent = grep(
+            &root,
+            "alpha",
+            GrepOptions {
+                context: 1,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(adjacent.contains("notes.txt:1: alpha one"), "{adjacent}");
+        assert!(adjacent.contains("notes.txt:2: alpha two"), "{adjacent}");
+        assert!(adjacent.contains("notes.txt:3- tail"), "{adjacent}");
+    }
+
+    #[tokio::test]
+    async fn grep_head_limit_caps_the_output_and_says_so() {
+        let root = tree();
+        let out = grep(
+            &root,
+            "alpha",
+            GrepOptions {
+                head_limit: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.lines().count(), 2, "one match plus the notice: {out}");
+        assert!(out.contains("已截断"), "{out}");
     }
 
     #[tokio::test]
     async fn invalid_patterns_are_reported_not_panicked() {
         let root = tree();
-        assert!(grep(&root, "([", None)
+        assert!(grep(&root, "([", GrepOptions::default())
             .await
             .unwrap_err()
             .contains("invalid regex"));

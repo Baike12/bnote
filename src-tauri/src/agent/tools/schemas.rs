@@ -69,7 +69,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Bash",
-        "Runs a shell command. The working directory persists between calls (cd is remembered); shell state does not. Returns combined stdout+stderr and the exit code; default 120s timeout, max 600s. With run_in_background=true the command runs detached and the result is a task id — read it with TaskOutput; the session is woken automatically when the task finishes. Avoid using Bash for file search (use Glob/Grep) or reading/editing files (use Read/Write/Edit) — the dedicated tools are safer and cheaper.",
+        "Runs a shell command. The working directory persists between calls (cd is remembered); shell state does not. Returns combined stdout+stderr and the exit code; default 120s timeout, max 600s. With run_in_background=true the command runs detached and the result is a task id — read it with TaskOutput; the session is woken automatically when the task finishes. IMPORTANT: Avoid using this tool to run `find`, `grep`, `cat`, `head`, `tail`, `sed`, `awk`, or `echo` commands, unless you have verified that a dedicated tool cannot accomplish the task — the dedicated tools are safer, cheaper, and easier for the user to review.",
         json!({
             "type": "object",
             "properties": {
@@ -130,7 +130,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Glob",
-        "Lists files whose path matches a glob pattern (e.g. src/**/*.rs, *.{ts,tsx}), relative to the working directory. Respects .gitignore; sorted; capped at 500 entries.",
+        "Lists files whose path matches a glob pattern (e.g. `src/**/*.rs`, `*.{ts,tsx}`), relative to the working directory. A pattern with no `/` matches at any depth, as rg does: `*.rs` includes `src/main.rs`. Respects .gitignore; sorted; capped at 500 entries.",
         json!({
             "type": "object",
             "properties": {
@@ -141,12 +141,21 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Grep",
-        "A powerful search tool built on a regex engine: searches file contents and returns path:line: text matches, capped at 200. Respects .gitignore. NEVER invoke grep or rg as a Bash command — use this tool.",
+        "Regex search over file contents. `content` returns `path:line: text` matches; respects .gitignore. Use it for every search — never run grep or rg as a Bash command. Scope instead of raising limits: `path` searches one directory, `glob` filters by file path, `head_limit` caps the output.",
         json!({
             "type": "object",
             "properties": {
-                "pattern": {"type": "string", "description": "Regular expression"},
-                "glob": {"type": "string", "description": "Optional file-name glob filter, e.g. *.rs"}
+                "pattern": {"type": "string", "description": "Regular expression, matched line by line"},
+                "path": {"type": "string", "description": "Directory to search in, relative to the working directory or absolute; defaults to the working directory"},
+                "glob": {"type": "string", "description": "File filter, e.g. `*.rs` or `src/**/*.ts`"},
+                "output_mode": {
+                    "type": "string",
+                    "enum": ["content", "files_with_matches", "count"],
+                    "description": "`content`: matching lines (default); `files_with_matches`: paths only; `count`: matches per file"
+                },
+                "context": {"type": "integer", "description": "Lines of context before and after each match (content mode)"},
+                "-i": {"type": "boolean", "description": "Case-insensitive"},
+                "head_limit": {"type": "integer", "description": "Max emitted lines (default 250); 0 = no cap"}
             },
             "required": ["pattern"]
         }),
