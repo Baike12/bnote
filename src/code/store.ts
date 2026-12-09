@@ -621,17 +621,6 @@ export const useCodeStore = create<CodeState>((set, get) => ({
     });
   },
 
-  revealDiffFiles(paths) {
-    if (paths.length === 0) return;
-    set((s) => {
-      const next = new Set(s.diffCollapsed);
-      for (const path of paths) next.delete(path);
-      // The agent writes the working tree: its edit is invisible on the staged
-      // side, so the reveal always lands on the side that has the change.
-      return { diffOpen: true, treeOpen: true, diffStaged: false, diffCollapsed: next };
-    });
-  },
-
   toggleDiffStaged() {
     set((s) => ({ diffStaged: !s.diffStaged }));
   },

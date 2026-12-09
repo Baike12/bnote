@@ -16,8 +16,7 @@ import { useCodeStore } from "../store";
  * own patch (the shape the ZCode git pane uses).
  *
  * Rows are **open by default** and fold independently: a change set is meant
- * to be read as a whole (and the coding agent opens this pane when it edits),
- * not through a one-file accordion. The patches load lazily per row — a
+ * to be read as a whole, not through a one-file accordion. The patches load lazily per row — a
  * folded row costs nothing, and only an open one reads its patch (a large
  * repository must not read every patch just to open the pane). `gitRev` is one
  * of the request's inputs, so a save, a stage or a refresh re-reads every

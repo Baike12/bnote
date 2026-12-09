@@ -157,6 +157,14 @@
   line-height: 1.5;
   color: var(--text-dim, var(--text));
 }
+/* A failed call's reason: the danger tint marks it apart from the call's
+   normal payload, and the text stays at full strength because it has to be
+   read, not skimmed. */
+.agent-tool-io.is-error {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: var(--danger-soft);
+  color: var(--text);
+}
 
 /* A screenshot attached to a tool result (a preview render): the same small
    image style as the images of a user message, only the spacing hooks onto
@@ -1477,10 +1485,11 @@
 .agent-tool-prompt { color: var(--text-faint); user-select: none; }
 
 /* An edit's diff (ZCode's inline preview): one gutter, removed rows above
-   added rows, unchanged lines plain. The tint is a mix so it reads the same in
-   both themes without a second token. `max-width` is the containment: the rows
-   are `max-content` wide for the horizontal scroll, and without it a long line
-   widens the whole panel column instead of scrolling inside the card. */
+   added rows, unchanged lines plain. Each theme's `--diff-*-bg` is a flat
+   pastel fill, so a changed row reads as tinted paper instead of a gray wash.
+   `max-width` is the containment: the rows are `max-content` wide for the
+   horizontal scroll, and without it a long line widens the whole panel column
+   instead of scrolling inside the card. */
 .agent-diff {
   max-width: 100%;
   max-height: 320px;
@@ -1506,7 +1515,8 @@
   padding: 0 8px;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
+  /* Dim, not faint: the number sits on the pastel fill of a changed row. */
+  color: var(--text-dim);
   background: var(--bg0);
   border-right: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   user-select: none;
@@ -1520,23 +1530,17 @@
 }
 .agent-diff-row.is-add .agent-diff-text {
   color: var(--text);
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-  box-shadow: inset 3px 0 0 var(--ok);
+  background: var(--diff-add-bg);
 }
 .agent-diff-row.is-add .agent-diff-no {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, var(--bg0));
-  box-shadow: inset 3px 0 0 var(--ok);
+  background: var(--diff-add-bg);
 }
 .agent-diff-row.is-remove .agent-diff-text {
   color: var(--text);
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-  box-shadow: inset 3px 0 0 var(--danger);
+  background: var(--diff-del-bg);
 }
 .agent-diff-row.is-remove .agent-diff-no {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 14%, var(--bg0));
-  box-shadow: inset 3px 0 0 var(--danger);
+  background: var(--diff-del-bg);
 }
 
 /* The work header's statistics: the group's representative icon and the time

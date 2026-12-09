@@ -234,12 +234,6 @@ export interface CodeState {
   clearDiffTarget: () => void;
   /** Fold or unfold one patch row, leaving the other rows as they are. */
   toggleDiffFile: (path: string) => void;
-  /**
-   * Show the diff pane with these files unfolded. The coding agent's edits
-   * call this (Zed opens the change view when the agent edits; bnote shows the
-   * whole change set instead of following one hunk).
-   */
-  revealDiffFiles: (paths: string[]) => void;
   toggleDiffStaged: () => void;
   /**
    * The single entry point of a jump: record where the caret is now, open the

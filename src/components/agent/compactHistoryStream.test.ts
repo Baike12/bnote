@@ -58,7 +58,6 @@ function makeHarness() {
     markBusy: () => {},
     onJobs: () => {},
     onJobOutput: () => {},
-    onToolEdited: () => {},
     resolveInteraction: () => {},
     afterEvent: () => {},
     discarding: () => false,

@@ -151,6 +151,7 @@ export const ToolCard = memo(function ToolCard({
   disclosureKey: string;
 }) {
   const running = tool.ok === undefined;
+  const failed = tool.ok === false;
   const summary = toolSummary(tool.name, tool.input, running);
   const canonical = canonicalToolName(tool.name);
   const { open, update } = useDisclosure(disclosureKey, false);
@@ -158,8 +159,10 @@ export const ToolCard = memo(function ToolCard({
   const isTodo = canonical === "TodoWrite";
   const isCommand = canonical === "Bash";
   // A read says everything in its row; the shapes with a payload (a diff, a
-  // command, an MCP call's arguments and result, a rendered image) open.
-  const expandable = toolCanExpand(tool.name, tool.images);
+  // command, an MCP call's arguments and result, a rendered image) open. A
+  // failed call also opens even when its success payload would be a one-liner:
+  // its result carries the reason it failed, and that is the row's only news.
+  const expandable = failed || toolCanExpand(tool.name, tool.images);
   // A todo write is a plan, not a payload: the card shows the list the call
   // wrote (the same rows as the panel) instead of a wall of JSON.
   const todos = open && isTodo ? todoFromInput(tool.input) : null;
@@ -232,34 +235,46 @@ export const ToolCard = memo(function ToolCard({
           </svg>
         )}
       </summary>
-      {open &&
-        (todos ? (
-          <div className="agent-tool-todos">
-            {todos.length === 0 ? (
-              <div className="agent-todos-empty">清单已清空</div>
+      {open && (
+        <>
+          {/* The provider's result of a failed call is the reason it failed;
+              every branch below shows the call's success payload instead, so
+              this block is the one place the reason is always readable. */}
+          {failed && tool.output !== undefined && (
+            <pre className="agent-tool-io is-error">{tool.output}</pre>
+          )}
+          {todos ? (
+            <div className="agent-tool-todos">
+              {todos.length === 0 ? (
+                <div className="agent-todos-empty">清单已清空</div>
+              ) : (
+                todos.map((row, i) => <TodoRowView key={`${i}:${row.content}`} row={row} />)
+              )}
+            </div>
+          ) : isChange ? (
+            diff && diff.length > 0 ? (
+              <EditDiff lines={diff} />
             ) : (
-              todos.map((row, i) => <TodoRowView key={`${i}:${row.content}`} row={row} />)
-            )}
-          </div>
-        ) : isChange ? (
-          diff && diff.length > 0 ? (
-            <EditDiff lines={diff} />
+              !failed &&
+              tool.output !== undefined && <pre className="agent-tool-io">{tool.output}</pre>
+            )
+          ) : isCommand ? (
+            <pre className="agent-tool-io">
+              <span className="agent-tool-prompt">$ </span>
+              {command}
+              {!failed && tool.output !== undefined && `\n\n${tool.output}`}
+            </pre>
           ) : (
-            tool.output !== undefined && <pre className="agent-tool-io">{tool.output}</pre>
-          )
-        ) : isCommand ? (
-          <pre className="agent-tool-io">
-            <span className="agent-tool-prompt">$ </span>
-            {command}
-            {tool.output !== undefined && `\n\n${tool.output}`}
-          </pre>
-        ) : (
-          <pre className="agent-tool-io">
-            {input !== "{}" && input}
-            {input !== "{}" && output !== undefined && "\n"}
-            {output !== undefined && `→ ${output}`}
-          </pre>
-        ))}
+            (input !== "{}" || (!failed && output !== undefined)) && (
+              <pre className="agent-tool-io">
+                {input !== "{}" && input}
+                {input !== "{}" && !failed && output !== undefined && "\n"}
+                {!failed && output !== undefined && `→ ${output}`}
+              </pre>
+            )
+          )}
+        </>
+      )}
       {open && tool.images && tool.images.length > 0 && (
         <div className="agent-msg-images">
           {tool.images.map((img, j) => (

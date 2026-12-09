@@ -39,6 +39,11 @@
   --accent-soft: #3a2c16; /* weak amber base: current file row, keybinding recording row */
   --danger: #e06c75;
   --danger-soft: #4a2a2e; /* hover base for danger items */
+  /* Diff row fills for the git change view and the agent's edit cards: the
+     same two hues at GitHub's dark-diff opacity, flattened over --bg0 so the
+     sticky gutter covers the rows scrolling underneath it. */
+  --diff-add-bg: #102115;
+  --diff-del-bg: #2e1516;
   --up: #e5484d; /* CN convention: red rises (invest list rows / equity curve) */
   --down: #30a46c; /* CN convention: green falls */
   --market-hk: #f59e0b; /* H6: HK badge tint (amber) */
@@ -218,6 +223,10 @@
   --accent-soft: #f3e7cd;
   --danger: #c93636;
   --danger-soft: #f6e2e3;
+  /* The bright pastel fills a light diff is read on (GitHub's light diff
+     family): the rows must read as tinted paper, not as a gray wash. */
+  --diff-add-bg: #cdffd4;
+  --diff-del-bg: #ffd5d6;
   --up: #d33a3f; /* slightly deeper red for the light palette */
   --down: #2e8f5e;
   --market-hk: #b45309;

@@ -1688,10 +1688,10 @@
   white-space: pre;
 }
 .code-diff-line.is-add {
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  background: var(--diff-add-bg);
 }
 .code-diff-line.is-remove {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  background: var(--diff-del-bg);
 }
 .code-diff-line.is-meta {
   color: var(--text-faint);
@@ -1702,7 +1702,8 @@
      digits instead of clipping a three-digit line number at a large size. */
   width: 3.4em;
   padding-right: 8px;
-  color: var(--text-faint);
+  /* Dim, not faint: the number sits on the pastel fill of a changed row. */
+  color: var(--text-dim);
   text-align: right;
   user-select: none;
 }
@@ -1728,10 +1729,10 @@
   overflow: hidden;
 }
 .code-diff-cell.is-add {
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  background: var(--diff-add-bg);
 }
 .code-diff-cell.is-remove {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  background: var(--diff-del-bg);
 }
 .code-diff-cell.is-empty {
   background: var(--bg1);

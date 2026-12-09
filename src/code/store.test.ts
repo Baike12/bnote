@@ -899,28 +899,6 @@ describe("the file tree drawer state", () => {
     expect(useCodeStore.getState().diffCollapsed).toEqual(new Set(["src/b.ts"]));
   });
 
-  it("an agent edit opens the change view on the worktree side with every touched file unfolded", () => {
-    useCodeStore.setState({
-      diffOpen: false,
-      treeOpen: false,
-      diffStaged: true,
-      diffCollapsed: new Set(["src/a.ts", "src/b.ts"]),
-    });
-    useCodeStore.getState().revealDiffFiles(["src/a.ts"]);
-    expect(useCodeStore.getState()).toMatchObject({
-      diffOpen: true,
-      treeOpen: true,
-      diffStaged: false,
-    });
-    expect(useCodeStore.getState().diffCollapsed).toEqual(new Set(["src/b.ts"]));
-  });
-
-  it("an edit with no path changes nothing", () => {
-    useCodeStore.setState({ diffOpen: false, diffCollapsed: new Set<string>() });
-    useCodeStore.getState().revealDiffFiles([]);
-    expect(useCodeStore.getState().diffOpen).toBe(false);
-  });
-
   it("a new project starts with every row unfolded and the selection gone", async () => {
     useCodeStore.setState({ diffCollapsed: new Set(["a.ts"]), diffFile: "a.ts" });
     await useCodeStore.getState().openProject("/repo-a");
