@@ -230,10 +230,11 @@ describe("holdViewOverBlock", () => {
     expect(scroller.el.scrollTop).toBe(1200);
   });
 
-  it("pays a growth inside the viewport, so the rows under the reader stay put", () => {
+  it("pays a growth inside the viewport, so the rows under the block stay put", () => {
     // A diagram that renders after a scroll pause is already on screen; its
     // placeholder height growing into the real diagram would shove the text
-    // below it down under the reader's eyes.
+    // below it down under the reader's eyes. The live turn's work section is
+    // the same case: the answer below it is what the reader is reading.
     vi.stubGlobal("ResizeObserver", FakeObserver);
     const scroller = box(0, 800);
     scroller.el.scrollTop = 1000;
@@ -243,6 +244,48 @@ describe("holdViewOverBlock", () => {
     block.grow(200);
     FakeObserver.all[0].trigger();
 
+    expect(scroller.el.scrollTop).toBe(1200);
+  });
+
+  it("pays a collapse above the viewport so the text below it stays put", () => {
+    // Reproduced 2026-12-09: the live turn's work section collapses when a
+    // tool call turns the trailing text into narration and when the answer
+    // resumes. It sits in the unit that straddles the viewport top, which the
+    // transcript's unit observer deliberately leaves to block observers; with
+    // none registered, every collapse dragged the visible reply up by the
+    // section's height — the "wheel down and the page springs back" report.
+    vi.stubGlobal("ResizeObserver", FakeObserver);
+    const scroller = box(0, 800);
+    scroller.el.scrollTop = 1000;
+    const block = box(-300, 234);
+
+    holdViewOverBlock(scroller.el, block.el);
+    block.grow(-200);
+    FakeObserver.all[0].trigger();
+
+    expect(scroller.el.scrollTop).toBe(800);
+  });
+
+  it("pays a nested block's change once, through the section that contains it", () => {
+    // A diagram or an html preview inside the live turn's work section moves
+    // the section and the block; paying both would scroll by the delta twice.
+    vi.stubGlobal("ResizeObserver", FakeObserver);
+    const scroller = box(0, 800);
+    scroller.el.scrollTop = 1000;
+    const section = box(200, 100);
+    const inner = box(240, 40);
+    section.el.append(inner.el);
+    document.body.append(section.el);
+
+    // A child component's effect runs first.
+    holdViewOverBlock(scroller.el, inner.el);
+    holdViewOverBlock(scroller.el, section.el);
+    inner.grow(200);
+    section.grow(200);
+
+    FakeObserver.all.find((observer) => observer.observed === inner.el)!.trigger();
+    expect(scroller.el.scrollTop).toBe(1000);
+    FakeObserver.all.find((observer) => observer.observed === section.el)!.trigger();
     expect(scroller.el.scrollTop).toBe(1200);
   });
 

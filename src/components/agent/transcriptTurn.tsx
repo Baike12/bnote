@@ -8,6 +8,7 @@ import { writeClipboardText } from "@/lib/clipboard";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
 import { AssistantText, SettlingImage, TurnSteps } from "./transcriptCards";
+import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 
 /**
  * A compaction boundary: the rule across the transcript that says the model's
@@ -77,6 +78,7 @@ export function TurnWork({
   const turn = entry.turn;
   const hasWork = Boolean(turn && (turn.tools.length > 0 || turn.thinking));
   const { open, touched, update } = useDisclosure(disclosureKey, streaming);
+  const sectionRef = useRef<HTMLDetailsElement | null>(null);
   // The state the DOM was last rendered with. A `toggle` that reproduces it is
   // the echo of our own write, not the user's click (see applySectionToggle).
   const renderedOpen = useRef(open);
@@ -103,6 +105,20 @@ export function TurnWork({
     if (next !== open) update(next, touched);
   }, [streaming, answer, open, touched, update]);
 
+  // The section opens and collapses inside the live unit (a tool call turns
+  // the trailing text into narration, the next answer text collapses it
+  // again). The reader's viewport sits inside that same unit, so the
+  // transcript's unit observer — which pays a change only when the whole unit
+  // was above the viewport — leaves it alone; without paying it here every
+  // collapse dragged the text below the section up by its height (the "wheel
+  // down and the page springs back" report).
+  useEffect(() => {
+    const section = sectionRef.current;
+    const scroller = section?.closest(SCROLL_ROOT);
+    if (!section || !(scroller instanceof HTMLElement)) return;
+    return holdViewOverBlock(scroller, section);
+  }, [hasWork]);
+
   // Streaming → done edge: collapse once (ZCode's assistantHistoryDefaultOpen
   // flip), except where openWhenSettled keeps the work on screen.
   useEffect(() => {
@@ -120,6 +136,7 @@ export function TurnWork({
   const statsText = turn.tools.length > 0 ? workStatsLabel(stats, !streaming) : "";
   return (
     <details
+      ref={sectionRef}
       className={`agent-turn-work${streaming ? " is-streaming" : ""}`}
       open={open}
       onToggle={(e) => {

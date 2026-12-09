@@ -122,3 +122,22 @@ describe("the transcript is the only writer of the reading position", () => {
     expect(panelSource).not.toContain("createTranscriptViewMemory(");
   });
 });
+
+describe("the live turn's collapsible section is anchored", () => {
+  const turnSource = readFileSync("src/components/agent/transcriptTurn.tsx", "utf8");
+  const thinkingSource = readFileSync("src/components/agent/ThinkingBlock.tsx", "utf8");
+
+  it("pays the work section, which owns every row inside it", () => {
+    // The section opens and collapses inside the unit that straddles the
+    // viewport top, which the transcript's unit observer deliberately leaves to
+    // block observers (a change inside a straddling unit may sit on either side
+    // of the reader's eyes). With none registered, every collapse dragged the
+    // reply below it up by the section's height — the "wheel down and the page
+    // springs back" report (reproduced 2026-12-09 in the browser). The
+    // thinking block lives inside the section, so it must not pay on its own:
+    // one height change, one observer (see holdViewOverBlock's nesting rule).
+    expect(turnSource).toContain("holdViewOverBlock(scroller");
+    expect(turnSource).toContain("ref={sectionRef}");
+    expect(thinkingSource).not.toContain("holdViewOverBlock");
+  });
+});

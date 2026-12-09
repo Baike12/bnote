@@ -113,9 +113,10 @@ export function followTranscript(scroller: HTMLDivElement, cap: number | null): 
  *
  * WebKit has no CSS scroll anchoring (`overflow-anchor` is Chromium-only), so a
  * diagram that renders a screen above the view announces its new height by
- * shoving every visible row down. Growth that starts above the scroller's top
- * edge is paid for in scrollTop instead: the rows the reader is looking at stay
- * put, and a reader parked at the end stays at the end.
+ * shoving every visible row down. A height change that starts anywhere above
+ * the scroller's bottom edge is paid for in scrollTop instead: the rows below
+ * the block stay put, which is what the reader is watching in this transcript
+ * (the live turn's work section sits above its answer).
  *
  * The transcript's virtualizer pays the growth of a **unit** that sat
  * entirely above the viewport before it grew the same way (see Transcript's
@@ -126,25 +127,45 @@ export function followTranscript(scroller: HTMLDivElement, cap: number | null): 
  * a straddling unit (or outside the virtualized transcript, e.g. a subagent
  * card) are still paid here, since the unit observer leaves those alone.
  */
+/** Blocks whose height a `holdViewOverBlock` observer already pays. */
+const observedBlocks = new WeakSet<Element>();
+
+/** Whether an ancestor of `block` (up to the scroller) is paid as a whole. */
+function hasObservedAncestor(block: HTMLElement, scroller: HTMLElement): boolean {
+  for (let el = block.parentElement; el !== null && el !== scroller; el = el.parentElement) {
+    if (observedBlocks.has(el)) return true;
+  }
+  return false;
+}
+
 export function holdViewOverBlock(scroller: HTMLElement, block: HTMLElement): () => void {
   if (typeof ResizeObserver === "undefined") return () => {};
+  observedBlocks.add(block);
   let height = block.getBoundingClientRect().height;
   const observer = new ResizeObserver(() => {
     const next = block.getBoundingClientRect().height;
     const delta = next - height;
     height = next;
     if (delta === 0) return;
+    // A section that contains a block pays the block's change as part of its
+    // own height; paying both would scroll by the delta twice. The outermost
+    // observed block owns the change. (A child component's effect registers
+    // before its parent's, so the set, not the registration order, decides.)
+    if (hasObservedAncestor(block, scroller)) return;
     const scrollerTop = scroller.getBoundingClientRect().top;
     // Growth entirely below the viewport moves nothing the reader sees. Inside
     // the viewport (a diagram rendering after a scroll pause, an image
-    // decoding) it pushes the rows under the reader down, which is the same
-    // disturbance as growth above — pay it in scrollTop so the text below the
-    // block stays where the reader's eyes are.
+    // decoding, the live turn's work section collapsing) it pushes the rows
+    // under the block, which are the rows the reader is reading in this
+    // transcript — pay it in scrollTop so the text below the block stays put.
     if (block.getBoundingClientRect().top >= scrollerTop + scroller.clientHeight) return;
     const unit = block.closest(".agent-unit");
     if (unit !== null && unit.getBoundingClientRect().bottom - delta <= scrollerTop) return;
     setScrollTop(scroller, scroller.scrollTop + delta);
   });
   observer.observe(block);
-  return () => observer.disconnect();
+  return () => {
+    observer.disconnect();
+    observedBlocks.delete(block);
+  };
 }
