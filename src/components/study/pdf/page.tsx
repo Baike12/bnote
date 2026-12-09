@@ -3,13 +3,12 @@ import { TextLayer, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import { type PdfCrop } from "@/study/crop";
 import { pdfRenderQueue } from "@/study/pdfRenderQueue";
 import type { PdfTool } from "./types";
-import { spanRects } from "./geometry";
+import { selectionRects, spanRects } from "./geometry";
 import {
   annotationAt,
   EMPTY_PDF_ANNOTATIONS,
   lineRectsAtPoint,
   mergeLineRects,
-  normalizeRects,
   type PdfAnnotation,
   type NormRect,
 } from "@/study/pdfAnnotations";
@@ -72,6 +71,12 @@ export const PdfPage = memo(function PdfPage({
   const fullRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
+  /**
+   * Where the annotation drag started. The browser anchors the selection
+   * there; when the page box is the anchor (a press on blank paper) only this
+   * point can say which line the reader meant.
+   */
+  const pressRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -241,6 +246,12 @@ export const PdfPage = memo(function PdfPage({
     }, 0);
   }
 
+  /** The press side of the selection (see pressRef); only the left button selects text. */
+  function handleMouseDown(event: React.MouseEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    pressRef.current = { x: event.clientX, y: event.clientY };
+  }
+
   /**
    * The mouse landing points of the annotation mode:
    *  - drag selection / double click -> the selection rectangle (split by
@@ -264,13 +275,18 @@ export const PdfPage = memo(function PdfPage({
     const full = fullRef.current;
     const textDiv = textRef.current;
     if (!full || !textDiv || !tool) return;
+    const press = pressRef.current;
+    pressRef.current = null;
     const pageRect = full.getBoundingClientRect();
     if (pageRect.width <= 0 || pageRect.height <= 0) return;
     const clientX = event.clientX;
     const clientY = event.clientY;
     window.setTimeout(() => {
       if (!full.isConnected) return;
-      const selected = selectionRects(window.getSelection(), textDiv, pageRect);
+      const selected = selectionRects(window.getSelection(), textDiv, pageRect, press, {
+        x: clientX,
+        y: clientY,
+      });
       if (selected.length > 0) {
         const rects = mergeLineRects(selected, Math.max(0.006, 18 / pageRect.width));
         onAddHighlight(pageNumber, rects);
@@ -306,6 +322,7 @@ export const PdfPage = memo(function PdfPage({
         className="pdf-page-full"
         ref={fullRef}
         style={{ width, height, left: -offsetX, top: -offsetY }}
+        onMouseDown={tool ? handleMouseDown : undefined}
         onMouseUp={tool ? handleMouseUp : translateEnabled ? handleTranslateMouseUp : undefined}
       >
         <canvas ref={canvasRef} />
@@ -346,30 +363,3 @@ function isCancellation(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return error.name === "RenderingCancelledException" || error.name === "AbortException";
 }
-
-/** The part of the selection that falls on this page (normalized rectangles). A drag selection across pages only takes the piece of this page. */
-function selectionRects(
-  sel: Selection | null,
-  textDiv: HTMLElement,
-  pageRect: DOMRect,
-): NormRect[] {
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return [];
-  const range = sel.getRangeAt(0);
-  if (!textDiv.contains(range.startContainer) && !textDiv.contains(range.endContainer)) {
-    return [];
-  }
-  const boxes = Array.from(range.getClientRects()).filter(
-    (r) =>
-      r.width > 0.5 &&
-      r.height > 0.5 &&
-      r.bottom > pageRect.top &&
-      r.top < pageRect.bottom &&
-      r.right > pageRect.left &&
-      r.left < pageRect.right,
-  );
-  return normalizeRects(boxes, pageRect);
-}
-
-/**
- * The text lines at the boundary: only the spans of the text layer of the current page that intersect the boundary are measured. When the boundary falls into a page gap or the margin there is no intersecting line and an empty array is returned (the original landing spot is kept).
- */

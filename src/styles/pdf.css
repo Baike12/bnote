@@ -329,6 +329,20 @@
   inset: 0;
   display: block;
 }
+/* Only the glyph runs of the text layer are selectable. The paper, the page
+   frame and the text-layer box are layout, not text: when they are selectable
+   too, a drag that ends on blank paper anchors the browser range on a
+   container, and everything after it in DOM order joins the selection — a
+   two-line drag turns into the whole page. */
+.pdf-page,
+.pdf-page .textLayer {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pdf-page .textLayer span {
+  -webkit-user-select: text;
+  user-select: text;
+}
 .pdf-page .textLayer {
   z-index: 2;
 }
