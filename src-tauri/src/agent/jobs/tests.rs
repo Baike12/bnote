@@ -77,6 +77,20 @@ fn output_read_since_returns_only_the_new_part() {
 }
 
 #[test]
+fn a_capped_page_reports_the_cursor_it_delivered() {
+    let registry = JobRegistry::memory();
+    let job = registry.new_job(JobKind::Shell, "cmd", None, None, "s1", false);
+    job.push(b"abcdefghij");
+    let (text, cursor) = job.read_since_page(0, 4);
+    assert!(text.starts_with("abcd"), "{text}");
+    assert!(text.contains("truncated"), "{text}");
+    assert_eq!(cursor, 4, "the cursor stops where the visible text stops");
+    let (rest, end) = job.read_since_page(cursor, 100);
+    assert_eq!(rest, "efghij");
+    assert_eq!(end, 10, "the second page reaches the end");
+}
+
+#[test]
 fn normalize_accepts_legacy_numeric_ids() {
     assert_eq!(normalize_id("3"), Some("b3".into()));
     assert_eq!(normalize_id("b3"), Some("b3".into()));

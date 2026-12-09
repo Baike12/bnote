@@ -64,6 +64,10 @@ impl Session {
 
     /// Pauses the turn until the panel answers an `ask_user_question` call.
     async fn ask_question(&self, questions: &Value) -> Result<String, String> {
+        // CC's bounds, enforced here because the schema validator ignores
+        // minItems/maxLength: a card with one option or a 3-line chip is a
+        // malformed question, not a UI problem.
+        validate_questions(questions)?;
         let request_id = format!("{}-q-{}", self.id, self.seq.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
         // Same relay as ask_permission: a subagent's question is answered
@@ -158,11 +162,10 @@ impl Session {
         let name = crate::agent::tools::canonical(name);
         match name {
             "TodoWrite" => {
-                let mut current = self
-                    .todos
-                    .lock()
-                    .map(|mut g| std::mem::take(&mut *g))
-                    .unwrap_or_default();
+                // Work on a copy: a rejected call must leave the current list
+                // intact, not empty the session (the write happens only after
+                // validation succeeds).
+                let mut current = self.todos.lock().map(|g| g.clone()).unwrap_or_default();
                 return match todo::replace_list(&mut current, input) {
                     Ok(summary) => {
                         *self.todos.lock().unwrap_or_else(|e| e.into_inner()) = current.clone();
@@ -256,10 +259,31 @@ impl Session {
         if command.trim().is_empty() {
             return ToolOutput::text(false, tool_use_error("command must not be empty"));
         }
+        // The model's one-line description labels the job row and the card.
+        let description = input["description"]
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty());
         let on_done = self.job_wake_callback();
         if input["run_in_background"].as_bool().unwrap_or(false) {
-            let cwd = self.bg_cwd();
-            return match shell::spawn_background(command, cwd, &self.ctx.jobs, &self.id, on_done) {
+            // A background command starts where the shell already is: `cd` in an
+            // earlier call must carry over, exactly as it does in the foreground.
+            // The remembered directory can be deleted between calls; a failed
+            // spawn has no sentinel to reset it, so the anchor is checked here
+            // and reset rather than wedging every later background call.
+            let default_dir = self.default_dir();
+            if !self.ctx.shell.current(&default_dir).is_dir() {
+                self.ctx.shell.reset();
+            }
+            let cwd = self.ctx.shell.current(&default_dir);
+            return match shell::spawn_background(
+                command,
+                description,
+                cwd,
+                &self.ctx.jobs,
+                &self.id,
+                on_done,
+            ) {
                 Ok(job) => {
                     let file = job
                         .output_file
@@ -283,6 +307,7 @@ impl Session {
             .unwrap_or(DEFAULT_TIMEOUT_SECS);
         let out = shell::run_command(
             &command,
+            description,
             timeout,
             &self.ctx.shell,
             &self.default_dir(),
@@ -303,5 +328,88 @@ impl Session {
             ),
             None => ToolOutput::text(out.ok, out.text),
         }
+    }
+}
+
+/// The ask_user_question card's shape: 1-4 questions, each with a non-empty
+/// question, a <=12-char header when present, and 2-4 labelled options.
+fn validate_questions(questions: &Value) -> Result<(), String> {
+    let list = questions
+        .as_array()
+        .ok_or("questions must be an array of 1-4 questions")?;
+    if list.is_empty() || list.len() > 4 {
+        return Err(format!("ask 1-4 questions at a time (got {})", list.len()));
+    }
+    for (qi, question) in list.iter().enumerate() {
+        let question = question
+            .as_object()
+            .ok_or_else(|| format!("questions[{qi}] must be an object"))?;
+        let text = question
+            .get("question")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        if text.is_empty() {
+            return Err(format!("questions[{qi}].question must not be empty"));
+        }
+        if let Some(header) = question.get("header").and_then(Value::as_str) {
+            if header.chars().count() > 12 {
+                return Err(format!(
+                    "questions[{qi}].header is longer than 12 characters"
+                ));
+            }
+        }
+        let options = question
+            .get("options")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("questions[{qi}].options must be an array"))?;
+        if !(2..=4).contains(&options.len()) {
+            return Err(format!(
+                "questions[{qi}] needs 2-4 options (got {})",
+                options.len()
+            ));
+        }
+        for (oi, option) in options.iter().enumerate() {
+            let label = option
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            if label.is_empty() {
+                return Err(format!(
+                    "questions[{qi}].options[{oi}].label must not be empty"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn question_bounds_are_enforced() {
+        assert!(
+            validate_questions(&json!([{ "question": "Q?", "options": [{ "label": "a" }] }]))
+                .is_err(),
+            "one option is not a choice"
+        );
+        assert!(validate_questions(&json!([{
+            "question": "Q?",
+            "options": [{ "label": "a" }, { "label": "b" }]
+        }]))
+        .is_ok());
+        assert!(
+            validate_questions(&json!([{
+                "question": "Q?",
+                "header": "1234567890123",
+                "options": [{ "label": "a" }, { "label": "b" }]
+            }]))
+            .is_err(),
+            "the header chip is capped at 12 characters"
+        );
     }
 }

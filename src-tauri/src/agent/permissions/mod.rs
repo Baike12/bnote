@@ -11,6 +11,9 @@
 use super::defs::{AgentDefinition, Permission};
 use serde_json::Value;
 
+mod shell;
+use shell::{dangerous_command, read_only_command};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     Allow,
@@ -131,8 +134,16 @@ pub fn decide_with_rules(
                 }
             }
             Mode::Plan => {
+                // A live terminal is a write path the Bash check never sees:
+                // only its listing and reads pass in plan mode.
                 if matches!(tool, "Write" | "Edit") {
                     Decision::Deny
+                } else if tool == "Terminal" {
+                    if matches!(input["action"].as_str(), Some("list") | Some("read")) {
+                        Decision::Allow
+                    } else {
+                        Decision::Deny
+                    }
                 } else if tool == "Bash"
                     && !read_only_command(input["command"].as_str().unwrap_or(""))
                 {
@@ -285,118 +296,6 @@ fn glob_match(pattern: &str, value: &str) -> bool {
         }
     }
     true
-}
-
-/// Whether a shell command only reads. Plan mode allows these and denies
-/// everything else that could change the repository.
-///
-/// The check is conservative (whitespace-separated segments, every segment
-/// must be a reader): a command it does not recognize is denied, the agent
-/// can still read files with read_file / grep.
-pub fn read_only_command(command: &str) -> bool {
-    let command = command.trim();
-    if command.is_empty() {
-        return true;
-    }
-    // A pipe / chain is only as safe as its parts.
-    for segment in command.split(['|', ';', '&', '\n']) {
-        let segment = segment.trim();
-        if segment.is_empty() {
-            continue;
-        }
-        if !read_only_segment(segment) {
-            return false;
-        }
-    }
-    true
-}
-
-fn read_only_segment(segment: &str) -> bool {
-    let mut parts = segment.split_whitespace();
-    let Some(head) = parts.next() else {
-        return true;
-    };
-    let head = head.trim_start_matches('(').trim();
-    const READERS: &[&str] = &[
-        "ls", "cat", "head", "tail", "wc", "pwd", "echo", "printf", "stat", "file", "tree", "rg",
-        "grep", "find", "fd", "sort", "uniq", "cut", "tr", "diff", "cmp", "sed", "awk", "jq",
-        "basename", "dirname", "realpath", "which", "type", "du", "df", "date", "uname", "env",
-        "printenv", "cd", "test", "true", "false",
-    ];
-    if READERS.contains(&head) {
-        // `sed -i` and `awk -i inplace` write; treat the in-place forms as writes.
-        let rest: Vec<&str> = parts.collect();
-        if head == "sed" && rest.iter().any(|a| *a == "-i" || a.starts_with("-i")) {
-            return false;
-        }
-        if head == "awk" && rest.iter().any(|a| a.contains("inplace")) {
-            return false;
-        }
-        return true;
-    }
-    if head == "git" {
-        let sub = parts.next().unwrap_or_default();
-        // `git config` without a value only reads; the writing form needs one.
-        if sub == "config" {
-            return false;
-        }
-        return matches!(
-            sub,
-            "status"
-                | "diff"
-                | "log"
-                | "show"
-                | "branch"
-                | "rev-parse"
-                | "ls-files"
-                | "remote"
-                | "describe"
-                | "blame"
-                | "grep"
-                | "tag"
-        );
-    }
-    if head == "cargo" {
-        // `cargo check` compiles into target/: not a reader.
-        return matches!(
-            parts.next().unwrap_or_default(),
-            "metadata" | "tree" | "search"
-        );
-    }
-    false
-}
-
-/// Recognized destructive shell commands (ZCode's guarded matcher, trimmed to
-/// the patterns that lose work): everything else runs without a prompt.
-pub fn dangerous_command(command: &str) -> Option<&'static str> {
-    let lower = command.to_lowercase();
-    let patterns: &[(&str, &str)] = &[
-        ("rm -rf", "rm -rf"),
-        ("rm -fr", "rm -fr"),
-        ("rm -r ", "rm -r"),
-        ("git reset --hard", "git reset --hard"),
-        ("git push --force", "git push --force"),
-        ("git push -f", "git push -f"),
-        ("git clean -f", "git clean -f"),
-        ("git checkout -- .", "git checkout -- ."),
-        ("sudo ", "sudo"),
-        ("mkfs", "mkfs"),
-        ("dd if=", "dd"),
-        ("shutdown", "shutdown"),
-        ("reboot", "reboot"),
-        ("killall", "killall"),
-        ("pkill -9", "pkill -9"),
-        ("chmod -r 777", "chmod -R 777"),
-        ("chmod -r 777", "chmod -R 777"),
-        ("truncate -s 0", "truncate -s 0"),
-        ("drop table", "DROP TABLE"),
-        ("drop database", "DROP DATABASE"),
-        ("/dev/sd", "write to /dev/sdX"),
-    ];
-    patterns
-        .iter()
-        .find(|(needle, _)| lower.contains(needle))
-        .map(|(_, label)| *label)
 }
 
 /// What the model is told when a tool is refused. The guidance is the part that
@@ -572,9 +471,29 @@ mod tests {
     #[test]
     fn plan_mode_refuses_writes_and_allows_readers() {
         let def = def_with(&[]);
-        for tool in ["Write", "Edit"] {
+        for tool in ["Write", "Edit", "Terminal"] {
             assert_eq!(decide(Mode::Plan, &def, tool, &no_input()), Decision::Deny);
         }
+        // Reading the integrated terminal stays available; opening or writing
+        // it is a shell.
+        assert_eq!(
+            decide(
+                Mode::Plan,
+                &def,
+                "Terminal",
+                &serde_json::json!({"action": "read", "term_id": 1})
+            ),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide(
+                Mode::Plan,
+                &def,
+                "Terminal",
+                &serde_json::json!({"action": "write", "term_id": 1, "input": "rm -rf x"})
+            ),
+            Decision::Deny
+        );
         assert_eq!(
             decide(Mode::Plan, &def, "Read", &no_input()),
             Decision::Allow
@@ -593,6 +512,24 @@ mod tests {
             "rm -rf build",
             "git commit -am x",
             "sed -i s/a/b/ f",
+            // Redirection writes through a reader's head.
+            "echo x > f",
+            "cat a >> b",
+            // branch / remote / tag have writing forms.
+            "git branch -D old",
+            "git branch new-branch",
+            "git branch --set-upstream-to=origin/main",
+            "git branch --unset-upstream",
+            "git branch --edit-description",
+            "git branch -f main HEAD",
+            "git remote add origin u",
+            "git tag v1",
+            "git tag -d v1",
+            "git tag -a v1 -m x",
+            // A reader with a destructive flag.
+            "find . -delete",
+            "find . -exec rm {} \\;",
+            "sed --in-place s/a/b/ f",
         ] {
             assert_eq!(
                 decide(
@@ -602,6 +539,32 @@ mod tests {
                     &serde_json::json!({"command": command})
                 ),
                 Decision::Deny,
+                "{command}"
+            );
+        }
+        // The reading forms stay available.
+        for command in [
+            "git branch -a",
+            "git branch --contains main",
+            "git branch --list 'feat*'",
+            "git branch --merged",
+            "git tag -l",
+            "git tag -l 'v*'",
+            "git tag -n5",
+            "git remote -v",
+            // Quoted and descriptor redirections write no file.
+            "git log --format='%h > %s'",
+            "grep \"a>b\" src",
+            "git log 2>&1",
+        ] {
+            assert_eq!(
+                decide(
+                    Mode::Plan,
+                    &def,
+                    "bash",
+                    &serde_json::json!({"command": command})
+                ),
+                Decision::Allow,
                 "{command}"
             );
         }

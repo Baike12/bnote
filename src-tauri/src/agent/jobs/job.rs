@@ -95,7 +95,7 @@ impl Job {
         };
         let total = inner.total_bytes;
         let tail_len = inner.tail.len() as u64;
-        let base = total - tail_len;
+        let base = total.saturating_sub(tail_len);
         if mark >= total {
             return String::new();
         }
@@ -109,6 +109,61 @@ impl Job {
             format!("…[earlier output omitted; read the log for the rest]\n{text}")
         } else {
             text.to_string()
+        }
+    }
+
+    /// The delta after `mark`, capped at `max_chars`, plus the cursor that
+    /// continues exactly after the delivered text. The cursor must not advance
+    /// past output the model never saw: `TaskOutput` tells the model to pass it
+    /// back, and a cap without it makes everything after the cap unreachable.
+    pub fn read_since_page(&self, mark: u64, max_chars: usize) -> (String, u64) {
+        let Ok(inner) = self.inner.lock() else {
+            return (String::new(), mark);
+        };
+        let total = inner.total_bytes;
+        let base = total.saturating_sub(inner.tail.len() as u64);
+        if mark >= total {
+            return (String::new(), total);
+        }
+        let mut start = (mark.max(base) - base) as usize;
+        while start < inner.tail.len() && !inner.tail.is_char_boundary(start) {
+            start += 1;
+        }
+        let (text, used) = Job::cap_chars(&inner.tail[start..], max_chars);
+        // Lossy conversion can make the retained string longer than the raw
+        // byte count, so the arithmetic stays clamped to `total`.
+        let cursor = (base + start as u64 + used as u64).min(total);
+        let text = if mark < base {
+            format!("…[earlier output omitted; read the log for the rest]\n{text}")
+        } else {
+            text
+        };
+        (text, cursor)
+    }
+
+    /// Caps `text` at `max_chars` and reports the bytes actually delivered. The
+    /// truncation notice names the cursor, not an offset the model has to guess.
+    fn cap_chars(text: &str, max_chars: usize) -> (String, usize) {
+        let mut end = 0usize;
+        let mut taken = 0usize;
+        for (idx, ch) in text.char_indices() {
+            if taken >= max_chars {
+                end = idx;
+                break;
+            }
+            taken += 1;
+            end = idx + ch.len_utf8();
+        }
+        if end >= text.len() {
+            (text.to_string(), text.len())
+        } else {
+            (
+                format!(
+                    "{}\n…[truncated: call again with the cursor above]",
+                    &text[..end]
+                ),
+                end,
+            )
         }
     }
 

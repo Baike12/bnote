@@ -10,6 +10,7 @@ use super::text::{
 };
 
 mod compaction;
+mod plan;
 
 #[test]
 fn mcp_tools_are_declared_like_builtins_after_them() {
@@ -76,12 +77,15 @@ fn mcp_tools_are_declared_like_builtins_after_them() {
         .filter(|d| d.mcp_server.is_none())
         .map(|d| d.name.as_str())
         .collect();
-    assert_eq!(builtins, vec!["Read", "Skill"]);
+    assert_eq!(
+        builtins,
+        vec!["Read", "EnterPlanMode", "ExitPlanMode", "Skill"]
+    );
     assert_eq!(with_mcp.len(), builtins.len() + 2);
     let without = tool_defs_for(&study, &empty);
     assert_eq!(
         without.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
-        vec!["Read", "Skill"]
+        vec!["Read", "EnterPlanMode", "ExitPlanMode", "Skill"]
     );
 }
 
@@ -576,6 +580,32 @@ fn answering_a_question_publishes_the_resolved_event() {
         record.event
     );
     assert!(session.pending_questions.lock().expect("map").is_empty());
+}
+
+/// A rejected TodoWrite must not take the current list with it: the tool
+/// validates a copy and writes the session list only on success.
+#[tokio::test]
+async fn a_rejected_todo_write_keeps_the_current_list() {
+    let session = dispatch_session("s-todo-reject");
+    let ok = session
+        .execute_tool_shared(
+            "TodoWrite",
+            &json!({"todos": [{"content": "keep", "status": "pending"}]}),
+        )
+        .await;
+    assert!(ok.ok, "{}", ok.text);
+    let bad = session
+        .execute_tool_shared(
+            "TodoWrite",
+            &json!({"todos": [{"content": "  ", "status": "pending"}]}),
+        )
+        .await;
+    assert!(!bad.ok, "{}", bad.text);
+    assert_eq!(
+        session.todos.lock().expect("todos").len(),
+        1,
+        "the rejected call left the list intact"
+    );
 }
 
 /// The same contract for tool approvals ("授权" badge), including the answer

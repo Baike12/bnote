@@ -49,16 +49,15 @@ pub fn replace_list(
                 status
             ));
         }
-        let active = raw["active_form"]
-            .as_str()
-            .unwrap_or_default()
-            .trim()
+        // CC sends activeForm; active_form stays as the legacy spelling. An
+        // empty value falls through to the other spelling instead of winning.
+        let active = [raw["activeForm"].as_str(), raw["active_form"].as_str()]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|text| !text.is_empty())
+            .unwrap_or_else(|| content.as_str())
             .to_string();
-        let active = if active.is_empty() {
-            content.clone()
-        } else {
-            active
-        };
         parsed.push(TodoItem {
             content,
             status: status.to_string(),
@@ -195,6 +194,19 @@ mod tests {
         assert!(out.contains("1/3"), "{}", out);
         assert!(out.contains("当前:修 bug"), "{}", out);
         assert_eq!(render(&current).len(), 3);
+    }
+
+    #[test]
+    fn accepts_ccs_camel_case_active_form() {
+        let mut current = Vec::new();
+        replace_list(
+            &mut current,
+            &input(json!([
+                {"content": "写测试", "status": "in_progress", "activeForm": "写测试中"}
+            ])),
+        )
+        .unwrap();
+        assert_eq!(current[0].active_form, "写测试中");
     }
 
     #[test]

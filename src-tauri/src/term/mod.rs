@@ -110,6 +110,53 @@ impl TermLog {
         }
         (text, self.total)
     }
+
+    /// `read_since` capped at `max_chars`, with the cursor continuing exactly
+    /// after the delivered text so a capped page loses nothing.
+    fn read_since_page(&self, mark: u64, max_chars: usize) -> (String, u64) {
+        if mark >= self.total {
+            return (String::new(), self.total);
+        }
+        let mut start = (mark.max(self.base) - self.base) as usize;
+        while start < self.text.len() && !self.text.is_char_boundary(start) {
+            start += 1;
+        }
+        let (body, used) = cap_chars(&self.text[start..], max_chars);
+        // A lossy replacement can make the retained text longer than the
+        // appended byte count; the cursor stays clamped to `total`.
+        let cursor = (self.base + start as u64 + used as u64).min(self.total);
+        let text = if mark < self.base {
+            format!("…(earlier output dropped)\n{body}")
+        } else {
+            body
+        };
+        (text, cursor)
+    }
+}
+
+/// Caps `text` at `max_chars` and reports the bytes actually delivered.
+fn cap_chars(text: &str, max_chars: usize) -> (String, usize) {
+    let mut end = 0usize;
+    let mut taken = 0usize;
+    for (idx, ch) in text.char_indices() {
+        if taken >= max_chars {
+            end = idx;
+            break;
+        }
+        taken += 1;
+        end = idx + ch.len_utf8();
+    }
+    if end >= text.len() {
+        (text.to_string(), text.len())
+    } else {
+        (
+            format!(
+                "{}\n…(truncated: call again with the cursor above)",
+                &text[..end]
+            ),
+            end,
+        )
+    }
 }
 
 /// What one terminal has printed so far plus its lifecycle.
@@ -181,6 +228,11 @@ impl TermSession {
     fn read_since(&self, since: u64) -> Result<(String, u64), String> {
         let state = self.state.lock().map_err(|_| "TERM_POISONED".to_string())?;
         Ok(state.log.read_since(since))
+    }
+
+    fn read_page(&self, since: u64, max_chars: usize) -> Result<(String, u64), String> {
+        let state = self.state.lock().map_err(|_| "TERM_POISONED".to_string())?;
+        Ok(state.log.read_since_page(since, max_chars))
     }
 
     fn running(&self) -> bool {
@@ -326,6 +378,16 @@ impl TermManager {
     /// Returns the text and the new mark to pass on the next read.
     pub fn read(&self, id: u64, since: u64) -> Result<(String, u64), String> {
         self.get(id)?.read_since(since)
+    }
+
+    /// A capped read that reports the cursor its visible text ends at.
+    pub fn read_page(
+        &self,
+        id: u64,
+        since: u64,
+        max_chars: usize,
+    ) -> Result<(String, u64), String> {
+        self.get(id)?.read_page(since, max_chars)
     }
 
     pub fn is_running(&self, id: u64) -> bool {

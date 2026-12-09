@@ -101,15 +101,23 @@ impl Session {
         let catalog = crate::agent::AgentConfig::load();
         let parent = self.provider();
         let parent_selection = self.selection.lock().map(|g| g.clone()).unwrap_or_default();
-        let explicit_model: Option<String> = input["model"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .or_else(|| Some(child_def.model.trim().to_string()).filter(|m| !m.is_empty()));
+        let explicit_model: Option<String> = if fork {
+            // CC's fork rule: a fork always inherits the parent model and
+            // effort, so `model` is ignored on this path.
+            None
+        } else {
+            input["model"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| Some(child_def.model.trim().to_string()).filter(|m| !m.is_empty()))
+        };
         let mut child_selection: Option<crate::agent::models::ModelSelection> = None;
         let mut child_resolved: Option<crate::agent::models::ResolvedModel> = None;
-        if let Some(model_id) = &explicit_model {
+        if fork {
+            // No per-definition or global subagent model applies either.
+        } else if let Some(model_id) = &explicit_model {
             if let Some(selection) = crate::agent::models::selection_for_model(
                 &catalog.providers,
                 &parent_selection.provider_id,
@@ -144,7 +152,11 @@ impl Session {
                 }
             }
         }
-        if child_def.max_tokens == 0 {
+        // A fork runs the parent model with the parent's configuration; a
+        // definition's own token cap would clip a different model's reply.
+        if fork {
+            child_def.max_tokens = parent.max_tokens;
+        } else if child_def.max_tokens == 0 {
             child_def.max_tokens = child_resolved
                 .as_ref()
                 .map(|r| r.max_tokens)
@@ -595,6 +607,20 @@ impl Session {
     pub(super) async fn run_send_message(&self, tool_use_id: &str, input: &Value) -> ToolOutput {
         let to = input["to"].as_str().unwrap_or_default().trim().to_string();
         let message = input["message"].as_str().unwrap_or_default().to_string();
+        // The summary is the row the user reads while the resumed agent runs:
+        // one line, capped like a shell job's label.
+        let summary = input["summary"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                let line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or(s).trim();
+                let mut out: String = line.chars().take(120).collect();
+                if line.chars().count() > 120 {
+                    out.push('…');
+                }
+                out
+            });
         if to.is_empty() || message.trim().is_empty() {
             return ToolOutput::text(false, tool_use_error("to 和 message 都不能为空"));
         }
@@ -645,7 +671,7 @@ impl Session {
         // TaskOutput id honest across runs.
         let resume_job = self.ctx.jobs.new_job(
             JobKind::Agent,
-            child.def.display_name(),
+            summary.unwrap_or_else(|| child.def.display_name().to_string()),
             Some(message.clone()),
             None,
             &self.id,

@@ -15,11 +15,6 @@ use super::file_state::{FileState, FileStateCache};
 use super::shell::ShellCwd;
 use super::types::InlineImage;
 
-/// Files above this size must be read with `offset`/`limit`: reading one into
-/// memory only to truncate the result at [`MAX_RESULT_BYTES`] wastes both. 256
-/// KB is Claude Code's default read cap.
-const MAX_READ_BYTES: u64 = 256 * 1024;
-
 /// The Read tool's output cap, in bytes of formatted text (~40k ASCII
 /// characters). Long files are Read in ranges.
 const MAX_RESULT_BYTES: usize = 40_000;
@@ -153,7 +148,7 @@ impl ToolContext {
                 path.display()
             ));
         };
-        if mtime > state.mtime {
+        if mtime != state.mtime {
             return Err(format!(
                 "{} changed on disk after it was read (by the user, a formatter, or a shell command): Read it again before writing",
                 path.display()

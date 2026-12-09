@@ -195,7 +195,7 @@ pub async fn harness(provider: Arc<bnote_lib::agent::Provider>) -> Harness {
     use bnote_lib::agent::permissions;
     use bnote_lib::agent::session::{create_session, SessionMode, SessionSeed};
     use bnote_lib::agent::shell::ShellCwd;
-    use bnote_lib::agent::skills::SkillRegistry;
+    use bnote_lib::agent::skills::{SkillCatalog, SkillRegistry};
     use bnote_lib::agent::tools::ToolContext;
     use std::sync::atomic::AtomicU64;
     use std::sync::RwLock;
@@ -245,7 +245,7 @@ pub async fn harness(provider: Arc<bnote_lib::agent::Provider>) -> Harness {
         vault_name: "CassetteVault".into(),
         current_note: None,
         mcp_names: Vec::new(),
-        skills: Arc::new(SkillRegistry { skills: Vec::new() }),
+        skills: SkillCatalog::from_registry(SkillRegistry { skills: Vec::new() }),
         mcp: Arc::new(McpManager::connect_all(&std::collections::BTreeMap::new(), &[]).await),
         provider,
         selection,

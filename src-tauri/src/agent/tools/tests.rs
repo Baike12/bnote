@@ -425,17 +425,54 @@ async fn reading_the_same_range_twice_returns_a_stub() {
 }
 
 #[tokio::test]
-async fn a_large_file_must_be_read_in_ranges() {
+async fn read_rejects_a_malformed_range_and_names_the_next_offset() {
+    let vault = std::env::temp_dir().join("bnote-read-range-test");
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::write(vault.join("note.md"), "a\nb\nc\nd\n").unwrap();
+    let c = ctx(&vault, &vault);
+    // Negative and non-integer values are malformed, not "start from 1".
+    for bad in [json!(-1), json!("2"), json!(1.5)] {
+        let out = run(
+            &c,
+            Mode::Auto,
+            "Read",
+            json!({"file_path": "note.md", "offset": bad}),
+        )
+        .await;
+        assert!(
+            !out.ok && out.text.contains("whole number"),
+            "offset {bad}: {}",
+            out.text
+        );
+    }
+    // A page stopped by its line count names the offset that continues it.
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Read",
+        json!({"file_path": "note.md", "limit": 2}),
+    )
+    .await;
+    assert!(out.ok && out.text.contains("offset=3"), "{}", out.text);
+}
+
+#[tokio::test]
+async fn a_large_file_is_streamed_in_pages() {
     let vault = std::env::temp_dir().join("bnote-read-size-test");
     let _ = std::fs::remove_dir_all(&vault);
     std::fs::create_dir_all(&vault).unwrap();
     let file = vault.join("big.txt");
+    // One long line: the worst case for "read the first page".
     std::fs::write(&file, "x".repeat(300 * 1024)).unwrap();
     let c = ctx(&vault, &vault);
     let out = read(&c, "big.txt").await;
     assert!(
-        !out.ok && out.text.contains("offset and limit"),
-        "{}",
+        out.ok
+            && out.text.contains("超过单行上限")
+            && out.text.contains("cut")
+            && out.text.contains('x'),
+        "a single over-long line is clipped with an honest continuation hint: {}",
         out.text
     );
     let out = run(
@@ -629,4 +666,71 @@ async fn ls_scopes_to_the_requested_directory() {
         "{}",
         out.text
     );
+}
+
+#[tokio::test]
+async fn read_names_an_empty_file_and_refuses_a_directory() {
+    let vault = std::env::temp_dir().join(format!("bnote-read-edge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(vault.join("dir")).unwrap();
+    std::fs::write(vault.join("empty.md"), "").unwrap();
+    let c = ctx(&vault, &vault);
+
+    let out = run(&c, Mode::Auto, "Read", json!({"file_path": "empty.md"})).await;
+    assert!(out.ok && out.text.contains("empty"), "{}", out.text);
+
+    let out = run(&c, Mode::Auto, "Read", json!({"file_path": "dir"})).await;
+    assert!(
+        !out.ok && out.text.contains("is a directory"),
+        "{}",
+        out.text
+    );
+
+    // A zero limit is a malformed range, not an empty read.
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Read",
+        json!({"file_path": "empty.md", "limit": 0}),
+    )
+    .await;
+    assert!(!out.ok && out.text.contains("limit"), "{}", out.text);
+}
+
+#[tokio::test]
+async fn edit_refuses_a_no_op_and_viewing_an_image_permits_a_write() {
+    let vault = std::env::temp_dir().join(format!("bnote-write-gate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::write(vault.join("note.md"), "alpha\n").unwrap();
+    let png = [0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    std::fs::write(vault.join("pic.png"), png).unwrap();
+    let c = ctx(&vault, &vault);
+
+    let out = run(&c, Mode::Auto, "Read", json!({"file_path": "note.md"})).await;
+    assert!(out.ok, "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "note.md", "old_string": "alpha", "new_string": "alpha"}),
+    )
+    .await;
+    assert!(
+        !out.ok && out.text.contains("change nothing"),
+        "{}",
+        out.text
+    );
+
+    // An image Read is a Read: the write gate must not ask for it again.
+    let out = run(&c, Mode::Auto, "Read", json!({"file_path": "pic.png"})).await;
+    assert!(out.ok && out.images.len() == 1, "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Write",
+        json!({"file_path": "pic.png", "content": "replaced"}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
 }

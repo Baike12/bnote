@@ -49,6 +49,17 @@ pub(super) async fn fetch_url(url: &str) -> Result<String, String> {
         }
         body.extend_from_slice(&chunk);
     }
+    // Binary bodies (a PDF, an image, a zip) would reach the model as
+    // replacement characters; name the type instead of pretending it is text.
+    // A server that labels a text file `application/octet-stream` is common
+    // (static buckets); valid UTF-8 is the deciding evidence there.
+    let textual =
+        is_textual_mime(&mime) || (is_opaque_mime(&mime) && std::str::from_utf8(&body).is_ok());
+    if !textual {
+        return Err(format!(
+            "fetch failed: {final_url} is {mime}, not a text page; WebFetch returns text"
+        ));
+    }
     let raw = String::from_utf8_lossy(&body);
     let text = if mime.contains("html") {
         html_to_text(&raw)
@@ -99,13 +110,53 @@ pub fn html_to_text(html: &str) -> String {
 
 const SKIP_TAGS: &[&str] = &["script", "style", "noscript", "svg", "head", "template"];
 
+fn is_textual_mime(mime: &str) -> bool {
+    let base = mime.split(';').next().unwrap_or("").trim();
+    base.is_empty()
+        || base.starts_with("text/")
+        || base.contains("json")
+        || base.contains("xml")
+        || base.contains("yaml")
+        || base.contains("javascript")
+        || matches!(
+            base,
+            "application/toml"
+                | "application/graphql"
+                | "application/x-sh"
+                | "application/sql"
+                | "application/x-httpd-php"
+                | "application/x-ndjson"
+        )
+}
+
+/// A type that says nothing about the content. The body decides whether it is
+/// text.
+fn is_opaque_mime(mime: &str) -> bool {
+    let base = mime.split(';').next().unwrap_or("").trim();
+    matches!(
+        base,
+        "" | "application/octet-stream" | "binary/octet-stream" | "application/unknown"
+    )
+}
+
 pub(super) fn walk_html(node: ego_tree::NodeRef<scraper::Node>, out: &mut String) {
+    walk_html_at(node, out, false);
+}
+
+/// `raw` keeps a code block's own whitespace: trimming and space-joining every
+/// text node turns an indented sample into one unusable line, and highlighted
+/// code is a tree of spans.
+fn walk_html_at(node: ego_tree::NodeRef<scraper::Node>, out: &mut String, raw: bool) {
     match node.value() {
         scraper::Node::Text(t) => {
-            let text = t.trim();
-            if !text.is_empty() {
-                out.push_str(text);
-                out.push(' ');
+            if raw {
+                out.push_str(t);
+            } else {
+                let text = t.trim();
+                if !text.is_empty() {
+                    out.push_str(text);
+                    out.push(' ');
+                }
             }
         }
         scraper::Node::Element(el) => {
@@ -113,6 +164,37 @@ pub(super) fn walk_html(node: ego_tree::NodeRef<scraper::Node>, out: &mut String
                 return;
             }
             let name = el.name();
+            if raw {
+                if name == "br" {
+                    out.push('\n');
+                }
+                for child in node.children() {
+                    walk_html_at(child, out, true);
+                }
+                return;
+            }
+            match name {
+                "pre" => {
+                    out.push_str("\n```\n");
+                    for child in node.children() {
+                        walk_html_at(child, out, true);
+                    }
+                    out.push_str("\n```\n");
+                    return;
+                }
+                "code" => {
+                    out.push('`');
+                    for child in node.children() {
+                        walk_html_at(child, out, true);
+                    }
+                    out.push('`');
+                    return;
+                }
+                // A table's cell boundaries carry meaning; without a separator
+                // the cells merge into one sentence.
+                "td" | "th" => out.push_str(" | "),
+                _ => {}
+            }
             if name == "br" {
                 out.push('\n');
             }
@@ -123,7 +205,6 @@ pub(super) fn walk_html(node: ego_tree::NodeRef<scraper::Node>, out: &mut String
                     | "tr"
                     | "section"
                     | "article"
-                    | "pre"
                     | "h1"
                     | "h2"
                     | "h3"
@@ -137,7 +218,7 @@ pub(super) fn walk_html(node: ego_tree::NodeRef<scraper::Node>, out: &mut String
                 out.push('\n');
             }
             for child in node.children() {
-                walk_html(child, out);
+                walk_html_at(child, out, false);
             }
             if block {
                 out.push('\n');
@@ -145,7 +226,7 @@ pub(super) fn walk_html(node: ego_tree::NodeRef<scraper::Node>, out: &mut String
         }
         _ => {
             for child in node.children() {
-                walk_html(child, out);
+                walk_html_at(child, out, raw);
             }
         }
     }
@@ -271,6 +352,36 @@ mod tests {
             html_to_text("<p>a &amp; b</p>").contains("a & b"),
             "entities are decoded rather than passed through as markup"
         );
+    }
+
+    #[test]
+    fn html_to_text_keeps_code_indentation_and_fences() {
+        let text = html_to_text(
+            "<p>before</p><pre><code>fn main() {\n    let x = 1;\n}</code></pre><p>after</p>",
+        );
+        assert!(text.contains("```"), "code is fenced: {text}");
+        assert!(
+            text.contains("    let x = 1;"),
+            "indentation survives: {text:?}"
+        );
+    }
+
+    #[test]
+    fn html_to_text_separates_table_cells() {
+        let text = html_to_text("<table><tr><td>a</td><td>b</td></tr></table>");
+        assert!(
+            text.contains('a') && text.contains('b') && text.contains("|"),
+            "cells keep a separator: {text:?}"
+        );
+    }
+
+    #[test]
+    fn binary_content_types_are_not_text_pages() {
+        assert!(!is_textual_mime("application/pdf"));
+        assert!(!is_textual_mime("image/png"));
+        assert!(is_textual_mime("text/html; charset=utf-8"));
+        assert!(is_textual_mime("application/json"));
+        assert!(is_textual_mime(""));
     }
 
     #[test]

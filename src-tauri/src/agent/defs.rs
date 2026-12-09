@@ -244,6 +244,8 @@ pub fn registry() -> Vec<AgentDefinition> {
                 "TaskList",
                 "TaskGet",
                 "AskUserQuestion",
+                "EnterPlanMode",
+                "ExitPlanMode",
             ]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
@@ -275,6 +277,8 @@ pub fn registry() -> Vec<AgentDefinition> {
                 "UpdateGoal",
                 "ScheduleTask",
                 "AskUserQuestion",
+                "EnterPlanMode",
+                "ExitPlanMode",
             ]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
@@ -296,7 +300,7 @@ pub fn registry() -> Vec<AgentDefinition> {
             // supporting files, load a skill, call MCP tools. No write, no
             // shell — the study agent answers questions, it does not change
             // the vault.
-            tools: tools(&["Read", "Skill", "mcp"]),
+            tools: tools(&["Read", "Skill", "mcp", "EnterPlanMode", "ExitPlanMode"]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
             subagents: Vec::new(),

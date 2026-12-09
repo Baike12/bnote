@@ -8,7 +8,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     SCHEMAS.get_or_init(|| vec![
     (
         "Read",
-        "Reads a file from the local filesystem. Text results are returned in cat -n format with line numbers starting at 1, truncated at ~2000 lines; PNG/JPEG/GIF/WebP images are returned as image content the model can look at. Paths are relative to the working directory or absolute. You must read a file before editing it. Repeating the same offset/limit on a file that has not changed returns a short note instead of the content. Files above 256 KB must be read in ranges (pass limit).",
+        "Reads a file from the local filesystem. Text results are returned in cat -n format with line numbers starting at 1; a large file comes as a page (2000 lines or ~40 KB), and the notice names the offset/limit that continues it. PNG/JPEG/GIF/WebP images are returned as image content the model can look at. Paths are relative to the working directory or absolute. You must read a file before editing it. Repeating the same offset/limit on a file that has not changed returns a short note instead of the content.",
         json!({
             "type": "object",
             "properties": {
@@ -57,12 +57,11 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "WebFetch",
-        "Fetches content from a URL and returns its readable text (HTML stripped, ~40 KB cap). Redirects are followed and the final URL is reported; a non-2xx response is an error; the body read is capped at 2 MB. Use it for documentation and issues instead of curl.",
+        "Fetches a URL and returns its readable text (HTML stripped, code blocks kept, ~40 KB cap) for you to extract from directly. Redirects are followed and the final URL is reported; a non-2xx response or a non-text content type is an error; the body read is capped at 2 MB. Use it for documentation and issues instead of curl.",
         json!({
             "type": "object",
             "properties": {
-                "url": {"type": "string", "description": "http(s) URL"},
-                "prompt": {"type": "string", "description": "What to look for; the result should be read with this question in mind"}
+                "url": {"type": "string", "description": "http(s) URL"}
             },
             "required": ["url"]
         }),
@@ -130,39 +129,48 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Glob",
-        "Lists files whose path matches a glob pattern (e.g. `src/**/*.rs`, `*.{ts,tsx}`), relative to the working directory. A pattern with no `/` matches at any depth, as rg does: `*.rs` includes `src/main.rs`. Respects .gitignore; sorted; capped at 500 entries.",
+        "Fast file pattern matching. Supports patterns like `**/*.rs` or `src/**/*.ts`; a pattern with no `/` matches at any depth, as rg does: `*.rs` includes `src/main.rs`. Respects .gitignore. Returns matching paths relative to `path`, sorted by modification time (newest first), capped at 500.",
         json!({
             "type": "object",
             "properties": {
-                "pattern": {"type": "string", "description": "Glob pattern relative to the working directory"}
+                "pattern": {"type": "string", "description": "Glob pattern, e.g. `**/*.rs` or `src/**/*.ts`"},
+                "path": {"type": "string", "description": "Directory to search in; defaults to the working directory"}
             },
             "required": ["pattern"]
         }),
     ),
     (
         "Grep",
-        "Regex search over file contents. `content` returns `path:line: text` matches; respects .gitignore. Use it for every search — never run grep or rg as a Bash command. Scope instead of raising limits: `path` searches one directory, `glob` filters by file path, `head_limit` caps the output.",
+        "Content search built on ripgrep. Use it for every content search — never run grep or rg as a Bash command: the call and its result stay in the transcript for review. Rust/ripgrep regex syntax, matched per line unless `multiline` is set; escape literal braces and parentheses. `path` takes a file or a directory; `glob` and `type` filter files. `content` returns `path:line: text`; files_with_matches (the default) returns one path per matching file; count returns matches per file. Scope instead of raising limits; `offset` + `head_limit` page a large result.",
         json!({
             "type": "object",
             "properties": {
-                "pattern": {"type": "string", "description": "Regular expression, matched line by line"},
-                "path": {"type": "string", "description": "Directory to search in, relative to the working directory or absolute; defaults to the working directory"},
+                "pattern": {"type": "string", "description": "Regular expression (ripgrep syntax)"},
+                "path": {"type": "string", "description": "File or directory to search in; defaults to the working directory"},
                 "glob": {"type": "string", "description": "File filter, e.g. `*.rs` or `src/**/*.ts`"},
+                "type": {"type": "string", "description": "File type to search (rg --type), e.g. js, py, rust, go"},
                 "output_mode": {
                     "type": "string",
                     "enum": ["content", "files_with_matches", "count"],
-                    "description": "`content`: matching lines (default); `files_with_matches`: paths only; `count`: matches per file"
+                    "description": "`content`: matching lines; `files_with_matches`: matching paths (default); `count`: matches per file"
                 },
-                "context": {"type": "integer", "description": "Lines of context before and after each match (content mode)"},
+                "-B": {"type": "integer", "description": "Lines before each match (content mode)"},
+                "-A": {"type": "integer", "description": "Lines after each match (content mode)"},
+                "-C": {"type": "integer", "description": "Alias for context: lines before and after"},
+                "context": {"type": "integer", "description": "Lines before and after each match (content mode)"},
+                "-n": {"type": "boolean", "description": "Show line numbers in content mode (default true)"},
                 "-i": {"type": "boolean", "description": "Case-insensitive"},
-                "head_limit": {"type": "integer", "description": "Max emitted lines (default 250); 0 = no cap"}
+                "-o": {"type": "boolean", "description": "Print only the matched parts, one per line (content mode)"},
+                "head_limit": {"type": "integer", "description": "Max emitted entries after offset (default 250); 0 = no cap"},
+                "offset": {"type": "integer", "description": "Entries to skip before head_limit applies; works in every mode"},
+                "multiline": {"type": "boolean", "description": "Let the pattern span lines (rg -U --multiline-dotall)"}
             },
             "required": ["pattern"]
         }),
     ),
     (
         "TodoWrite",
-        "Replaces the session's todo list. Use it to plan multi-step work (3 or more distinct steps) and keep the user informed: one item = one step, exactly ONE task in_progress at a time, mark completed as soon as a step is done. content is imperative (what to do); active_form is the present-progress form shown while running.",
+        "Replaces the session's todo list. Use it to plan multi-step work (3 or more distinct steps) and keep the user informed: one item = one step, at most ONE task in_progress at a time (one while work is actually underway), mark completed as soon as a step is done. content is imperative (what to do); activeForm is the present-progress form shown while running.",
         json!({
             "type": "object",
             "properties": {
@@ -173,7 +181,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
                         "properties": {
                             "content": {"type": "string", "description": "Imperative form: what to do"},
                             "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]},
-                            "active_form": {"type": "string", "description": "Present-progress form shown while running"}
+                            "activeForm": {"type": "string", "description": "Present-progress form shown while running"}
                         },
                         "required": ["content", "status"]
                     }
@@ -229,7 +237,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Agent",
-        "Launch a new agent to handle complex, multi-step tasks autonomously. The agent has its own context window and returns a single final report, so it is the right tool for broad searches, independent sub-problems, or anything whose intermediate output would flood this conversation.\n\nWhen to use: research across many files, exploring a codebase for an answer, or independent work that can run while you continue. When NOT to use: a simple directed search (use Glob/Grep), or work that depends on what you are doing right now.\n\nUsage: launch every agent you need in ONE message (several Agent tool calls side by side) — they run in parallel. Calls beyond the user's concurrency setting queue and start as slots free up, so also give each agent a self-contained `description` (it is the row the user watches). To continue an agent you already launched (including one that stopped on an error), use SendMessage with its agentId instead of spawning a new one. Trust the report and do not duplicate the agent's work yourself. `run_in_background: true` returns immediately; you are notified when it finishes, and TaskStop with its agentId stops it. `fork: true` starts from this conversation's transcript instead of a fresh context.",
+        "Launch a new agent to handle complex, multi-step tasks autonomously. The agent has its own context window and returns a single final report, so it is the right tool for broad searches, independent sub-problems, or anything whose intermediate output would flood this conversation.\n\nWhen to use: research across many files, exploring a codebase for an answer, or independent work that can run while you continue. When NOT to use: a simple directed search (use Glob/Grep), or work that depends on what you are doing right now.\n\nUsage: launch every agent you need in ONE message (several Agent tool calls side by side) — they run in parallel. Calls beyond the user's concurrency setting queue and start as slots free up, so also give each agent a self-contained `description` (it is the row the user watches). To continue an agent you already launched (including one that stopped on an error), use SendMessage with its agentId instead of spawning a new one. Trust the report and do not duplicate the agent's work yourself. The default is foreground: the call returns when the agent finishes, with its report as the result. `run_in_background: true` returns immediately instead; you are notified when it finishes, and TaskStop with its agentId stops it. `fork: true` starts from this conversation's transcript instead of a fresh context; a fork always inherits the parent model, so `model` is ignored.",
         json!({
             "type": "object",
             "properties": {
@@ -278,26 +286,31 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "AskUserQuestion",
-        "Ask the user a question and wait for the answer. Use it when you genuinely need a decision only the user can make (a choice between approaches, missing requirements, an ambiguity that changes the implementation) — not as a first response to friction. Provide 2-4 concrete options per question; the user may also type a custom answer. If you recommend an option, make it the first one and add \"(Recommended)\" to its label.",
+        "Ask the user a question and wait for the answer. Use it when you genuinely need a decision only the user can make (a choice between approaches, missing requirements, an ambiguity that changes the implementation) — not as a first response to friction. Ask 1-4 questions together, each with 2-4 concrete options; if you recommend one, make it the first and add \"(Recommended)\" to its label. An option may carry a `preview` (markdown: a mockup, a code snippet, a table) shown beside the options when it is focused; single-select questions only.",
         json!({
             "type": "object",
             "properties": {
                 "questions": {
                     "type": "array",
                     "description": "1-4 questions, asked together",
+                    "minItems": 1,
+                    "maxItems": 4,
                     "items": {
                         "type": "object",
                         "properties": {
                             "question": {"type": "string", "description": "The full question, ending with a question mark"},
-                            "header": {"type": "string", "description": "Very short label (max 12 chars)"},
+                            "header": {"type": "string", "maxLength": 12, "description": "Very short label (max 12 chars)"},
                             "multiSelect": {"type": "boolean", "description": "Allow several answers"},
                             "options": {
                                 "type": "array",
+                                "minItems": 2,
+                                "maxItems": 4,
                                 "items": {
                                     "type": "object",
                                     "properties": {
                                         "label": {"type": "string"},
-                                        "description": {"type": "string"}
+                                        "description": {"type": "string"},
+                                        "preview": {"type": "string", "description": "Markdown shown beside the options while this one is focused (single-select only)"}
                                     },
                                     "required": ["label"]
                                 }

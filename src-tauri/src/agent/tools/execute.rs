@@ -103,43 +103,6 @@ async fn execute_text(
             if pattern.trim().is_empty() {
                 return (false, "pattern must not be empty".into());
             }
-            match ctx.root() {
-                Ok(root) => match crate::agent::search::glob(&root, &pattern).await {
-                    Ok(text) => (true, text),
-                    Err(e) => (false, e),
-                },
-                Err(e) => (false, e),
-            }
-        }
-        "Grep" => {
-            let pattern = input["pattern"].as_str().unwrap_or_default().to_string();
-            if pattern.trim().is_empty() {
-                return (false, "pattern must not be empty".into());
-            }
-            // `glob` is the CC name; `include` is the legacy key.
-            let include = input["glob"]
-                .as_str()
-                .or_else(|| input["include"].as_str())
-                .map(|s| s.to_string());
-            let output = match input["output_mode"].as_str() {
-                None | Some("") | Some("content") => GrepOutput::Content,
-                Some("files_with_matches") => GrepOutput::Files,
-                Some("count") => GrepOutput::Count,
-                Some(other) => return (false, format!("invalid output_mode: {other}")),
-            };
-            let options = GrepOptions {
-                include,
-                output,
-                // `context` is the CC name; `-C` is the flag spelling.
-                context: input["context"]
-                    .as_u64()
-                    .or_else(|| input["-C"].as_u64())
-                    .unwrap_or(0) as usize,
-                ignore_case: input["-i"].as_bool().unwrap_or(false),
-                head_limit: input["head_limit"].as_u64().map(|n| n as usize),
-            };
-            // A scoped search is what keeps the model out of the shell: the
-            // walk starts at `path` instead of the whole project.
             let scope = input["path"]
                 .as_str()
                 .map(str::trim)
@@ -157,6 +120,84 @@ async fn execute_text(
             if !root.is_dir() {
                 return (false, format!("not a directory: {}", root.display()));
             }
+            match crate::agent::search::glob(&root, &pattern).await {
+                Ok(text) => (true, text),
+                Err(e) => (false, e),
+            }
+        }
+        "Grep" => {
+            let pattern = input["pattern"].as_str().unwrap_or_default().to_string();
+            if pattern.trim().is_empty() {
+                return (false, "pattern must not be empty".into());
+            }
+            // `glob` is the CC name; `include` is the legacy key.
+            let include = input["glob"]
+                .as_str()
+                .or_else(|| input["include"].as_str())
+                .map(|s| s.to_string());
+            // CC counts entries per mode; `-l` / `-c` are the shell spellings a
+            // model reaches for and are read as `output_mode`, like CC does.
+            let flag = |key: &str| input[key].as_bool().unwrap_or(false);
+            let mode = input["output_mode"].as_str().filter(|m| !m.is_empty());
+            let output = match mode {
+                Some("content") => GrepOutput::Content,
+                Some("files_with_matches") => GrepOutput::Files,
+                Some("count") => GrepOutput::Count,
+                Some(other) => return (false, format!("invalid output_mode: {other}")),
+                None if flag("-l") => GrepOutput::Files,
+                None if flag("-c") => GrepOutput::Count,
+                // CC's default: which files matched, one path per line.
+                None => GrepOutput::Files,
+            };
+            // A scoped search is what keeps the model out of the shell: the
+            // walk starts at `path` instead of the whole project. `file_path`
+            // is CC's tolerated alias; a single file is a valid scope.
+            let scope = input["path"]
+                .as_str()
+                .or_else(|| input["file_path"].as_str())
+                .map(str::trim)
+                .filter(|p| !p.is_empty());
+            // Whole numbers >= 0 only; a malformed value must fail loudly
+            // instead of silently becoming 0 and returning everything.
+            let numbers = (|| -> Result<GrepOptions, String> {
+                let number = |key: &str| -> Result<Option<usize>, String> {
+                    match input.get(key) {
+                        None | Some(Value::Null) => Ok(None),
+                        Some(value) => value.as_u64().map(|n| Some(n as usize)).ok_or_else(|| {
+                            format!("{key} must be a whole number >= 0, got {value}")
+                        }),
+                    }
+                };
+                let context = number("context")?.or(number("-C")?);
+                Ok(GrepOptions {
+                    include,
+                    file_type: input["type"].as_str().map(|s| s.to_string()),
+                    output,
+                    before: number("-B")?.or(context).unwrap_or(0),
+                    after: number("-A")?.or(context).unwrap_or(0),
+                    ignore_case: flag("-i"),
+                    line_numbers: input["-n"].as_bool().unwrap_or(true),
+                    only_matching: flag("-o"),
+                    head_limit: number("head_limit")?,
+                    offset: number("offset")?.unwrap_or(0),
+                    multiline: flag("multiline"),
+                    label: scope.map(str::to_string),
+                })
+            })();
+            let options = match numbers {
+                Ok(options) => options,
+                Err(e) => return (false, e),
+            };
+            let root = match scope {
+                Some(path) => match ctx.resolve(path) {
+                    Ok(p) => p,
+                    Err(e) => return (false, e),
+                },
+                None => match ctx.root() {
+                    Ok(r) => r,
+                    Err(e) => return (false, e),
+                },
+            };
             match crate::agent::search::grep(&root, &pattern, options).await {
                 Ok(text) => (true, text),
                 Err(e) => (false, e),
@@ -181,6 +222,12 @@ async fn execute_text(
                 return (
                     false,
                     "old_string must not be empty (use Write for a new file)".into(),
+                );
+            }
+            if old == new {
+                return (
+                    false,
+                    "new_string must differ from old_string: this edit would change nothing".into(),
                 );
             }
             match ctx.resolve(&path) {

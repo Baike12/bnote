@@ -283,7 +283,7 @@ impl Session {
                 if block {
                     terminals.wait_until(term_id, since, needle, timeout).await;
                 }
-                match terminals.read(term_id, since) {
+                match terminals.read_page(term_id, since, 20_000) {
                     Ok((text, mark)) => ToolOutput::text(
                         true,
                         format!(
@@ -294,7 +294,7 @@ impl Session {
                             } else {
                                 "exited"
                             },
-                            truncate_text(&text, 20_000),
+                            text,
                             mark
                         ),
                     ),
@@ -449,14 +449,6 @@ impl Session {
             .unwrap_or_else(|| self.ctx.data_dir.clone())
     }
 
-    pub(super) fn bg_cwd(&self) -> std::path::PathBuf {
-        self.ctx
-            .workdir
-            .clone()
-            .or_else(|| self.ctx.vault.clone())
-            .unwrap_or_else(|| self.ctx.data_dir.clone())
-    }
-
     /// The completion callback every job of this session gets. The job already
     /// claimed its one wakeup (`Job::fire_wake`); here the notice either joins
     /// the running turn or starts a wake turn.
@@ -596,7 +588,7 @@ impl Session {
         if block {
             terminals.wait_until(term_id, since, needle, timeout).await;
         }
-        let (text, mark) = terminals.read(term_id, since).ok()?;
+        let (text, mark) = terminals.read_page(term_id, since, 20_000).ok()?;
         Some(format!(
             "{} [terminal {}]\n{}\n(cursor: {})",
             id,
@@ -605,7 +597,7 @@ impl Session {
             } else {
                 "exited"
             },
-            truncate_text(&text, 20_000),
+            text,
             mark
         ))
     }
@@ -635,6 +627,8 @@ pub(super) fn job_ids(input: &Value) -> Vec<String> {
     }
     push(&input["task_id"]);
     push(&input["id"]);
+    // CC's deprecated spelling; old transcripts and prompts still carry it.
+    push(&input["shell_id"]);
     out
 }
 
@@ -676,22 +670,25 @@ fn job_status_text(status: &JobStatus) -> String {
 }
 
 fn format_job(job: &Job, since: u64) -> String {
+    // The cursor is the one this page ends at, not the job's total: a capped
+    // page must continue where its visible text stopped.
+    let (tail, cursor) = job.read_since_page(since, 20_000);
     let status = job.status();
     let head = match &status {
-        JobStatus::Running => format!("{} [running, {} bytes]", job.id, job.total_bytes()),
+        JobStatus::Running => format!("{} [running, cursor: {}]", job.id, cursor),
         JobStatus::Done { ok, code } => format!(
-            "{} [finished, exit {} ({})]",
+            "{} [finished, exit {} ({}), cursor: {}]",
             job.id,
             code,
-            if *ok { "ok" } else { "failed" }
+            if *ok { "ok" } else { "failed" },
+            cursor
         ),
-        JobStatus::Stopped => format!("{} [stopped]", job.id),
+        JobStatus::Stopped => format!("{} [stopped, cursor: {}]", job.id, cursor),
         JobStatus::Interrupted => format!(
-            "{} [interrupted: the app exited before it finished]",
-            job.id
+            "{} [interrupted: the app exited before it finished, cursor: {}]",
+            job.id, cursor
         ),
     };
-    let tail = truncate_text(&job.read_since(since), 20_000);
     let file = job
         .output_file
         .as_ref()

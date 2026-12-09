@@ -109,8 +109,10 @@ impl TaskList {
         if description.trim().is_empty() {
             return Err("description 不能为空".into());
         }
-        let active_form = input["active_form"]
+        // CC sends activeForm; active_form stays as the legacy spelling.
+        let active_form = input["activeForm"]
             .as_str()
+            .or_else(|| input["active_form"].as_str())
             .map(|s| s.to_string())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| subject.clone());
@@ -140,9 +142,12 @@ impl TaskList {
                 return Err(format!("status 必须是 {} 之一", STATUSES.join(" / ")));
             }
         }
-        let blocks =
-            string_list(input.get("add_blocks")).or_else(|| string_list(input.get("blocks")));
-        let blocked_by = string_list(input.get("add_blocked_by"))
+        let blocks = string_list(input.get("addBlocks"))
+            .or_else(|| string_list(input.get("add_blocks")))
+            .or_else(|| string_list(input.get("blocks")));
+        let blocked_by = string_list(input.get("addBlockedBy"))
+            .or_else(|| string_list(input.get("add_blocked_by")))
+            .or_else(|| string_list(input.get("blockedBy")))
             .or_else(|| string_list(input.get("blocked_by")));
         // All validation happens before the first mutation.
         if let Some(ids) = &blocks {
@@ -172,7 +177,11 @@ impl TaskList {
             if let Some(description) = input.get("description").and_then(|v| v.as_str()) {
                 item.description = description.to_string();
             }
-            if let Some(active_form) = input.get("active_form").and_then(|v| v.as_str()) {
+            if let Some(active_form) = input
+                .get("activeForm")
+                .or_else(|| input.get("active_form"))
+                .and_then(|v| v.as_str())
+            {
                 if !active_form.trim().is_empty() {
                     item.active_form = active_form.to_string();
                 }
@@ -228,16 +237,16 @@ impl TaskList {
         }
         let mut out = String::new();
         for t in &self.items {
+            let mut edges = String::new();
+            if !t.blocked_by.is_empty() {
+                edges.push_str(&format!(" (blocked by: {})", t.blocked_by.join(", ")));
+            }
+            if !t.blocks.is_empty() {
+                edges.push_str(&format!(" (blocks: {})", t.blocks.join(", ")));
+            }
             out.push_str(&format!(
                 "#{} [{}] {}{}\n",
-                t.id,
-                t.status,
-                t.subject,
-                if t.blocked_by.is_empty() {
-                    String::new()
-                } else {
-                    format!(" (blocked by: {})", t.blocked_by.join(", "))
-                }
+                t.id, t.status, t.subject, edges
             ));
         }
         out.trim_end().to_string()
@@ -247,7 +256,19 @@ impl TaskList {
         let Some(task) = self.items.iter().find(|t| t.id == id) else {
             return Err(format!("unknown task id: {}", id));
         };
-        Ok(serde_json::to_string_pretty(task).unwrap_or_else(|_| format!("{:?}", task)))
+        // CC-shaped keys for the model; the panel's event keeps the wire
+        // struct's snake_case.
+        let view = json!({
+            "id": task.id,
+            "subject": task.subject,
+            "description": task.description,
+            "activeForm": task.active_form,
+            "status": task.status,
+            "owner": task.owner,
+            "blocks": task.blocks,
+            "blockedBy": task.blocked_by,
+        });
+        Ok(serde_json::to_string_pretty(&view).unwrap_or_else(|_| view.to_string()))
     }
 
     /// The event payload for the panel.
@@ -282,7 +303,7 @@ pub fn create_schema() -> Value {
         "properties": {
             "subject": {"type": "string", "description": "A brief title for the task"},
             "description": {"type": "string", "description": "What needs to be done"},
-            "active_form": {"type": "string", "description": "Present continuous form shown while the task is in progress"}
+            "activeForm": {"type": "string", "description": "Present continuous form shown while the task is in progress"}
         },
         "required": ["subject", "description"]
     })
@@ -296,10 +317,10 @@ pub fn update_schema() -> Value {
             "status": {"enum": STATUSES},
             "subject": {"type": "string"},
             "description": {"type": "string"},
-            "active_form": {"type": "string"},
+            "activeForm": {"type": "string"},
             "owner": {"type": "string"},
-            "add_blocks": {"type": "array", "items": {"type": "string"}},
-            "add_blocked_by": {"type": "array", "items": {"type": "string"}}
+            "addBlocks": {"type": "array", "items": {"type": "string"}},
+            "addBlockedBy": {"type": "array", "items": {"type": "string"}}
         },
         "required": ["id"]
     })
@@ -358,6 +379,29 @@ mod tests {
     }
 
     #[test]
+    fn cc_camel_case_fields_are_accepted_and_read_back() {
+        let mut list = TaskList::new();
+        list.create(&json!({
+            "subject": "A",
+            "description": "first",
+            "activeForm": "Doing A"
+        }))
+        .unwrap();
+        list.create(&json!({"subject": "B", "description": "second"}))
+            .unwrap();
+        list.update(&json!({
+            "id": "1",
+            "activeForm": "Still doing A",
+            "addBlocks": ["2"]
+        }))
+        .unwrap();
+        let got = list.get("1").unwrap();
+        assert!(got.contains("\"activeForm\": \"Still doing A\""), "{got}");
+        assert!(got.contains("\"blocks\""), "{got}");
+        assert!(got.contains("\"blockedBy\""), "{got}");
+    }
+
+    #[test]
     fn create_then_update_keeps_both_sides_of_a_dependency() {
         let mut list = TaskList::new();
         let a = list
@@ -373,7 +417,11 @@ mod tests {
         list.update(&json!({"id": "2", "status": "in_progress"}))
             .unwrap();
         assert_eq!(list.items()[1].status, "in_progress");
-        assert!(list.list().contains("blocked by: 1"));
+        // The list is the model's map of the work: both directions of an edge
+        // are printed, matching what TaskGet returns.
+        let text = list.list();
+        assert!(text.contains("blocked by: 1"), "{text}");
+        assert!(text.contains("blocks: 2"), "{text}");
     }
 
     #[test]

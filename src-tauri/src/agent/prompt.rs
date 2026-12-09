@@ -189,6 +189,9 @@ fn tool_rules(tools: &[String]) -> String {
         r.push_str(
             "- Locate code with Glob (file-name patterns) and Grep (content regex); never run find/grep/rg as a Bash command — the dedicated tools are faster and respect .gitignore.\n",
         );
+        r.push_str(
+            "- Grep is ripgrep syntax: use `|` for alternation (`\\|` is a literal pipe), `path` takes a file or a directory, and `offset` + `head_limit` page a large result. `type` filters by rg file type.\n",
+        );
     }
     if has("Bash") {
         r.push_str(

@@ -54,7 +54,7 @@ impl ShellCwd {
     }
 
     /// Back to "anchor at the default directory next time" (a failed cd).
-    fn reset(&self) {
+    pub(crate) fn reset(&self) {
         if let Ok(mut slot) = self.0.lock() {
             *slot = None;
         }
@@ -92,6 +92,7 @@ fn spawn_supervised(
     jobs: &Arc<JobRegistry>,
     owner: &str,
     command: String,
+    label: Option<&str>,
     cwd: PathBuf,
     marker: Option<MarkerCapture>,
     detached: bool,
@@ -108,7 +109,7 @@ fn spawn_supervised(
             cwd.display()
         ));
     }
-    let label = first_line(&command);
+    let label = job_label(&command, label);
     let script = match &marker {
         Some(capture) => format!(
             "__bnote_anchor={0}\ncd \"$__bnote_anchor\" || {{ printf '{1}\\n'; exit 97; }}\n{2}\n__bnote_ec=$?\nprintf '{3}%s\\n' \"$PWD\"\nexit $__bnote_ec\n",
@@ -299,19 +300,32 @@ fn capture_cwd(job: &Job, capture: &MarkerCapture) {
     job.strip_lines_with_prefix(&capture.marker);
 }
 
-fn first_line(command: &str) -> String {
-    command
-        .lines()
-        .find(|line| !line.trim().is_empty())
-        .map(|line| {
-            let trimmed = line.trim();
-            let mut out: String = trimmed.chars().take(120).collect();
-            if trimmed.chars().count() > 120 {
-                out.push('…');
-            }
-            out
+/// The row the user watches: the model's one-line description when it gave
+/// one, else the command's first non-empty line.
+fn job_label(command: &str, description: Option<&str>) -> String {
+    // One row line: a multi-line description keeps only its first line.
+    let source = description
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(|text| {
+            text.lines()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or(text)
+                .trim()
         })
-        .unwrap_or_else(|| "command".into())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            command
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .map(|line| line.trim().to_string())
+                .unwrap_or_else(|| "command".into())
+        });
+    let mut out: String = source.chars().take(120).collect();
+    if source.chars().count() > 120 {
+        out.push('…');
+    }
+    out
 }
 
 /// Runs `command` in the session's persistent directory and waits up to
@@ -319,6 +333,7 @@ fn first_line(command: &str) -> String {
 /// task instead of being killed.
 pub async fn run_command(
     command: &str,
+    label: Option<&str>,
     timeout_secs: u64,
     cwd: &Arc<ShellCwd>,
     default_dir: &Path,
@@ -345,6 +360,7 @@ pub async fn run_command(
         jobs,
         owner,
         command.to_string(),
+        label,
         cwd.current(default_dir),
         Some(capture),
         false,
@@ -398,12 +414,12 @@ pub async fn run_command(
     match job.status() {
         JobStatus::Done { ok, code } => ShellRun {
             ok,
-            text: format!("exit: {}\n{}", code, truncate(&job.tail(), 30_000)),
+            text: format!("exit: {}\n{}", code, clipped_tail(&job, 30_000)),
             background: None,
         },
         JobStatus::Stopped => ShellRun {
             ok: false,
-            text: format!("stopped\n{}", truncate(&job.tail(), 5_000)),
+            text: format!("stopped\n{}", clipped_tail(&job, 5_000)),
             background: None,
         },
         _ => ShellRun {
@@ -411,35 +427,76 @@ pub async fn run_command(
             text: format!(
                 "{} is no longer running (interrupted)\n{}",
                 job.id,
-                truncate(&job.tail(), 5_000)
+                clipped_tail(&job, 5_000)
             ),
             background: None,
         },
     }
 }
 
+/// The job's retained tail, with both ends kept when it is long, and a pointer
+/// to the place the rest lives. A cut always names a reachable source: the log
+/// file when there is one, the job's TaskOutput otherwise.
+fn clipped_tail(job: &Job, n: usize) -> String {
+    let raw = job.tail();
+    let (body, cut) = head_tail(&raw, n);
+    // The retained tail can itself have dropped earlier bytes.
+    if !cut && job.total_bytes() <= raw.len() as u64 {
+        return body;
+    }
+    let source = job
+        .output_file
+        .as_ref()
+        .map(|path| format!("完整输出: {}", path.display()))
+        .unwrap_or_else(|| format!("完整输出请用 TaskOutput(task_id: \"{}\")", job.id));
+    format!("{body}\n…({source})")
+}
+
 /// Starts a command detached from the current turn. Its completion wakes the
 /// session through the job's registered callback.
 pub fn spawn_background(
     command: String,
+    label: Option<&str>,
     cwd: PathBuf,
     jobs: &Arc<JobRegistry>,
     owner: &str,
     on_done: Arc<dyn Fn(&Job) + Send + Sync>,
 ) -> Result<Arc<Job>, String> {
-    let job = spawn_supervised(jobs, owner, command, cwd, None, true)?;
+    let job = spawn_supervised(jobs, owner, command, label, cwd, None, true)?;
     job.set_on_done(on_done);
     Ok(job)
 }
 
-fn truncate(s: &str, n: usize) -> String {
+/// A long command result keeps both ends: the first lines say what ran, the
+/// last lines say how it ended. The middle lives in the job log, whose path
+/// the caller appends. `false` means nothing was cut.
+fn head_tail(s: &str, n: usize) -> (String, bool) {
     if s.len() <= n {
-        s.to_string()
-    } else {
-        let mut out = s.chars().take(n).collect::<String>();
-        out.push_str("\n…[truncated]");
-        out
+        return (s.to_string(), false);
     }
+    let head_len = (n / 2).min(s.len());
+    let mut cut = head_len;
+    while cut > 0 && !s.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let mut start = s.len() - (n - head_len);
+    while start < s.len() && !s.is_char_boundary(start) {
+        start += 1;
+    }
+    let omitted = start.saturating_sub(cut);
+    (
+        format!(
+            "{}\n…[中间省略 {} 字节]\n{}",
+            &s[..cut],
+            omitted,
+            &s[start..]
+        ),
+        true,
+    )
+}
+
+fn truncate(s: &str, n: usize) -> String {
+    head_tail(s, n).0
 }
 
 #[cfg(test)]
@@ -467,6 +524,7 @@ mod tests {
         let jobs = JobRegistry::memory();
         run_command(
             command,
+            None,
             timeout,
             cwd,
             dir,
@@ -476,6 +534,16 @@ mod tests {
             noop_done(),
         )
         .await
+    }
+
+    #[test]
+    fn a_long_output_keeps_both_ends_word_and_marks_the_middle() {
+        let text = format!("{}{}{}", "a".repeat(20), "m".repeat(100), "z".repeat(20));
+        let (out, cut) = head_tail(&text, 60);
+        assert!(cut, "the middle was removed");
+        assert!(out.starts_with("aaaaaaaa"));
+        assert!(out.ends_with("zzzzzzzz"));
+        assert!(out.contains("中间省略"), "{out}");
     }
 
     #[tokio::test]
@@ -522,6 +590,7 @@ mod tests {
         let jobs = JobRegistry::memory();
         let out = run_command(
             "echo started; sleep 5; echo finished",
+            None,
             1,
             &cwd,
             &dir,
@@ -550,6 +619,7 @@ mod tests {
         let jobs = JobRegistry::memory();
         let out = run_command(
             "echo hi",
+            None,
             10,
             &cwd,
             &dir,
@@ -581,6 +651,7 @@ mod tests {
         let jobs = JobRegistry::memory();
         let out = run_command(
             "sleep 5",
+            None,
             30,
             &cwd,
             &dir,
@@ -612,6 +683,7 @@ mod tests {
         let jobs = JobRegistry::memory();
         let out = run_command(
             "sleep 5",
+            None,
             30,
             &cwd,
             &dir,
@@ -646,6 +718,7 @@ mod tests {
         let jobs = JobRegistry::memory();
         let job = spawn_background(
             "echo bg-hello".into(),
+            None,
             dir.clone(),
             &jobs,
             "test",
@@ -663,6 +736,7 @@ mod tests {
         let jobs = JobRegistry::persisted(dir.join("jobs"));
         let job = spawn_background(
             "printf 'line-one\\nline-two\\n'".into(),
+            None,
             dir.clone(),
             &jobs,
             "test",

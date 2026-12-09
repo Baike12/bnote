@@ -137,6 +137,27 @@ impl Session {
             .unwrap_or(permissions::Mode::Auto)
     }
 
+    /// The mode the session's settings ask for; the fallback when a session
+    /// that began in plan mode has no mode to return to.
+    /// The mode the session's settings ask for; the fallback when a session
+    /// that began in plan mode has no mode to return to. A settings default of
+    /// `plan` must not be returned here: it would keep plan mode on while the
+    /// tool reports leaving it, and every implement step would be denied.
+    fn default_permission_mode(&self) -> permissions::Mode {
+        match self
+            .settings
+            .lock()
+            .ok()
+            .map(|settings| {
+                permissions::Mode::from_settings(settings.permissions.default_mode.as_deref())
+            })
+            .unwrap_or(permissions::Mode::Auto)
+        {
+            permissions::Mode::Plan => permissions::Mode::Auto,
+            mode => mode,
+        }
+    }
+
     pub fn set_permission_mode(&self, mode: permissions::Mode) {
         let current = self.permission_mode();
         if let Ok(mut previous) = self.plan_previous.lock() {
@@ -165,11 +186,11 @@ impl Session {
         self.emit(AgentEvent::PlanMode { enabled: true });
         ToolOutput::text(
             true,
-            "Plan mode is on: read, search and inspect freely (read_file / glob / grep / read-only shell). \
-             write_file, edit_file and mutating shell commands are denied. Do not implement anything yet. \
-             When the plan is complete, call ExitPlanMode with the full plan in markdown (goal, files to \
-             touch, ordered steps, how it will be verified). The user approves it in the panel; only then \
-             do you leave plan mode and start editing.",
+            "Plan mode is on: read, search and inspect freely (Read / Glob / Grep / LS / WebFetch, and \
+             read-only shell commands). Write, Edit and mutating shell commands are denied. Do not \
+             implement anything yet. When the plan is complete, call ExitPlanMode with the full plan in \
+             markdown (goal, files to touch, ordered steps, how it will be verified). The user approves \
+             it in the panel; only then do you leave plan mode and start editing.",
         )
     }
 
@@ -222,12 +243,14 @@ impl Session {
         if let Ok(mut slot) = self.approved_plan.lock() {
             *slot = Some(path.clone());
         }
+        // A session that STARTED in plan mode has no previous: return to the
+        // mode its settings ask for, not to Auto.
         let previous = self
             .plan_previous
             .lock()
             .ok()
             .and_then(|mut slot| slot.take())
-            .unwrap_or(permissions::Mode::Auto);
+            .unwrap_or_else(|| self.default_permission_mode());
         self.set_permission_mode(previous);
         self.emit(AgentEvent::PlanMode { enabled: false });
         ToolOutput::text(
