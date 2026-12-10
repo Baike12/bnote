@@ -18,8 +18,8 @@
      `.dragging`) used to decide them — the resize cursor stayed in the PDF
      column while the notes and the agent composer changed. Declaring it here
      makes the reader behave like the notes column; every cursor that differs
-     inside it (the page's I-beam, the annotation pens, the crop crosshair,
-     buttons) is declared on the element that wants it and overrides this. */
+     inside it (the page's I-beam, the crop crosshair, buttons) is declared on
+     the element that wants it and overrides this. */
   cursor: default;
 }
 

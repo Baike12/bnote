@@ -1,8 +1,4 @@
 import { eventKeyName, parseBinding } from "@/commands/keys";
-// The page's annotation cursor: the same PNGs as the PDF reader, inlined as
-// data URLs so the injected runtime needs no asset URL from the page's origin.
-import cursorHighlight from "@/assets/cursors/pdf-highlight.png?inline";
-import cursorNote from "@/assets/cursors/pdf-note.png?inline";
 import { createVaultJsonStore, stateDotPath } from "./vaultJson";
 import { mergeLineRects } from "./pdfAnnotations";
 import { normalizePageStep, snapScrollTopToLine } from "./reading";
@@ -273,8 +269,6 @@ export function buildWebAnnotationScript(): string {
     `snapScrollTopToLine:${snapScrollTopToLine.toString()}`,
     `parseBinding:${parseBinding.toString()}`,
     `eventKeyName:${eventKeyName.toString()}`,
-    `cursorHighlight:${JSON.stringify(cursorHighlight)}`,
-    `cursorNote:${JSON.stringify(cursorNote)}`,
   ].join(",");
   return `(${webAnnotationRuntime.toString()})({${helpers}});`;
 }

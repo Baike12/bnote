@@ -10,35 +10,31 @@
 //! pointer:
 //!
 //! - `cursor: zoom-in` / `zoom-out` -> a new `WebCustomCursor` each time.
-//! - `cursor: url(...) 12 22` -> a new `NSCursor` from `createCustomCursor`
-//!   each time (the PDF highlighter and the study web page's pen).
 //!
 //! The interceptor normalizes only the cursors bnote deliberately asks for:
-//!
-//! - the two annotation pens, identified by their pixels;
-//! - WebKit's zoom-in / zoom-out cursors, mapped to AppKit's stable instances.
+//! WebKit's zoom-in / zoom-out cursors, mapped to AppKit's stable instances.
 //!
 //! Every other cursor goes back to WebKit unchanged. A generic cache keyed by
 //! `cursorType` or image data looks attractive, but it makes this process-wide
 //! layer a second cursor-state machine: one stale classification is enough to
-//! keep a pen on the notes column or a hand over the PDF page. Normalizing
-//! only known app cursors keeps the element under the pointer as the single
-//! owner of every other shape.
+//! keep a magnifier on the notes column or a hand over the PDF page.
+//! Normalizing only known app cursors keeps the element under the pointer as
+//! the single owner of every other shape.
 //!
 //! It never changes **which** cursor the page asked for. The element under the
 //! pointer (and the CSS of that element) is the only owner of the cursor
-//! appearance: a pen over the PDF page, a magnifier over a mermaid card, an
-//! I-beam in the notes column, a hand over a button. An earlier design
-//! substituted the pen by the pointer's rectangle and the annotation mode; that
-//! is a second owner that is always one layout update behind (the pointer over
-//! the toolbar, a stale rectangle, a Retina-scaled image cursor), which is the
+//! appearance: an I-beam over the PDF page or the notes column, a magnifier
+//! over a mermaid card, a hand over a button. An earlier design chose the pen
+//! from the pointer's rectangle and the annotation mode; that is a second
+//! owner that is always one layout update behind (the pointer over the
+//! toolbar, a stale rectangle, a Retina-scaled image cursor), which is the
 //! class of bug this module now rules out.
 //!
 //! macOS also replaces the cursor with an arrow when the app is deactivated;
 //! that step does not go through `-[NSCursor set]`, so the interceptor cannot
 //! see it. The last request is retained and painted again when the app becomes
 //! active or the same window becomes key, so the pointer never stays an arrow
-//! while it sits still over a pen, a zoom card or the editor.
+//! while it sits still over a zoom card or the editor.
 //!
 //! The cursor at rest is re-derived in exactly one reliable way: a mouse-move
 //! event delivered to the page (`EventHandler::mouseMoved` ->

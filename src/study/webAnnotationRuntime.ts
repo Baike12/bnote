@@ -31,9 +31,6 @@ interface RuntimeHelpers {
   snapScrollTopToLine: typeof snapScrollTopToLine;
   parseBinding: typeof parseBinding;
   eventKeyName: typeof eventKeyName;
-  /** The two pen cursors as data URLs (the same PNGs as the PDF reader). */
-  cursorHighlight: string;
-  cursorNote: string;
 }
 
 interface TextEntry {
@@ -1273,27 +1270,23 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
    * here, in CSS, rather than by the native layer looking at the pointer's
    * rectangle: the element under the pointer is the only owner of the cursor.
    *
-   * A `url(...)` image cursor makes WebKit build a new NSCursor on every mouse
-   * move (`createCustomCursor`), and WKWebView only skips the native `set`
-   * when the new platform cursor is the current object — so an image cursor
-   * flickers unless the platform cursor is deduplicated. That deduplication
-   * happens in `-[NSCursor set]` (src-tauri/src/commands/cursor.rs, keyed by
-   * the image's pixels); it keeps the pen's appearance from this CSS and never
-   * substitutes a different cursor for a region.
+   * Both annotation tools select text, so the page shows the I-beam of an
+   * ordinary text selection. The page's own cursors (a hand over a link, a
+   * pointer over a button) would instead suggest navigation while the tool
+   * captures the drag, so they are suppressed for the whole mode.
    *
    * Leaving the annotation mode removes the sheet, so the page gets its own
-   * cursors back (links are hands, text is an I-beam) and a pointer moving
-   * between the page and the notes column changes shape immediately.
+   * cursors back and a pointer moving between the page and the notes column
+   * changes shape immediately.
    *
    * The specificity is lifted to id level with `:not(#…)`, so even a
-   * page-authored `a:hover{cursor:pointer!important}` cannot override the pen.
+   * page-authored `a:hover{cursor:pointer!important}` cannot override the
+   * I-beam.
    */
   let cursorSheet: CSSStyleSheet | null = null;
 
   function applyCursorSheet(): void {
-    const pen =
-      mode === "note" ? helpers.cursorNote : mode === "highlight" ? helpers.cursorHighlight : null;
-    if (!pen) {
+    if (!mode) {
       if (cursorSheet) {
         document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
           (sheet) => sheet !== cursorSheet,
@@ -1305,9 +1298,8 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
     }
     // :not(#bnote-cursor) adds no selector semantics, it only borrows the weight of an id (twice = (2,1,0)).
     const guard = ":not(#bnote-cursor):not(#bnote-cursor)";
-    const value = `url("${pen}") 12 22, crosshair`;
     const css = [
-      `html${guard} { cursor: ${value} !important; }`,
+      `html${guard} { cursor: text !important; }`,
       `html${guard} * { cursor: inherit !important; }`,
     ].join("\n");
     if (cursorSheet) {
@@ -1322,9 +1314,9 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
     } catch {
       // Old WebKit has no constructable style sheet: fall back to an inline
       // cursor on <html> (a cursor the page writes itself in a descendant
-      // still overrides it, but most of the page stays a pen).
+      // still overrides it, but most of the page keeps the I-beam).
       try {
-        document.documentElement.style.setProperty("cursor", value, "important");
+        document.documentElement.style.setProperty("cursor", "text", "important");
       } catch {
         // The page refuses style changes: the cursor looks bad, but the annotations still work.
       }

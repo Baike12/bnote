@@ -275,8 +275,9 @@
   margin-bottom: 14px;
   background: var(--pdf-paper);
   box-shadow: 0 1px 5px var(--shadow);
-  /* The body text always keeps the selectable I-beam cursor; the annotation
-     tools each switch to a pen cursor (see below). */
+  /* The highlight tool selects text, so the page keeps the selectable
+     I-beam in every mode; the toolbar button's active state is the mode
+     indicator. */
   cursor: text;
   /* Cropping: the window only keeps the part inside the frame, the whole page
      is pushed out with a negative offset in .pdf-page-full. */
@@ -289,40 +290,6 @@
 }
 .pdf-page-full {
   position: absolute;
-}
-/* The cursors of the annotation tools: highlight = highlighter, text
-   annotation = blue pen tip; the hotspot is at the tip in both cases (12 22).
-   A 24px PNG is used: WKWebView and Chromium both accept it and it does not
-   depend on SVG cursor support.
-   The spans of the text layer carry cursor:text themselves (a rule of
-   pdf.js), so this has to override them explicitly.
-   The whole page area (not just the page frame) switches to the pen: the
-   whitespace between pages and the top/bottom padding belong to the reading
-   area as well, otherwise the mouse falls back to an arrow as soon as it
-   leaves the text, and the "pen" appears only now and then.
-   If the PNG fails to load, fall back to crosshair - never to text, that
-   would look like an ordinary pointer. */
-.pdf-viewer.tool-highlight .pdf-page-area,
-.pdf-viewer.tool-highlight .pdf-page-area *,
-.pdf-viewer.tool-highlight .pdf-page,
-.pdf-viewer.tool-highlight .pdf-page .textLayer,
-.pdf-viewer.tool-highlight .pdf-page .textLayer span {
-  cursor:
-    url("../assets/cursors/pdf-highlight.png") 12 22,
-    crosshair;
-}
-/* The active annotation button keeps showing the selected tool. After the
-   click the pointer is still over the button; letting the generic button
-   cursor win there makes the state change look delayed. */
-[data-pen="highlight"] {
-  cursor:
-    url("../assets/cursors/pdf-highlight.png") 12 22,
-    crosshair;
-}
-[data-pen="note"] {
-  cursor:
-    url("../assets/cursors/pdf-note.png") 12 22,
-    crosshair;
 }
 .pdf-page canvas {
   position: absolute;

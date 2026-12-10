@@ -312,9 +312,8 @@ pub fn run() {
 
             // Stable cursors: the `-[NSCursor set]` interceptor has to exist
             // before the first page asks for a cursor WebKit builds per move
-            // (zoom-in cards, image cursors such as the PDF pen). It only
-            // deduplicates identity; the page's CSS owns the appearance. See
-            // commands/cursor/.
+            // (zoom-in cards). It only deduplicates identity; the page's CSS
+            // owns the appearance. See commands/cursor/.
             #[cfg(target_os = "macos")]
             commands::cursor::install();
 

@@ -5,23 +5,22 @@ import { readAllCss } from "./cssSource";
 const READ_COMPONENT = (path: string): string => fs.readFileSync(path, "utf8");
 
 describe("cursor ownership", () => {
-  it("keeps the active annotation button on the selected pen", () => {
+  it("keeps the PDF highlight mode on the selectable I-beam", () => {
     const pdf = READ_COMPONENT("src/components/study/PdfViewer.tsx");
+    const css = readAllCss();
+
+    expect(pdf).not.toContain("data-pen");
+    expect(css).not.toContain("tool-highlight");
+    expect(css).toMatch(/\.pdf-page\s*\{[^}]*cursor:\s*text;/);
+  });
+
+  it("leaves no pen cursor on the annotation tools", () => {
     const content = READ_COMPONENT("src/components/study/ContentPane.tsx");
     const css = readAllCss();
 
-    expect(pdf).toContain('data-pen={tool === "highlight" ? "highlight" : undefined}');
-    expect(content).toContain('data-pen={webTool === "highlight" ? "highlight" : undefined}');
-    expect(content).toContain('data-pen={webTool === "note" ? "note" : undefined}');
-    expect(css).toMatch(/\[data-pen="highlight"\]\s*\{[^}]*pdf-highlight\.png/);
-    expect(css).toMatch(/\[data-pen="note"\]\s*\{[^}]*pdf-note\.png/);
-  });
-
-  it("uses the annotation pen across the PDF page area", () => {
-    const css = readAllCss();
-    expect(css).toMatch(
-      /\.pdf-viewer\.tool-highlight \.pdf-page-area \*,[\s\S]*?\.pdf-viewer\.tool-highlight \.pdf-page \.textLayer span\s*\{[^}]*pdf-highlight\.png/,
-    );
+    expect(content).not.toContain("data-pen");
+    expect(css).not.toContain("pdf-highlight.png");
+    expect(css).not.toContain("pdf-note.png");
   });
 
   it("gives the middle column its own cursor, so a divider drag cannot decide the reader", () => {

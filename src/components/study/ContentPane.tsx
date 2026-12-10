@@ -270,7 +270,6 @@ export function ContentPane() {
               </div>
               <button
                 className={`icon-btn pdf-tool-btn${webTool === "highlight" ? " active" : ""}`}
-                data-pen={webTool === "highlight" ? "highlight" : undefined}
                 title={
                   webTool === "highlight"
                     ? "退出批注:网页恢复正常点击/选择"
@@ -282,7 +281,6 @@ export function ContentPane() {
               </button>
               <button
                 className={`icon-btn pdf-tool-btn${webTool === "note" ? " active" : ""}`}
-                data-pen={webTool === "note" ? "note" : undefined}
                 title={
                   webTool === "note"
                     ? "退出文字批注:网页恢复正常点击/选择"
