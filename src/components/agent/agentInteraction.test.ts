@@ -146,7 +146,10 @@ describe("a send while the previous turn is still generating", () => {
  * preserved the shifted view. Scrolling up a long session jumped by the error
  * of every turn mounted above the reader. `measurementShift` now pays that
  * difference in scrollTop before the frame paints, for the first measurement
- * and for any later growth of the same unit.
+ * and for any later growth of the same unit — and only when the unit's old
+ * bottom sat above the reader's anchor (2026-12-10: a unit that straddles the
+ * top edge is what the reader is looking at, and paying it dragged the view by
+ * the whole height of the html preview it contained).
  */
 describe("a unit growing above the viewport pays its height in scrollTop", () => {
   it("pays a unit measured for the first time above the viewport", () => {
@@ -154,7 +157,7 @@ describe("a unit growing above the viewport pays its height in scrollTop", () =>
     // measurement, or the estimate for a unit that had never been mounted.
     expect(transcript).toMatch(/const before =\s*previous \?\?/);
     expect(transcript).toMatch(
-      /measurementShift\(\s*rect\.top,\s*before,\s*viewportTop,\s*delta,\s*previous === undefined,/,
+      /measurementShift\(\s*rect\.top,\s*before,\s*viewportTop,\s*delta\)/,
     );
     // Through the one scroll writer: marked as the app's own (a deferred
     // diagram render must not starve) and recorded as the applied target.

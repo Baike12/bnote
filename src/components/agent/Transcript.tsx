@@ -309,13 +309,7 @@ export function AgentTranscript({
       // the reader sees (see its contract). At the tail the follow pin owns
       // the view instead.
       if (!atEnd.current) {
-        const shift = measurementShift(
-          rect.top,
-          before,
-          viewportTop,
-          delta,
-          previous === undefined,
-        );
+        const shift = measurementShift(rect.top, before, viewportTop, delta);
         if (shift !== 0) writeScrollTop(scroller, scroller.scrollTop + shift);
       }
     }

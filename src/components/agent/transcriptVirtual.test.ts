@@ -121,43 +121,47 @@ describe("anchorAt / scrollTopForAnchor", () => {
 
 describe("measurementShift", () => {
   // The viewport top is 0. `before` is the height the last render assumed
-  // (measurement, or the estimate for a unit that had never been mounted).
-  // (rectTop, before, viewportTop, delta, first)
+  // (its previous measurement, or the estimate for a unit never mounted).
+  // (rectTop, before, viewportTop, delta)
 
   it("pays the first measurement of a unit above the viewport", () => {
     // Top -1000, estimate 220 → its estimated bottom was -780, above the top.
-    // It measured 700 → the rows below moved down by 480.
-    expect(measurementShift(-1000, 220, 0, 480, true)).toBe(480);
+    // It measured 700 → every visible row moved down by 480.
+    expect(measurementShift(-1000, 220, 0, 480)).toBe(480);
   });
 
-  it("pays a first measurement that straddles the top edge", () => {
-    // The estimate placed it above; its real top is still above the viewport
-    // top while its bottom is not. Its own content is new, so paying the
-    // delta keeps the rows the reader was reading below it in place.
-    expect(measurementShift(-300, 220, 0, 900, true)).toBe(900);
+  it("pays a first measurement whose estimated box ended above the top edge", () => {
+    // Top -300, estimate 220 → old bottom -80, above the anchor. The real
+    // height straddles the edge, but the anchor (the rows below the estimate)
+    // did move by the whole delta.
+    expect(measurementShift(-300, 220, 0, 900)).toBe(900);
   });
 
-  it("leaves a first measurement at or below the viewport top alone", () => {
-    expect(measurementShift(0, 220, 0, 300, true)).toBe(0);
-    expect(measurementShift(120, 220, 0, 300, true)).toBe(0);
+  it("leaves a first measurement whose estimated box reaches into the viewport alone", () => {
+    // Top -100, estimate 220 → old bottom 120: the anchor sits inside the
+    // unit's estimated box, so the unit's own content did not move. Paying the
+    // delta here dragged the view by the height of the tall live rows (an html
+    // preview mounting at its real height).
+    expect(measurementShift(-100, 220, 0, 7000)).toBe(0);
+    expect(measurementShift(0, 220, 0, 300)).toBe(0);
+    expect(measurementShift(120, 220, 0, 300)).toBe(0);
   });
 
   it("pays a re-measured unit that sat entirely above the viewport", () => {
     // Old bottom = top + previous height: -300 + 220 = -80 ≤ 0.
-    expect(measurementShift(-300, 220, 0, 900, false)).toBe(900);
+    expect(measurementShift(-300, 220, 0, 900)).toBe(900);
   });
 
   it("leaves a re-measured unit that straddles the top edge to the block observer", () => {
-    // Old bottom = -300 + 500 = 200 > 0: growth may sit on either side of the
-    // reader's eyes.
-    expect(measurementShift(-300, 500, 0, 400, false)).toBe(0);
+    // Old bottom = -300 + 500 = 200 > 0: the anchor is inside the unit.
+    expect(measurementShift(-300, 500, 0, 400)).toBe(0);
   });
 
   it("pays a shrink the same way as growth", () => {
-    expect(measurementShift(-1000, 800, 0, -500, true)).toBe(-500);
+    expect(measurementShift(-1000, 800, 0, -500)).toBe(-500);
   });
 
   it("does nothing when the measurement is unchanged", () => {
-    expect(measurementShift(-1000, 800, 0, 0, true)).toBe(0);
+    expect(measurementShift(-1000, 800, 0, 0)).toBe(0);
   });
 });

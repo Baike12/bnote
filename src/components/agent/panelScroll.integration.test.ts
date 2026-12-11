@@ -157,9 +157,11 @@ describe("atEndAfterScroll", () => {
 });
 
 /**
- * A diagram rendered above the view grows everything below it. WebKit has no
- * CSS scroll anchoring, so the transcript pays that growth in scrollTop: the
- * rows the reader is looking at stay where they are.
+ * The transcript is its own scroll anchoring (WebKit has no `overflow-anchor`):
+ * a height change is paid in scrollTop only when it happened above the reader's
+ * anchor, the content at the scroller's top edge. A change that reaches below
+ * that edge (a frame reporting its height while it fills the viewport) moved
+ * nothing the anchor sits on and must leave the scroll alone.
  */
 describe("holdViewOverBlock", () => {
   class FakeObserver {
@@ -230,11 +232,12 @@ describe("holdViewOverBlock", () => {
     expect(scroller.el.scrollTop).toBe(1200);
   });
 
-  it("pays a growth inside the viewport, so the rows under the block stay put", () => {
-    // A diagram that renders after a scroll pause is already on screen; its
-    // placeholder height growing into the real diagram would shove the text
-    // below it down under the reader's eyes. The live turn's work section is
-    // the same case: the answer below it is what the reader is reading.
+  it("leaves a growth whose old bottom was below the reader's anchor alone", () => {
+    // The block starts below the viewport top: its old bottom is inside the
+    // viewport, so the reader's anchor sits above the block and did not move.
+    // Paying would drag the view by the block's own growth — for an html
+    // preview that fills the viewport, by its whole height (2026-12-10: every
+    // wheel gesture snapped back).
     vi.stubGlobal("ResizeObserver", FakeObserver);
     const scroller = box(0, 800);
     scroller.el.scrollTop = 1000;
@@ -244,7 +247,24 @@ describe("holdViewOverBlock", () => {
     block.grow(200);
     FakeObserver.all[0].trigger();
 
-    expect(scroller.el.scrollTop).toBe(1200);
+    expect(scroller.el.scrollTop).toBe(1000);
+  });
+
+  it("leaves a preview taller than the viewport alone when it reports its height", () => {
+    // The frame mounts as a placeholder and reports thousands of pixels after
+    // paint while it covers the reader's whole viewport: the anchor is inside
+    // it, its own content did not move, and the growth pushes only off-screen
+    // rows. Measured in the harness: the old rule wrote +5605 here.
+    vi.stubGlobal("ResizeObserver", FakeObserver);
+    const scroller = box(0, 800);
+    scroller.el.scrollTop = 1000;
+    const block = box(-100, 183);
+
+    holdViewOverBlock(scroller.el, block.el);
+    block.grow(5605);
+    FakeObserver.all[0].trigger();
+
+    expect(scroller.el.scrollTop).toBe(1000);
   });
 
   it("pays a collapse above the viewport so the text below it stays put", () => {
@@ -269,11 +289,12 @@ describe("holdViewOverBlock", () => {
   it("pays a nested block's change once, through the section that contains it", () => {
     // A diagram or an html preview inside the live turn's work section moves
     // the section and the block; paying both would scroll by the delta twice.
+    // The section's old bottom is above the anchor here, so it owns the change.
     vi.stubGlobal("ResizeObserver", FakeObserver);
     const scroller = box(0, 800);
     scroller.el.scrollTop = 1000;
-    const section = box(200, 100);
-    const inner = box(240, 40);
+    const section = box(-300, 100);
+    const inner = box(-260, 40);
     section.el.append(inner.el);
     document.body.append(section.el);
 

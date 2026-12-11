@@ -109,23 +109,26 @@ export function followTranscript(scroller: HTMLDivElement, cap: number | null): 
 }
 
 /**
- * Holds the viewport still when `block` changes height above it.
+ * Holds the reader's anchor still when `block` changes height.
  *
- * WebKit has no CSS scroll anchoring (`overflow-anchor` is Chromium-only), so a
- * diagram that renders a screen above the view announces its new height by
- * shoving every visible row down. A height change that starts anywhere above
- * the scroller's bottom edge is paid for in scrollTop instead: the rows below
- * the block stay put, which is what the reader is watching in this transcript
- * (the live turn's work section sits above its answer).
+ * The transcript is its own scroll anchoring (`overflow-anchor: none`): the
+ * anchor is the content at the scroller's top edge, and a height change is
+ * paid in scrollTop **only when it happened above that anchor** — the element
+ * grew at its bottom, so an old bottom at or above the top edge shifted every
+ * row the reader can see by exactly `delta`. A change that reaches below the
+ * top edge moved nothing the anchor sits on: the block's own content is what
+ * the reader is looking at, and paying it would drag the view by the block's
+ * whole height. That is the html-preview case: a frame that reports its size
+ * after paint while it fills the viewport moved the panel thousands of pixels
+ * and every scroll fought it back (2026-12-10).
  *
- * The transcript's virtualizer pays the growth of a **unit** that sat
- * entirely above the viewport before it grew the same way (see Transcript's
- * resize observer). A block inside such a unit must not pay it again: the two
- * observers would scroll by the difference twice and the view would jump
- * down. The unit's top is fixed, so "entirely above before" is its current
- * bottom minus this growth compared with the scroller's top edge. Blocks in
- * a straddling unit (or outside the virtualized transcript, e.g. a subagent
- * card) are still paid here, since the unit observer leaves those alone.
+ * The transcript's virtualizer pays the growth of a **unit** whose old bottom
+ * sat above the same edge (see Transcript's resize observer). A block inside
+ * such a unit must not pay it again: the two observers would scroll by the
+ * difference twice. The unit's top is fixed, so "entirely above before" is its
+ * current bottom minus this growth compared with the scroller's top edge.
+ * Blocks in a unit that straddles the edge are still paid here, since the unit
+ * observer leaves those alone.
  */
 /** Blocks whose height a `holdViewOverBlock` observer already pays. */
 const observedBlocks = new WeakSet<Element>();
@@ -153,12 +156,10 @@ export function holdViewOverBlock(scroller: HTMLElement, block: HTMLElement): ()
     // before its parent's, so the set, not the registration order, decides.)
     if (hasObservedAncestor(block, scroller)) return;
     const scrollerTop = scroller.getBoundingClientRect().top;
-    // Growth entirely below the viewport moves nothing the reader sees. Inside
-    // the viewport (a diagram rendering after a scroll pause, an image
-    // decoding, the live turn's work section collapsing) it pushes the rows
-    // under the block, which are the rows the reader is reading in this
-    // transcript — pay it in scrollTop so the text below the block stays put.
-    if (block.getBoundingClientRect().top >= scrollerTop + scroller.clientHeight) return;
+    // The block's old bottom (its measured top is fixed; only the height moved)
+    // decides whether the reader's anchor moved. At or below the top edge, the
+    // anchor sits on the block or above it and did not move; pay nothing.
+    if (block.getBoundingClientRect().bottom - delta > scrollerTop) return;
     const unit = block.closest(".agent-unit");
     if (unit !== null && unit.getBoundingClientRect().bottom - delta <= scrollerTop) return;
     setScrollTop(scroller, scroller.scrollTop + delta);

@@ -137,30 +137,29 @@ export function anchorAt(
  *
  * A unit is laid out at its real height while the spacer above still holds the
  * height the last render assumed (`before`), so every row below it moves by
- * `delta`.
+ * `delta`. The unit's top is fixed by the content above it, so its old bottom
+ * is its fixed top plus the height it had: `rectTop + before`.
  *
- * - **First measurement** (`first`): the unit's own content was not on screen
- *   before (its space was an estimated gap), so as long as the unit starts
- *   above the viewport top, everything the reader was looking at is below it
- *   and the whole delta is paid back. This includes a unit whose real position
- *   straddles the top edge while the estimate placed it above — the case that
- *   made restoring a place and scrolling up lurch by the estimate's error.
- * - **Re-measurement**: the unit was already painted. Only when its old bottom
- *   (its fixed top plus `previous`) sat entirely above the viewport top did
- *   all the rows below move; growth inside a unit that straddles the top may
- *   sit on either side of the reader's eyes and is the block observer's job.
+ * The reader's anchor is the content at the viewport top. Only a unit whose
+ * old bottom sat above that anchor moved it — every visible row then shifted
+ * by `delta`, and the measurement is paid back. A unit that straddles the top
+ * edge is what the reader is looking at: its own content did not move (the
+ * unit grew at its bottom, or the estimate was its whole box), so paying the
+ * delta would drag the view into the unit by thousands of pixels for the tall
+ * live rows — an html preview that mounts at its real height (2026-12-10).
+ * Growth inside such a unit is the block observer's job.
+ *
+ * `before` is the estimate for a unit that was never mounted and its previous
+ * measurement otherwise; the rule is the same for both, because the anchor
+ * does not care whether the height it already had was measured.
  */
 export function measurementShift(
   rectTop: number,
   before: number,
   viewportTop: number,
   delta: number,
-  first: boolean,
 ): number {
   if (delta === 0) return 0;
-  if (first) return rectTop < viewportTop ? delta : 0;
-  // The unit's top is fixed by the content above it, so its old bottom is its
-  // fixed top plus the height it had: `rectTop + before`.
   return rectTop + before <= viewportTop ? delta : 0;
 }
 
