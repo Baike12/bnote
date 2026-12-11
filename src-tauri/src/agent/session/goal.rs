@@ -16,6 +16,16 @@ impl Session {
         self.goal.lock().ok().and_then(|guard| guard.clone())
     }
 
+    /// Whether the turn-release hook has a goal to continue. Read-only: the
+    /// hook asks before spawning the probe, because a claim that finds no goal
+    /// and ends would re-enter the hook (see `RunningGuard::drop`).
+    pub(super) fn goal_continuation_pending(&self) -> bool {
+        self.goal
+            .lock()
+            .map(|slot| goal_model::continuation_pending(slot.as_ref()))
+            .unwrap_or(false)
+    }
+
     /// The tail-of-projection block. Subagents never see the parent's goal.
     pub(super) fn goal_context(&self) -> Option<String> {
         if self.is_subagent() {

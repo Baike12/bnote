@@ -77,6 +77,14 @@ impl GoalStatus {
     }
 }
 
+/// Whether the turn-release hook has a goal to continue. The hook asks this
+/// **before** spawning the continuation probe: a probe that claims a turn only
+/// to find no goal would drop its guard, and the guard's drop re-enters the
+/// hook — an unbounded spawn cycle that pins every runtime worker.
+pub fn continuation_pending(goal: Option<&Goal>) -> bool {
+    goal.is_some_and(|goal| goal.status.continuable())
+}
+
 /// The persisted goal of one session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -599,6 +607,28 @@ mod tests {
         assert_eq!(g.turns_used, 0, "a user resume grants a fresh window");
         g.status = GoalStatus::Complete;
         assert!(g.resume().unwrap_err().contains("GOAL_COMPLETE"));
+    }
+
+    /// The release hook only spawns the continuation probe on `true`. A `true`
+    /// for a goal that cannot actually start a turn (or the missing `false` for
+    /// an idle session) turns the hook into a self-feeding spawn cycle: the
+    /// probe claims a turn, finds nothing, drops its guard and re-enters.
+    #[test]
+    fn only_an_active_goal_asks_for_another_turn() {
+        assert!(!continuation_pending(None));
+        let mut g = goal();
+        assert_eq!(g.status, GoalStatus::Active);
+        assert!(continuation_pending(Some(&g)));
+        for status in [
+            GoalStatus::Verifying,
+            GoalStatus::Paused,
+            GoalStatus::Blocked,
+            GoalStatus::BudgetLimited,
+            GoalStatus::Complete,
+        ] {
+            g.status = status;
+            assert!(!continuation_pending(Some(&g)), "{status:?}");
+        }
     }
 
     #[test]

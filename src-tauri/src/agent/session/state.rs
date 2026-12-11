@@ -141,9 +141,17 @@ impl Drop for RunningGuard {
                 // Preparation is spawned, never done in Drop; it re-checks that
                 // the session is still idle after taking the compaction lock.
                 session.spawn_pending_speculation();
-                tauri::async_runtime::spawn(async move {
-                    session.maybe_continue_goal();
-                });
+                // Only a goal that is waiting to continue earns the probe.
+                // Spawning it unconditionally makes this hook re-enter itself:
+                // the probe claims a turn, finds no goal and drops its guard —
+                // which is another turn released — so the process spawns tasks
+                // forever with no I/O and no events (observed 2026-12-11:
+                // 425% CPU for hours after one turn ended).
+                if session.goal_continuation_pending() {
+                    tauri::async_runtime::spawn(async move {
+                        session.maybe_continue_goal();
+                    });
+                }
             }
             return;
         };
