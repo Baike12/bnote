@@ -21,7 +21,12 @@
  * lock + timing" all at once, and there is no pause and no early end. The only
  * release paths are the stretch running out (the expired branch of `applyTimer`)
  * and `exitCurrent` - leaving early costs a written reason and is recorded in
- * `.bnote/focus-exits.jsonl`; it never happens through a key. The hard lock has
+ * `.bnote/focus-exits.jsonl`; it never happens through a key. The price is not
+ * fixed: a day carries a small quota of twenty-character exits and every exit
+ * past it doubles (see exit.ts), so the reason on the fourth exit of a day is
+ * a small essay and the fifth is not worth typing. The ledger is persisted
+ * with the timer, so a relaunch does not hand the quota back; only midnight
+ * does. The hard lock has
  * to be armed successfully before the stretch starts: a stretch that started
  * but cannot block ⌘Tab would be a lie to oneself. Without the accessibility
  * permission the stretch does not start and the user is pointed at the system
@@ -62,7 +67,17 @@ import {
   type FocusSchedule,
   type GridCell,
 } from "./schedule";
-import { checkExitReason, type ExitReasonVerdict } from "./exit";
+import {
+  checkExitReason,
+  dayAfter,
+  exitAllowance,
+  normalizeExitCount,
+  normalizeExitQuota,
+  quotaOverrideFor,
+  type ExitDayCount,
+  type ExitDayQuota,
+  type ExitReasonVerdict,
+} from "./exit";
 
 export interface FocusStore {
   timer: TimerState;
@@ -97,6 +112,17 @@ export interface FocusStore {
   swallowed: number;
   /** Error of the most recent native call, shown as a hint on the settings page. */
   error: string | null;
+  /**
+   * How many times today was left early. The quota and the doubling price read
+   * it; only `exitCurrent` writes it. It survives a restart on purpose - a
+   * count that a relaunch resets would be no count at all.
+   */
+  exitLedger: ExitDayCount;
+  /**
+   * The one-day quota override, set while the settings page is open and spent
+   * on the day it names only; the session after it is back at the default.
+   */
+  exitQuota: ExitDayQuota | null;
 
   /**
    * Start a focus stretch: arm the hard lock first, then start the timer, then
@@ -122,13 +148,28 @@ export interface FocusStore {
    * locks. The next hour focuses as usual.
    */
   exitCurrent: (reason: string) => Promise<ExitReasonVerdict>;
+  /**
+   * Set the cheap-exit quota of **tomorrow** (today's quota is already fixed):
+   * a one-day exception that expires on its own, so a loose day never becomes
+   * the standing rule. Saving the default clears the override.
+   */
+  setTomorrowQuota: (limit: number) => void;
   setDurations: (patch: Partial<TimerConfig>) => void;
   /** Reconcile the clock after the window came back to the foreground or the system woke up: finish the stretch when it is due, otherwise pull the display up to the present. */
   syncNow: () => void;
   /** Re-read the native lock state and reconcile it with the current timer (on startup, when the settings page opens, when the window returns to the foreground). */
   refreshStatus: () => Promise<void>;
-  /** Restore the timer, the plan and the exited block from the config on startup; when the timer is still running, reconnect both locks. */
-  restore: (timer: TimerState | undefined, schedule?: unknown, exit?: unknown) => Promise<void>;
+  /**
+   * Restore the timer, the plan, the exited block and the exit ledger from the
+   * config on startup; when the timer is still running, reconnect both locks.
+   */
+  restore: (
+    timer: TimerState | undefined,
+    schedule?: unknown,
+    exit?: unknown,
+    count?: unknown,
+    quota?: unknown,
+  ) => Promise<void>;
 }
 
 /** Deep link into the system settings page for the accessibility permission (the hard lock needs it). */
@@ -449,6 +490,8 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
   seen: 0,
   swallowed: 0,
   error: null,
+  exitLedger: { day: dayKey(new Date()), count: 0 },
+  exitQuota: null,
 
   start: (minutes) => startFocus((timer, now) => startTimer(timer, now, minutes)),
 
@@ -467,21 +510,38 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
   },
 
   exitCurrent: async (reason) => {
-    const verdict = checkExitReason(reason);
-    if (!verdict.ok) return verdict;
     const state = get();
     if (!isActive(state.timer)) {
       return { ok: false, message: "当前没有进行中的专注" };
     }
     const at = Date.now();
+    const today = dayKey(new Date(at));
+    // Both the price and the accepted text come from the same allowance: the
+    // counter on the settings page and this verdict cannot disagree.
+    const allowance = exitAllowance(state.exitLedger, state.exitQuota, today);
+    const verdict = checkExitReason(reason, allowance.required);
+    if (!verdict.ok) return verdict;
     const block = currentBlock(at);
-    // Mark the block before anything awaits: the scheduler ticks on the same
-    // event loop and must never restart the hour during this exit.
-    set({ exitedBlock: block });
-    persistConfig({ ...getConfigSnapshot(), focusExit: { block, at } });
+    const ledger: ExitDayCount = { day: today, count: allowance.used + 1 };
+    // Mark the block and spend the exit before anything awaits: the scheduler
+    // ticks on the same event loop, and a second submit must not spend the
+    // same slot twice.
+    set({ exitedBlock: block, exitLedger: ledger });
+    persistConfig({
+      ...getConfigSnapshot(),
+      focusExit: { block, at },
+      focusExitCount: ledger,
+    });
     await logExit(block, at, reason.trim());
     await applyTimer(stopTimer(state.timer));
     return { ok: true, message: "" };
+  },
+
+  setTomorrowQuota: (limit) => {
+    const now = new Date(Date.now());
+    const next = quotaOverrideFor(dayAfter(now, 1), limit);
+    set({ exitQuota: next });
+    persistConfig({ ...getConfigSnapshot(), focusExitQuota: next ?? undefined });
   },
 
   setDurations: (patch) => {
@@ -548,7 +608,7 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
     }
   },
 
-  restore: async (saved, savedSchedule, savedExit) => {
+  restore: async (saved, savedSchedule, savedExit, savedCount, savedQuota) => {
     const next = sanitize(saved);
     const now = Date.now();
     const today = dayKey(new Date(now));
@@ -560,12 +620,19 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
       typeof (savedExit as { block?: unknown }).block === "string"
         ? (savedExit as { block: string })
         : null;
+    // A ledger of another day describes a day that is over: the count starts
+    // again. A quota names the one day it was bought for, so it is kept only
+    // while that day is still ahead or now.
+    const count = normalizeExitCount(savedCount);
+    const quota = normalizeExitQuota(savedQuota);
     revision += 1;
     set({
       timer: next,
       now,
       schedule: pruneBefore(normalizeSchedule(savedSchedule), today),
       exitedBlock: exit !== null && exit.block === currentBlock(now) ? exit.block : null,
+      exitLedger: count !== null && count.day === today ? count : { day: today, count: 0 },
+      exitQuota: quota !== null && quota.day >= today ? quota : null,
     });
     if (!isActive(next)) {
       await unlockNow();

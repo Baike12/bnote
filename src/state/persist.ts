@@ -61,6 +61,17 @@ export interface PersistedConfig {
    * repeats the reason already appended to `.bnote/focus-exits.jsonl`.
    */
   focusExit?: { block: string; at: number };
+  /**
+   * How many times a local day was left early (`YYYY-MM-DD` + count). The
+   * quota and the doubling price are derived from it (see focus/exit.ts), so
+   * it has to survive a restart: a count a relaunch resets is no count.
+   */
+  focusExitCount?: { day: string; count: number };
+  /**
+   * A one-day quota override: bought on one day and spent on the day it names.
+   * Any day before it is over, so a stale record is dropped on startup.
+   */
+  focusExitQuota?: { day: string; limit: number };
 }
 
 export interface WindowState {

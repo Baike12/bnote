@@ -188,6 +188,18 @@
   color: var(--text-dim);
 }
 
+/* The one-day exit quota: a single small number plus what it means. */
+.setting-quota {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.setting-quota .settings-input {
+  width: 62px;
+  flex: none;
+  padding: 6px 6px 6px 10px;
+}
+
 /* The duration list of the pomodoro settings: compact inputs, one remove
    button per row, the add button sitting after the last row. */
 .setting-durations {

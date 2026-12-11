@@ -142,6 +142,8 @@ function resetStore() {
     seen: 0,
     swallowed: 0,
     error: null,
+    exitLedger: { day: dayKey(new Date()), count: 0 },
+    exitQuota: null,
   });
 }
 
