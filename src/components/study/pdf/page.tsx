@@ -65,8 +65,11 @@ export const PdfPage = memo(function PdfPage({
   // height) means a zoom or divider drag can update the placeholder height
   // without re-rendering the page.
   const [pageRatio, setPageRatio] = useState<number | null>(null);
-  /** The ratio the canvas on screen was drawn with: the display box follows it until the new bitmap is swapped in. */
-  const drawnRatio = useRef(ratio);
+  // The size of the drawn page box, committed with the JSX below: the box,
+  // the canvas it holds and the annotation marks must change in one commit,
+  // otherwise a frame paints the old bitmap at the old scale inside the new
+  // box — the flash a column reorder or a divider drag used to cause.
+  const height = Math.round(width * (pageRatio ?? ratio));
   const wrapperRef = useRef<HTMLDivElement>(null);
   const fullRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -93,12 +96,6 @@ export const PdfPage = memo(function PdfPage({
     if (!canvas || !textDiv) return;
     let cancelled = false;
 
-    // The box on screen always follows the layout; only the bitmap waits for
-    // the new render. Re-sizing the *display* of the old bitmap is free and
-    // never blank — resizing its backing store is what would be.
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${Math.round(width * drawnRatio.current)}px`;
-
     // All pages go through one queue: it keeps a single pdf.js render in
     // flight (each one may spend ~15 ms of every frame drawing) and defers
     // the off-screen pages while the reader is scrolling.
@@ -113,7 +110,6 @@ export const PdfPage = memo(function PdfPage({
         const viewport = page.getViewport({ scale });
 
         setPageRatio(viewport.height / viewport.width);
-        drawnRatio.current = viewport.height / viewport.width;
         const dpr = Math.min(window.devicePixelRatio || 1, 2, MAX_CANVAS_WIDTH / viewport.width);
         const pixelWidth = Math.floor(viewport.width * dpr);
         const pixelHeight = Math.floor(viewport.height * dpr);
@@ -204,7 +200,6 @@ export const PdfPage = memo(function PdfPage({
     textRef.current?.replaceChildren();
   }, [active]);
 
-  const height = Math.round(width * (pageRatio ?? ratio));
   // After a crop the page only occupies this block: the whole page is still inside it and a negative offset pushes the part outside the box out of the crop window.
   const shownWidth = crop ? Math.max(1, Math.round(width * crop.w)) : width;
   const shownHeight = crop ? Math.max(1, Math.round(height * crop.h)) : height;
@@ -325,7 +320,9 @@ export const PdfPage = memo(function PdfPage({
         onMouseDown={tool ? handleMouseDown : undefined}
         onMouseUp={tool ? handleMouseUp : translateEnabled ? handleTranslateMouseUp : undefined}
       >
-        <canvas ref={canvasRef} />
+        {/* Declarative size: the old bitmap is stretched by CSS until the new
+            one is swapped in, and the box never paints at the old scale. */}
+        <canvas ref={canvasRef} style={{ width, height }} />
         <div className="pdf-anno-layer" aria-hidden>
           {pageAnnotations.map((a) =>
             a.rects.map((r, i) => (

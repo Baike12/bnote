@@ -141,12 +141,6 @@ export const LAYER_FAMILIES: LayerFamily[] = [
     note: "the terminal drawer mounts with the code column",
   },
   {
-    prefix: "src/components/study/pdf/types.ts",
-    layer: "types",
-    target: "types",
-    note: "type mirror only; no runtime code to execute",
-  },
-  {
     prefix: "src/study/pdfWorker.ts",
     layer: "worker",
     target: "worker",

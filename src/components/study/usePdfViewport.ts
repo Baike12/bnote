@@ -183,8 +183,39 @@ export function usePdfViewport(args: {
     };
   }, []);
 
-  // --- track column width (divider drag / window resize / outline toggle) ---
+  // --- track column width (divider drag / window resize / focus swap) ---
   const appliedWidthRef = useRef(0);
+
+  /**
+   * Lands the current column width on the reader. The top of the viewport is
+   * remembered first (the pages still have the old size at this moment), then
+   * the pages reflow to the new width.
+   */
+  const applyWidth = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const width = el.clientWidth;
+    // Nothing happens when the width did not change: the ResizeObserver
+    // reports the same size again and again, and landing the anchor
+    // repeatedly would fight the scrolling.
+    if (width === appliedWidthRef.current) return;
+    appliedWidthRef.current = width;
+    captureReflowAnchor();
+    setScrollWidth((prev) => (prev === width ? prev : width));
+  }, [captureReflowAnchor, scrollRef, setScrollWidth]);
+
+  // A focus swap (clicking another column) re-renders the reader in the same
+  // commit that gives the content column its new width. Measuring here, in
+  // the commit and before the frame is painted, is what keeps the pages from
+  // being drawn at the old width inside the new column: the round trip
+  // through the ResizeObserver's debounce would show that stale layout as a
+  // flash. Continuous drags are still coalesced below — they write CSS
+  // variables only and do not render the reader, so this effect stays out of
+  // their way.
+  useLayoutEffect(() => {
+    applyWidth();
+  });
+
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -192,21 +223,8 @@ export function usePdfViewport(args: {
     const measure = (immediate: boolean) => {
       if (timer) clearTimeout(timer);
       timer = null;
-      const width = el.clientWidth;
-      const apply = (capture: boolean) => {
-        // Nothing happens when the width did not change: the ResizeObserver
-        // reports the same size again and again, and landing the anchor
-        // repeatedly would fight the scrolling.
-        if (width === appliedWidthRef.current) return;
-        appliedWidthRef.current = width;
-        // The top of the viewport is remembered first (the pages still have
-        // the old size at this moment), then the pages reflow to the new
-        // width.
-        if (capture) captureReflowAnchor();
-        setScrollWidth((prev) => (prev === width ? prev : width));
-      };
       if (immediate) {
-        apply(false);
+        applyWidth();
         return;
       }
       // A divider drag reflows the column at 60 Hz. Re-rendering the reader
@@ -214,7 +232,7 @@ export function usePdfViewport(args: {
       // is pure jank; one update after the drag settles is enough.
       timer = setTimeout(() => {
         timer = null;
-        apply(true);
+        applyWidth();
       }, RESIZE_DEBOUNCE_MS);
     };
     measure(true);
@@ -224,7 +242,7 @@ export function usePdfViewport(args: {
       observer.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, [captureReflowAnchor, scrollRef, setScrollWidth]);
+  }, [applyWidth, scrollRef]);
 
   // --- page visibility: current-page readout + render window ----------------
   useEffect(() => {
