@@ -45,29 +45,36 @@ fn install_prepares_every_normalized_cursor() {
     install();
     assert_eq!(
         mac::normalized_cursors_for_test(),
-        (true, true, true),
-        "a known bnote cursor would fall back to WebKit's per-move instance"
+        (true, true),
+        "a zoom cursor would fall back to WebKit's per-move instance"
     );
 }
 
-/// The highlight I-beam is joined to the CSS declaration by its pixels, not
-/// by its size: a cursor of the same geometry but another picture keeps
-/// WebKit's identity and is forwarded untouched. Matching on size alone would
-/// paint the I-beam wherever any 24px image cursor appeared.
+/// WebKit builds a new platform cursor for the same CSS image on every mouse
+/// move. The identity cache must resolve all of them to one object, or the
+/// pointer is re-set on every move (the flicker this module exists to stop).
 #[test]
-fn normalizes_only_the_declared_picture() {
+fn identical_image_cursors_share_one_identity() {
     let _guard = INSTALL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     install();
-    let (size, spot) = mac::declared_geometry_for_test();
-    assert!(mac::image_key_matches_for_test(size, spot, 0));
-    assert!(!mac::image_key_matches_for_test(size, spot, 1));
-    assert!(!mac::image_key_matches_for_test(size, spot, u64::MAX));
-    assert!(!mac::image_key_matches_for_test(size + 1.0, spot, 0));
-    assert!(!mac::image_key_matches_for_test(
-        size,
-        (spot.0 + 1.0, spot.1),
-        0
-    ));
+    let png = include_bytes!("../../../../src/assets/cursors/pdf-highlight.png");
+    let (first, second) =
+        mac::image_identity_for_test(png, 24.0, (12.0, 12.0)).expect("the PNG decodes");
+    assert_eq!(first, second);
+}
+
+/// The identity is the whole picture, not just its pixels: the same image at a
+/// different hot spot points differently and must stay a different cursor.
+#[test]
+fn the_hotspot_is_part_of_the_identity() {
+    let _guard = INSTALL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    install();
+    let png = include_bytes!("../../../../src/assets/cursors/pdf-highlight.png");
+    let (first, _) =
+        mac::image_identity_for_test(png, 24.0, (12.0, 12.0)).expect("the PNG decodes");
+    let (second, _) =
+        mac::image_identity_for_test(png, 24.0, (10.0, 12.0)).expect("the PNG decodes");
+    assert_ne!(first, second);
 }
 
 /// A synthetic move must only be posted while the pointer is inside the

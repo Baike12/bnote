@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useGestureCursor } from "@/components/useGestureCursor";
 import { cropFromDrag, type PdfCrop } from "@/study/crop";
 import { clampPx } from "./geometry";
 
@@ -30,6 +31,7 @@ interface Box {
  */
 export function CropLayer({ pageEls, scrollRef, onApply, onCancel }: CropLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
+  const gesture = useGestureCursor();
   const [box, setBox] = useState<Box | null>(null);
   const dragRef = useRef<{
     pageRect: DOMRect;
@@ -77,6 +79,7 @@ export function CropLayer({ pageEls, scrollRef, onApply, onCancel }: CropLayerPr
     const x = clampPx(event.clientX - rect.left, rect.width);
     const y = clampPx(event.clientY - rect.top, rect.height);
     dragRef.current = { pageRect: rect, startX: x, startY: y, lastX: x, lastY: y };
+    gesture.begin("crosshair");
     setBox(null);
   }
 
@@ -101,6 +104,7 @@ export function CropLayer({ pageEls, scrollRef, onApply, onCancel }: CropLayerPr
   function finish() {
     const drag = dragRef.current;
     dragRef.current = null;
+    gesture.end();
     setBox(null);
     if (!drag) return;
     const pr = drag.pageRect;
@@ -123,6 +127,7 @@ export function CropLayer({ pageEls, scrollRef, onApply, onCancel }: CropLayerPr
       onPointerUp={finish}
       onPointerCancel={() => {
         dragRef.current = null;
+        gesture.end();
         setBox(null);
         onCancel();
       }}

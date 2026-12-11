@@ -1,0 +1,16 @@
+/* bnote stylesheet — pointer cursor ownership: the gesture lock.
+
+   While a pointer gesture owns the pointer, the cursor shape belongs to the
+   gesture, not to the element the drag happens to cross. `cursor` is an
+   inherited property, so an ancestor can never override a descendant's own
+   declaration; this root attribute is the one construct that can, and it is
+   the same one VS Code's sashes use during a drag.
+
+   The id-weight guard adds no selector semantics: it only lifts the rule above
+   the surface modes that must lose to a gesture (the Mermaid zoom card uses
+   `cursor: zoom-in !important` on every descendant). */
+html[data-gesture-cursor],
+html[data-gesture-cursor] *:not(#bnote-gesture):not(#bnote-gesture) {
+  cursor: var(--gesture-cursor, default) !important;
+  user-select: none !important;
+}

@@ -10,17 +10,6 @@
   display: flex;
   flex-direction: column;
   background: var(--bg0);
-  /* The column owns its cursor. The notes column keeps the I-beam through a
-     divider drag only because CodeMirror declares `cursor: text` on
-     `.cm-content`; the reader has nothing covering its toolbar, the gaps
-     between pages or the gutter beside a cropped page, so the drag lock in
-     study.css (`cursor: col-resize` on `.study-layout` while a divider is
-     `.dragging`) used to decide them — the resize cursor stayed in the PDF
-     column while the notes and the agent composer changed. Declaring it here
-     makes the reader behave like the notes column; every cursor that differs
-     inside it (the page's I-beam, the crop crosshair, buttons) is declared on
-     the element that wants it and overrides this. */
-  cursor: default;
 }
 
 .content-pane.dragging { outline: 2px dashed var(--accent); outline-offset: -4px; }

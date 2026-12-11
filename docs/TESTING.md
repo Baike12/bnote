@@ -337,7 +337,7 @@ What the spec proves (`e2e/specs/app.e2e.ts`):
 - the command palette opens, filters, and closes on Escape.
 
 Not provable in CI by this layer: window levels, the focus hard-lock event tap,
-IME/TIS switching, native pen cursor, and PDF/annotation rendering. Those stay
+IME/TIS switching, the drawn cursor, and PDF/annotation rendering. Those stay
 native-only and walk the deployed checklist in
 [docs/DEPLOYED-CHECKS.md](./DEPLOYED-CHECKS.md) before a release; the pure
 parts (state machines, geometry, filtering) are covered by unit/integration

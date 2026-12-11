@@ -224,15 +224,10 @@
   background: var(--accent);
 }
 
-/* While dragging, selection and the pointer are locked, so moving the mouse
-   out of the panel does not select text. */
+/* The whole window's cursor and selection during the drag belong to the
+   gesture (styles/cursor.css); the handle only hides its own selection. */
 .study-resizer.dragging,
 .projects-resizer.dragging {
-  user-select: none;
-}
-.study-layout:has(.study-resizer.dragging),
-.projects-layout:has(.projects-resizer.dragging) {
-  cursor: col-resize;
   user-select: none;
 }
 

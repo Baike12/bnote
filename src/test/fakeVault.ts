@@ -574,6 +574,8 @@ export class FakeVault {
       contextMs: 0,
       contextSource: null,
     }),
+    // The browser tab has no native cursor to re-hit-test.
+    refreshPointerCursor: async (): Promise<void> => {},
   };
 }
 

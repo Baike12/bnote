@@ -18,7 +18,9 @@ import {
 } from "@/app/drawingWindow";
 import { setCommandKeyContext } from "@/commands/globalKeys";
 import { bindingsForCommand, formatBinding } from "@/commands/keys";
+import { useGestureCursor } from "@/components/useGestureCursor";
 import { useAppStore } from "@/state/appStore";
+import type { GestureCursor } from "@/lib/gestureCursor";
 import { fileName } from "@/lib/path";
 
 /**
@@ -52,6 +54,18 @@ const exApi: { current: ExcalidrawImperativeAPI | null } = { current: null };
 /** The eight edges of the window that can be dragged (see drawingWindow.ts). */
 const RESIZE_DIRS: ResizeDir[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
+/** The grip cursor, locked for the whole resize so crossing the canvas keeps it. */
+const RESIZE_CURSOR: Record<ResizeDir, GestureCursor> = {
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+  nw: "nwse-resize",
+  se: "nwse-resize",
+};
+
 function viewportSize(): { width: number; height: number } {
   return { width: window.innerWidth, height: window.innerHeight };
 }
@@ -77,6 +91,7 @@ function CanvasInner({ session }: { session: import("@/state/appStore").DrawingS
   const [saving, setSaving] = useState(false);
   const patchSettings = useAppStore((s) => s.patchSettings);
   const windowRef = useRef<HTMLDivElement | null>(null);
+  const gesture = useGestureCursor();
 
   // The dialog opens centered on the preferred size. The position is per
   // session (not a preference); the size is the preference.
@@ -109,6 +124,7 @@ function CanvasInner({ session }: { session: import("@/state/appStore").DrawingS
     const host = windowRef.current;
     if (!host || event.button !== 0) return;
     event.preventDefault();
+    gesture.begin(mode.kind === "move" ? "grabbing" : RESIZE_CURSOR[mode.dir]);
     const start = rect;
     const viewport = viewportSize();
     const startX = event.clientX;
@@ -141,6 +157,7 @@ function CanvasInner({ session }: { session: import("@/state/appStore").DrawingS
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      gesture.end();
       if (frame !== 0) {
         cancelAnimationFrame(frame);
         frame = 0;

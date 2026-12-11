@@ -299,6 +299,10 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_bool(args, "active")?
         )),
 
+        // The browser tab owns its own cursor; there is no native pointer to
+        // re-hit-test. Answer successfully so the frontend path is unchanged.
+        "refresh_pointer_cursor" => Value::Null,
+
         // ---- input sources: refuse to touch the machine's keyboard ----
         "list_input_sources" => json!([]),
         "get_current_input_source" => json!(""),

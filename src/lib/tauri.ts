@@ -1222,6 +1222,14 @@ export const api = {
   listInputSources: () => invoke<InputSourceInfo[]>("list_input_sources"),
   getCurrentInputSource: () => invoke<string>("get_current_input_source"),
   setInputSource: (id: string) => invoke<SetImeOutcome>("set_input_source", { id }),
+
+  /**
+   * Re-hit-tests the cursor at the pointer's resting location. WebKit only
+   * re-derives the cursor from a mouse move, so a state change that replaces
+   * the CSS under a stationary pointer (leaving the highlight tool with Esc,
+   * cancelling a crop, a drag ending) has to ask for that hit test.
+   */
+  refreshPointerCursor: () => invoke<void>("refresh_pointer_cursor"),
 };
 
 /** The native state of focus mode (fake full-screen lock + hard lock). The field names match the Rust side. */

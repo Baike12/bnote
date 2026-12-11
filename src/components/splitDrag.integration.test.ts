@@ -92,6 +92,10 @@ describe("startSplitDrag", () => {
     });
 
     expect(handle.classList.contains("dragging")).toBe(true);
+    // The whole window shows the axis cursor while the gesture owns the
+    // pointer, not only the hovered element (see lib/gestureCursor).
+    expect(document.documentElement.getAttribute("data-gesture-cursor")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--gesture-cursor")).toBe("col-resize");
     move(150);
     move(160);
     move(170);
@@ -107,6 +111,7 @@ describe("startSplitDrag", () => {
     expect(commit).not.toHaveBeenCalled();
 
     up();
+    expect(document.documentElement.hasAttribute("data-gesture-cursor")).toBe(false);
   });
 
   it("does not preventDefault on pointerdown — the click/dblclick chain must survive", () => {
@@ -214,6 +219,8 @@ describe("startSplitDrag", () => {
     move(160, 0, 0);
 
     expect(handle.classList.contains("dragging")).toBe(false);
+    // The missed release must also release the whole-window gesture cursor.
+    expect(document.documentElement.hasAttribute("data-gesture-cursor")).toBe(false);
     // The release position is the last move with the button down: the move
     // that revealed the release belongs to no drag.
     expect(host.style.getPropertyValue("--a")).toBe("250px");
@@ -240,6 +247,7 @@ describe("startSplitDrag", () => {
       axis: "y",
     });
 
+    expect(document.documentElement.style.getPropertyValue("--gesture-cursor")).toBe("row-resize");
     move(100, 160);
     flushFrames();
     expect(compute).toHaveBeenLastCalledWith(60);

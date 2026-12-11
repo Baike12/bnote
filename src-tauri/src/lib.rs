@@ -358,6 +358,7 @@ pub fn run() {
             commands::focus::focus_unlock,
             commands::focus::focus_set_hard_lock,
             commands::focus::focus_set_hard_lock_active,
+            commands::cursor::refresh_pointer_cursor,
             commands::ime::list_input_sources,
             commands::ime::get_current_input_source,
             commands::ime::set_input_source,

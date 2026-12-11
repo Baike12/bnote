@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { MermaidConfig } from "mermaid";
+import { useGestureCursor } from "@/components/useGestureCursor";
 import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 import {
   mermaidCacheKey,
@@ -283,6 +284,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
   const figureRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const gesture = useGestureCursor();
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -456,6 +458,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
       originX: view.x,
       originY: view.y,
     };
+    gesture.begin("grabbing");
     // Pointer capture can fail on synthetic events; the drag state is already
     // recorded, and event bubbling still drives the gesture.
     try {
@@ -478,6 +481,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
   const handlePointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (dragRef.current?.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    gesture.end();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }

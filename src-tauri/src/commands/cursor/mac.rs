@@ -12,7 +12,7 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::{CGDataProvider, CGImage};
 use objc2_foundation::{
-    NSData, NSDate, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize,
+    NSDate, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize,
 };
 
 /// The original `-[NSCursor set]` implementation; 0 = not installed yet.
@@ -28,17 +28,11 @@ const CORE_CURSOR_ZOOM_OUT: usize = 42;
 static ZOOM_IN: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
 static ZOOM_OUT: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
 
-/// The highlight I-beam the CSS declares (`cursor: url(...)`, see
-/// `src/styles/pdf.css` and the study page runtime, which inlines this same
-/// PNG). WebKit rebuilds an image cursor on every mouse move, so the native
-/// layer gives that declaration one stable instance. The CSS keeps owning
-/// *which* cursor appears; this constant only names the one it may ask for.
-const HIGHLIGHT_PNG: &[u8] = include_bytes!("../../../../src/assets/cursors/pdf-highlight.png");
-const HIGHLIGHT_SIZE: f64 = 24.0;
-const HIGHLIGHT_HOTSPOT: (f64, f64) = (12.0, 12.0);
+/// Image cursors are content, not a known list: every picture WebKit rebuilds
+/// per move gets one retained instance. The app declares one, a study web
+/// page may declare its own; both go through the same identity.
+const IMAGE_SLOTS: usize = 16;
 
-static HIGHLIGHT: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
-static HIGHLIGHT_HASH: AtomicU64 = AtomicU64::new(0);
 /// The window that owned the last cursor request (see `remember`). Kept
 /// outside the hot path: it is written only when the painted cursor
 /// actually changes.
@@ -57,12 +51,17 @@ thread_local! {
     /// The cursor WebKit asked for last, retained so the pointer can be
     /// restored after app activation without waiting for a mouse move.
     static LAST_CURSOR: RefCell<Option<Retained<NSCursor>>> = const { RefCell::new(None) };
+    /// Image cursors are only ever built on the main thread, so a thread
+    /// local keeps the retained `NSCursor` out of a `Send` bound.
+    static IMAGE_CURSORS: RefCell<Vec<(ImageKey, Retained<NSCursor>)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// The implementation installed on `-[NSCursor set]`.
 ///
-/// Unknown cursors are forwarded exactly as WebKit asked for them. Only
-/// zoom cursors need a stable native identity here.
+/// The branch order is the model: WebKit's core cursors keep their core
+/// identity (only the two it rebuilds per move are mapped); every image cursor
+/// is deduplicated by content. Nothing here decides a shape.
 unsafe extern "C-unwind" fn bnote_cursor_set(receiver: *mut AnyObject, cmd: Sel) {
     let raw = ORIGINAL_SET.load(Ordering::Relaxed);
     if raw == 0 {
@@ -75,11 +74,9 @@ unsafe extern "C-unwind" fn bnote_cursor_set(receiver: *mut AnyObject, cmd: Sel)
             paint_normalized(original, normalized, cmd);
             return;
         }
-    } else if let Some(key) = image_key(unsafe { &*(receiver as *const NSCursor) }) {
-        if let Some(normalized) = normalized_image_cursor(key) {
-            paint_normalized(original, normalized, cmd);
-            return;
-        }
+    } else if let Some(stable) = stable_image_cursor(unsafe { &*(receiver as *const NSCursor) }) {
+        paint_normalized(original, stable, cmd);
+        return;
     }
     paint_original(original, receiver, cmd);
 }
@@ -149,7 +146,7 @@ fn normalized_core_cursor(type_: usize) -> Option<*mut NSCursor> {
 
 /// Everything that makes an image cursor look and point differently: its
 /// point size, its hot spot and the pixels themselves. Two cursors can share
-/// the first two, so the pixels are what identifies the declared picture.
+/// the first two, so the pixels are what identifies the picture.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ImageKey {
     width: u64,
@@ -159,20 +156,30 @@ struct ImageKey {
     pixels: u64,
 }
 
-fn normalized_image_cursor(key: ImageKey) -> Option<*mut NSCursor> {
-    if key.width != HIGHLIGHT_SIZE.to_bits()
-        || key.height != HIGHLIGHT_SIZE.to_bits()
-        || key.hot_x != HIGHLIGHT_HOTSPOT.0.to_bits()
-        || key.hot_y != HIGHLIGHT_HOTSPOT.1.to_bits()
-    {
-        return None;
-    }
-    let declared = HIGHLIGHT_HASH.load(Ordering::Relaxed);
-    if declared == 0 || key.pixels != declared {
-        return None;
-    }
-    let cursor = HIGHLIGHT.load(Ordering::Relaxed);
-    (!cursor.is_null()).then_some(cursor)
+/// Returns the stable instance for this image cursor, retaining the first
+/// request under its content key.
+///
+/// This is identity, never classification: the cached object is the one WebKit
+/// built from the same image and hot spot, so a lookup cannot substitute a
+/// different picture. (Caching core cursors by `cursorType` would: one type can
+/// carry different images. That is why the core branch stays mapped to the two
+/// per-move zoom types only.) The cache is bounded because a study web page may
+/// declare its own image cursor.
+fn stable_image_cursor(cursor: &NSCursor) -> Option<*mut NSCursor> {
+    let key = image_key(cursor)?;
+    IMAGE_CURSORS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((_, stable)) = cache.iter().find(|(cached, _)| *cached == key) {
+            return Some(Retained::as_ptr(stable) as *mut NSCursor);
+        }
+        let retained = unsafe { Retained::retain(cursor as *const NSCursor as *mut NSCursor) }?;
+        let stable = Retained::as_ptr(&retained) as *mut NSCursor;
+        if cache.len() >= IMAGE_SLOTS {
+            cache.remove(0);
+        }
+        cache.push((key, retained));
+        Some(stable)
+    })
 }
 
 fn image_key(cursor: &NSCursor) -> Option<ImageKey> {
@@ -236,23 +243,6 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Builds the stable instance from the declared PNG. Its pixels must be the
-/// hash of the picture WebKit decodes from the same file; that is the whole
-/// join between "the CSS asked for this image" and "the native layer has one
-/// identity for it".
-fn make_declared_cursor(png: &[u8]) -> Option<(Retained<NSCursor>, u64)> {
-    let data = NSData::with_bytes(png);
-    let image = NSImage::initWithData(NSImage::alloc(), &data)?;
-    image.setSize(NSSize::new(HIGHLIGHT_SIZE, HIGHLIGHT_SIZE));
-    let hash = image_hash(&image)?;
-    let cursor = NSCursor::initWithImage_hotSpot(
-        NSCursor::alloc(),
-        &image,
-        NSPoint::new(HIGHLIGHT_HOTSPOT.0, HIGHLIGHT_HOTSPOT.1),
-    );
-    Some((cursor, hash))
-}
-
 fn install_once() {
     if INSTALLED.swap(true, Ordering::SeqCst) {
         return;
@@ -282,12 +272,6 @@ fn stable_class_cursor(selector: &std::ffi::CStr) -> Option<Retained<NSCursor>> 
 }
 
 fn ensure_normalized_cursors() {
-    if HIGHLIGHT.load(Ordering::Relaxed).is_null() {
-        if let Some((cursor, hash)) = make_declared_cursor(HIGHLIGHT_PNG) {
-            HIGHLIGHT_HASH.store(hash, Ordering::Relaxed);
-            HIGHLIGHT.store(Retained::into_raw(cursor), Ordering::Relaxed);
-        }
-    }
     if ZOOM_IN.load(Ordering::Relaxed).is_null() {
         if let Some(cursor) = stable_class_cursor(c"_zoomInCursor") {
             ZOOM_IN.store(Retained::into_raw(cursor), Ordering::Relaxed);
@@ -545,8 +529,9 @@ fn install_observers() {
 
 /// Call once at launch: the interceptor has to be in place before the
 /// first page asks for a cursor WebKit builds per move (`cursor: zoom-in`
-/// in the mermaid card), and the click / wheel monitors are the only
-/// triggers that re-derive the cursor while the pointer rests.
+/// in the mermaid card). The click / wheel monitors cover pointer-driven
+/// changes; `refresh_pointer_cursor` covers state changes that happen under a
+/// stationary pointer.
 pub fn install() {
     install_once();
     ensure_normalized_cursors();
@@ -560,37 +545,37 @@ pub(crate) fn pointer_inside_for_test(frame: NSRect, point: NSPoint) -> bool {
     pointer_inside(frame, point)
 }
 
-/// `(highlight, zoom-in, zoom-out)`: every cursor this module replaces must
-/// have its stable instance ready before the first page asks for it.
+/// `(zoom-in, zoom-out)`: the two core cursors this module maps must be ready
+/// before the first page asks for them.
 #[cfg(test)]
-pub(crate) fn normalized_cursors_for_test() -> (bool, bool, bool) {
+pub(crate) fn normalized_cursors_for_test() -> (bool, bool) {
     ensure_normalized_cursors();
     (
-        !HIGHLIGHT.load(Ordering::Relaxed).is_null(),
         !ZOOM_IN.load(Ordering::Relaxed).is_null(),
         !ZOOM_OUT.load(Ordering::Relaxed).is_null(),
     )
 }
 
-/// The declared size and hot spot, for the test that proves the join is the
-/// pixels rather than the geometry.
+/// Two platform cursors built from the same picture and hot spot, each passed
+/// through the identity cache; the caller asserts they resolve to one object.
 #[cfg(test)]
-pub(crate) fn declared_geometry_for_test() -> (f64, (f64, f64)) {
-    (HIGHLIGHT_SIZE, HIGHLIGHT_HOTSPOT)
-}
-
-/// Whether the interceptor would replace a cursor with this image key.
-/// `pixels_xor` shifts the declared hash so a caller can ask about a picture
-/// of the same size that is not the declared one.
-#[cfg(test)]
-pub(crate) fn image_key_matches_for_test(size: f64, hotspot: (f64, f64), pixels_xor: u64) -> bool {
-    ensure_normalized_cursors();
-    normalized_image_cursor(ImageKey {
-        width: size.to_bits(),
-        height: size.to_bits(),
-        hot_x: hotspot.0.to_bits(),
-        hot_y: hotspot.1.to_bits(),
-        pixels: HIGHLIGHT_HASH.load(Ordering::Relaxed) ^ pixels_xor,
-    })
-    .is_some()
+pub(crate) fn image_identity_for_test(
+    png: &[u8],
+    size: f64,
+    hotspot: (f64, f64),
+) -> Option<(*mut NSCursor, *mut NSCursor)> {
+    let data = objc2_foundation::NSData::with_bytes(png);
+    let image = NSImage::initWithData(NSImage::alloc(), &data)?;
+    image.setSize(NSSize::new(size, size));
+    let first = NSCursor::initWithImage_hotSpot(
+        NSCursor::alloc(),
+        &image,
+        NSPoint::new(hotspot.0, hotspot.1),
+    );
+    let second = NSCursor::initWithImage_hotSpot(
+        NSCursor::alloc(),
+        &image,
+        NSPoint::new(hotspot.0, hotspot.1),
+    );
+    Some((stable_image_cursor(&first)?, stable_image_cursor(&second)?))
 }

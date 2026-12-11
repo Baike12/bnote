@@ -21,10 +21,11 @@ import { styleFiles } from "./cssSource";
  *    only together with a fixed contract and a reviewed diff.
  * 3. Every file carries the generated header (purpose on line 1), and no
  *    .css file exists that index.css does not import.
- * 4. `!important` is a frozen inventory per file. There are 37 today (21 of
+ * 4. `!important` is a frozen inventory per file. There are 40 today (21 of
  *    them the editor's cursor/selection layers), all in
  *    leaves that fight a third party or an inline style (CodeMirror cursor
- *    layers, the editor host, xterm). A new one must be an explicit decision.
+ *    layers, the editor host, xterm, the gesture lock that must beat a mode
+ *    cursor). A new one must be an explicit decision.
  *
  * The size ratchet keeps the split from decaying back into one file: the
  * ceiling is ~1.3x the largest file today.
@@ -55,6 +56,7 @@ const CONTRACT: ReadonlyArray<readonly [file: string, important: number]> = [
   ["creative.css", 0],
   ["projects.css", 0],
   ["code-panel.css", 1],
+  ["cursor.css", 2],
 ];
 
 const read = (file: string): string => fs.readFileSync(path.join(STYLES_DIR, file), "utf8");

@@ -91,6 +91,13 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
   /** The current annotation tool: only the highlight is left; null = plain reading. */
   const [tool, setTool] = useState<PdfTool | null>(null);
 
+  // The tool and the crop change the cursor under a pointer that may not move
+  // (Esc leaves the highlight, Esc cancels the crop). WebKit re-derives a
+  // cursor only on a move, so the state change asks the platform to hit-test.
+  useEffect(() => {
+    void api.refreshPointerCursor().catch(() => {});
+  }, [tool, cropping]);
+
   const {
     annotations,
     setAnnotations,

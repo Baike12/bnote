@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { useGestureCursor } from "@/components/useGestureCursor";
 import { savePdfCrop, type PdfCrop } from "@/study/crop";
 import { clampOutlineWidth, saveOutlineWidth } from "@/study/pdfLayout";
 import { PAGE_TOP_PAD, contentWidthForRenderedPage } from "@/study/layoutModel";
@@ -52,6 +53,7 @@ export function usePdfCropZoomOutline(args: {
     outlineOpen,
     outlineCount,
   } = args;
+  const gesture = useGestureCursor();
 
   const applyCrop = useCallback(
     (next: PdfCrop | null) => {
@@ -89,6 +91,7 @@ export function usePdfCropZoomOutline(args: {
     const handle = event.currentTarget;
     let latest = Math.round(startWidth);
     handle.classList.add("dragging");
+    gesture.begin("col-resize");
     try {
       handle.setPointerCapture(event.pointerId);
     } catch {
@@ -103,6 +106,7 @@ export function usePdfCropZoomOutline(args: {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
       handle.classList.remove("dragging");
+      gesture.end();
       preferredOutlineWidth.current = latest;
       setOutlineWidth(latest);
       saveOutlineWidth(latest);

@@ -1,4 +1,5 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { lockGestureCursor } from "@/lib/gestureCursor";
 
 export interface SplitDragOptions {
   /** pointerdown on the divider (the drag origin and the handle element). */
@@ -58,6 +59,9 @@ export function startSplitDrag({
 
   const handle = event.currentTarget;
   handle.classList.add("dragging");
+  // The pointer no longer decides the shape: every element it crosses during
+  // the drag shows the axis cursor (see lib/gestureCursor).
+  const releaseCursor = lockGestureCursor(axis === "y" ? "row-resize" : "col-resize");
   // The pointer listeners live on window (not the 8 px handle), so a fast move or leaving the window does not lose the drag.
   try {
     handle.setPointerCapture(event.pointerId);
@@ -119,6 +123,7 @@ export function startSplitDrag({
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onPointerUp);
+    window.removeEventListener("blur", onPointerUp);
     if (frame !== 0) {
       cancelAnimationFrame(frame);
       frame = 0;
@@ -130,6 +135,7 @@ export function startSplitDrag({
       pending = null;
     }
     handle.classList.remove("dragging");
+    releaseCursor();
     const done = latest;
     if (!done) return;
     // The pointer's final position is a geometry of its own: paint it and let
@@ -152,4 +158,7 @@ export function startSplitDrag({
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
   window.addEventListener("pointercancel", onPointerUp);
+  // Losing focus ends the gesture; otherwise the whole-window cursor lock
+  // would outlive it (see lib/gestureCursor).
+  window.addEventListener("blur", onPointerUp);
 }

@@ -36,6 +36,7 @@
    creative    creation mode: / @ completion, HTML preview, publish, MCP, skills
    projects    projects view: navigation, board, daily note
    code-panel  code pane: toolbar, file tree, editor host, terminal, diff, overlays
+   cursor      the gesture lock: one cursor for the whole window while a drag runs
 */
 
 @import "./tokens.css";
@@ -58,3 +59,4 @@
 @import "./creative.css";
 @import "./projects.css";
 @import "./code-panel.css";
+@import "./cursor.css";

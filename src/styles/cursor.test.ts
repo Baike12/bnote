@@ -23,13 +23,16 @@ describe("cursor ownership", () => {
     // is not type-checked, so a missing file would only fail at runtime.
     expect(pdf).toContain("tool-${tool}");
     expect(fs.existsSync(asset)).toBe(true);
-    // The two highlight rules are contiguous; the crop layer's crosshair sits
-    // far below them.
-    const at = css.indexOf("\n.pdf-viewer.tool-highlight .pdf-page-area");
-    const block = css.slice(at, at + 700);
-    expect(block).toContain('url("../assets/cursors/pdf-highlight.png") 12 12,');
+    // The picture is declared once; both mode rules reference the token, so
+    // the image, its hot spot and its fallback cannot drift apart.
+    const declarations = css.match(/url\("\.\.\/assets\/cursors\/pdf-highlight\.png"\) 12 12,/g);
+    expect(declarations).toHaveLength(1);
+    expect(css).toMatch(
+      /--cursor-highlight:\s*url\("\.\.\/assets\/cursors\/pdf-highlight\.png"\) 12 12,\s*text;/,
+    );
     // A failed image must not fall back to anything but the text cursor.
-    expect(block).not.toContain("crosshair");
+    expect(css).not.toMatch(/--cursor-highlight:[^;]*crosshair/);
+    expect(css).toContain("cursor: var(--cursor-highlight)");
   });
 
   it("leaves no pen cursor on the annotation tools", () => {
@@ -40,15 +43,26 @@ describe("cursor ownership", () => {
     expect(css).not.toContain("pdf-note.png");
   });
 
-  it("gives the middle column its own cursor, so a divider drag cannot decide the reader", () => {
+  it("leaves no pane-wide cursor of its own", () => {
     const css = readAllCss();
-    // The notes column keeps the I-beam through a divider drag only because
-    // CodeMirror declares `cursor: text` on `.cm-content`. Nothing covers the
-    // reader's toolbar, the gaps between pages or the gutter of a cropped
-    // page, so without this declaration the drag lock on `.study-layout`
-    // (`cursor: col-resize` while `.dragging`) decides them: the resize cursor
-    // stays in the PDF column while the notes and the agent composer change.
-    expect(css).toMatch(/\.content-pane\s*\{[^}]*cursor:\s*default/);
+    // A pane must not declare a cursor to defend itself against a drag: the
+    // gesture lock owns the whole window while a drag runs, and outside a drag
+    // the element under the pointer decides. An ancestor `:has(.dragging)`
+    // cursor never worked — the descendants' own declarations win.
+    expect(css).not.toMatch(/\.content-pane\s*\{[^}]*cursor:/);
+    expect(css).not.toMatch(/\.(study|projects)-layout:has\([^)]*\)\s*\{[^}]*cursor:/);
+  });
+
+  it("locks one cursor for the whole window while a gesture runs", () => {
+    const css = readAllCss();
+    expect(css).toMatch(
+      /html\[data-gesture-cursor\][^{]*\{[^}]*cursor:\s*var\(--gesture-cursor[^)]*\)\s*!important/,
+    );
+    // The id-weight guard makes the lock beat surface modes such as the
+    // Mermaid zoom card, which declares !important on every descendant.
+    expect(css).toMatch(/html\[data-gesture-cursor\] \*:not\(#/);
+    // Selection belongs to the gesture too.
+    expect(css).toMatch(/html\[data-gesture-cursor\][^{]*\{[^}]*user-select:\s*none\s*!important/);
   });
 
   it("uses the editor's own I-beam outside the annotation surface", () => {
