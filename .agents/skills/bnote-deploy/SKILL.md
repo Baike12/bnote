@@ -9,16 +9,24 @@ Build the current code into a release bundle and replace the bnote running on
 the system. The whole flow is wrapped in a script — run it, do not re-type the
 commands by hand.
 
+The deploy is **two-phase on purpose**. The build needs pnpm/cargo and stays in
+the caller's session; the swap must survive bnote quitting (this script usually
+runs inside bnote's own terminal), so it is submitted to launchd and continues
+with PPID 1, outside bnote's process tree. `nohup` is not enough: it only
+ignores SIGHUP while the process stays in the terminal's session.
+
 ## Usage
 
 ```bash
-# Full flow: type check → build → kill the running instances → replace /Applications/bnote.app → launch and verify
+# Full flow: type check → build → hand the swap to launchd → ask bnote to quit
+# → (launchd) replace /Applications/bnote.app → launch and verify
 .agents/skills/bnote-deploy/scripts/deploy.sh
 
 # Variants
 .agents/skills/bnote-deploy/scripts/deploy.sh --skip-typecheck  # skip tsc (style/doc-only changes)
 .agents/skills/bnote-deploy/scripts/deploy.sh --build-only      # build without deploying (produces app + dmg)
 .agents/skills/bnote-deploy/scripts/deploy.sh --dry-run         # only print the steps that would run
+.agents/skills/bnote-deploy/scripts/deploy.sh --wait            # outside bnote: wait and print the swap log
 ```
 
 What the script does:
@@ -26,18 +34,25 @@ What the script does:
 1. `pnpm exec tsc --noEmit` (unless `--skip-typecheck`)
 2. `pnpm tauri build --bundles app` (deployment only needs the .app; the full
    log goes to /tmp/bnote-build.log, and the tail is printed on failure)
-3. **Kill every** running bnote instance and confirm the processes are really
-   gone: AppleScript graceful quit (so autosave flushes) → SIGTERM if it does
-   not exit → SIGKILL if that does not work either; if it still cannot be
-   killed, abort and do not enter the replacement step
-4. `rm -rf /Applications/bnote.app && ditto <new bundle> /Applications/bnote.app`
+3. Submit the swap to launchd: `launchctl submit -l com.bnote.deploy --
+   deploy.sh --swap`, output to `~/Library/Logs/bnote-deploy.log`
+4. Ask the running bundle to quit with AppleScript (in the caller's TCC
+   context, so the grant is the one the old flow already had)
+5. The launchd job waits for every instance to disappear, escalating to
+   SIGTERM/SIGKILL if the quit request never lands, then
+   `rm -rf /Applications/bnote.app && ditto <new bundle> /Applications/bnote.app`
    (delete first, then ditto; ditto preserves metadata and the signature, so do
-   not use cp -R), and confirm the executable is in place afterwards
-5. `open` to launch, and report the pid once the new bundle's own process
-   shows up
+   not use cp -R), signs with the stable identity, `open`s the new bundle and
+   verifies its pid
 
-Building first and killing the instances afterwards is deliberate: a failed
-build leaves the running instance untouched.
+Building first and swapping afterwards is deliberate: a failed build leaves the
+running instance untouched. The job writes `BNOTE_DEPLOY_DONE ok pid=…` or
+`BNOTE_DEPLOY_FAILED` as its last line; after the app restarts, read that log to
+confirm the deploy. Because `launchctl submit` creates a KeepAlive job, the swap
+deregisters `com.bnote.deploy` as its last action on every exit path — without
+that, launchd reruns the swap every ~10s and keeps replacing and relaunching the
+app. `--wait` is for an external terminal — inside bnote the
+caller's session is killed by the quit, which is expected.
 
 Where the time goes (why deploying takes longer than you expect): the cargo
 release rebuild is the bulk of it (tauri embeds the front-end assets into the
@@ -63,10 +78,14 @@ the command line would also kill the editor's language server.
 
 - A build usually takes 1–3 minutes (cargo incremental); run the script with
   `run_in_background` so it does not time out.
-- Deploying quits the bnote instance the user is working in (autosave included,
-  so at most the last second of typing is lost). That is part of the flow and
-  needs no extra confirmation; only a graceful quit that genuinely hangs
-  reaches SIGKILL, and only then can unsaved edits be lost.
+- Deploying quits the bnote instance the user is working in, and with it this
+  agent session's terminal. That is part of the flow and needs no extra
+  confirmation; the launchd job finishes the deploy after the app is gone.
+  Report the log path (`~/Library/Logs/bnote-deploy.log`) before ending the
+  turn; after the app restarts, the next session reads the result there.
+- The graceful quit is requested by the caller, not by the launchd job: an
+  Apple event from an unbundled `/bin/bash` under launchd may hit a TCC prompt.
+  The job only escalates with SIGTERM/SIGKILL if the request never lands.
 - Do not touch the old version inside the DMG mounted under `/Volumes/bnote`
   (read-only image, cannot be updated).
 - If the Dock icon does not change after the replacement, that is the system
