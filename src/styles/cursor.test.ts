@@ -5,13 +5,31 @@ import { readAllCss } from "./cssSource";
 const READ_COMPONENT = (path: string): string => fs.readFileSync(path, "utf8");
 
 describe("cursor ownership", () => {
-  it("keeps the PDF highlight mode on the selectable I-beam", () => {
+  it("keeps the PDF page on the selectable I-beam in every mode", () => {
     const pdf = READ_COMPONENT("src/components/study/PdfViewer.tsx");
     const css = readAllCss();
 
     expect(pdf).not.toContain("data-pen");
-    expect(css).not.toContain("tool-highlight");
+    expect(pdf).toContain('data-pdf-tool="highlight"');
     expect(css).toMatch(/\.pdf-page\s*\{[^}]*cursor:\s*text;/);
+  });
+
+  it("gives the highlight tool a heavier I-beam with a text fallback", () => {
+    const pdf = READ_COMPONENT("src/components/study/PdfViewer.tsx");
+    const css = readAllCss();
+    const asset = "src/assets/cursors/pdf-highlight.png";
+
+    // The mode class comes from the viewer, and the asset exists: the CSS url
+    // is not type-checked, so a missing file would only fail at runtime.
+    expect(pdf).toContain("tool-${tool}");
+    expect(fs.existsSync(asset)).toBe(true);
+    // The two highlight rules are contiguous; the crop layer's crosshair sits
+    // far below them.
+    const at = css.indexOf("\n.pdf-viewer.tool-highlight .pdf-page-area");
+    const block = css.slice(at, at + 700);
+    expect(block).toContain('url("../assets/cursors/pdf-highlight.png") 12 12,');
+    // A failed image must not fall back to anything but the text cursor.
+    expect(block).not.toContain("crosshair");
   });
 
   it("leaves no pen cursor on the annotation tools", () => {
@@ -19,7 +37,6 @@ describe("cursor ownership", () => {
     const css = readAllCss();
 
     expect(content).not.toContain("data-pen");
-    expect(css).not.toContain("pdf-highlight.png");
     expect(css).not.toContain("pdf-note.png");
   });
 

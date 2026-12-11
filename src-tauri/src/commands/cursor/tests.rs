@@ -45,9 +45,29 @@ fn install_prepares_every_normalized_cursor() {
     install();
     assert_eq!(
         mac::normalized_cursors_for_test(),
-        (true, true),
+        (true, true, true),
         "a known bnote cursor would fall back to WebKit's per-move instance"
     );
+}
+
+/// The highlight I-beam is joined to the CSS declaration by its pixels, not
+/// by its size: a cursor of the same geometry but another picture keeps
+/// WebKit's identity and is forwarded untouched. Matching on size alone would
+/// paint the I-beam wherever any 24px image cursor appeared.
+#[test]
+fn normalizes_only_the_declared_picture() {
+    let _guard = INSTALL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    install();
+    let (size, spot) = mac::declared_geometry_for_test();
+    assert!(mac::image_key_matches_for_test(size, spot, 0));
+    assert!(!mac::image_key_matches_for_test(size, spot, 1));
+    assert!(!mac::image_key_matches_for_test(size, spot, u64::MAX));
+    assert!(!mac::image_key_matches_for_test(size + 1.0, spot, 0));
+    assert!(!mac::image_key_matches_for_test(
+        size,
+        (spot.0 + 1.0, spot.1),
+        0
+    ));
 }
 
 /// A synthetic move must only be posted while the pointer is inside the

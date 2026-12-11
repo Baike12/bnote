@@ -10,9 +10,15 @@
 //! pointer:
 //!
 //! - `cursor: zoom-in` / `zoom-out` -> a new `WebCustomCursor` each time.
+//! - `cursor: url(...)` (the highlight I-beam) -> the same: WebKit decodes the
+//!   image and builds a fresh cursor on every move.
 //!
 //! The interceptor normalizes only the cursors bnote deliberately asks for:
-//! WebKit's zoom-in / zoom-out cursors, mapped to AppKit's stable instances.
+//! WebKit's zoom-in / zoom-out cursors, mapped to AppKit's stable instances,
+//! and the one declared image cursor (the highlight I-beam), mapped to an
+//! instance built from the same PNG the CSS references. An image cursor is
+//! recognized by its size, hot spot **and pixels**, so a picture the CSS did
+//! not declare keeps WebKit's identity.
 //!
 //! Every other cursor goes back to WebKit unchanged. A generic cache keyed by
 //! `cursorType` or image data looks attractive, but it makes this process-wide

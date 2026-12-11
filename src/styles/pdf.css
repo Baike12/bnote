@@ -275,9 +275,10 @@
   margin-bottom: 14px;
   background: var(--pdf-paper);
   box-shadow: 0 1px 5px var(--shadow);
-  /* The highlight tool selects text, so the page keeps the selectable
-     I-beam in every mode; the toolbar button's active state is the mode
-     indicator. */
+  /* The highlight tool selects text, so the page always keeps the selectable
+     I-beam; the active tool draws that same I-beam heavier (see
+     .pdf-viewer.tool-highlight below), so the pointer itself reports the
+     mode. */
   cursor: text;
   /* Cropping: the window only keeps the part inside the frame, the whole page
      is pushed out with a negative offset in .pdf-page-full. */
@@ -290,6 +291,30 @@
 }
 .pdf-page-full {
   position: absolute;
+}
+/* Highlight mode: the ordinary I-beam of a text selection, drawn heavier
+   than the system caret (a thicker stem, wider serifs), so the pointer says
+   "this drag becomes a highlight" without a glance at the toolbar and
+   without leaving the black-ink cursor the page is used to. The image is the same PNG the native
+   cursor interceptor builds its stable instance from (an image cursor
+   otherwise flickers under WKWebView); the fallback stays `text`, the
+   semantically right cursor if the image ever fails to load.
+   The whole reading area switches, not just the page frame: dragging starts
+   on text, but the gaps between lines and pages belong to the tool too, and
+   an arrow there would flip the pointer back and forth on every pass. */
+.pdf-viewer.tool-highlight .pdf-page-area,
+.pdf-viewer.tool-highlight .pdf-page-area * {
+  cursor:
+    url("../assets/cursors/pdf-highlight.png") 12 12,
+    text;
+}
+/* The button that turned the mode on keeps showing it: after the click the
+   pointer is still over the button, and an arrow there would hide the state
+   change until the mouse moves. */
+.pdf-viewer.tool-highlight .pdf-tool-btn[data-pdf-tool="highlight"] {
+  cursor:
+    url("../assets/cursors/pdf-highlight.png") 12 12,
+    text;
 }
 .pdf-page canvas {
   position: absolute;

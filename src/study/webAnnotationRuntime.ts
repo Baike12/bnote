@@ -31,6 +31,8 @@ interface RuntimeHelpers {
   snapScrollTopToLine: typeof snapScrollTopToLine;
   parseBinding: typeof parseBinding;
   eventKeyName: typeof eventKeyName;
+  /** The highlight I-beam as a data URL (the same PNG as the PDF reader). */
+  cursorHighlight: string;
 }
 
 interface TextEntry {
@@ -1271,9 +1273,16 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
    * rectangle: the element under the pointer is the only owner of the cursor.
    *
    * Both annotation tools select text, so the page shows the I-beam of an
-   * ordinary text selection. The page's own cursors (a hand over a link, a
-   * pointer over a button) would instead suggest navigation while the tool
-   * captures the drag, so they are suppressed for the whole mode.
+   * ordinary text selection. The highlight tool draws a heavier I-beam (the
+   * same PNG as the PDF page, inlined as a data URL): the pointer itself then
+   * reports which tool is active, without a glance at the toolbar. The page's own cursors (a hand over a link, a pointer over a
+   * button) would instead suggest navigation while the tool captures the
+   * drag, so they are suppressed for the whole mode.
+   *
+   * An image cursor makes WebKit build a new NSCursor on every mouse move and
+   * re-set it, which flickers under WKWebView; the interceptor in
+   * `src-tauri/src/commands/cursor` gives this declared picture one stable
+   * instance, keyed by its pixels. It never substitutes a different cursor.
    *
    * Leaving the annotation mode removes the sheet, so the page gets its own
    * cursors back and a pointer moving between the page and the notes column
@@ -1298,8 +1307,9 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
     }
     // :not(#bnote-cursor) adds no selector semantics, it only borrows the weight of an id (twice = (2,1,0)).
     const guard = ":not(#bnote-cursor):not(#bnote-cursor)";
+    const value = mode === "highlight" ? `url("${helpers.cursorHighlight}") 12 12, text` : "text";
     const css = [
-      `html${guard} { cursor: text !important; }`,
+      `html${guard} { cursor: ${value} !important; }`,
       `html${guard} * { cursor: inherit !important; }`,
     ].join("\n");
     if (cursorSheet) {
@@ -1314,9 +1324,9 @@ export function webAnnotationRuntime(helpers: RuntimeHelpers): void {
     } catch {
       // Old WebKit has no constructable style sheet: fall back to an inline
       // cursor on <html> (a cursor the page writes itself in a descendant
-      // still overrides it, but most of the page keeps the I-beam).
+      // still overrides it, but most of the page keeps the tool's cursor).
       try {
-        document.documentElement.style.setProperty("cursor", "text", "important");
+        document.documentElement.style.setProperty("cursor", value, "important");
       } catch {
         // The page refuses style changes: the cursor looks bad, but the annotations still work.
       }

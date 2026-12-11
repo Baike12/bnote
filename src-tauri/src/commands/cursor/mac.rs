@@ -6,10 +6,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{class, define_class, msg_send, sel, AnyThread, MainThreadMarker};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDidBecomeActiveNotification, NSCursor, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSEventType, NSWindow, NSWindowDidBecomeKeyNotification,
+    NSApplication, NSApplicationDidBecomeActiveNotification, NSBitmapImageRep, NSCursor, NSEvent,
+    NSEventMask, NSEventModifierFlags, NSEventType, NSGraphicsContext, NSImage, NSWindow,
+    NSWindowDidBecomeKeyNotification,
 };
-use objc2_foundation::{NSDate, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect};
+use objc2_core_graphics::{CGDataProvider, CGImage};
+use objc2_foundation::{
+    NSData, NSDate, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize,
+};
 
 /// The original `-[NSCursor set]` implementation; 0 = not installed yet.
 static ORIGINAL_SET: AtomicUsize = AtomicUsize::new(0);
@@ -23,6 +27,18 @@ const CORE_CURSOR_ZOOM_OUT: usize = 42;
 
 static ZOOM_IN: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
 static ZOOM_OUT: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
+
+/// The highlight I-beam the CSS declares (`cursor: url(...)`, see
+/// `src/styles/pdf.css` and the study page runtime, which inlines this same
+/// PNG). WebKit rebuilds an image cursor on every mouse move, so the native
+/// layer gives that declaration one stable instance. The CSS keeps owning
+/// *which* cursor appears; this constant only names the one it may ask for.
+const HIGHLIGHT_PNG: &[u8] = include_bytes!("../../../../src/assets/cursors/pdf-highlight.png");
+const HIGHLIGHT_SIZE: f64 = 24.0;
+const HIGHLIGHT_HOTSPOT: (f64, f64) = (12.0, 12.0);
+
+static HIGHLIGHT: AtomicPtr<NSCursor> = AtomicPtr::new(std::ptr::null_mut());
+static HIGHLIGHT_HASH: AtomicU64 = AtomicU64::new(0);
 /// The window that owned the last cursor request (see `remember`). Kept
 /// outside the hot path: it is written only when the painted cursor
 /// actually changes.
@@ -56,6 +72,11 @@ unsafe extern "C-unwind" fn bnote_cursor_set(receiver: *mut AnyObject, cmd: Sel)
 
     if let Some(type_) = core_cursor_type(receiver) {
         if let Some(normalized) = normalized_core_cursor(type_) {
+            paint_normalized(original, normalized, cmd);
+            return;
+        }
+    } else if let Some(key) = image_key(unsafe { &*(receiver as *const NSCursor) }) {
+        if let Some(normalized) = normalized_image_cursor(key) {
             paint_normalized(original, normalized, cmd);
             return;
         }
@@ -126,6 +147,112 @@ fn normalized_core_cursor(type_: usize) -> Option<*mut NSCursor> {
     (!cursor.is_null()).then_some(cursor)
 }
 
+/// Everything that makes an image cursor look and point differently: its
+/// point size, its hot spot and the pixels themselves. Two cursors can share
+/// the first two, so the pixels are what identifies the declared picture.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ImageKey {
+    width: u64,
+    height: u64,
+    hot_x: u64,
+    hot_y: u64,
+    pixels: u64,
+}
+
+fn normalized_image_cursor(key: ImageKey) -> Option<*mut NSCursor> {
+    if key.width != HIGHLIGHT_SIZE.to_bits()
+        || key.height != HIGHLIGHT_SIZE.to_bits()
+        || key.hot_x != HIGHLIGHT_HOTSPOT.0.to_bits()
+        || key.hot_y != HIGHLIGHT_HOTSPOT.1.to_bits()
+    {
+        return None;
+    }
+    let declared = HIGHLIGHT_HASH.load(Ordering::Relaxed);
+    if declared == 0 || key.pixels != declared {
+        return None;
+    }
+    let cursor = HIGHLIGHT.load(Ordering::Relaxed);
+    (!cursor.is_null()).then_some(cursor)
+}
+
+fn image_key(cursor: &NSCursor) -> Option<ImageKey> {
+    let image = cursor.image();
+    let size = image.size();
+    if size.width <= 0.0 || size.height <= 0.0 {
+        return None;
+    }
+    let pixels = image_hash(&image)?;
+    let spot = cursor.hotSpot();
+    Some(ImageKey {
+        width: size.width.to_bits(),
+        height: size.height.to_bits(),
+        hot_x: spot.x.to_bits(),
+        hot_y: spot.y.to_bits(),
+        pixels,
+    })
+}
+
+/// A 64-bit hash of the cursor image's pixels. The hot path runs on every
+/// mouse move over the annotated surface; `CGImageForProposedRect` on the
+/// snapshot rep WebKit created measured at 6.7 us, far below one frame.
+fn image_hash(image: &NSImage) -> Option<u64> {
+    // Fast path: the image already carries an `NSBitmapImageRep` (an image
+    // decoded from the PNG). Its pixels are read without copying.
+    let reps = image.representations();
+    for i in 0..reps.count() {
+        let rep = reps.objectAtIndex(i);
+        let Ok(bitmap) = rep.downcast::<NSBitmapImageRep>() else {
+            continue;
+        };
+        let data = bitmap.bitmapData();
+        let height = bitmap.pixelsHigh();
+        let row = bitmap.bytesPerRow();
+        if data.is_null() || height <= 0 || row <= 0 {
+            continue;
+        }
+        let len = row as usize * height as usize;
+        // SAFETY: the bitmap owns `row * height` bytes for as long as the
+        // image is alive, and the hash reads them without keeping them.
+        return Some(fnv1a(unsafe { std::slice::from_raw_parts(data, len) }));
+    }
+    // WebKit builds image cursors from a CGImage, which lands in a snapshot
+    // representation without a bitmap.
+    let size = image.size();
+    let mut rect = NSRect::new(NSPoint::ZERO, NSSize::new(size.width, size.height));
+    let cg = unsafe {
+        image.CGImageForProposedRect_context_hints(&mut rect, None::<&NSGraphicsContext>, None)
+    }?;
+    let provider = CGImage::data_provider(Some(&cg))?;
+    let data = CGDataProvider::data(Some(&provider))?;
+    Some(fnv1a(unsafe { data.as_bytes_unchecked() }))
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Builds the stable instance from the declared PNG. Its pixels must be the
+/// hash of the picture WebKit decodes from the same file; that is the whole
+/// join between "the CSS asked for this image" and "the native layer has one
+/// identity for it".
+fn make_declared_cursor(png: &[u8]) -> Option<(Retained<NSCursor>, u64)> {
+    let data = NSData::with_bytes(png);
+    let image = NSImage::initWithData(NSImage::alloc(), &data)?;
+    image.setSize(NSSize::new(HIGHLIGHT_SIZE, HIGHLIGHT_SIZE));
+    let hash = image_hash(&image)?;
+    let cursor = NSCursor::initWithImage_hotSpot(
+        NSCursor::alloc(),
+        &image,
+        NSPoint::new(HIGHLIGHT_HOTSPOT.0, HIGHLIGHT_HOTSPOT.1),
+    );
+    Some((cursor, hash))
+}
+
 fn install_once() {
     if INSTALLED.swap(true, Ordering::SeqCst) {
         return;
@@ -155,6 +282,12 @@ fn stable_class_cursor(selector: &std::ffi::CStr) -> Option<Retained<NSCursor>> 
 }
 
 fn ensure_normalized_cursors() {
+    if HIGHLIGHT.load(Ordering::Relaxed).is_null() {
+        if let Some((cursor, hash)) = make_declared_cursor(HIGHLIGHT_PNG) {
+            HIGHLIGHT_HASH.store(hash, Ordering::Relaxed);
+            HIGHLIGHT.store(Retained::into_raw(cursor), Ordering::Relaxed);
+        }
+    }
     if ZOOM_IN.load(Ordering::Relaxed).is_null() {
         if let Some(cursor) = stable_class_cursor(c"_zoomInCursor") {
             ZOOM_IN.store(Retained::into_raw(cursor), Ordering::Relaxed);
@@ -427,11 +560,37 @@ pub(crate) fn pointer_inside_for_test(frame: NSRect, point: NSPoint) -> bool {
     pointer_inside(frame, point)
 }
 
+/// `(highlight, zoom-in, zoom-out)`: every cursor this module replaces must
+/// have its stable instance ready before the first page asks for it.
 #[cfg(test)]
-pub(crate) fn normalized_cursors_for_test() -> (bool, bool) {
+pub(crate) fn normalized_cursors_for_test() -> (bool, bool, bool) {
     ensure_normalized_cursors();
     (
+        !HIGHLIGHT.load(Ordering::Relaxed).is_null(),
         !ZOOM_IN.load(Ordering::Relaxed).is_null(),
         !ZOOM_OUT.load(Ordering::Relaxed).is_null(),
     )
+}
+
+/// The declared size and hot spot, for the test that proves the join is the
+/// pixels rather than the geometry.
+#[cfg(test)]
+pub(crate) fn declared_geometry_for_test() -> (f64, (f64, f64)) {
+    (HIGHLIGHT_SIZE, HIGHLIGHT_HOTSPOT)
+}
+
+/// Whether the interceptor would replace a cursor with this image key.
+/// `pixels_xor` shifts the declared hash so a caller can ask about a picture
+/// of the same size that is not the declared one.
+#[cfg(test)]
+pub(crate) fn image_key_matches_for_test(size: f64, hotspot: (f64, f64), pixels_xor: u64) -> bool {
+    ensure_normalized_cursors();
+    normalized_image_cursor(ImageKey {
+        width: size.to_bits(),
+        height: size.to_bits(),
+        hot_x: hotspot.0.to_bits(),
+        hot_y: hotspot.1.to_bits(),
+        pixels: HIGHLIGHT_HASH.load(Ordering::Relaxed) ^ pixels_xor,
+    })
+    .is_some()
 }

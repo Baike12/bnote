@@ -176,16 +176,17 @@ describe("the injected script", () => {
     // Text annotations (the in-page annotation card) and the reading position.
     expect(script).toContain("bnote:web-position:v1:");
     expect(script).toContain("scheduleRestore");
-    // Cursor: both annotation tools select text, so the page switches to the
-    // native I-beam while the mode is on; leaving the mode restores the
-    // page's own cursors.
+    // Cursor: both annotation tools select text, and only the highlight tool
+    // draws a heavier I-beam (the PDF's PNG, inlined); leaving the mode
+    // restores the page's own cursors.
     expect(script).toContain("applyCursorSheet");
-    expect(script).toContain("cursor: text !important");
+    expect(script).toContain('mode === "highlight"');
+    expect(script).toContain("cursorHighlight");
+    expect(script).toContain("data:image/png");
+    expect(script).toContain("12 12, text");
     expect(script).toContain("cursor: inherit !important");
     expect(script).toContain("adoptedStyleSheets");
-    expect(script).not.toContain("cursorHighlight");
     expect(script).not.toContain("cursorNote");
-    expect(script).not.toContain("data:image/png");
     expect(script).not.toContain("bnote-annotating");
     // The reading split (only a dimming, no dividing line) is always there: it exists as soon as the page is opened, it is not triggered by a page turn.
     // The boundary ends with the shade fading out, and both ends keep the rounded tip added by the radial gradient (without a line that is the only shape).

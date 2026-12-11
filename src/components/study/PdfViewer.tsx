@@ -418,7 +418,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
 
   return (
     <div
-      className={`pdf-viewer${eyeCare ? " eye-care" : ""}`}
+      className={`pdf-viewer${eyeCare ? " eye-care" : ""}${tool ? ` tool-${tool}` : ""}`}
       ref={viewerRef}
       style={
         {
@@ -461,6 +461,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
         <span className="pdf-tool-sep" aria-hidden />
         <button
           className={`icon-btn pdf-tool-btn${tool === "highlight" ? " active" : ""}`}
+          data-pdf-tool="highlight"
           title={
             !annotationsLoaded
               ? "正在读取批注…"
