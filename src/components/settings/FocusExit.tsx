@@ -24,10 +24,11 @@ import { SettingsCard, Row } from "./primitives";
  * themselves are in focus/exit.ts) and is appended to
  * `~/.bnote/focus-exits.jsonl`. The price grows with how often the day is left
  * early: the first few exits cost twenty Chinese characters, and every exit
- * past the day's quota doubles it (200, 400, 800 …). The quota can be raised
- * for tomorrow only - a looser day expires by itself instead of becoming the
- * new normal. It ends this hour only: the next hour starts a new stretch like
- * any other.
+ * past the day's quota doubles it (200, 400, 800 …). Moving an hour to rest on
+ * the focus plan is the other way out and spends the same budget under the same
+ * text rule (see FocusSchedule). The quota can be raised for tomorrow only - a
+ * looser day expires by itself instead of becoming the new normal. It ends this
+ * hour only: the next hour starts a new stretch like any other.
  *
  * The reason form unfolds inside the card instead of a modal on top of the
  * settings window: a nested overlay would also answer Escape by closing the
@@ -93,16 +94,19 @@ export function FocusExitCard() {
     }
   }
 
+  // The ledger counts both ways out of the contract - an exit and an hour
+  // moved to rest on the focus plan - so the number is named after the budget,
+  // not after exits alone.
   const priceText =
     allowance.remaining > 0
-      ? `今天已退出 ${allowance.used} 次，还剩 ${allowance.remaining} 次每次 ${EXIT_REASON_MIN_CHARS} 字`
-      : `今天已退出 ${allowance.used} 次，再退出要 ${allowance.required} 个字`;
+      ? `今天已用掉 ${allowance.used} 次额度，还剩 ${allowance.remaining} 次每次 ${EXIT_REASON_MIN_CHARS} 字`
+      : `今天已用掉 ${allowance.used} 次额度，再退出要 ${allowance.required} 个字`;
 
   return (
     <SettingsCard title="退出当前时段">
       <Row
         label="明日退出次数"
-        desc={`额度以内每次只花 ${EXIT_REASON_MIN_CHARS} 个字；用完以后每退出一次字数翻倍（${OVER_QUOTA_EXIT_CHARS}、400、800…）。这里改的额度只对明天生效，后天自动回到 ${DEFAULT_EXIT_QUOTA} 次，今天不受影响。`}
+        desc={`额度以内每次只花 ${EXIT_REASON_MIN_CHARS} 个字；用完以后每退出一次字数翻倍（${OVER_QUOTA_EXIT_CHARS}、400、800…）。把专注计划里的某小时改为不专注也花这个额度。这里改的额度只对明天生效，后天自动回到 ${DEFAULT_EXIT_QUOTA} 次，今天不受影响。`}
         control={
           <div className="setting-quota">
             <MinutesInput

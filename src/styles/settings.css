@@ -235,10 +235,9 @@
 }
 
 /* The focus plan: a heatmap with today and tomorrow as rows and 24 hourly
-   columns. The hour is the grid's unit and holds two 25+5 pomodoro cycles. An
-   empty cell focuses by default; a filled cell is a rest hour (solid once
-   saved, soft while it is only a draft), and a saved rest hour the draft drops
-   keeps its outline until the selection is saved. */
+   columns. The hour is the grid's unit and holds two 50+10 pomodoro cycles. An
+   empty cell focuses by default; a filled cell is a rest hour. Every click
+   writes immediately, so there is no draft or preview state to draw. */
 .focus-schedule {
   gap: 12px;
 }
@@ -308,17 +307,9 @@
 .focus-schedule-cell:hover {
   border-color: var(--text-dim);
 }
-.focus-schedule-cell.draft {
-  background: var(--accent-soft);
-  border-color: var(--accent-dim);
-}
 .focus-schedule-cell.saved {
   background: var(--accent);
   border-color: var(--accent);
-}
-.focus-schedule-cell.preview {
-  background: transparent;
-  border-color: var(--text-faint);
 }
 /* The hour the wall clock is in, so the plan can be read against "now". */
 .focus-schedule-cell.now {
@@ -393,15 +384,16 @@
   border-radius: 3px;
   background: var(--bg3);
 }
-.focus-schedule-swatch.draft {
-  background: var(--accent-soft);
-  border-color: var(--accent-dim);
-}
 .focus-schedule-swatch.saved {
   background: var(--accent);
 }
 
 /* The plan's explanation: a quiet callout instead of another gray paragraph. */
+/* The plan's reason form opens inside the grid block, which already pads. */
+.focus-schedule .exit-reason {
+  padding: 0;
+}
+
 .focus-schedule-note {
   margin: 0;
   padding: 9px 12px;

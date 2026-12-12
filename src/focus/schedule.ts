@@ -5,7 +5,10 @@
  * focused, and saving was append-only, so a saved cell could never be taken
  * back. Both are inverted: an hour without a mark focuses, and the settings
  * page writes the two visible days as one selection, so a mark is cancelled by
- * saving a selection without it.
+ * writing a selection without it. Since a rest hour is a way out of the focus
+ * contract, the store charges one written reason per hour added (see
+ * `restHour`) and edits exactly one cell at a time; taking a mark back only
+ * adds focus and is free.
  *
  * One block is one local hour and holds whole pomodoro cycles: focus the
  * first 50 minutes, then 10 minutes with the lock off. Only the focus stretch
@@ -163,10 +166,10 @@ export function isRestHour(schedule: FocusSchedule, day: DayKey, hour: number): 
 }
 
 /**
- * The write of the settings page: the selection **replaces** the two visible
- * days, and every other day before them is dropped. Cancelling a rest hour is
- * therefore saving a selection without it - there is no separate removal path
- * that could disagree with the grid.
+ * The selection **replaces** the two visible days, and every other day before
+ * them is dropped. Cancelling a rest hour is therefore writing a selection
+ * without it - there is no separate removal path that could disagree with the
+ * grid. `setRestHour` is the one-cell edit built on it.
  *
  * Returns the same schedule object when the selection did not change anything,
  * so a no-op save does not rewrite the config.
@@ -198,6 +201,29 @@ export function applyRestSelection(
   }
   if (sameRest(schedule.rest, rest)) return { schedule, rest: count };
   return { schedule: { rest }, rest: count };
+}
+
+/**
+ * One cell's write: the plan has exactly two edits, "this hour rests" and
+ * "this hour focuses again". Both are expressed as the visible days' selection
+ * and go through `applyRestSelection`, so the one-slot write and a whole-grid
+ * write can never disagree about what the plan holds.
+ */
+export function setRestHour(
+  schedule: FocusSchedule,
+  days: readonly DayKey[],
+  cell: GridCell,
+  rest: boolean,
+): { schedule: FocusSchedule; rest: number } {
+  const selection: GridCell[] = [];
+  for (const day of days) {
+    for (const hour of restHoursFor(schedule, day)) {
+      if (day === cell.day && hour === cell.hour) continue;
+      selection.push({ day, hour });
+    }
+  }
+  if (rest) selection.push(cell);
+  return applyRestSelection(schedule, days, selection);
 }
 
 function sameRest(a: Record<DayKey, number[]>, b: Record<DayKey, number[]>): boolean {

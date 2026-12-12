@@ -3,7 +3,7 @@ import type { FocusStatus } from "@/lib/tauri";
 import { api } from "@/lib/tauri";
 import { useAppStore } from "@/state/appStore";
 import { createTimerState, remainingMs } from "./timer";
-import { blockId, dayKey, emptySchedule } from "./schedule";
+import { blockId, dayKey, emptySchedule, windowDays } from "./schedule";
 
 /**
  * The native side (covering the window, the window level, the event tap) is a
@@ -384,39 +384,95 @@ describe("scheduled blocks: an absolute deadline and the rest plan", () => {
     expect(focusMock.lock).not.toHaveBeenCalled();
   });
 
-  it("saving replaces the selection of the visible days and can cancel a rest hour", () => {
-    const day = "2026-11-07";
-    const next = "2026-11-08";
-    expect(
-      useFocusStore.getState().saveSchedule(
-        [day, next],
-        [
-          { day, hour: 9 },
-          { day, hour: 10 },
-        ],
-      ),
-    ).toBe(2);
-    expect(useFocusStore.getState().schedule).toEqual({ rest: { [day]: [9, 10] } });
-
-    // Cancelling is saving a selection without the hour: there is no separate
-    // removal path that could disagree with the grid.
-    expect(
-      useFocusStore.getState().saveSchedule(
-        [day, next],
-        [
-          { day, hour: 10 },
-          { day, hour: 11 },
-        ],
-      ),
-    ).toBe(2);
-    expect(useFocusStore.getState().schedule).toEqual({ rest: { [day]: [10, 11] } });
-  });
-
   it("restoring reads the persisted plan, drops malformed entries and days before today", async () => {
     await useFocusStore.getState().restore(undefined, {
       rest: { "2023-11-13": [9], "2026-11-07": [9, 9, 24], "not-a-date": [7] },
     });
     expect(useFocusStore.getState().schedule).toEqual({ rest: { "2026-11-07": [9] } });
+  });
+});
+
+describe("the plan is the other way out: one hour, one written reason", () => {
+  /** The same twenty-one distinct characters the exit tests use. */
+  const REASON = "今天身体不舒服需要去医院检查一下顺便开点药";
+  const TODAY = dayKey(new Date(T0));
+  const TOMORROW = windowDays(new Date(T0))[1];
+
+  beforeEach(() => {
+    useAppStore.setState({ homePath: "/home/.bnote" });
+    vi.mocked(api.appendFile).mockClear();
+  });
+
+  it("costs the same reason as an exit, spends one exit and logs the text", async () => {
+    const result = await useFocusStore.getState().restHour({ day: TODAY, hour: 12 }, REASON);
+
+    expect(result).toEqual({ ok: true, message: "" });
+    expect(useFocusStore.getState().schedule.rest[TODAY]).toEqual([12]);
+    expect(useFocusStore.getState().exitLedger).toEqual({ day: TODAY, count: 1 });
+
+    const call = vi.mocked(api.appendFile).mock.calls[0];
+    expect(call?.[0]).toBe("/home/.bnote/focus-exits.jsonl");
+    expect(JSON.parse(call?.[1] ?? "")).toMatchObject({
+      block: `${TODAY}:12`,
+      reason: REASON,
+    });
+  });
+
+  it("writes nothing when the reason breaks the rule", async () => {
+    const result = await useFocusStore.getState().restHour({ day: TODAY, hour: 12 }, "太累");
+
+    expect(result.ok).toBe(false);
+    expect(useFocusStore.getState().schedule.rest[TODAY]).toBeUndefined();
+    expect(useFocusStore.getState().exitLedger.count).toBe(0);
+    expect(api.appendFile).not.toHaveBeenCalled();
+  });
+
+  it("is priced by the shared budget: past the quota the same text is refused", async () => {
+    // Three cheap exits are gone: the next reduction costs 200 characters, and
+    // a rest hour is not a cheaper door into the same room.
+    useFocusStore.setState({ exitLedger: { day: TODAY, count: 3 } });
+    const result = await useFocusStore.getState().restHour({ day: TODAY, hour: 12 }, REASON);
+
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("200");
+    expect(useFocusStore.getState().schedule.rest[TODAY]).toBeUndefined();
+  });
+
+  it("one call writes one hour: two hours are two calls and two exits", async () => {
+    await useFocusStore.getState().restHour({ day: TODAY, hour: 12 }, REASON);
+    const second = await useFocusStore.getState().restHour({ day: TODAY, hour: 13 }, REASON);
+
+    expect(second.ok).toBe(true);
+    expect(useFocusStore.getState().schedule.rest[TODAY]).toEqual([12, 13]);
+    expect(useFocusStore.getState().exitLedger.count).toBe(2);
+  });
+
+  it("refuses an hour that is already rest and an hour outside the visible days", async () => {
+    useFocusStore.setState({ schedule: { rest: { [TODAY]: [12] } } });
+
+    const already = await useFocusStore.getState().restHour({ day: TODAY, hour: 12 }, REASON);
+    expect(already.ok).toBe(false);
+    expect(useFocusStore.getState().exitLedger.count).toBe(0);
+
+    const past = await useFocusStore.getState().restHour({ day: "2023-01-01", hour: 9 }, REASON);
+    expect(past.ok).toBe(false);
+    expect(useFocusStore.getState().exitLedger.count).toBe(0);
+  });
+
+  it("planning tomorrow spends today's budget: the price is one per day, not per row", async () => {
+    await useFocusStore.getState().restHour({ day: TOMORROW, hour: 9 }, REASON);
+    expect(useFocusStore.getState().schedule.rest[TOMORROW]).toEqual([9]);
+    expect(useFocusStore.getState().exitLedger).toEqual({ day: TODAY, count: 1 });
+  });
+
+  it("taking an hour back to focus is free and needs no reason", () => {
+    useFocusStore.setState({ schedule: { rest: { [TODAY]: [9, 10] } } });
+
+    useFocusStore.getState().focusHour({ day: TODAY, hour: 9 });
+
+    expect(useFocusStore.getState().schedule.rest[TODAY]).toEqual([10]);
+    expect(useFocusStore.getState().exitLedger.count).toBe(0);
+    expect(api.appendFile).not.toHaveBeenCalled();
   });
 });
 
@@ -687,7 +743,7 @@ describe("failure paths that must not trap or lie", () => {
     expect(useFocusStore.getState().timer.phase).toBe("idle");
     expect(focusMock.unlock).toHaveBeenCalledTimes(1);
     // ...but it still reaches them.
-    expect(useAppStore.getState().toast).toContain("退出理由没有写入日志");
+    expect(useAppStore.getState().toast).toContain("理由没有写入日志");
   });
 
   it("opening the accessibility settings deep-links into the system panel", async () => {

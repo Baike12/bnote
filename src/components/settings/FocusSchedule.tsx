@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/state/appStore";
 import { useFocusStore } from "@/focus/store";
+import { exitAllowance, reasonChars } from "@/focus/exit";
 import {
   BLOCK_BREAK_MINUTES,
   BLOCK_FOCUS_MINUTES,
@@ -10,27 +11,27 @@ import {
   dayDate,
   windowDays,
   type DayKey,
-  type FocusSchedule,
   type GridCell,
 } from "@/focus/schedule";
+import { inputGuards } from "@/lib/inputGuards";
 import { SettingsCard } from "./primitives";
 
 /**
  * The focus exceptions of today and tomorrow: two rows of 24 hourly cells, and
  * an unmarked cell focuses.
  *
- * The grid edits a **draft** seeded from the saved plan; the Save button writes
- * both visible days as one selection, and that is also the way a rest hour is
- * cancelled (a selection without it). A click toggles exactly one hour - there
- * is no drag selection, so a mistake can never spread over a rectangle.
+ * A rest hour is one of the two ways out of the focus contract (the other is
+ * `exitCurrent`), so the plan is not free to edit: clicking a focused hour
+ * asks for the same written reason an early exit costs, out of the same daily
+ * budget, and writes exactly that one hour. One click changes one cell - a
+ * selection of several hours would be a batch discount. Taking a rest hour
+ * back only adds focus, so it needs no reason and happens at once.
  *
  * Hovering a cell shows the hour's focus and break windows at once. The
  * tooltip is drawn by this component instead of the native `title`: the
  * browser waits about a second before showing a title, and the cell is far
  * too small to read a time range from without one.
  */
-
-type CellState = "empty" | "draft" | "saved" | "removing";
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -44,6 +45,11 @@ function dayMeta(day: DayKey, today: DayKey): { name: string; date: string } {
   const at = dayDate(day);
   const weekday = at === null ? "" : ` · ${WEEKDAYS[at.getDay()]}`;
   return { name: day === today ? "今天" : "明天", date: `${pad2(month)}/${pad2(date)}${weekday}` };
+}
+
+/** "今天 12 点" - how the card and the toast name one cell. */
+function cellName(cell: GridCell, today: DayKey): string {
+  return `${dayMeta(cell.day, today).name} ${pad2(cell.hour)} 点`;
 }
 
 /** "12:50" from minutes since midnight; 23:50 + 10 reads as "24:00". */
@@ -71,37 +77,6 @@ function breakRanges(hour: number): string {
   return ranges.join(" · ");
 }
 
-/** What the tooltip's footer says about the cell's three-way state. */
-function stateHint(state: CellState): string {
-  if (state === "draft") return "不专注（待保存）· 再点一下取消";
-  if (state === "saved") return "不专注（已保存）· 再点一下取消";
-  if (state === "removing") return "取消这个不专注时段 · 保存后生效";
-  return "专注（默认）· 点一下改为不专注";
-}
-
-/** The saved selection of the visible days, as the draft's initial value. */
-function selectionOf(
-  schedule: FocusSchedule,
-  days: readonly DayKey[],
-): Record<DayKey, Set<number>> {
-  const draft: Record<DayKey, Set<number>> = {};
-  for (const day of days) draft[day] = new Set(schedule.rest[day] ?? []);
-  return draft;
-}
-
-/** Whether the draft differs from the saved plan on any visible day. */
-function isDirty(
-  schedule: FocusSchedule,
-  days: readonly DayKey[],
-  draft: Record<DayKey, Set<number>>,
-): boolean {
-  return days.some((day) => {
-    const saved = schedule.rest[day] ?? [];
-    const hours = draft[day] ?? new Set<number>();
-    return saved.length !== hours.size || saved.some((hour) => !hours.has(hour));
-  });
-}
-
 /** The hovered cell: where the tooltip sits (grid coordinates) and which cell. */
 interface HoveredCell {
   day: DayKey;
@@ -112,45 +87,80 @@ interface HoveredCell {
 
 export function FocusScheduleCard() {
   const schedule = useFocusStore((s) => s.schedule);
-  const saveSchedule = useFocusStore((s) => s.saveSchedule);
+  const ledger = useFocusStore((s) => s.exitLedger);
+  const quota = useFocusStore((s) => s.exitQuota);
+  const restHour = useFocusStore((s) => s.restHour);
+  const focusHour = useFocusStore((s) => s.focusHour);
+  const showToast = useAppStore((s) => s.showToast);
   const [now, setNow] = useState(() => new Date());
   const days = windowDays(now);
   const today = days[0];
-  const [draft, setDraft] = useState(() => selectionOf(schedule, days));
+  const [ask, setAsk] = useState<GridCell | null>(null);
+  const [reason, setReason] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<HoveredCell | null>(null);
 
   // The settings modal can be left open across midnight: both the rows and the
-  // draft keyed on yesterday would be stale, so the window rolls and the draft
-  // follows the saved plan of the new day.
+  // price of the next rest hour are per local day, so the wall clock is read
+  // once a minute instead of taken at mount.
   useEffect(() => {
     const handle = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(handle);
   }, []);
 
-  // The draft mirrors the saved plan after every save (and after midnight).
-  useEffect(() => {
-    setDraft(selectionOf(schedule, windowDays(new Date())));
-  }, [schedule, today]);
+  // The store is the judge of the price at submit; this copy is for the
+  // counter under the textarea and follows the same allowance.
+  const allowance = exitAllowance(ledger, quota, today);
+  const count = reasonChars(reason).length;
+  const restCount = days.reduce((sum, day) => sum + (schedule.rest[day]?.length ?? 0), 0);
 
-  const dirty = isDirty(schedule, days, draft);
-  const restCount = days.reduce((sum, day) => sum + (draft[day]?.size ?? 0), 0);
-
-  /** The saved / drafted state of one hour. */
-  function cellState(day: DayKey, hour: number): { drafted: boolean; state: CellState } {
-    const saved = schedule.rest[day]?.includes(hour) ?? false;
-    const drafted = draft[day]?.has(hour) ?? false;
-    const state: CellState = drafted ? (saved ? "saved" : "draft") : saved ? "removing" : "empty";
-    return { drafted, state };
+  /** One cell's state: a rest hour, or a focusing hour. */
+  function isRest(day: DayKey, hour: number): boolean {
+    return schedule.rest[day]?.includes(hour) ?? false;
   }
 
-  function toggleCell(cell: GridCell) {
-    setDraft((prev) => {
-      const hours = new Set(prev[cell.day] ?? []);
-      if (hours.has(cell.hour)) hours.delete(cell.hour);
-      else hours.add(cell.hour);
-      return { ...prev, [cell.day]: hours };
-    });
+  function closeForm() {
+    setAsk(null);
+    setReason("");
+    setMessage("");
+  }
+
+  /**
+   * A click is the whole edit: a rest hour goes back to focus at once, a
+   * focusing hour opens the reason form and is written only when that form is
+   * submitted.
+   */
+  function clickCell(day: DayKey, hour: number) {
+    if (isRest(day, hour)) {
+      focusHour({ day, hour });
+      if (ask?.day === day && ask.hour === hour) closeForm();
+      return;
+    }
+    setReason("");
+    setMessage("");
+    setAsk({ day, hour });
+  }
+
+  async function submit() {
+    if (!ask || busy) return;
+    setBusy(true);
+    try {
+      // The price is read again by the store: a day that rolled over while the
+      // text was being typed is judged by the day of the submit, not by the
+      // number this form was rendered with.
+      const result = await restHour(ask, reason);
+      if (!result.ok) {
+        setMessage(result.message);
+        return;
+      }
+      const name = cellName(ask, today);
+      closeForm();
+      showToast(`已把${name}改为不专注`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   /**
@@ -173,52 +183,18 @@ export function FocusScheduleCard() {
     });
   }
 
-  const hovered =
-    hover === null
-      ? null
-      : { ...hover, ...dayMeta(hover.day, today), ...cellState(hover.day, hover.hour) };
-
-  function save() {
-    const cells: GridCell[] = [];
-    for (const [day, hours] of Object.entries(draft)) {
-      for (const hour of hours) cells.push({ day, hour });
-    }
-    const saved = saveSchedule(days, cells);
-    useAppStore
-      .getState()
-      .showToast(saved > 0 ? `已保存 ${saved} 个不专注时段` : "已保存：今天和明天全天专注");
-  }
+  const hovered = hover === null ? null : { ...hover, ...dayMeta(hover.day, today) };
 
   return (
     <SettingsCard
       title="专注计划"
       desc={`默认全天专注。点亮的小时不专注（今天和明天两行）；每格 1 小时，前 ${BLOCK_FOCUS_MINUTES} 分钟专注，后 ${BLOCK_BREAK_MINUTES} 分钟休息。`}
-      actions={
-        <button className="btn primary" disabled={!dirty} onClick={save}>
-          保存
-        </button>
-      }
     >
       <div className="settings-block focus-schedule">
         <div className="focus-schedule-toolbar">
           <span className="focus-schedule-count">
-            {dirty ? (
-              "有未保存的修改，点「保存」后生效"
-            ) : (
-              <>
-                当前共 <strong>{restCount}</strong> 个不专注时段，其余时间自动专注
-              </>
-            )}
+            当前共 <strong>{restCount}</strong> 个不专注时段，其余时间自动专注
           </span>
-          {dirty && (
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => setDraft(selectionOf(schedule, days))}
-            >
-              撤销修改
-            </button>
-          )}
         </div>
 
         <div
@@ -242,29 +218,25 @@ export function FocusScheduleCard() {
                   <span className="focus-schedule-day-date">{meta.date}</span>
                 </span>
                 {Array.from({ length: HOURS_PER_DAY }, (_, hour) => {
-                  const { drafted, state } = cellState(day, hour);
-                  // A rest hour that the draft drops keeps the outline only: it
-                  // will be cancelled when this selection is saved.
-                  const tone =
-                    state === "empty" ? "" : state === "removing" ? " preview" : ` ${state}`;
+                  const rest = isRest(day, hour);
                   return (
                     <button
                       key={`${day}:${hour}`}
                       type="button"
-                      className={`focus-schedule-cell${tone}${
+                      className={`focus-schedule-cell${rest ? " saved" : ""}${
                         day === today && hour === now.getHours() ? " now" : ""
                       }`}
                       data-day={day}
                       data-hour={hour}
-                      data-state={state}
-                      aria-pressed={drafted}
+                      data-state={rest ? "rest" : "focus"}
+                      aria-pressed={rest}
                       aria-label={`${meta.name} ${meta.date} ${pad2(hour)} 点，${
-                        drafted ? "不专注" : "专注（默认）"
-                      }，点一下${drafted ? "取消" : "改为不专注"}`}
+                        rest ? "不专注，点一下改回专注" : "专注（默认），点一下改为不专注"
+                      }`}
                       onMouseEnter={(e) => showCell(e.currentTarget, day, hour)}
                       onFocus={(e) => showCell(e.currentTarget, day, hour)}
                       onBlur={() => setHover(null)}
-                      onClick={() => toggleCell({ day, hour })}
+                      onClick={() => clickCell(day, hour)}
                     />
                   );
                 })}
@@ -280,7 +252,7 @@ export function FocusScheduleCard() {
               <div className="focus-schedule-tip-head">
                 {hovered.name} {hovered.date} · {pad2(hovered.hour)} 点
               </div>
-              {hovered.drafted ? (
+              {isRest(hovered.day, hovered.hour) ? (
                 <div className="focus-schedule-tip-row rest">
                   <span>不专注</span>
                   <span>这一小时不开始专注</span>
@@ -297,7 +269,11 @@ export function FocusScheduleCard() {
                   </div>
                 </>
               )}
-              <div className="focus-schedule-tip-foot">{stateHint(hovered.state)}</div>
+              <div className="focus-schedule-tip-foot">
+                {isRest(hovered.day, hovered.hour)
+                  ? "点一下改回专注 · 不需要理由"
+                  : "点一下改为不专注 · 要写理由"}
+              </div>
             </div>
           )}
         </div>
@@ -308,19 +284,50 @@ export function FocusScheduleCard() {
             专注（默认）
           </span>
           <span className="focus-schedule-legend-item">
-            <span className="focus-schedule-swatch draft" />
-            不专注 · 待保存
-          </span>
-          <span className="focus-schedule-legend-item">
             <span className="focus-schedule-swatch saved" />
-            不专注 · 已保存
+            不专注（已保存）
           </span>
         </div>
 
+        {ask && (
+          <div className="exit-reason">
+            <textarea
+              autoFocus
+              className="settings-textarea"
+              placeholder={`为什么${cellName(ask, today)}不专注？至少 ${allowance.required} 个字，只能用中文，每个字不重复`}
+              value={reason}
+              data-ime-chinese="true"
+              onChange={(e) => {
+                setReason(e.target.value);
+                setMessage("");
+              }}
+              onPaste={(e) => e.preventDefault()}
+              onDrop={(e) => e.preventDefault()}
+              {...inputGuards}
+            />
+            <div className="exit-reason-row">
+              <span className="exit-reason-count">
+                {count} / {allowance.required} 字 · 只能是中文 · 每个字不重复 · 不支持粘贴
+              </span>
+              <span className="exit-reason-actions">
+                <button className="btn" onClick={closeForm}>
+                  取消
+                </button>
+                <button className="btn primary" disabled={busy} onClick={() => void submit()}>
+                  确认改为不专注
+                </button>
+              </span>
+            </div>
+            {message && <div className="settings-error">{message}</div>}
+          </div>
+        )}
+
         <p className="focus-schedule-note">
-          保存后每个没点亮的小时自动进入专注：以 {BLOCK_FOCUS_MINUTES} 分钟为一个专注块，随后休息{" "}
-          {BLOCK_BREAK_MINUTES} 分钟。专注时独占屏幕 + 硬锁，休息时解锁。计划只在 bnote
-          运行时生效；到点时若已有专注在进行，这一轮不会重复开始。
+          一次点选只改一小时。把一小时改为不专注要写理由，规则与「退出当前时段」相同：只能用中文、每个字不重复，字数随今天已用掉的次数增加，现在要{" "}
+          {allowance.required} 个字；取消不专注不需要理由。每个没点亮的小时自动进入专注：以{" "}
+          {BLOCK_FOCUS_MINUTES} 分钟为一个专注块，随后休息 {BLOCK_BREAK_MINUTES} 分钟。计划只在
+          bnote
+          运行时生效；到点时若已有专注在进行，这一轮不会重复开始。正在进行的专注不会被改计划结束，中途离开要用「退出当前时段」。
         </p>
       </div>
     </SettingsCard>

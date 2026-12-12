@@ -11,6 +11,7 @@ import {
   isRestHour,
   normalizeSchedule,
   pruneBefore,
+  setRestHour,
   windowDays,
   type FocusSchedule,
 } from "./schedule";
@@ -142,6 +143,47 @@ describe("saving a selection", () => {
     const base = schedule({ [DAY]: [9], "2026-11-20": [5] });
     const result = applyRestSelection(base, [DAY, "2026-11-08"], [{ day: DAY, hour: 10 }]);
     expect(result.schedule).toEqual({ rest: { [DAY]: [10], "2026-11-20": [5] } });
+  });
+});
+
+describe("one cell at a time", () => {
+  const NEXT = "2026-11-08";
+
+  it("adds exactly the clicked hour and leaves the rest of the window alone", () => {
+    const base = schedule({ [DAY]: [9], [NEXT]: [7] });
+    const result = setRestHour(base, [DAY, NEXT], { day: DAY, hour: 12 }, true);
+    expect(result.schedule).toEqual({ rest: { [DAY]: [9, 12], [NEXT]: [7] } });
+  });
+
+  it("takes one hour back to focus and keeps its neighbours", () => {
+    const base = schedule({ [DAY]: [9, 10] });
+    const result = setRestHour(base, [DAY, NEXT], { day: DAY, hour: 9 }, false);
+    expect(result.schedule).toEqual({ rest: { [DAY]: [10] } });
+  });
+
+  it("is idempotent: writing the state a cell already has returns the same object", () => {
+    const base = schedule({ [DAY]: [9] });
+    expect(setRestHour(base, [DAY, NEXT], { day: DAY, hour: 9 }, true).schedule).toBe(base);
+    expect(setRestHour(base, [DAY, NEXT], { day: DAY, hour: 10 }, false).schedule).toBe(base);
+  });
+
+  it("drops days before the window, like the whole-selection write", () => {
+    const base = schedule({ "2026-11-06": [9], [DAY]: [9] });
+    const result = setRestHour(base, [DAY, NEXT], { day: DAY, hour: 12 }, true);
+    expect(result.schedule).toEqual({ rest: { [DAY]: [9, 12] } });
+  });
+
+  it("ignores a cell outside the visible days", () => {
+    const base = schedule({ [DAY]: [9] });
+    expect(setRestHour(base, [DAY, NEXT], { day: "2026-11-20", hour: 9 }, true).schedule).toBe(
+      base,
+    );
+  });
+
+  it("keeps the rest hours of later days intact", () => {
+    const base = schedule({ [DAY]: [9], "2026-11-20": [5] });
+    const result = setRestHour(base, [DAY, NEXT], { day: DAY, hour: 10 }, true);
+    expect(result.schedule).toEqual({ rest: { [DAY]: [9, 10], "2026-11-20": [5] } });
   });
 });
 

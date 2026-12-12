@@ -26,7 +26,12 @@
  * past it doubles (see exit.ts), so the reason on the fourth exit of a day is
  * a small essay and the fifth is not worth typing. The ledger is persisted
  * with the timer, so a relaunch does not hand the quota back; only midnight
- * does. The hard lock has
+ * does.
+ *
+ * **The plan is the other way out**, so it is priced by the same rule: marking
+ * an hour as rest (`restHour`) costs one written reason out of the same daily
+ * budget, and one call writes one hour. Taking a mark back only adds focus and
+ * is free (`focusHour`). The hard lock has
  * to be armed successfully before the stretch starts: a stretch that started
  * but cannot block ⌘Tab would be a lie to oneself. Without the accessibility
  * permission the stretch does not start and the user is pointed at the system
@@ -55,14 +60,15 @@ import {
   type TimerState,
 } from "./timer";
 import {
-  applyRestSelection,
   blockId,
   breakBlockAt,
   dayKey,
   emptySchedule,
+  isRestHour,
   normalizeSchedule,
   pruneBefore,
-  type DayKey,
+  setRestHour,
+  windowDays,
   type FocusBlock,
   type FocusSchedule,
   type GridCell,
@@ -113,9 +119,11 @@ export interface FocusStore {
   /** Error of the most recent native call, shown as a hint on the settings page. */
   error: string | null;
   /**
-   * How many times today was left early. The quota and the doubling price read
-   * it; only `exitCurrent` writes it. It survives a restart on purpose - a
-   * count that a relaunch resets would be no count at all.
+   * How many times today the focus contract was reduced: an early exit or an
+   * hour marked as rest. The quota and the doubling price read it, and
+   * `exitCurrent` / `restHour` are its only writers - both ways out cost the
+   * same reason. It survives a restart on purpose - a count that a relaunch
+   * resets would be no count at all.
    */
   exitLedger: ExitDayCount;
   /**
@@ -137,11 +145,16 @@ export interface FocusStore {
   /** Start a stretch that ends at an absolute timestamp (a scheduled block); the scheduler is the only caller. */
   startScheduled: (endsAt: number) => Promise<void>;
   /**
-   * Replace the selection of the two visible days and persist it; returns how
-   * many rest hours the selection holds. A rest hour is cancelled by saving a
-   * selection without it.
+   * Mark one hour of the visible window as rest. A rest hour is another way
+   * out of the focus contract, so it costs the same written reason and the
+   * same daily budget as an early exit; one call writes one hour, never more.
    */
-  saveSchedule: (days: readonly DayKey[], cells: readonly GridCell[]) => number;
+  restHour: (cell: GridCell, reason: string) => Promise<ExitReasonVerdict>;
+  /**
+   * Take one hour back to focus. Free: it only adds focus, so there is no
+   * reason to write and no budget to spend.
+   */
+  focusHour: (cell: GridCell) => void;
   /**
    * Leave the current stretch early: validate and log the reason, mark this
    * hour as exited (the scheduler will not restart it), then release both
@@ -190,7 +203,7 @@ export async function openAccessibilitySettings(): Promise<void> {
 /** Interval of the tick. Half a second, so the second in which the time is up does not read as a whole stuck second. */
 const TICK_MS = 500;
 
-/** Home-relative log of early exits: one JSON line per exit. */
+/** Home-relative log of the written reasons: one JSON line per early exit or rest-plan edit. */
 const EXIT_LOG_PATH = "focus-exits.jsonl";
 
 /** The block a moment belongs to. */
@@ -200,17 +213,19 @@ function currentBlock(now: number): string {
 }
 
 /**
- * Append the exit to the vault log. Best effort by design: a disk error must
- * not trap the user inside the lock, but the failure still has to reach them.
+ * Append a written reason to the vault log: the block of an early exit, or the
+ * hour an edit moved to rest (`blockId` names both). Best effort by design: a
+ * disk error must not trap the user inside the lock, but the failure still has
+ * to reach them.
  */
-async function logExit(block: string, at: number, reason: string): Promise<void> {
+async function logReason(block: string, at: number, reason: string): Promise<void> {
   const home = useAppStore.getState().homePath;
   if (!home) return;
   const line = `${JSON.stringify({ at: new Date(at).toISOString(), block, reason })}\n`;
   try {
     await api.appendFile(joinPath(home, EXIT_LOG_PATH), line);
   } catch (e) {
-    useAppStore.getState().showToast(`退出理由没有写入日志:${String(e)}`);
+    useAppStore.getState().showToast(`理由没有写入日志:${String(e)}`);
   }
 }
 
@@ -287,6 +302,16 @@ function tickOnce() {
 function ensureTicking() {
   if (tickHandle !== null) return;
   tickHandle = setTimeout(tickOnce, TICK_MS);
+}
+
+/**
+ * A plan edit can put the current hour into rest (the break countdown leaves
+ * the status bar) or take it out again; both write paths re-derive whether
+ * anything on the status bar ticks.
+ */
+function rescheduleTicking() {
+  if (countingDown(useFocusStore.getState(), Date.now())) ensureTicking();
+  else stopTicking();
 }
 
 /** Persist the timer state: it keeps running across a restart (endsAt is an absolute time, so it is still judged expired after the restart). */
@@ -497,16 +522,44 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
 
   startScheduled: (endsAt) => startFocus((timer, now) => startTimerUntil(timer, now, endsAt)),
 
-  saveSchedule: (days, cells) => {
-    const { schedule, rest } = applyRestSelection(get().schedule, days, cells);
-    if (schedule === get().schedule) return rest;
+  restHour: async (cell, reason) => {
+    const state = get();
+    const at = Date.now();
+    const now = new Date(at);
+    const days = windowDays(now);
+    if (!days.includes(cell.day)) {
+      return { ok: false, message: "只能修改今天和明天的计划" };
+    }
+    if (isRestHour(state.schedule, cell.day, cell.hour)) {
+      return { ok: false, message: "这一小时已经是不专注时段" };
+    }
+    // A rest hour is the other way out of the contract, so it is judged by the
+    // exit allowance: the same text rule, the same price and the same daily
+    // budget. One call writes one hour - a batch would be a batch discount.
+    const today = dayKey(now);
+    const allowance = exitAllowance(state.exitLedger, state.exitQuota, today);
+    const verdict = checkExitReason(reason, allowance.required);
+    if (!verdict.ok) return verdict;
+    const { schedule } = setRestHour(state.schedule, days, cell, true);
+    const ledger: ExitDayCount = { day: today, count: allowance.used + 1 };
+    // Spend and write before anything awaits: the ledger is read again by the
+    // next submit, and the scheduler ticks on the same event loop.
+    set({ schedule, exitLedger: ledger });
+    persistConfig({ ...getConfigSnapshot(), focusRest: schedule, focusExitCount: ledger });
+    rescheduleTicking();
+    await logReason(blockId(cell), at, reason.trim());
+    return { ok: true, message: "" };
+  },
+
+  focusHour: (cell) => {
+    const state = get();
+    const days = windowDays(new Date(Date.now()));
+    if (!days.includes(cell.day)) return;
+    const { schedule } = setRestHour(state.schedule, days, cell, false);
+    if (schedule === state.schedule) return;
     set({ schedule });
     persistConfig({ ...getConfigSnapshot(), focusRest: schedule });
-    // The edit can put the current hour into rest (the break countdown leaves
-    // the status bar) or take it out again.
-    if (countingDown(get(), Date.now())) ensureTicking();
-    else stopTicking();
-    return rest;
+    rescheduleTicking();
   },
 
   exitCurrent: async (reason) => {
@@ -532,7 +585,7 @@ export const useFocusStore = create<FocusStore>((set, get) => ({
       focusExit: { block, at },
       focusExitCount: ledger,
     });
-    await logExit(block, at, reason.trim());
+    await logReason(block, at, reason.trim());
     await applyTimer(stopTimer(state.timer));
     return { ok: true, message: "" };
   },
