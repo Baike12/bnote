@@ -142,7 +142,7 @@ export function FocusExitCard() {
           <textarea
             autoFocus
             className="settings-textarea"
-            placeholder={`为什么这一小时不专注？至少 ${allowance.required} 个字，只能用中文，每个字不重复`}
+            placeholder={`为什么这一小时不专注？至少 ${allowance.required} 个字，只能用中文，相邻的字不能重复`}
             value={reason}
             data-ime-chinese="true"
             onChange={(e) => {
@@ -155,7 +155,7 @@ export function FocusExitCard() {
           />
           <div className="exit-reason-row">
             <span className="exit-reason-count">
-              {count} / {allowance.required} 字 · 只能是中文 · 每个字不重复 · 不支持粘贴
+              {count} / {allowance.required} 字 · 只能是中文 · 相邻的字不能重复 · 不支持粘贴
             </span>
             <span className="exit-reason-actions">
               <button className="btn" onClick={close}>

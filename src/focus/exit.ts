@@ -10,10 +10,12 @@
  * rule must never become the permanent one.
  *
  * The text itself is constrained: only Chinese characters count (nothing else
- * is accepted), and every character may appear once. That is what makes the
- * small tier a real sentence instead of a row of "啊", and it is what keeps the
- * large tiers expensive rather than merely long. Whitespace and punctuation
- * are ignored: they neither count nor disqualify.
+ * is accepted), and a character may not repeat its neighbour. That rules out
+ * padding the count by holding one key down - the way a row of "啊" would -
+ * while leaving ordinary prose alone: a character may come back later in the
+ * sentence, only not twice in a row. Whitespace and punctuation are ignored:
+ * they neither count nor disqualify, and punctuation between two equal
+ * characters ("不，不") still reads as them sitting next to each other.
  *
  * Pure: the modal and the store share this one verdict and this one allowance,
  * so the counter and the accepted text can never disagree.
@@ -158,10 +160,10 @@ export function checkExitReason(text: string, required: number): ExitReasonVerdi
   if (chars.length < required) {
     return { ok: false, message: `理由至少 ${required} 个字，现在 ${chars.length} 个` };
   }
-  const seen = new Set<string>();
-  for (const char of chars) {
-    if (seen.has(char)) return { ok: false, message: `每个字只能出现一次，「${char}」重复了` };
-    seen.add(char);
+  for (let i = 1; i < chars.length; i++) {
+    if (chars[i] === chars[i - 1]) {
+      return { ok: false, message: `相邻的字不能重复，「${chars[i]}」连在一起了` };
+    }
   }
   return { ok: true, message: "" };
 }

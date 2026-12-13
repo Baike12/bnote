@@ -104,7 +104,7 @@ describe("the one-day quota override", () => {
 });
 
 describe("the exit reason", () => {
-  it("a reason of the required number of distinct Chinese characters passes", () => {
+  it("a reason of the required number of Chinese characters passes", () => {
     expect(checkExitReason(GOOD, EXIT_REASON_MIN_CHARS)).toEqual({ ok: true, message: "" });
     expect(checkExitReason(distinctHan(200), 200).ok).toBe(true);
   });
@@ -142,15 +142,21 @@ describe("the exit reason", () => {
     expect(checkExitReason(spaced, 21).ok).toBe(true);
   });
 
-  it("rejects a character that appears twice, even when it is not next to itself", () => {
-    // Twenty characters, one of them already used: the count is met, the
-    // uniqueness rule is not.
-    const verdict = checkExitReason(distinctHan(19) + "一", 20);
+  it("rejects a character that repeats its neighbour", () => {
+    // Twenty counted characters with one pair touching: the count is met, the
+    // no-neighbour rule is not.
+    const fresh = distinctHan(18);
+    const verdict = checkExitReason(fresh.slice(0, 9) + "啊啊" + fresh.slice(9), 20);
     expect(verdict.ok).toBe(false);
-    expect(verdict.message).toContain("一");
+    expect(verdict.message).toContain("啊");
 
-    expect(checkExitReason(GOOD + "，一", EXIT_REASON_MIN_CHARS).ok).toBe(false);
-    // A new character is not a repetition.
+    // Punctuation in between does not count as distance: these are neighbours.
+    expect(checkExitReason(distinctHan(18) + "一，一", 20).ok).toBe(false);
+  });
+
+  it("lets a character come back later in the sentence", () => {
+    // GOOD already says 不; saying it again at the end is prose, not padding.
+    expect(checkExitReason(GOOD + "，不", EXIT_REASON_MIN_CHARS).ok).toBe(true);
     expect(checkExitReason(GOOD + "，休息", EXIT_REASON_MIN_CHARS).ok).toBe(true);
   });
 
