@@ -128,6 +128,11 @@ Architecture and code must read like poetry — simple, clear, elegant — and b
 3. **Fix the model** — converge to one source of truth, one writer, an explicit ordering contract. Refactor when that is the honest fix; no special cases, fallbacks, delays, retries, or call-site exceptions.
 4. **Prove the class is closed** — answer why the same bug cannot reappear through another entry point. If you cannot, the root cause is still unfound.
 
+## Working With the User
+
+- **Plans are concise and lead with the essentials.** Present the conclusion, key decisions, invariants, boundaries and trade-offs directly; omit padding, restatement and exhaustive detail.
+- **Implementation is complete.** Once a plan is agreed, implement its full scope — every phase, edge case, test and gate — rather than a partial or simplified subset unless the user explicitly narrows it.
+
 ## Performance Is the Lifeline
 
 bnote's core is **feel**: editing, scrolling, caret movement, and rendering must not jank, and must not race.
