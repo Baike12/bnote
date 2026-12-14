@@ -489,12 +489,14 @@ impl Session {
                 ok: out.ok,
                 output: out.text.clone(),
                 images: out.images.clone(),
+                diff: out.diff.clone(),
             });
             results.push(Content::ToolResult {
                 tool_use_id: call.id.clone(),
                 content: out.text,
                 is_error: !out.ok,
                 images: out.images,
+                diff: out.diff,
             });
         }
         self.results.apply_budget(&self.id, &mut results);

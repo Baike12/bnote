@@ -1,4 +1,9 @@
-import type { AgentChatItem, AgentContentBlock, SessionModelConfig } from "@/lib/tauri";
+import type {
+  AgentChatItem,
+  AgentContentBlock,
+  AgentDiffRow,
+  SessionModelConfig,
+} from "@/lib/tauri";
 import type { AgentImage } from "./agentImages";
 
 export type { SessionModelConfig } from "@/lib/tauri";
@@ -29,6 +34,8 @@ export interface StoredTool {
   input?: unknown;
   output?: string;
   ok?: boolean;
+  /** The applied diff of a Write/Edit (display only, never replayed to the model). */
+  diff?: AgentDiffRow[];
 }
 
 export interface TranscriptUserLine {
@@ -167,6 +174,17 @@ function isImage(value: unknown): value is AgentImage {
   return typeof img.mediaType === "string" && typeof img.data === "string";
 }
 
+function isDiffRow(value: unknown): value is AgentDiffRow {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Partial<AgentDiffRow>;
+  return (
+    (row.kind === "context" || row.kind === "add" || row.kind === "remove") &&
+    (row.oldLine === null || typeof row.oldLine === "number") &&
+    (row.newLine === null || typeof row.newLine === "number") &&
+    typeof row.text === "string"
+  );
+}
+
 function tools(value: unknown): StoredTool[] {
   if (!Array.isArray(value)) return [];
   const out: StoredTool[] = [];
@@ -174,12 +192,14 @@ function tools(value: unknown): StoredTool[] {
     if (!item || typeof item !== "object") continue;
     const t = item as Partial<StoredTool>;
     if (typeof t.id !== "string" || typeof t.name !== "string") continue;
+    const diff = Array.isArray(t.diff) ? t.diff.filter(isDiffRow) : [];
     out.push({
       id: t.id,
       name: t.name,
       input: t.input,
       output: typeof t.output === "string" ? t.output : undefined,
       ok: typeof t.ok === "boolean" ? t.ok : undefined,
+      ...(diff.length > 0 ? { diff } : {}),
     });
   }
   return out;

@@ -35,6 +35,7 @@ pub(super) fn anthropic_block(c: &Content) -> Value {
             content,
             is_error,
             images,
+            ..
         } if images.is_empty() => {
             json!({
                 "type": "tool_result",
@@ -48,6 +49,7 @@ pub(super) fn anthropic_block(c: &Content) -> Value {
             content,
             is_error,
             images,
+            ..
         } => {
             let mut blocks = Vec::with_capacity(1 + images.len());
             if !content.is_empty() {

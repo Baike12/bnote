@@ -181,6 +181,7 @@ async fn live_provider_turn_with_tool() {
                 content,
                 is_error: false,
                 images: vec![],
+                diff: vec![],
             }],
         },
     ];

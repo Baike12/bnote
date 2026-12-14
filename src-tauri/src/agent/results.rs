@@ -196,30 +196,35 @@ mod tests {
                 content: "a".repeat(MAX_RESULT_CHARS),
                 is_error: false,
                 images: Vec::new(),
+                diff: Vec::new(),
             },
             Content::ToolResult {
                 tool_use_id: "b".into(),
                 content: "b".repeat(MAX_RESULT_CHARS),
                 is_error: false,
                 images: Vec::new(),
+                diff: Vec::new(),
             },
             Content::ToolResult {
                 tool_use_id: "c".into(),
                 content: "c".repeat(MAX_RESULT_CHARS),
                 is_error: false,
                 images: Vec::new(),
+                diff: Vec::new(),
             },
             Content::ToolResult {
                 tool_use_id: "d".into(),
                 content: "d".repeat(MAX_RESULT_CHARS),
                 is_error: false,
                 images: Vec::new(),
+                diff: Vec::new(),
             },
             Content::ToolResult {
                 tool_use_id: "e".into(),
                 content: "e".repeat(MAX_RESULT_CHARS),
                 is_error: false,
                 images: Vec::new(),
+                diff: Vec::new(),
             },
         ];
         store.apply_budget("sess", &mut results);
@@ -249,6 +254,7 @@ mod tests {
             content: "e".repeat(MAX_RESULTS_PER_MESSAGE_CHARS + 100),
             is_error: true,
             images: Vec::new(),
+            diff: Vec::new(),
         }];
         store.apply_budget("sess", &mut results);
         match &results[0] {

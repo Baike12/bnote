@@ -326,4 +326,26 @@ describe("MCP tool calls", () => {
     expect(toolCanExpand("Write")).toBe(true);
     expect(toolCanExpand("")).toBe(false);
   });
+
+  it("prefers the backend's applied diff for the +N/−N counts", () => {
+    const applied = [
+      { kind: "context" as const, oldLine: 1, newLine: 1, text: "a" },
+      { kind: "remove" as const, oldLine: 2, newLine: null, text: "old" },
+      { kind: "add" as const, oldLine: null, newLine: 2, text: "new" },
+    ];
+    const s = toolSummary(
+      "Edit",
+      { file_path: "a.rs", old_string: "old", new_string: "new\nmore\nlines" },
+      false,
+      applied,
+    );
+    expect(s.diff).toEqual({ added: 1, removed: 1 });
+    // No applied diff (old session records): the argument strings still count.
+    const legacy = toolSummary(
+      "Edit",
+      { file_path: "a.rs", old_string: "old", new_string: "new\nmore\nlines" },
+      false,
+    );
+    expect(legacy.diff).toEqual({ added: 3, removed: 1 });
+  });
 });

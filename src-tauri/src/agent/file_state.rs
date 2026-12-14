@@ -32,6 +32,13 @@ pub struct FileState {
     /// re-send the content, because the earlier tool result predates the write.
     pub offset: Option<u64>,
     pub limit: Option<u64>,
+    /// True only when the whole file was shown: Write and Edit over an existing
+    /// file refuse to run on a partial view, so unseen lines are never erased.
+    pub whole: bool,
+    /// SHA-256 of the raw bytes on disk for a whole-file view. When the mtime
+    /// moved but the content is identical (a touch or an equivalent formatter
+    /// rewrite) the write gate compares this and lets the edit through.
+    pub sha256: [u8; 32],
 }
 
 impl FileState {
@@ -94,6 +101,8 @@ mod tests {
             mtime: SystemTime::UNIX_EPOCH,
             offset,
             limit,
+            whole: true,
+            sha256: [0; 32],
         }
     }
 

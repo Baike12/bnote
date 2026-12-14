@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AgentDiffRow } from "@/lib/tauri";
 import {
   assistantRoundLine,
   buildSessionMeta,
@@ -519,5 +520,38 @@ describe("a compaction boundary line", () => {
       after: 0,
       summary: "",
     });
+  });
+
+  it("keeps a tool's applied diff on restore and filters malformed rows", () => {
+    const diff: AgentDiffRow[] = [
+      { kind: "remove", oldLine: 2, newLine: null, text: "old" },
+      { kind: "add", oldLine: null, newLine: 2, text: "new" },
+    ];
+    const raw = serializeTranscript([
+      {
+        type: "assistant",
+        at: 1,
+        text: "",
+        tools: [{ id: "t1", name: "Edit", output: "edited", ok: true, diff }],
+      },
+    ]);
+    // A malformed row is dropped at the record edge, not kept as-is.
+    const badRaw =
+      '{"type":"assistant","at":2,"text":"","tools":[' +
+      '{"id":"t2","name":"Edit","output":"edited","ok":true,"diff":[' +
+      '{"kind":"bogus","oldLine":1,"newLine":1,"text":"x"},' +
+      '{"kind":"add","oldLine":null,"newLine":1,"text":"kept"}]}]}\n';
+    const [line] = parseTranscript(raw);
+    expect(line).toMatchObject({ type: "assistant" });
+    if (line?.type !== "assistant") throw new Error("expected assistant line");
+    expect(line.tools?.[0]?.diff).toEqual(diff);
+    const [bad] = parseTranscript(badRaw);
+    if (bad?.type !== "assistant") throw new Error("expected assistant line");
+    expect(bad.tools?.[0]?.diff).toEqual([
+      { kind: "add", oldLine: null, newLine: 1, text: "kept" },
+    ]);
+    // The diff is display-only: rebuilding the model history omits it.
+    const history = historyFromTranscript([line]);
+    expect(JSON.stringify(history)).not.toContain('"diff"');
   });
 });

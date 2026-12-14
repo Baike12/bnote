@@ -106,6 +106,7 @@ fn a_rewind_drops_the_prompt_and_everything_the_turn_produced() {
             content: "ok".into(),
             is_error: false,
             images: Vec::new(),
+            diff: Vec::new(),
         }],
     };
     let mut items = vec![
@@ -146,6 +147,7 @@ fn a_seeded_history_finds_the_last_typed_message_as_the_anchor() {
                 content: "ok".into(),
                 is_error: false,
                 images: Vec::new(),
+                diff: Vec::new(),
             }],
         },
         ChatItem::user_message("second", &[]),
@@ -204,6 +206,7 @@ fn the_report_is_the_last_message_never_a_stale_opening_line() {
                 content: "…".into(),
                 is_error: false,
                 images: Vec::new(),
+                diff: Vec::new(),
             }],
         },
     ];
@@ -719,6 +722,7 @@ fn the_context_breakdown_splits_prompt_tools_and_history() {
                 content: "result body".into(),
                 is_error: false,
                 images: Vec::new(),
+                diff: Vec::new(),
             },
         ],
     });

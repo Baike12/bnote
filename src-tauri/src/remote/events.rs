@@ -314,6 +314,7 @@ mod tests {
                 ok: true,
                 output: "x".repeat(20 << 10),
                 images: Vec::new(),
+                diff: Vec::new(),
             },
         );
         let turn = bus.turn().expect("turn");

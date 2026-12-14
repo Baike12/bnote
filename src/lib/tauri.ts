@@ -306,7 +306,14 @@ export type AgentEvent =
   /** A thinking block closed; `signature` is its integrity seal (empty when the gateway sends none). */
   | { type: "thinking_block_end"; signature: string }
   | { type: "tool_start"; id: string; name: string; input: unknown }
-  | { type: "tool_end"; id: string; ok: boolean; output: string; images?: AgentImage[] }
+  | {
+      type: "tool_end";
+      id: string;
+      ok: boolean;
+      output: string;
+      images?: AgentImage[];
+      diff?: AgentDiffRow[];
+    }
   /**
    * Token usage of one model request (the current context occupancy) plus the
    * session totals every request accumulated — the token-weighted cache hit
@@ -577,6 +584,18 @@ export interface AgentChatItem {
   content: AgentContentBlock[];
 }
 
+/**
+ * One row of the applied line diff a Write/Edit returns. Display only: the
+ * backend keeps it out of the model content, but it is persisted in the
+ * transcript so a restored card shows the change that really happened.
+ */
+export interface AgentDiffRow {
+  kind: "context" | "add" | "remove";
+  oldLine: number | null;
+  newLine: number | null;
+  text: string;
+}
+
 export type AgentContentBlock =
   | { type: "text"; text: string }
   /** `redacted` is an Anthropic redacted-thinking block replayed verbatim. */
@@ -590,6 +609,8 @@ export type AgentContentBlock =
       is_error: boolean;
       /** Screenshots handed to the model with the result (preview_html renders). */
       images?: AgentImage[];
+      /** The applied diff of a Write/Edit (display only). */
+      diff?: AgentDiffRow[];
     };
 
 /** The bblog blog service (the publishing target of creative mode). */

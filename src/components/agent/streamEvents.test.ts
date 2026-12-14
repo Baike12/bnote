@@ -775,3 +775,17 @@ describe("stream events: context compaction", () => {
     expect(h.convs()[0]?.compacting).toBeNull();
   });
 });
+
+describe("stream events: the applied diff rides the tool row", () => {
+  it("stores the diff from tool_end on the tool record", () => {
+    const diff = [
+      { kind: "remove" as const, oldLine: 1, newLine: null, text: "old" },
+      { kind: "add" as const, oldLine: null, newLine: 1, text: "new" },
+    ];
+    const h = makeHarness();
+    h.send({ type: "tool_start", id: "t1", name: "Edit", input: { file_path: "a.ts" } });
+    h.send({ type: "tool_end", id: "t1", ok: true, output: "edited", diff });
+    const tool = h.entry()?.turn?.tools.find((t) => t.id === "t1");
+    expect(tool?.diff).toEqual(diff);
+  });
+});

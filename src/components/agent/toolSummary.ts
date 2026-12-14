@@ -7,6 +7,7 @@
  * snake_case names from restored transcripts resolve to the same labels.
  */
 
+import type { AgentDiffRow } from "@/lib/tauri";
 import { diffCounts } from "./fileDiff";
 
 export interface ToolSummary {
@@ -75,6 +76,19 @@ function diffOfChange(before: string, after: string): ToolSummary["diff"] {
   return counts;
 }
 
+/** The +N/−N of the applied diff the backend returned, when it carries one. */
+function diffOfRows(rows: AgentDiffRow[] | undefined): ToolSummary["diff"] | null {
+  if (!rows || rows.length === 0) return null;
+  let added = 0;
+  let removed = 0;
+  for (const row of rows) {
+    if (row.kind === "add") added += 1;
+    else if (row.kind === "remove") removed += 1;
+  }
+  if (added === 0 && removed === 0) return null;
+  return { added, removed };
+}
+
 /** The tool's canonical name (Claude Code's vocabulary); legacy names resolve to it. */
 export function canonicalToolName(name: string): string {
   return LEGACY_NAMES[name] ?? name;
@@ -116,7 +130,12 @@ export function stripAgentTrailer(output: string): string {
 }
 
 /** The summary of one tool call; unknown tools fall back to their own name. */
-export function toolSummary(name: string, input: unknown, running: boolean): ToolSummary {
+export function toolSummary(
+  name: string,
+  input: unknown,
+  running: boolean,
+  appliedDiff?: AgentDiffRow[],
+): ToolSummary {
   const canonical = canonicalToolName(name);
   const inp = inputOf(input);
   const kind = (live: string, done: string) => (running ? live : done);
@@ -144,17 +163,17 @@ export function toolSummary(name: string, input: unknown, running: boolean): Too
     case "Write":
       return {
         ...fileRow("正在写入", "已写入", pathOf(inp)),
-        diff: diffOfChange("", str(inp.content)),
+        diff: diffOfRows(appliedDiff) ?? diffOfChange("", str(inp.content)),
       };
     case "Edit":
       return {
         ...fileRow("正在编辑", "已编辑", pathOf(inp)),
-        diff: diffOfChange(str(inp.old_string), str(inp.new_string)),
+        diff: diffOfRows(appliedDiff) ?? diffOfChange(str(inp.old_string), str(inp.new_string)),
       };
     case "NotebookEdit":
       return {
         ...fileRow("正在编辑", "已编辑", pathOf(inp)),
-        diff: diffOfChange(str(inp.old_source), str(inp.new_source)),
+        diff: diffOfRows(appliedDiff) ?? diffOfChange(str(inp.old_source), str(inp.new_source)),
       };
     case "Bash": {
       const command = str(inp.command).replace(/\s+/g, " ").trim();

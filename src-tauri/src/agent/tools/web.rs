@@ -304,6 +304,7 @@ pub(super) async fn preview_html(ctx: &ToolContext, path: &str) -> ToolOutput {
         ok: true,
         text,
         images,
+        diff: Vec::new(),
     }
 }
 

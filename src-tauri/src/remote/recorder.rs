@@ -571,12 +571,14 @@ mod tests {
                     content: "file body".into(),
                     is_error: false,
                     images: Vec::new(),
+                    diff: Vec::new(),
                 },
                 Content::ToolResult {
                     tool_use_id: "t2".into(),
                     content: "boom".into(),
                     is_error: true,
                     images: Vec::new(),
+                    diff: Vec::new(),
                 },
             ],
         );

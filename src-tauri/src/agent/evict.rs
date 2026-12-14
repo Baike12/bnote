@@ -90,6 +90,7 @@ fn eligible_result<'a>(content: &'a Content, evictable: &HashSet<String>) -> Opt
         content,
         is_error,
         images,
+        ..
     } = content
     else {
         return None;
@@ -131,6 +132,7 @@ pub fn prune_old_results(items: &mut [ChatItem], clear_before: usize) -> usize {
                 content,
                 is_error,
                 images,
+                ..
             } = block
             else {
                 continue;
@@ -280,6 +282,7 @@ mod tests {
             content: text.into(),
             is_error: false,
             images: Vec::new(),
+            diff: Vec::new(),
         }
     }
 
@@ -389,6 +392,7 @@ mod tests {
                     content: "x".repeat(4_000),
                     is_error: true,
                     images: Vec::new(),
+                    diff: Vec::new(),
                 }],
             },
             assistant_tool("i", "Read"),
@@ -402,6 +406,7 @@ mod tests {
                         media_type: "image/png".into(),
                         data: "AA".into(),
                     }],
+                    diff: Vec::new(),
                 }],
             },
             assistant_tool("s", "Read"),

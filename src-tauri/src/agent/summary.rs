@@ -159,6 +159,7 @@ mod tests {
                     data: "AA".into(),
                 })
                 .collect(),
+            diff: Vec::new(),
         }
     }
 

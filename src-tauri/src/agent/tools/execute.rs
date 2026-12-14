@@ -13,17 +13,234 @@ pub async fn execute(
     mode: crate::agent::permissions::Mode,
 ) -> ToolOutput {
     // Tools whose result is richer than text: a rendered screenshot
-    // (preview_html) or image content (Read).
+    // (preview_html), image content (Read) or an applied diff (Write/Edit).
     match canonical(name) {
         "preview_html" => {
             let path = input["path"].as_str().unwrap_or_default();
             return preview_html(ctx, path).await;
         }
         "Read" => return read_tool(ctx, input).await,
+        "Write" => {
+            let path = input["file_path"]
+                .as_str()
+                .or_else(|| input["path"].as_str())
+                .unwrap_or_default();
+            return write_file(
+                ctx,
+                path,
+                input["content"].as_str().unwrap_or_default(),
+                mode,
+            )
+            .await;
+        }
+        "Edit" => {
+            let path = input["file_path"]
+                .as_str()
+                .or_else(|| input["path"].as_str())
+                .unwrap_or_default();
+            let old = input["old_string"].as_str().unwrap_or_default();
+            let new = input["new_string"].as_str().unwrap_or_default();
+            let replace_all = input["replace_all"].as_bool().unwrap_or(false);
+            return edit_file(ctx, path, old, new, replace_all, mode).await;
+        }
         _ => {}
     }
-    let (ok, text) = execute_text(ctx, skills, name, input, mode).await;
+    let (ok, text) = execute_text(ctx, skills, name, input).await;
     ToolOutput::text(ok, text)
+}
+
+/// Write: replaces a file atomically, keeps an existing file's encoding and
+/// line endings, snapshots the old version and reports what was written with
+/// the applied diff for the transcript.
+async fn write_file(
+    ctx: &ToolContext,
+    path: &str,
+    content: &str,
+    mode: crate::agent::permissions::Mode,
+) -> ToolOutput {
+    let fail = |msg: String| ToolOutput::text(false, msg);
+    let p = match ctx.resolve(path) {
+        Ok(p) => p,
+        Err(e) => return fail(e),
+    };
+    if let Err(e) = ctx.ensure_confined(&p, mode) {
+        return fail(e);
+    }
+    let existing = match ctx.writable_file(&p).await {
+        Ok(existing) => existing,
+        Err(e) => return fail(e),
+    };
+    let (encoding, eol, before) = match &existing {
+        Some(file) => match decode_text(&file.bytes) {
+            Ok(decoded) => (decoded.encoding, decoded.eol, decoded.text),
+            // The old bytes were an image or another binary the model read:
+            // a text Write replaces it as UTF-8 with LF.
+            Err(_) => (TextEncoding::Utf8, Eol::Lf, String::new()),
+        },
+        None => (TextEncoding::Utf8, Eol::Lf, String::new()),
+    };
+    let bytes = encode_text(content, encoding, eol);
+    let backup = existing
+        .as_ref()
+        .and_then(|file| backup_file(&ctx.data_dir, &p, &file.bytes));
+    let expected = existing.as_ref().map(|file| file.mtime);
+    if let Some(parent) = p.parent() {
+        if let Err(e) = tokio::fs::create_dir_all(parent).await {
+            return fail(format!("cannot create {}: {e}", parent.display()));
+        }
+    }
+    let target = p.clone();
+    let payload = bytes.clone();
+    let written =
+        tokio::task::spawn_blocking(move || atomic_write(&target, &payload, expected)).await;
+    match written {
+        Ok(Ok(())) => {
+            ctx.note_written(&p, sha256(&bytes)).await;
+            let lines = if content.is_empty() {
+                0
+            } else {
+                content.lines().count()
+            };
+            let mut msg = format!(
+                "wrote {} ({lines} lines, {} bytes)",
+                p.display(),
+                bytes.len()
+            );
+            if let Some(backup) = backup {
+                msg.push_str(&format!("; previous version saved to {}", backup.display()));
+            }
+            ToolOutput {
+                ok: true,
+                text: msg,
+                images: Vec::new(),
+                diff: diff_rows(&before, &normalize_lf(content), 3),
+            }
+        }
+        Ok(Err(e)) => fail(format!("write failed: {e}")),
+        Err(e) => fail(format!("write failed: {e}")),
+    }
+}
+
+/// Edit: exact replacement with quote-style and trailing-whitespace fallback,
+/// atomic write in the file's original encoding/EOL, a backup of the old
+/// version, a numbered context window for the model, and the applied diff for
+/// the transcript.
+async fn edit_file(
+    ctx: &ToolContext,
+    path: &str,
+    old_raw: &str,
+    new_raw: &str,
+    replace_all: bool,
+    mode: crate::agent::permissions::Mode,
+) -> ToolOutput {
+    let fail = |msg: String| ToolOutput::text(false, msg);
+    let old = normalize_lf(old_raw);
+    let new = normalize_lf(new_raw);
+    if old.is_empty() {
+        return fail("old_string must not be empty (use Write for a new file)".into());
+    }
+    if old == new {
+        return fail(
+            "new_string must differ from old_string: this edit would change nothing".into(),
+        );
+    }
+    let p = match ctx.resolve(path) {
+        Ok(p) => p,
+        Err(e) => return fail(e),
+    };
+    if let Err(e) = ctx.ensure_confined(&p, mode) {
+        return fail(e);
+    }
+    let existing = match ctx.writable_file(&p).await {
+        Ok(existing) => existing,
+        Err(e) => return fail(e),
+    };
+    let Some(file) = existing else {
+        return fail(format!(
+            "{} does not exist; use Write to create it",
+            p.display()
+        ));
+    };
+    let decoded = match decode_text(&file.bytes) {
+        Ok(decoded) => decoded,
+        Err(e) => return fail(format!("cannot edit {}: its contents are {e}", p.display())),
+    };
+    let content = decoded.text;
+    let (kind, found) = match edit_matches(&content, &old, replace_all) {
+        Ok(value) => value,
+        Err(MatchError::Ambiguous(count)) => {
+            return fail(format!(
+                "old_string occurs {count} times: add more surrounding context to make it unique, or set replace_all: true"
+            ))
+        }
+        Err(MatchError::NotFound(hint)) => {
+            return fail(format!(
+                "old_string does not exist in the file (Read it first; check whitespace and line endings).{hint}"
+            ))
+        }
+    };
+    let line_numbers: Vec<usize> = found
+        .iter()
+        .map(|m| 1 + content[..m.start].matches('\n').count())
+        .collect();
+    let first_line = line_numbers[0];
+    let mut updated = String::with_capacity(content.len() + new.len() * found.len());
+    let mut cursor = 0usize;
+    for m in &found {
+        updated.push_str(&content[cursor..m.start]);
+        updated.push_str(&new);
+        cursor = m.end;
+    }
+    updated.push_str(&content[cursor..]);
+
+    let encoded = encode_text(&updated, decoded.encoding, decoded.eol);
+    let backup = backup_file(&ctx.data_dir, &p, &file.bytes);
+    let target = p.clone();
+    let payload = encoded.clone();
+    let expected = Some(file.mtime);
+    let written =
+        tokio::task::spawn_blocking(move || atomic_write(&target, &payload, expected)).await;
+    match written {
+        Ok(Ok(())) => {
+            ctx.note_written(&p, sha256(&encoded)).await;
+            let changed_lines = if new.is_empty() {
+                1
+            } else {
+                new.matches('\n').count() + 1
+            };
+            let mut msg = format!(
+                "edited {} ({} replacement{}){} at line {first_line}",
+                p.display(),
+                found.len(),
+                if found.len() > 1 { "s" } else { "" },
+                kind.note()
+            );
+            if found.len() > 1 {
+                let listed: Vec<String> =
+                    line_numbers.iter().take(8).map(usize::to_string).collect();
+                msg.push_str(&format!(" (lines {})", listed.join(", ")));
+            }
+            let window = context_window(&updated, first_line, changed_lines, 3);
+            if !window.is_empty() {
+                msg.push('\n');
+                msg.push_str(&window);
+                if msg.ends_with('\n') {
+                    msg.pop();
+                }
+            }
+            if let Some(backup) = backup {
+                msg.push_str(&format!("\nprevious version saved to {}", backup.display()));
+            }
+            ToolOutput {
+                ok: true,
+                text: msg,
+                images: Vec::new(),
+                diff: diff_rows(&content, &updated, 3),
+            }
+        }
+        Ok(Err(e)) => fail(format!("write failed: {e}")),
+        Err(e) => fail(format!("write failed: {e}")),
+    }
 }
 
 /// Executes a built-in tool. Returns (ok, output).
@@ -32,50 +249,11 @@ async fn execute_text(
     skills: &crate::agent::skills::SkillRegistry,
     name: &str,
     input: &Value,
-    mode: crate::agent::permissions::Mode,
 ) -> (bool, String) {
     // The canonical dispatch name: legacy names in restored histories land here
     // through the same table the schema list uses.
     let name = canonical(name);
-    // CC-style param names with the legacy keys as fallbacks.
-    let path_param = || {
-        input["file_path"]
-            .as_str()
-            .or_else(|| input["path"].as_str())
-            .unwrap_or_default()
-            .to_string()
-    };
     match name {
-        "Write" => {
-            let path = path_param();
-            let content = input["content"].as_str().unwrap_or_default();
-            match ctx.resolve(&path) {
-                Ok(p) => {
-                    if let Err(e) = ctx.ensure_confined(&p, mode) {
-                        return (false, e);
-                    }
-                    if let Err(e) = ctx.writable_mtime(&p).await {
-                        return (false, e);
-                    }
-                    if let Some(parent) = p.parent() {
-                        if let Err(e) = tokio::fs::create_dir_all(parent).await {
-                            return (false, format!("cannot create {}: {e}", parent.display()));
-                        }
-                    }
-                    match tokio::fs::write(&p, content).await {
-                        Ok(()) => {
-                            ctx.note_written(&p).await;
-                            (
-                                true,
-                                format!("wrote {} ({} bytes)", p.display(), content.len()),
-                            )
-                        }
-                        Err(e) => (false, format!("write failed: {}", e)),
-                    }
-                }
-                Err(e) => (false, e),
-            }
-        }
         "LS" => {
             let root = match ctx.root() {
                 Ok(r) => r,
@@ -210,67 +388,6 @@ async fn execute_text(
             }
             match fetch_url(&url).await {
                 Ok(text) => (true, text),
-                Err(e) => (false, e),
-            }
-        }
-        "Edit" => {
-            let path = path_param();
-            let old = input["old_string"].as_str().unwrap_or_default();
-            let new = input["new_string"].as_str().unwrap_or_default();
-            let replace_all = input["replace_all"].as_bool().unwrap_or(false);
-            if old.is_empty() {
-                return (
-                    false,
-                    "old_string must not be empty (use Write for a new file)".into(),
-                );
-            }
-            if old == new {
-                return (
-                    false,
-                    "new_string must differ from old_string: this edit would change nothing".into(),
-                );
-            }
-            match ctx.resolve(&path) {
-                Ok(p) => {
-                    if let Err(e) = ctx.ensure_confined(&p, mode) {
-                        return (false, e);
-                    }
-                    if let Err(e) = ctx.writable_mtime(&p).await {
-                        return (false, e);
-                    }
-                    match tokio::fs::read_to_string(&p).await {
-                        Ok(content) => {
-                            let hits = content.matches(old).count();
-                            if hits == 0 {
-                                (false, "old_string does not exist in the file (Read it first; check whitespace and line endings)".into())
-                            } else if hits > 1 && !replace_all {
-                                (false, format!("old_string occurs {hits} times: add more surrounding context to make it unique, or set replace_all: true"))
-                            } else {
-                                let updated = if replace_all {
-                                    content.replace(old, new)
-                                } else {
-                                    content.replacen(old, new, 1)
-                                };
-                                match tokio::fs::write(&p, updated).await {
-                                    Ok(()) => {
-                                        ctx.note_written(&p).await;
-                                        (
-                                            true,
-                                            format!(
-                                                "edited {} ({} replacement{})",
-                                                p.display(),
-                                                if replace_all { hits } else { 1 },
-                                                if replace_all && hits > 1 { "s" } else { "" }
-                                            ),
-                                        )
-                                    }
-                                    Err(e) => (false, format!("write failed: {}", e)),
-                                }
-                            }
-                        }
-                        Err(e) => (false, format!("read failed: {}", e)),
-                    }
-                }
                 Err(e) => (false, e),
             }
         }

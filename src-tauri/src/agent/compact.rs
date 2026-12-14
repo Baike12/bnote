@@ -287,6 +287,7 @@ mod tests {
             content: text.into(),
             is_error: false,
             images: Vec::new(),
+            diff: Vec::new(),
         }
     }
 

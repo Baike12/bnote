@@ -49,14 +49,38 @@ pub enum Content {
     },
     /// Tool result. `images` are the rendered screenshots sent back to the model
     /// with the result (currently only preview_html); older session records have
-    /// no such field, so deserialization fills an empty one.
+    /// no such field, so deserialization fills an empty one. `diff` is the
+    /// display-only line diff a Write/Edit applied: it never reaches the
+    /// provider, but it is persisted so a restored transcript shows the real
+    /// change rather than re-deriving one from the tool's arguments.
     ToolResult {
         tool_use_id: String,
         content: String,
         is_error: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<InlineImage>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        diff: Vec<DiffRow>,
     },
+}
+
+/// One row of the structured diff attached to a Write/Edit result. The shape
+/// matches the transcript's `DiffLine` so the UI renders it as-is.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffKind {
+    Context,
+    Add,
+    Remove,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffRow {
+    pub kind: DiffKind,
+    pub old_line: Option<u32>,
+    pub new_line: Option<u32>,
+    pub text: String,
 }
 
 /// A conversation item.
@@ -144,13 +168,17 @@ pub enum AgentEvent {
     },
     /// A tool finished. `images` are the screenshots handed to the model with the
     /// result (e.g. the preview render); the front end uses them for display
-    /// only. The field is omitted when empty to avoid per-tool-event overhead.
+    /// only. `diff` is the applied line diff of a Write/Edit, display-only like
+    /// `images`. Both fields are omitted when empty to avoid per-tool-event
+    /// overhead.
     ToolEnd {
         id: String,
         ok: bool,
         output: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<InlineImage>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        diff: Vec<DiffRow>,
     },
     /// Token usage of one model request (context occupancy = input + output;
     /// input already includes cache reads). Anthropic reports it in
@@ -526,6 +554,7 @@ mod tests {
                 media_type: "image/png".into(),
                 data: "AAAA".into(),
             }],
+            diff: Vec::new(),
         };
         let v = serde_json::to_value(&with_img).unwrap();
         assert_eq!(v["images"][0]["mediaType"], "image/png");
@@ -535,6 +564,7 @@ mod tests {
             content: "ok".into(),
             is_error: false,
             images: vec![],
+            diff: Vec::new(),
         };
         let v = serde_json::to_value(&plain).unwrap();
         assert!(

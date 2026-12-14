@@ -13,7 +13,7 @@ use std::time::SystemTime;
 
 use super::file_state::{FileState, FileStateCache};
 use super::shell::ShellCwd;
-use super::types::InlineImage;
+use super::types::{DiffRow, InlineImage};
 
 /// The Read tool's output cap, in bytes of formatted text (~40k ASCII
 /// characters). Long files are Read in ranges.
@@ -24,18 +24,19 @@ const MAX_RESULT_BYTES: usize = 40_000;
 /// memory.
 const MAX_FETCH_BYTES: usize = 2 * 1024 * 1024;
 
-/// One image attachment limit. Anthropic rejects a request whose image exceeds
-/// 5 MB, so refusing here beats a provider error after the turn has spent its
-/// tokens.
-const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+/// One image attachment limit lives in `read` (input cap, send budget and
+/// downscale rules all sit together in the image path).
 
 /// Tool execution result. Text tools only carry `text`; a rich-output tool may
 /// attach images, which the session writes into ToolResult.images: a rendered
 /// preview screenshot (preview_html) or a file the agent looked at (Read).
+/// `diff` is display-only: the applied line diff of a Write/Edit, kept out of
+/// the model content and shown in the transcript's diff card.
 pub struct ToolOutput {
     pub ok: bool,
     pub text: String,
     pub images: Vec<InlineImage>,
+    pub diff: Vec<DiffRow>,
 }
 
 impl ToolOutput {
@@ -44,6 +45,7 @@ impl ToolOutput {
             ok,
             text: text.into(),
             images: Vec::new(),
+            diff: Vec::new(),
         }
     }
 }
@@ -127,13 +129,16 @@ impl ToolContext {
         path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
     }
 
-    /// The write gate shared by Write and Edit: an existing file must have been
-    /// Read in this session and must not have changed on disk since. `Ok(None)`
-    /// means the file does not exist; creating it needs no prior Read.
+    /// The write gate shared by Write and Edit: an existing file must have
+    /// been Read in full in this session, and must not have changed on disk
+    /// since. When only the mtime moved while the bytes stayed identical (a
+    /// touch or an equivalent formatter rewrite) the recorded fingerprint
+    /// lets the write proceed. `Ok(None)` means the file does not exist;
+    /// creating it needs no prior Read.
     ///
-    /// Bash writes are covered without a hook: the next Write/Edit compares the
-    /// disk mtime against the recorded one and refuses.
-    async fn writable_mtime(&self, path: &Path) -> Result<Option<SystemTime>, String> {
+    /// Bash writes are covered without a hook: the next Write/Edit compares
+    /// the disk content and mtime against the recorded state and refuses.
+    async fn writable_file(&self, path: &Path) -> Result<Option<DiskFile>, String> {
         let meta = match tokio::fs::metadata(path).await {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -142,19 +147,43 @@ impl ToolContext {
         let mtime = meta
             .modified()
             .map_err(|e| format!("cannot read the mtime of {}: {e}", path.display()))?;
-        let Some(state) = self.files.get(&Self::cache_key(path)) else {
+        let key = Self::cache_key(path);
+        let Some(state) = self.files.get(&key) else {
             return Err(format!(
                 "{} has not been read in this session: Read it before writing",
                 path.display()
             ));
         };
-        if mtime != state.mtime {
+        if !state.whole {
             return Err(format!(
-                "{} changed on disk after it was read (by the user, a formatter, or a shell command): Read it again before writing",
+                "only part of {} has been read in this session (a page or a range): Read the whole file without offset/limit before writing or editing it",
                 path.display()
             ));
         }
-        Ok(Some(mtime))
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let hash = sha256(&bytes);
+        if mtime != state.mtime {
+            if hash == state.sha256 {
+                self.files.record(
+                    &key,
+                    FileState {
+                        mtime,
+                        offset: None,
+                        limit: None,
+                        whole: true,
+                        sha256: hash,
+                    },
+                );
+            } else {
+                return Err(format!(
+                    "{} changed on disk after it was read (by the user, a formatter, or a shell command): Read it again before writing",
+                    path.display()
+                ));
+            }
+        }
+        Ok(Some(DiskFile { mtime, bytes }))
     }
 
     /// Records a file the tool just wrote, so the next Write/Edit needs no new
@@ -163,7 +192,7 @@ impl ToolContext {
     /// A failed stat is ignored on purpose: the write already succeeded, and
     /// dropping the record only forces the model to Read again (the safe
     /// direction). Returning an error here would report a false write failure.
-    async fn note_written(&self, path: &Path) {
+    async fn note_written(&self, path: &Path, sha256: [u8; 32]) {
         if let Ok(meta) = tokio::fs::metadata(path).await {
             if let Ok(mtime) = meta.modified() {
                 self.files.record(
@@ -172,6 +201,8 @@ impl ToolContext {
                         mtime,
                         offset: None,
                         limit: None,
+                        whole: true,
+                        sha256,
                     },
                 );
             }
@@ -325,12 +356,26 @@ pub fn canonical(name: &str) -> &str {
     }
 }
 
+mod edit_match;
 mod execute;
+mod file_io;
+mod pdf;
 mod read;
 mod schemas;
 #[cfg(test)]
 mod tests;
 mod web;
+
+use edit_match::*;
+use file_io::*;
+use pdf::read_pdf;
+
+/// An existing file loaded by the write gate: the raw bytes are needed to
+/// keep the encoding and line endings and to snapshot the old version.
+pub(super) struct DiskFile {
+    pub mtime: SystemTime,
+    pub bytes: Vec<u8>,
+}
 
 pub use execute::execute;
 pub use schemas::{is_concurrency_safe, tool_schemas};

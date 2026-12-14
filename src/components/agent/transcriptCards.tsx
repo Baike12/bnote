@@ -169,7 +169,7 @@ export const ToolCard = memo(function ToolCard({
 }) {
   const running = tool.ok === undefined;
   const failed = tool.ok === false;
-  const summary = toolSummary(tool.name, tool.input, running);
+  const summary = toolSummary(tool.name, tool.input, running, tool.diff);
   const canonical = canonicalToolName(tool.name);
   const { open, update } = useDisclosure(disclosureKey, false);
   const isChange = canonical === "Edit" || canonical === "Write" || canonical === "NotebookEdit";
@@ -181,9 +181,12 @@ export const ToolCard = memo(function ToolCard({
   // A todo write is a plan, not a payload: the card shows the list the call
   // wrote (the same rows as the panel) instead of a wall of JSON.
   const todos = open && isTodo ? todoFromInput(tool.input) : null;
-  // The diff of an edit/write, built only while the card is open.
+  // The applied diff the backend sent wins over one synthesized from the
+  // arguments: fuzzy matches, replace_all and overwritten files only show
+  // their real change in the former. Older records fall back to the strings.
   const diff = useMemo(() => {
     if (!open || !isChange) return null;
+    if (tool.diff && tool.diff.length > 0) return tool.diff;
     const input = tool.input as Record<string, unknown> | undefined;
     const text = (value: unknown) => (typeof value === "string" ? value : "");
     if (canonical === "Write") return lineDiff("", text(input?.content));
@@ -191,7 +194,7 @@ export const ToolCard = memo(function ToolCard({
       return lineDiff(text(input?.old_source), text(input?.new_source));
     }
     return lineDiff(text(input?.old_string), text(input?.new_string));
-  }, [open, isChange, canonical, tool.input]);
+  }, [open, isChange, canonical, tool.input, tool.diff]);
   const input =
     open && !isChange && !isTodo && !isCommand ? JSON.stringify(tool.input ?? {}, null, 2) : "{}";
   // The result is shown whole, including an Agent's id trailer: the user

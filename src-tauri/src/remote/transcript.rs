@@ -107,6 +107,7 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
                                 .to_string(),
                             is_error: !tool.get("ok").and_then(Value::as_bool).unwrap_or(true),
                             images: Vec::new(),
+                            diff: Vec::new(),
                         });
                     }
                 }

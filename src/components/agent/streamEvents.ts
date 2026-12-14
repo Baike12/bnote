@@ -296,7 +296,13 @@ export function createStreamHandler(
         if (!turn) break;
         turn.tools = turn.tools.map((t) =>
           t.id === event.id
-            ? { ...t, output: event.output, ok: event.ok, images: event.images }
+            ? {
+                ...t,
+                output: event.output,
+                ok: event.ok,
+                images: event.images,
+                ...(event.diff ? { diff: event.diff } : {}),
+              }
             : t,
         );
         writeEntries(conv.key, turn, null);
