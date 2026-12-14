@@ -11,6 +11,7 @@
  */
 import type { WorktreeInfo } from "./types";
 import type { SavedSessionMeta } from "@/lib/tauri";
+import { sessionRecencyKey } from "./sessionRecency";
 
 /** Default cap of `mergeGroupSessions` (the store passes 0 = keep all). */
 export const GROUP_SESSION_LIMIT = 20;
@@ -382,6 +383,33 @@ export function orderSessions(
     if (ra !== rb) return ra - rb;
     return b.updatedAt - a.updatedAt;
   });
+}
+
+/**
+ * The session to land on after archiving the one the panel is showing: the
+ * previously opened session of the same group (the recency map holds when each
+ * session was last shown), or the newest remaining record when this window has
+ * no recency for any of them. Null when the group has no session left.
+ */
+export function previousSessionAfter(
+  sessions: readonly ProjectSessionItem[],
+  removed: Pick<ProjectSessionItem, "workdir" | "id">,
+  opened: Readonly<Record<string, number>>,
+): ProjectSessionItem | null {
+  const rest = sessions.filter(
+    (item) => !(item.workdir === removed.workdir && item.id === removed.id),
+  );
+  if (rest.length === 0) return null;
+  let best: ProjectSessionItem | null = null;
+  let bestAt = 0;
+  for (const item of rest) {
+    const at = opened[sessionRecencyKey(item.workdir, item.id)] ?? 0;
+    if (at > bestAt) {
+      best = item;
+      bestAt = at;
+    }
+  }
+  return best ?? rest[0];
 }
 
 /**

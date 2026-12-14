@@ -69,6 +69,8 @@ export function ProjectsSidebar() {
   const actions = useProjectSidebarActions({
     currentRoot: data.currentRoot,
     recent: data.recent,
+    groups: data.groups,
+    activeSession: data.activeSession,
     refresh: data.refresh,
     showToast: data.showToast,
     setRecentCodeProjects: data.setRecentCodeProjects,

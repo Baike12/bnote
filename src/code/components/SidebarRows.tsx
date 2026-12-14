@@ -53,10 +53,11 @@ export function SidebarSessionRow({
     item.running ||
     (running !== null && running.workdir === item.workdir && running.id === item.id);
   const armed = confirmKey === `archive:${key}`;
-  // The panel may still be appending to a streaming or open transcript;
-  // moving that file would split the record (ZCode disables archive while
-  // running for the same reason).
-  const blocked = active || isRunning;
+  // A streaming session keeps appending to its record, so moving that file
+  // would split the transcript (ZCode disables archive while running for the
+  // same reason). An open but idle session is archivable: the archive action
+  // switches the panel to the previous session (see useProjectSidebarActions).
+  const blocked = isRunning;
   return (
     <div
       className={`cp-row cp-session is-indented${active ? " is-active" : ""}${
@@ -99,12 +100,12 @@ export function SidebarSessionRow({
         className={`cp-row-action${armed ? " is-confirming" : ""}`}
         disabled={blocked}
         title={
-          active
-            ? "当前打开的会话不能归档"
-            : isRunning
-              ? "正在生成回复，结束后再归档"
-              : armed
-                ? "再次点击确认归档"
+          isRunning
+            ? "正在生成回复，结束后再归档"
+            : armed
+              ? "再次点击确认归档"
+              : active
+                ? "归档当前会话(切回上一个会话)"
                 : "归档会话"
         }
         onClick={(event) => {

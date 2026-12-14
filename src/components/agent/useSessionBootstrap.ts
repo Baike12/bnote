@@ -131,11 +131,19 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
         activateConv(existing.key);
         return;
       }
+      const restore = (sessions: SavedSessionMeta[]) => {
+        if (sessions.some((s) => s.id === id)) void restoreFamily(id, sessions, "anchor");
+      };
       if (savedSessionsRef.current.some((s) => s.id === id)) {
-        void restoreFamily(id, savedSessionsRef.current, "anchor");
+        restore(savedSessionsRef.current);
+        return;
       }
+      // The sidebar's list can be newer than this panel's snapshot (a session
+      // created elsewhere, or the archived one that just left): re-read the
+      // records before deciding the pick does not exist.
+      void refreshSessions().then(restore);
     });
-  }, [active, mode, activateConv, restoreFamily, convsRef, savedSessionsRef]);
+  }, [active, mode, activateConv, refreshSessions, restoreFamily, convsRef, savedSessionsRef]);
 
   /**
    * The sidebar's "new session": the same restart the history drawer's

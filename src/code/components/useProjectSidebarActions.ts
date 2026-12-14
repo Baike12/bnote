@@ -7,7 +7,13 @@ import {
   setPendingCodeNewSession,
   takePendingCodeNewSession,
 } from "../sessionRequest";
-import { projectRowIntent, type ProjectGroup, type ProjectSessionItem } from "../projectGroups";
+import { loadSessionRecency } from "../sessionRecency";
+import {
+  previousSessionAfter,
+  projectRowIntent,
+  type ProjectGroup,
+  type ProjectSessionItem,
+} from "../projectGroups";
 
 /**
  * The sidebar's actions: switching to a session or a project, archiving and
@@ -19,6 +25,8 @@ import { projectRowIntent, type ProjectGroup, type ProjectSessionItem } from "..
 export function useProjectSidebarActions({
   currentRoot,
   recent,
+  groups,
+  activeSession,
   refresh,
   showToast,
   setRecentCodeProjects,
@@ -27,6 +35,8 @@ export function useProjectSidebarActions({
 }: {
   currentRoot: string | null;
   recent: string[];
+  groups: readonly ProjectGroup[];
+  activeSession: { workdir: string; id: string } | null;
   refresh: (recent: readonly string[]) => Promise<void>;
   showToast: (message: string) => void;
   setRecentCodeProjects: (recent: string[]) => void;
@@ -38,13 +48,27 @@ export function useProjectSidebarActions({
   }
 
   async function archiveSession(item: ProjectSessionItem) {
+    const wasActive = activeSession?.workdir === item.workdir && activeSession.id === item.id;
+    // Pick the landing spot before the record moves: the group's remaining
+    // sessions are the candidates, ordered by when this window last showed
+    // them. The panel drops the archived conversation once the switch runs.
+    const group = groups.find((g) => g.checkouts.some((c) => c.path === item.workdir));
+    const previous = wasActive
+      ? previousSessionAfter(group?.sessions ?? [], item, loadSessionRecency())
+      : null;
     try {
       await homeApi.archiveSession(item.workdir, item.id);
       await refresh(recent);
       showToast("会话已归档");
     } catch (e) {
       showToast(String(e));
+      return;
     }
+    if (!wasActive) return;
+    if (previous && (await openSavedSession(previous))) return;
+    // The project has no other session (or the switch could not open one):
+    // start a fresh conversation so the archived record is no longer live.
+    requestNewSession();
   }
 
   /**

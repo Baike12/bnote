@@ -12,6 +12,7 @@ import {
   mergeGroupSessions,
   orderPinnedGroups,
   parsePinned,
+  previousSessionAfter,
   projectRowIntent,
   randomWorktreeName,
   relativeTime,
@@ -455,5 +456,42 @@ describe("isDirtyRefusal", () => {
     expect(isDirtyRefusal(null)).toBe(false);
     expect(isDirtyRefusal("")).toBe(false);
     expect(isDirtyRefusal("WORKTREE_NOT_FOUND: /x")).toBe(false);
+  });
+});
+
+describe("previousSessionAfter", () => {
+  const item = (id: string, updatedAt: number, workdir = "/repos/demo"): ProjectSessionItem => ({
+    id,
+    title: id,
+    updatedAt,
+    workdir,
+    sourceName: "主仓库",
+    isWorktree: false,
+    running: false,
+    attention: null,
+    origin: "local",
+  });
+  const key = (id: string, workdir = "/repos/demo") => `${workdir}\u0000${id}`;
+
+  it("drops the archived row and picks the session opened before it", () => {
+    const sessions = [item("newest", 900), item("opened-before", 100), item("old", 50)];
+    const opened = { [key("newest")]: 500, [key("opened-before")]: 300, [key("old")]: 100 };
+    expect(previousSessionAfter(sessions, sessions[0], opened)?.id).toBe("opened-before");
+  });
+
+  it("falls back to the newest remaining record when no recency is known", () => {
+    const sessions = [item("newest", 900), item("next", 100)];
+    expect(previousSessionAfter(sessions, sessions[0], {})?.id).toBe("next");
+  });
+
+  it("is null when the archived session was the only one", () => {
+    const sessions = [item("only", 900)];
+    expect(previousSessionAfter(sessions, sessions[0], {})).toBeNull();
+  });
+
+  it("matches the same id under another checkout by workdir", () => {
+    const main = item("s", 900, "/repos/demo");
+    const worktree = item("s", 500, "/repos/demo-wt");
+    expect(previousSessionAfter([main, worktree], worktree, {})?.workdir).toBe("/repos/demo");
   });
 });
