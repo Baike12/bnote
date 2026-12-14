@@ -54,6 +54,8 @@ const REGION_SCOPE: Record<KeyRegion, string> = {
   project:
     "Active in the project view. The note-editing commands have their own copy here with independent bindings.",
   code: "Active while the code editor has focus. A separate world: `Cmd+S` saves the code file, `Cmd+Shift+O` opens a file by name; global keys also work here.",
+  browser:
+    "Active while the web pane (the browser next to the code) has focus: its address bar and tab strip, and the page itself — the page is a separate first responder and forwards its chords back. `Cmd+T` / `Cmd+W` / `Cmd+1-8` / `Cmd+L` are the browser's own tab keys here, independent of the code region's chords.",
   invest:
     "Active while the invest mode's list / chart / detail panes have focus: instrument switching, period switches, the sector view toggle. The notes column stays in the notes region, the Agent panel in the Agent region.",
 };

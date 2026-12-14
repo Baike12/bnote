@@ -158,6 +158,14 @@ export interface Settings {
   /** Whether the project-and-session sidebar of code mode is shown. */
   codeProjectsOpen: boolean;
   /**
+   * Whether code mode uses the pure layout: two columns, agent left and
+   * content right, with the projects rail kept. Normal mode is the full
+   * arrangement (projects | agent | content | notes, with the focused swaps).
+   * The notes pane stays mounted in pure mode, so switching back keeps its
+   * document and undo history.
+   */
+  codePureMode: boolean;
+  /**
    * The three columns of the project view: left "project navigation", middle
    * "project board", right "journal". The navigation and journal widths are
    * pixel values and the board takes the remaining width — dragging the
@@ -256,6 +264,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codeContentWidth: DEFAULT_CONTENT_WIDTH,
   codeProjectsWidth: DEFAULT_PROJECTS_WIDTH,
   codeProjectsOpen: true,
+  codePureMode: false,
   projectsSideWidth: DEFAULT_SIDE_WIDTH,
   projectsDailyWidth: DEFAULT_DAILY_WIDTH,
   investSideWidth: DEFAULT_INVEST_SIDE_WIDTH,

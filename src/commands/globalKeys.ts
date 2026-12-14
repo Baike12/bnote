@@ -92,8 +92,18 @@ export type FocusRegion = Exclude<KeyRegion, "global">;
  * so when the reading region is absent it is absent too and the fallback
  * never reaches it. It gets the keyboard through "the user acted inside it"
  * (owner) or "focus is inside it" (focus), not through this fallback list.
+ * The browser region is the same: it is the content column's other occupant,
+ * reached by clicking its chrome or by the page itself holding the keyboard.
  */
-const FOCUS_REGIONS: FocusRegion[] = ["reading", "project", "notes", "agent", "code", "invest"];
+const FOCUS_REGIONS: FocusRegion[] = [
+  "reading",
+  "project",
+  "notes",
+  "agent",
+  "code",
+  "browser",
+  "invest",
+];
 const FOCUS_REGION_SET = new Set<string>(FOCUS_REGIONS);
 
 let ownerRegion: FocusRegion | null = null;

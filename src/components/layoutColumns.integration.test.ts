@@ -1,47 +1,41 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { columnsInOrder } from "./layoutColumns";
 
 /**
- * jsdom has no layout: every rect is zero, so the geometry each column would
- * expose is stubbed. The point of the module is that the order follows the
- * rects and not the DOM, so the fixture deliberately disagrees with the DOM
- * order.
+ * The divider's neighbors are **measured**, never derived from `mainColumn`:
+ * the focused arrangement only changes CSS `order`. A column that is mounted
+ * but hidden (code mode's folded notes: the editor must survive the fold) has
+ * no geometry, so it must not be measured as a neighbor — otherwise it sorts
+ * to the left edge and the agent divider grabs the wrong pane.
  */
-function column(className: string, left: number): HTMLDivElement {
-  const el = document.createElement("div");
-  el.className = className;
-  Object.defineProperty(el, "getBoundingClientRect", {
-    configurable: true,
-    value: () => ({ left, top: 0, right: left + 100, bottom: 400, width: 100, height: 400 }),
-  });
-  return el;
+
+function host(markup: string): HTMLElement {
+  document.body.innerHTML = `<div id="host">${markup}</div>`;
+  return document.getElementById("host") as HTMLElement;
 }
 
-afterEach(() => document.body.replaceChildren());
+const at = (left: number) => () => ({ left, top: 0, right: 0, bottom: 0, width: 0, height: 0 });
 
 describe("columnsInOrder", () => {
-  it("orders the columns by their rendered position, not by their DOM order", () => {
-    const host = document.createElement("div");
-    // The notes-focused arrangement's DOM order stays agent, content, notes;
-    // the visual order is agent | notes | content.
-    const agent = column("study-left", 0);
-    const content = column("content-pane", 900);
-    const notes = column("study-right", 300);
-    host.append(agent, content, notes);
-    document.body.append(host);
-
-    expect(columnsInOrder(host).map((el) => el.className)).toEqual([
-      "study-left",
-      "study-right",
-      "content-pane",
-    ]);
+  it("orders by measured position, not DOM order (CSS order moves panes)", () => {
+    const el = host(
+      '<div class="study-left"></div><div class="content-pane"></div><div class="study-right"></div>',
+    );
+    const [left, content, notes] = Array.from(el.children) as HTMLElement[];
+    // notes-focused: agent | notes | content.
+    left.getBoundingClientRect = at(0) as unknown as () => DOMRect;
+    notes.getBoundingClientRect = at(400) as unknown as () => DOMRect;
+    content.getBoundingClientRect = at(800) as unknown as () => DOMRect;
+    expect(columnsInOrder(el)).toEqual([left, notes, content]);
   });
 
-  it("leaves out the columns the shape does not mount (the parked layout)", () => {
-    const host = document.createElement("div");
-    host.append(column("content-pane", 0));
-    document.body.append(host);
-
-    expect(columnsInOrder(host).map((el) => el.className)).toEqual(["content-pane"]);
+  it("leaves out a column hidden with CSS", () => {
+    const el = host(
+      '<div class="study-left"></div><div class="content-pane"></div><div class="study-right" style="display:none"></div>',
+    );
+    const [left, content] = Array.from(el.children) as HTMLElement[];
+    left.getBoundingClientRect = at(0) as unknown as () => DOMRect;
+    content.getBoundingClientRect = at(320) as unknown as () => DOMRect;
+    expect(columnsInOrder(el)).toEqual([left, content]);
   });
 });

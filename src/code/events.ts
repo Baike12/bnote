@@ -106,7 +106,11 @@ function parseCodeEntry(raw: unknown): CodeEntry | null {
   };
 }
 
-export function parseTreeDelta(value: unknown): { added: CodeEntry[]; removed: string[] } | null {
+export function parseTreeDelta(value: unknown): {
+  added: CodeEntry[];
+  removed: string[];
+  changed: string[];
+} | null {
   if (!value || typeof value !== "object") return null;
   const data = value as Record<string, unknown>;
   const added = (Array.isArray(data.added) ? data.added : [])
@@ -115,7 +119,39 @@ export function parseTreeDelta(value: unknown): { added: CodeEntry[]; removed: s
   const removed = (Array.isArray(data.removed) ? data.removed : []).filter(
     (p): p is string => typeof p === "string",
   );
-  return { added, removed };
+  // Content changes move nothing in the tree; only the web preview reads them.
+  const changed = (Array.isArray(data.changed) ? data.changed : []).filter(
+    (p): p is string => typeof p === "string",
+  );
+  return { added, removed, changed };
+}
+
+/** One watcher flush of the open project, in relative paths. */
+export interface TreeChange {
+  changed: string[];
+  removed: string[];
+  added: string[];
+}
+
+const treeChangeListeners = new Set<(change: TreeChange) => void>();
+
+/**
+ * Subscribes to the open project's file changes (the same `code-tree-changed`
+ * event the tree applies, fanned out here so the web preview can reload a
+ * page whose file was rewritten without subscribing to Tauri twice).
+ */
+export function subscribeTreeChanges(fn: (change: TreeChange) => void): () => void {
+  treeChangeListeners.add(fn);
+  return () => {
+    treeChangeListeners.delete(fn);
+  };
+}
+
+function emitTreeChange(change: TreeChange): void {
+  if (change.changed.length === 0 && change.removed.length === 0 && change.added.length === 0) {
+    return;
+  }
+  for (const fn of [...treeChangeListeners]) fn(change);
 }
 
 /** A full tree from the background scan of an opened project. */
@@ -196,6 +232,14 @@ export async function installCodeEvents(): Promise<() => void> {
     const delta = parseTreeDelta(payload);
     if (!delta) return;
     useCodeStore.getState().applyTreeDelta(delta);
+    // Fan out after the store has the new tree: a subscriber that reads the
+    // tree (the web preview's file list, a future change badge) sees the
+    // same snapshot the tree shows.
+    emitTreeChange({
+      changed: delta.changed,
+      removed: delta.removed,
+      added: delta.added.map((entry) => entry.path),
+    });
   });
 
   // The background half of a project open: the root level painted first, the

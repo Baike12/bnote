@@ -80,13 +80,28 @@ describe("code layout: projects | agent | code | notes", () => {
       'className="study-resizer resizer-projects"',
       '<AgentSlot kind="code" />',
       'className="study-resizer resizer-agent"',
-      '<div className="content-pane code-mode-content">',
+      'content-pane code-mode-content${webPane ? " is-web" : ""}',
       "<CodeProjectPane />",
+      "<CodeWebPane active={webPane} />",
       'className="study-resizer resizer-content"',
       '<div className="study-right">',
       "<EditorPane />",
       "<WorktreeModal />",
     ]);
+  });
+
+  it("marks pure mode with a class and keeps the editor mounted", () => {
+    // Pure mode is a CSS layout switch, not an unmount: the note editor keeps
+    // its document and undo stack across the switch (the same reason study
+    // parks its layout). The column, its divider and the layout class are the
+    // only pieces that change.
+    expect(code).toContain('${pureMode ? " pure-mode" : ""}');
+    expect(code).toContain("<EditorPane />");
+    expect(code).toContain("<JsonFilePane />");
+    // The pure-mode seam moves only the agent width: the content is the
+    // remainder while the notes are hidden.
+    expect(code).toContain("twoColumnLeftWidth(");
+    expect(code).toContain("if (pureMode) {");
   });
 
   it("each divider commits its own mode's widths", () => {

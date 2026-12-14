@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // table, the git status is refreshed by openProject.
 vi.mock("./api", () => ({
   codeApi: {
+    webPreviewCloseAll: vi.fn(async () => {}),
     openProject: vi.fn(async (root: string) => ({
       root,
       name: root.split("/").pop() ?? root,

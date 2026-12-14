@@ -25,7 +25,15 @@ const RUST = "src-tauri/src";
 const SRC = "src";
 
 /** Native menu/IME lifecycle events do not exist in browser mode: nothing to relay. */
-const NATIVE_ONLY_EVENTS = new Set(["bnote:menu-quit", "bnote:ime-context-ready"]);
+const NATIVE_ONLY_EVENTS = new Set([
+  "bnote:menu-quit",
+  "bnote:ime-context-ready",
+  // A code-preview child webview's title/load reports: no native view exists
+  // in browser mode, so nothing emits them there.
+  "code-preview-loaded",
+  "code-preview-title",
+  "code-preview-key",
+]);
 /**
  * Commands that drive a native child webview. In browser mode the placeholder
  * DOM element stands in for the webview and these calls are simply not made.
@@ -49,6 +57,13 @@ const NATIVE_ONLY_COMMANDS = new Set([
   "set_creative_preview_bounds",
   "set_creative_preview_visible",
   "close_creative_preview",
+  "code_preview_show",
+  "code_preview_set_bounds",
+  "code_preview_set_visible",
+  "code_preview_close",
+  "code_preview_close_all",
+  "code_preview_focus",
+  "code_preview_action",
 ]);
 
 function files(dir: string, ext: RegExp, out: string[] = []): string[] {

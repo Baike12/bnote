@@ -21,6 +21,10 @@ export interface SuggestItem {
 export const BUILTIN_COMMANDS: { name: string; description: string }[] = [
   { name: "compact", description: "压缩上下文:把会话历史替换成摘要" },
   { name: "clear", description: "结束当前会话,开启新会话" },
+  {
+    name: "goal",
+    description: "设置会话目标:输入目标,可加 --budget N,或 status/pause/resume/clear",
+  },
   { name: "help", description: "显示可用命令与输入约定" },
 ];
 

@@ -254,6 +254,55 @@ describe("startSplitDrag", () => {
     up();
   });
 
+  it("resets on a double-click made of two taps, never after a drag", () => {
+    // Regression (observed 2026-12-14): adjusting a divider snapped back to
+    // its default. The browser synthesizes `click` after every drag, and the
+    // OS counts a second press near the first as a double-click even when both
+    // gestures dragged, so the native `dblclick` fired at the end of the
+    // second drag and the old `onDoubleClick` reset the width.
+    const { host, handle, event } = setup(100, 100);
+    const onReset = vi.fn();
+    const drag = () => {
+      startSplitDrag({
+        event,
+        host,
+        variables: ["--a"],
+        stored: { "--a": 200 },
+        compute: (delta) => ({ "--a": 200 + delta }),
+        commit: vi.fn(),
+        onReset,
+      });
+    };
+
+    // Two quick drags: the OS reports click 2 on the second press and the
+    // browser fires dblclick at the second release — still no reset.
+    drag();
+    move(120, 100);
+    flushFrames();
+    up();
+    handle.dispatchEvent(new Event("dblclick"));
+    expect(onReset).not.toHaveBeenCalled();
+
+    drag();
+    move(125, 100);
+    flushFrames();
+    up();
+    handle.dispatchEvent(new Event("dblclick"));
+    expect(onReset).not.toHaveBeenCalled();
+
+    // A drag breaks the chain: a following tap paired with it is no reset.
+    drag();
+    up();
+    handle.dispatchEvent(new Event("dblclick"));
+    expect(onReset).not.toHaveBeenCalled();
+
+    // Two taps in a row (no travel beyond the slop) are the gesture.
+    drag();
+    up();
+    handle.dispatchEvent(new Event("dblclick"));
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores a collapsed host and a missing host", () => {
     const collapsed = setup();
     Object.defineProperty(collapsed.host, "getBoundingClientRect", {

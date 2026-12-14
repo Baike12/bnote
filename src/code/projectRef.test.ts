@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // state transitions around open/close, so the api layer is a stub.
 vi.mock("./api", () => ({
   codeApi: {
+    webPreviewCloseAll: vi.fn(async () => {}),
     openProject: vi.fn(async (root: string) => ({
       root,
       name: root.split("/").pop() ?? root,

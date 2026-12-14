@@ -379,8 +379,8 @@ export function AgentPanel({
     setConvs((prev) => prev.map((c) => (c.key === key ? patch(c) : c)));
   }, []);
 
-  // Goal actions the strip, the editor and `/goal` share; the backend owns
-  // the goal and these write its answer back into the conversation.
+  // The strip's goal buttons; setting and editing the objective is `/goal`'s
+  // (useSendPath). The backend owns the goal and these write its answer back.
   const goalActions = useGoal({ activeConv, updateConv, showToast });
 
   /**

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { PreviewBounds } from "@/lib/tauri";
 import type {
   CodeEntry,
   CodeFile,
@@ -123,6 +124,30 @@ export const codeApi = {
     path: string | null,
     params: unknown,
   ) => invoke<unknown>("code_lsp_request", { root, language, method, path, params }),
+
+  // ---- web pane (one native child webview per tab) ----
+  /**
+   * Shows (creating if needed) one tab's native view at `bounds`, loading
+   * `url`. `initScript` re-installs the in-page key forwarding on every
+   * navigation.
+   */
+  webPreviewShow: (label: string, url: string, bounds: PreviewBounds, initScript: string) =>
+    invoke<void>("code_preview_show", { label, url, bounds, initScript }),
+  /** Geometry-only update (divider drag, layout reflow, tab switch). */
+  webPreviewSetBounds: (label: string, bounds: PreviewBounds) =>
+    invoke<void>("code_preview_set_bounds", { label, bounds }),
+  /** The native view covers the DOM: hide it while another pane / overlay is on top. */
+  webPreviewSetVisible: (label: string, visible: boolean) =>
+    invoke<void>("code_preview_set_visible", { label, visible }),
+  /** Close one tab's view (the tab itself is gone). */
+  webPreviewClose: (label: string) => invoke<void>("code_preview_close", { label }),
+  /** Close every code-preview view (project switch / close). */
+  webPreviewCloseAll: () => invoke<void>("code_preview_close_all"),
+  /** Hand the keyboard to one tab's page (a tab switch made from inside it). */
+  webPreviewFocus: (label: string) => invoke<void>("code_preview_focus", { label }),
+  /** Browser navigation inside the page (back / forward / reload). */
+  webPreviewAction: (label: string, action: "back" | "forward" | "reload") =>
+    invoke<void>("code_preview_action", { label, action }),
 };
 
 /** What `term_open` returns: the backend session id plus the shell name. */

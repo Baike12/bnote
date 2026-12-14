@@ -38,6 +38,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("./api", () => ({
   codeApi: {
+    webPreviewCloseAll: vi.fn(async () => {}),
     rescan: mocks.rescan,
     openProject: mocks.openProject,
     gitStatus: mocks.gitStatus,
@@ -58,7 +59,7 @@ vi.mock("@/state/appStore", () => ({
   },
 }));
 
-import { installCodeEvents } from "./events";
+import { installCodeEvents, subscribeTreeChanges, type TreeChange } from "./events";
 import { useCodeStore } from "./store";
 import type { CodeEntry } from "./types";
 
@@ -209,6 +210,48 @@ describe("the background scan of an opened project", () => {
       "src",
       "src/a.ts",
     ]);
+  });
+
+  it("reports content changes to the preview listeners (and only for this project)", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    await installCodeEvents();
+    const seen: TreeChange[] = [];
+    const off = subscribeTreeChanges((change) => seen.push(change));
+    emit("code-tree-changed", {
+      root: "/repo-a",
+      reset: false,
+      added: [],
+      removed: [],
+      changed: ["reports/a.html"],
+    });
+    expect(seen).toEqual([{ changed: ["reports/a.html"], removed: [], added: [] }]);
+    // A flush that touched nothing the tree shows is not a preview change.
+    emit("code-tree-changed", {
+      root: "/repo-a",
+      reset: false,
+      added: [],
+      removed: [],
+      changed: [],
+    });
+    expect(seen).toHaveLength(1);
+    // Another project's delta is dropped before the fan-out.
+    emit("code-tree-changed", {
+      root: "/repo-b",
+      reset: false,
+      added: [],
+      removed: [],
+      changed: ["x.html"],
+    });
+    expect(seen).toHaveLength(1);
+    off();
+    emit("code-tree-changed", {
+      root: "/repo-a",
+      reset: false,
+      added: [],
+      removed: [],
+      changed: ["reports/b.html"],
+    });
+    expect(seen).toHaveLength(1);
   });
 
   it("is dropped when it belongs to another project", async () => {

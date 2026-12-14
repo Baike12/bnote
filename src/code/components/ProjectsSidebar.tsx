@@ -1,16 +1,22 @@
+import { runCommand } from "@/commands/registry";
+import { useAppStore } from "@/state/appStore";
 import { openProjectDialog } from "../commands";
 import type { ProjectSessionItem } from "../projectGroups";
 import { ArchiveModal } from "./ArchiveModal";
 import {
   IconArchive,
+  IconCodePane,
   IconNewSession,
   IconOpenProject,
   IconPanelLeft,
+  IconPanelRight,
   IconRefresh,
+  IconSchedule,
   IconSearch,
   IconSettings,
-  IconWorktree,
+  IconWeb,
 } from "./ProjectIcons";
+import { useCodeStore } from "../store";
 import { SidebarProjectRow, SidebarSessionRow } from "./SidebarRows";
 import { useProjectSidebarActions } from "./useProjectSidebarActions";
 import { useProjectSidebarData } from "./useProjectSidebarData";
@@ -28,10 +34,10 @@ import { useProjectSidebarRows } from "./useProjectSidebarRows";
  *
  * The top action is a shortcut for the open project's new session; every
  * project row carries the same action. The session starts in the checkout the
- * project already has open (its current branch) — no menu in between. A git
- * project puts a branch action next to it, before the new-session button:
- * that one creates a worktree through the dialog and starts the session in
- * it. Opening a folder is the section header's plus.
+ * project already has open (its current branch) — no menu in between; a
+ * worktree session is the project row's own branch action. Under it sits the
+ * scheduled-tasks entry (ZCode's automations row), which opens the schedule
+ * panel. Opening a folder is the section header's plus.
  *
  * One project is one folder row plus its sessions: the main repository and its
  * linked worktrees are merged into that one list, so a worktree is not a
@@ -69,6 +75,8 @@ export function ProjectsSidebar() {
     openWorktreeModal: data.openWorktreeModal,
     toggleGroup: data.toggleGroup,
   });
+  const webPane = useCodeStore((s) => s.webPane);
+  const pureMode = useAppStore((s) => s.settings.codePureMode);
   const { bodyRef, focusKey, setFocusKey, handleKeyDown } = useProjectSidebarNav({
     rows,
     activeSession: data.activeSession,
@@ -117,35 +125,64 @@ export function ProjectsSidebar() {
         >
           <IconPanelLeft />
         </button>
+        {/* The content column's other occupant: the web pane (ZCode's browser
+            tab). The icon names what a click shows — a globe while the code
+            pane is up, brackets while the page is. The click runs the same
+            command as ⌘⌥/ so the keyboard follows the content in both paths
+            (the page or the address bar on show, the editor on hide). */}
+        <button
+          type="button"
+          className={`cp-icon-btn${webPane ? " is-active" : ""}`}
+          title={webPane ? "回到代码区 (⌘⌥/)" : "打开网页区 (⌘⌥/)"}
+          aria-pressed={webPane}
+          onClick={() => runCommand("code.toggle-web-pane")}
+        >
+          {webPane ? <IconCodePane /> : <IconWeb />}
+        </button>
+        {/* Code mode's normal ↔ pure layout switch. The button is the mouse's
+            half of ⌘⌥. and is the only control that survives pure mode — the
+            notes column's own header disappears with it. Pressed means pure
+            mode is engaged, which is the state a highlight should report. */}
+        <button
+          type="button"
+          className={`cp-icon-btn${pureMode ? " is-active" : ""}`}
+          title={pureMode ? "回到普通模式 (⌘⌥.)" : "进入纯净模式 (⌘⌥.)"}
+          aria-pressed={pureMode}
+          onClick={() => runCommand("view.toggle-code-pure-mode")}
+        >
+          <IconPanelRight />
+        </button>
       </div>
 
       <div className="code-projects-body" ref={bodyRef} tabIndex={-1} onKeyDown={handleKeyDown}>
-        <div className="cp-newrow">
-          {currentGroup?.isGit && (
-            <button
-              type="button"
-              className="cp-icon-btn"
-              title="在新 Worktree 中新建会话"
-              onClick={() => actions.newWorktreeSession(currentGroup)}
-            >
-              <IconWorktree />
-            </button>
-          )}
-          <button
-            type="button"
-            className="cp-action"
-            disabled={!currentGroup}
-            title={currentGroup ? "在当前分支新建会话" : "先打开一个项目"}
-            onClick={() => {
-              if (currentGroup) void actions.newSessionIn(currentGroup);
-            }}
-          >
-            <span className="cp-row-icon">
-              <IconNewSession />
-            </span>
-            <span className="cp-label">新建会话</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="cp-action"
+          disabled={!currentGroup}
+          title={currentGroup ? "在当前分支新建会话" : "先打开一个项目"}
+          onClick={() => {
+            if (currentGroup) void actions.newSessionIn(currentGroup);
+          }}
+        >
+          <span className="cp-row-icon">
+            <IconNewSession />
+          </span>
+          <span className="cp-label">新建会话</span>
+        </button>
+        {/* ZCode's automations row, right under the new-session action: the
+            scheduled tasks run on their own, so their list is a mode-wide
+            entry, not an action of the agent composer. */}
+        <button
+          type="button"
+          className="cp-action"
+          title="定时任务(到点自动运行一个 Agent 会话)"
+          onClick={() => data.setModal("schedules")}
+        >
+          <span className="cp-row-icon">
+            <IconSchedule />
+          </span>
+          <span className="cp-label">定时任务</span>
+        </button>
 
         <div className="cp-section">
           <span className="cp-section-title">项目</span>

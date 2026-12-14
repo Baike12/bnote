@@ -55,6 +55,16 @@ export function queueHead(queue: QueuedMessage[]): QueuedMessage | null {
   return head && head.error === undefined ? head : null;
 }
 
+/**
+ * Enter in an empty composer, while messages wait: the oldest one is sent now,
+ * exactly as the strip's 立即 button on that row does — the running turn is
+ * stopped first by the caller. The head is taken even after a refusal: pressing
+ * Enter is a deliberate retry, and `queuePromote` drops the mark.
+ */
+export function queueEnterTarget(queue: QueuedMessage[]): QueuedMessage | null {
+  return queue[0] ?? null;
+}
+
 export function queueFail(queue: QueuedMessage[], id: number, error: string): QueuedMessage[] {
   return queue.map((message) => (message.id === id ? { ...message, error } : message));
 }

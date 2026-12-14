@@ -45,6 +45,7 @@ Active while the note editor has focus (the notes column of the three-column wor
 | `Cmd+4` | 笔记区：设为 4 级标题 — `edit.heading-4` |
 | `Cmd+5` | 笔记区：设为 5 级标题 — `edit.heading-5` |
 | `Cmd+6` | 笔记区：设为 6 级标题 — `edit.heading-6` |
+| `Cmd+Alt+.` | 笔记区：代码模式:切换普通 / 纯净模式(纯净:Agent 左、内容右两栏) — `view.toggle-code-pure-mode` |
 | `Cmd+Alt+A` | 笔记区：切换到 Agent 输入框 — `region.focus-agent` |
 | `Cmd+Alt+N` | 笔记区：切换到笔记区 — `region.focus-notes` |
 | `Cmd+Alt+P` | 笔记区：切换到项目区 — `region.focus-project` |
@@ -96,6 +97,8 @@ Active while the Agent panel has focus: input, transcript, history.
 | --- | --- |
 | `Cmd+[` | Agent区：从分叉会话返回上一条会话 — `agent.back-from-fork` |
 | `Cmd+/` | Agent区：插入 / 唤起命令与技能 — `agent.slash-command` |
+| `Cmd+Alt+.` | Agent区：代码模式:切换普通 / 纯净模式(纯净:Agent 左、内容右两栏) — `view.toggle-code-pure-mode` |
+| `Cmd+Alt+/` | Agent区：切换代码区 / 网页区 — `code.toggle-web-pane` |
 | `Cmd+Alt+A` | Agent区：切换到 Agent 输入框 — `region.focus-agent` |
 | `Cmd+Alt+L` | Agent区：聚焦到会话列表 — `code.focus-sessions` |
 | `Cmd+Alt+N` | Agent区：切换到笔记区 — `region.focus-notes` |
@@ -163,6 +166,8 @@ Active while the code editor has focus. A separate world: `Cmd+S` saves the code
 | --- | --- |
 | `Alt+Z` | 代码区：切换代码折行 — `code.toggle-wrap` |
 | `Cmd+[` | 代码区：从分叉会话返回上一条会话 — `agent.back-from-fork` |
+| `Cmd+Alt+.` | 代码区：代码模式:切换普通 / 纯净模式(纯净:Agent 左、内容右两栏) — `view.toggle-code-pure-mode` |
+| `Cmd+Alt+/` | 代码区：切换代码区 / 网页区 — `code.toggle-web-pane` |
 | `Cmd+Alt+A` | 代码区：切换到 Agent 输入框 — `region.focus-agent` |
 | `Cmd+Alt+ArrowLeft` | 代码区：上一个标签 — `code.prev-tab` |
 | `Cmd+Alt+ArrowRight` | 代码区：下一个标签 — `code.next-tab` |
@@ -188,6 +193,26 @@ Active while the code editor has focus. A separate world: `Cmd+S` saves the code
 | `F8` | 代码区：下一个问题 — `code.next-problem` |
 | `Shift+F12` | 代码区：查找引用 — `code.find-references` |
 | `Shift+F8` | 代码区：上一个问题 — `code.prev-problem` |
+
+## 网页区 (`browser`)
+
+Active while the web pane (the browser next to the code) has focus: its address bar and tab strip, and the page itself — the page is a separate first responder and forwards its chords back. `Cmd+T` / `Cmd+W` / `Cmd+1-8` / `Cmd+L` are the browser's own tab keys here, independent of the code region's chords.
+
+| Key | Command |
+| --- | --- |
+| `Cmd+1` | 网页区：切换到第 1 个标签页 — `code.web-tab-1` |
+| `Cmd+2` | 网页区：切换到第 2 个标签页 — `code.web-tab-2` |
+| `Cmd+3` | 网页区：切换到第 3 个标签页 — `code.web-tab-3` |
+| `Cmd+4` | 网页区：切换到第 4 个标签页 — `code.web-tab-4` |
+| `Cmd+5` | 网页区：切换到第 5 个标签页 — `code.web-tab-5` |
+| `Cmd+6` | 网页区：切换到第 6 个标签页 — `code.web-tab-6` |
+| `Cmd+7` | 网页区：切换到第 7 个标签页 — `code.web-tab-7` |
+| `Cmd+8` | 网页区：切换到第 8 个标签页 — `code.web-tab-8` |
+| `Cmd+Alt+.` | 网页区：代码模式:切换普通 / 纯净模式(纯净:Agent 左、内容右两栏) — `view.toggle-code-pure-mode` |
+| `Cmd+Alt+/` | 网页区：切换代码区 / 网页区 — `code.toggle-web-pane` |
+| `Cmd+L` | 网页区：聚焦地址栏 — `code.focus-web-address` |
+| `Cmd+T` | 网页区：新建标签页 — `code.new-web-tab` |
+| `Cmd+W` | 网页区：关闭当前标签页 — `code.close-web-tab` |
 
 ## 投资区 (`invest`)
 

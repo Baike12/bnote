@@ -188,6 +188,17 @@ export default function App() {
         window.innerWidth,
       );
       settings.codeAgentWidth = normalizeAgentWidth(settings.codeAgentWidth, window.innerWidth);
+      // The old setting `codeNotesOpen` named the same axis from the notes
+      // side (false = notes hidden). Read it once into the pure-mode layout
+      // setting and drop it so two keys never disagree.
+      const legacyNotesOpen = (saved as Record<string, unknown>).codeNotesOpen;
+      if (
+        typeof (saved as Record<string, unknown>).codePureMode !== "boolean" &&
+        legacyNotesOpen === false
+      ) {
+        settings.codePureMode = true;
+      }
+      delete (settings as Record<string, unknown>).codeNotesOpen;
       // Same for the two column widths of the projects view: a legacy config has
       // neither of them, so the defaults apply and hand-edited broken values
       // fall back to the defaults.

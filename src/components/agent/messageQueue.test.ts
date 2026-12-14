@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   queueEnqueue,
+  queueEnterTarget,
   queueFail,
   queueHead,
   queuePromote,
@@ -54,5 +55,14 @@ describe("the queued-send list", () => {
     const promoted = queuePromote(failed, 2);
     expect(promoted[0].text).toBe("m2");
     expect(queueHead(promoted)?.id).toBe(2);
+  });
+
+  it("Enter in an empty box targets the oldest waiting message, refusal or not", () => {
+    expect(queueEnterTarget([])).toBeNull();
+    expect(queueEnterTarget([msg(1), msg(2)])?.id).toBe(1);
+    // An empty queue sends nothing, but a refused head is retried by the same
+    // gesture: the 立即 button's rule, without the mouse.
+    const failed = queueFail([msg(1), msg(2)], 1, "boom");
+    expect(queueEnterTarget(failed)?.id).toBe(1);
   });
 });

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 // IPC surface stubbed.
 vi.mock("./api", () => ({
   codeApi: {
+    webPreviewCloseAll: vi.fn(async () => {}),
     openProject: vi.fn(async (root: string) => ({
       root,
       name: root.split("/").pop() ?? root,

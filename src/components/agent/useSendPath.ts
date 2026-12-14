@@ -18,6 +18,7 @@ import { parseBuiltinCommand, runBuiltinCommand } from "./builtinCommands";
 import { rewindKeep, rewindPrefix } from "./editResend";
 import {
   queueEnqueue,
+  queueEnterTarget,
   queueFail,
   queueHead,
   queuePromote,
@@ -167,16 +168,28 @@ export function useSendPath(args: SendPathArgs) {
           ...c,
           entries: [...c.entries, { role: "notice", text, at: Date.now(), items: null }],
         })),
-      // `/goal` runs through the same backend commands as the strip. The
-      // slash form carries no budget; the editor is the place for one.
-      setGoal: async (objective: string, replace: boolean) => {
+      // `/goal` runs through the same backend commands as the strip.
+      setGoal: async (objective: string, tokenBudget: number | null, replace: boolean) => {
         const sid = activeConv?.sessionId;
         if (!sid) {
           showToast("会话还没就绪，请稍后再试");
           return;
         }
         try {
-          const goal = await agentApi.setGoal(sid, objective, null, replace);
+          const goal = await agentApi.setGoal(sid, objective, tokenBudget, replace);
+          updateConv(activeConv.key, (c) => ({ ...c, goal }));
+        } catch (e) {
+          showToast(String(e).replace(/^[A-Z_]+:\s*/, ""));
+        }
+      },
+      editGoal: async (objective: string, tokenBudget: number | null) => {
+        const sid = activeConv?.sessionId;
+        if (!sid) {
+          showToast("会话还没就绪，请稍后再试");
+          return;
+        }
+        try {
+          const goal = await agentApi.editGoal(sid, objective, tokenBudget);
           updateConv(activeConv.key, (c) => ({ ...c, goal }));
         } catch (e) {
           showToast(String(e).replace(/^[A-Z_]+:\s*/, ""));
@@ -195,6 +208,9 @@ export function useSendPath(args: SendPathArgs) {
           showToast(String(e).replace(/^[A-Z_]+:\s*/, ""));
         }
       },
+      // The overwrite confirmation for `/goal` over an unfinished goal. The
+      // command module stays platform-free; the panel owns the dialog.
+      confirm: (message: string) => window.confirm(message),
     }),
     [showToast, updateConv, markBusy, markIdle, setRestartNonce, busyRef, activeConv],
   );
@@ -468,7 +484,16 @@ export function useSendPath(args: SendPathArgs) {
     const conv = activeConv;
     // The next ↑ refetches: this prompt is about to enter the history file.
     resetHistory();
-    if (!conv || (!text && pendingImages.length === 0)) return;
+    if (!conv) return;
+    if (!text && pendingImages.length === 0) {
+      // Enter on an empty box is the keyboard's 立即: with messages waiting, the
+      // oldest one goes now and the running turn is stopped first, so breaking
+      // into a working turn needs no mouse. A subagent's timeline is read-only
+      // and carries no queue, so the gesture does nothing there.
+      const waiting = queueEnterTarget(queueRef.current.get(conv.key) ?? []);
+      if (waiting && !conv.agent) sendNowQueued(conv.key, waiting.id);
+      return;
+    }
     // A subagent's timeline is read-only: the child lives outside the app's
     // session registry, so there is nothing to send to. Its own input arrived
     // from the model's Agent call, and a follow-up goes through SendMessage

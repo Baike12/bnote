@@ -144,6 +144,8 @@ describe("reaching the notes editor", () => {
   beforeEach(stubFrame);
   afterEach(() => {
     vi.unstubAllGlobals();
+    const store = useAppStore.getState();
+    useAppStore.setState({ settings: { ...store.settings, codePureMode: false } });
   });
 
   /**
@@ -172,6 +174,14 @@ describe("reaching the notes editor", () => {
         expect(keyRegionOwner()).toBe("notes");
       }
     }
+  });
+
+  it("leaves code mode's pure layout before putting the notes in the middle", () => {
+    useAppStore.setState({ mode: "code", mainColumn: "content" });
+    useAppStore.getState().setCodePureMode(true);
+    getCommand("region.focus-notes")?.run();
+    expect(useAppStore.getState().settings.codePureMode).toBe(false);
+    expect(useAppStore.getState().mainColumn).toBe("notes");
   });
 });
 

@@ -1,22 +1,31 @@
 import { useRef } from "react";
 import { AgentSlot } from "../agent/AgentWorkspace";
 import { CodeProjectPane } from "@/code/components/CodeProjectPane";
+import { CodeWebPane } from "@/code/components/CodeWebPane";
 import { ProjectsSidebar } from "@/code/components/ProjectsSidebar";
 import { WorktreeModal } from "@/code/components/WorktreeModal";
 import { EditorPane } from "../EditorPane";
 import { JsonFilePane } from "../JsonFilePane";
 import { DEFAULT_SETTINGS, useAppStore } from "@/state/appStore";
 import { fileName, isJsonPath } from "@/lib/path";
-import { focusedClass, leftDividerWidths, middleDividerWidth } from "@/study/layoutModel";
+import {
+  focusedClass,
+  leftDividerWidths,
+  middleDividerWidth,
+  twoColumnLeftWidth,
+} from "@/study/layoutModel";
+import { useCodeStore } from "@/code/store";
 import { projectsDividerWidth } from "@/code/projectsWidth";
 import { columnsInOrder } from "../layoutColumns";
 import { startSplitDrag } from "../splitDrag";
 import { releaseColumnCaret } from "@/lib/columnCaret";
 
 /**
- * Code mode: projects (leftmost) | agent | code project | notes.
+ * Code mode has two layouts: normal (projects | agent | code project | notes,
+ * with the focused swaps) and pure (projects | agent | content, agent left
+ * and content right, notes hidden).
  *
- * The added column carries the project-and-session list, so the widths are
+ * The projects column carries the project-and-session list, so the widths are
  * their own settings (`codeProjectsWidth` / `codeAgentWidth` /
  * `codeContentWidth`): entering code mode must not reshuffle the study
  * columns and vice versa.
@@ -28,6 +37,8 @@ import { releaseColumnCaret } from "@/lib/columnCaret";
  */
 export function CodeLayout() {
   const projectsOpen = useAppStore((s) => s.settings.codeProjectsOpen);
+  const pureMode = useAppStore((s) => s.settings.codePureMode);
+  const webPane = useCodeStore((s) => s.webPane);
   const projectsWidth = useAppStore((s) => s.settings.codeProjectsWidth);
   const agentWidth = useAppStore((s) => s.settings.codeAgentWidth);
   const contentWidth = useAppStore((s) => s.settings.codeContentWidth);
@@ -47,6 +58,7 @@ export function CodeLayout() {
     stored: Record<string, number>,
     compute: (dx: number) => Record<string, number>,
     commit: (values: Record<string, number>) => void,
+    onReset: () => void,
   ) {
     startSplitDrag({
       event,
@@ -55,8 +67,21 @@ export function CodeLayout() {
       stored,
       compute,
       commit,
+      // A divider drag moves a native webview's placeholder without
+      // resizing it (the projects divider translates the content column):
+      // the pane re-syncs its rectangle once per frame, like the study
+      // layout's own preview.
+      onMove: () => window.dispatchEvent(new Event("bnote:study-layout-resize")),
+      onReset,
     });
   }
+
+  /** Double-click (two taps) on a divider: restore that column's default width. */
+  const resetProjectsWidth = () =>
+    patchSettings({ codeProjectsWidth: DEFAULT_SETTINGS.codeProjectsWidth });
+  const resetAgentWidth = () => patchSettings({ codeAgentWidth: DEFAULT_SETTINGS.codeAgentWidth });
+  const resetContentWidth = () =>
+    patchSettings({ codeContentWidth: DEFAULT_SETTINGS.codeContentWidth });
 
   function startProjectsDrag(event: React.PointerEvent<HTMLDivElement>) {
     const host = hostRef.current;
@@ -81,6 +106,7 @@ export function CodeLayout() {
         ),
       }),
       (values) => patchSettings({ codeProjectsWidth: values["--projects-src"] }),
+      resetProjectsWidth,
     );
   }
 
@@ -96,6 +122,22 @@ export function CodeLayout() {
     const hostRect = host.getBoundingClientRect();
     const leftWidth = leftPane.getBoundingClientRect().width;
     const rightWidth = middlePane.getBoundingClientRect().width;
+    if (pureMode) {
+      // Pure mode: the content column is the remainder, so only the agent
+      // width is a preference — committing the measured content width would
+      // shift the split again when normal mode returns.
+      startDrag(
+        event,
+        ["--agent-src"],
+        { "--agent-src": agentWidth },
+        (dx) => ({
+          "--agent-src": twoColumnLeftWidth({ leftWidth, hostWidth: hostRect.width }, dx),
+        }),
+        (values) => patchSettings({ codeAgentWidth: values["--agent-src"] }),
+        resetAgentWidth,
+      );
+      return;
+    }
     startDrag(
       event,
       ["--agent-src", "--content-src"],
@@ -112,6 +154,7 @@ export function CodeLayout() {
           codeAgentWidth: values["--agent-src"],
           codeContentWidth: values["--content-src"],
         }),
+      resetAgentWidth,
     );
   }
 
@@ -137,6 +180,7 @@ export function CodeLayout() {
         ),
       }),
       (values) => patchSettings({ codeContentWidth: values["--content-src"] }),
+      resetContentWidth,
     );
   }
 
@@ -144,7 +188,7 @@ export function CodeLayout() {
     <div
       className={`study-layout code-layout${focused ? ` ${focused}` : ""}${
         projectsOpen ? " with-projects" : ""
-      }`}
+      }${pureMode ? " pure-mode" : ""}`}
       ref={hostRef}
       // The arrangement follows a COMPLETED click, not the press: reordering
       // the columns on pointerdown moves the pressed row (the file tree's)
@@ -184,9 +228,6 @@ export function CodeLayout() {
             aria-label="调整项目侧栏宽度"
             title="拖动调整项目侧栏宽度,双击恢复默认"
             onPointerDown={startProjectsDrag}
-            onDoubleClick={() =>
-              patchSettings({ codeProjectsWidth: DEFAULT_SETTINGS.codeProjectsWidth })
-            }
           />
         </>
       )}
@@ -200,10 +241,14 @@ export function CodeLayout() {
         aria-label="调整左栏宽度"
         title="拖动调整左栏宽度,双击恢复默认"
         onPointerDown={startAgentDrag}
-        onDoubleClick={() => patchSettings({ codeAgentWidth: DEFAULT_SETTINGS.codeAgentWidth })}
       />
-      <div className="content-pane code-mode-content">
+      {/* The code pane and the web pane are exclusive occupants of the
+          content column, both mounted: their buffers, terminals and pages
+          survive a switch. The native webviews paint above the DOM, so the
+          web pane is shown/hidden through the backend, not by unmounting. */}
+      <div className={`content-pane code-mode-content${webPane ? " is-web" : ""}`}>
         <CodeProjectPane />
+        <CodeWebPane active={webPane} />
       </div>
       <div
         className="study-resizer resizer-content"
@@ -212,7 +257,6 @@ export function CodeLayout() {
         aria-label="调整中间栏宽度"
         title="拖动调整中间栏宽度,双击恢复默认"
         onPointerDown={startContentDrag}
-        onDoubleClick={() => patchSettings({ codeContentWidth: DEFAULT_SETTINGS.codeContentWidth })}
       />
       <div className="study-right">
         <div className="study-notes-head" data-tauri-drag-region="deep">

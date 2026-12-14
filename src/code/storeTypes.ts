@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import type { TermTab } from "./term/tabs";
 import type { CodeLocation } from "./navHistory";
+import type { WebTab } from "./webTabs";
 
 export interface OpenFile {
   path: string;
@@ -160,6 +161,21 @@ export interface CodeState {
   terminals: TermTab[];
   /** The tab whose emulator is mounted in the drawer body. */
   activeTermId: number | null;
+  /**
+   * Whether the content column shows the web pane (the browser) instead of
+   * the code pane. The two are exclusive, like ZCode's editor/browser split;
+   * both stay mounted (their buffers and terminals survive a switch).
+   */
+  webPane: boolean;
+  /** Browser tabs of the open project; each live tab is a native webview. */
+  webTabs: WebTab[];
+  /** The tab on screen (null = none yet). */
+  activeWebTabId: number | null;
+  /**
+   * A "focus the address bar" request (bumped per press). The input consumes
+   * it once; the command itself only writes the counter.
+   */
+  webAddressFocus: number;
 
   openProject: (root: string) => Promise<void>;
   closeProject: () => Promise<void>;
@@ -199,6 +215,30 @@ export interface CodeState {
   setActiveTab: (path: string) => void;
   /** Flip the active markdown file between source and rendered. */
   toggleMarkdownPreview: () => void;
+
+  // ---- web pane ----
+  /**
+   * Show the web pane; `url` opens (or reuses) a tab at that address. Without
+   * a URL it reveals the browser as it was, and a fresh empty tab when there
+   * is none.
+   */
+  openWebPane: (url?: string) => void;
+  /** Back to the code pane (the browser's tabs stay alive). */
+  showCodePane: () => void;
+  /** The sidebar button / shortcut: code ↔ web. */
+  toggleWebPane: () => void;
+  /** Opens a tab at `url` (or focuses it when already open); null at the cap. */
+  openWebTab: (url: string) => number | null;
+  /** A fresh blank tab whose address bar takes the keyboard (the + button). */
+  newWebTab: () => void;
+  closeWebTab: (id: number) => void;
+  activateWebTab: (id: number) => void;
+  /** The page navigated itself (a link, a redirect): follow it in the tab. */
+  setWebTabUrl: (id: number, url: string) => void;
+  /** The page reported its title (the tab strip). */
+  setWebTabTitle: (id: number, title: string) => void;
+  /** Ask the address bar of the active tab to take the keyboard. */
+  requestWebAddressFocus: () => void;
   updateContent: (path: string, content: string) => void;
   saveFile: (path: string) => Promise<void>;
   refreshGit: () => Promise<void>;

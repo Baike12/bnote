@@ -15,20 +15,45 @@ const studyLayout = readFileSync("src/components/study/StudyLayout.tsx", "utf8")
 const codeLayout = readFileSync("src/components/code/CodeLayout.tsx", "utf8");
 const mermaidBlock = readFileSync("src/components/agent/MermaidBlock.tsx", "utf8");
 
+/** The declarations of every rule block whose selector list contains `selector`. */
+const declsOf = (selector: string): string => {
+  const out: string[] = [];
+  for (const block of css.split("}")) {
+    const at = block.lastIndexOf("{");
+    if (at < 0) continue;
+    const selectors = block
+      .slice(0, at)
+      .split(",")
+      .map((s) => s.trim().replace(/\s+/g, " "));
+    if (selectors.includes(selector)) out.push(block.slice(at + 1));
+  }
+  return out.join("\n");
+};
+
 describe("traffic-light clearance follows the leftmost column", () => {
   it("the assistant header yields while the assistant is leftmost", () => {
-    expect(css).toMatch(
-      /\.study-layout:not\(\.agent-focused\)\s+\.agent-header\s*\{[^}]*padding-left:\s*var\(--study-lead/,
+    expect(declsOf(".study-layout:not(.agent-focused) .agent-header")).toMatch(
+      /padding-left:\s*var\(--study-lead/,
     );
   });
 
   it("the content headers yield once the focused swap moves them to the far left", () => {
-    expect(css).toMatch(
-      /\.study-layout\.agent-focused\s+\.content-toolbar[^{]*\{[^}]*padding-left:\s*var\(--study-lead/,
+    expect(declsOf(".study-layout.agent-focused:not(.pure-mode) .content-toolbar")).toMatch(
+      /padding-left:\s*var\(--study-lead/,
     );
-    expect(css).toMatch(
-      /\.study-layout\.agent-focused\s+\.code-toolbar[^{]*\{[^}]*padding-left:\s*var\(--study-lead/,
+    expect(declsOf(".study-layout.agent-focused:not(.pure-mode) .code-toolbar")).toMatch(
+      /padding-left:\s*var\(--study-lead/,
     );
+  });
+
+  it("pure mode has no middle column, so the clearance follows the agent even when agent-focused", () => {
+    expect(declsOf(".code-layout.pure-mode:not(.with-projects) .agent-header")).toMatch(
+      /padding-left:\s*var\(--study-lead/,
+    );
+    // The content column is on the right in pure mode: the swap's clearance
+    // must not stay on its toolbar.
+    expect(css).not.toMatch(/\.study-layout\.agent-focused\s+\.content-toolbar/);
+    expect(css).not.toMatch(/\.study-layout\.agent-focused\s+\.code-toolbar/);
   });
 
   it("both three-column layouts derive the arrangement class from the one state", () => {
@@ -37,6 +62,33 @@ describe("traffic-light clearance follows the leftmost column", () => {
     }
     const model = readFileSync("src/study/layoutModel.ts", "utf8");
     expect(model).toContain('"agent-focused" | "notes-focused" | null');
+  });
+});
+
+/**
+ * Pure mode is a two-column arrangement of its own.
+ *
+ * Regression (observed 2026-12-14): entering pure mode while the agent held
+ * the middle column (`mainColumn = "agent"`, what ⌘⌥A leaves behind) kept the
+ * agent-focused order and widths, so the pure layout came out content |
+ * agent — the exact mirror of the contract (agent left, content right).
+ */
+describe("pure mode is its own two-column arrangement", () => {
+  it("puts the agent left at its own width, whatever mainColumn says", () => {
+    expect(declsOf(".code-layout.pure-mode > .study-left")).toMatch(/order:\s*0/);
+    expect(declsOf(".code-layout.pure-mode > .study-left")).toMatch(/width:\s*var\(--agent-w\)/);
+    expect(declsOf(".code-layout.pure-mode > .resizer-agent")).toMatch(/order:\s*1/);
+  });
+
+  it("gives the content the remainder on the right", () => {
+    const content = declsOf(".code-layout.pure-mode > .content-pane");
+    expect(content).toMatch(/order:\s*2/);
+    expect(content).toMatch(/flex:\s*1 1 0/);
+  });
+
+  it("keeps the hidden notes column and its divider out of the row", () => {
+    expect(declsOf(".code-layout.pure-mode > .study-right")).toMatch(/display:\s*none/);
+    expect(declsOf(".code-layout.pure-mode > .resizer-content")).toMatch(/display:\s*none/);
   });
 });
 

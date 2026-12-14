@@ -26,6 +26,7 @@ import { activeCodeEditor } from "./editor/registry";
 import { cmToLspPosition } from "./editor/positions";
 import { popNavBack, pushNavBack, sameLocation, type CodeLocation } from "./navHistory";
 import type { CodeFile } from "./types";
+import { createWebActions, webPaneReset } from "./webStore";
 
 /**
  * State of the code project.
@@ -165,6 +166,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   termOpen: false,
   terminals: [],
   activeTermId: null,
+  ...webPaneReset(),
 
   async openProject(root) {
     // A terminal the agent opens must find a drawer to land in, even if the
@@ -199,6 +201,11 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       .filter(([, file]) => !file.external && !file.binary && file.content !== file.saved)
       .map(([path, file]) => ({ root: previous?.root ?? "", path, content: file.content }));
     if (previous) await closeAllTerminals();
+    // Browser tabs belong to the project (their dev server, their reports):
+    // switching projects closes every native view, listed here or not.
+    void codeApi
+      .webPreviewCloseAll()
+      .catch((e) => console.warn("[code] closing the previous web previews failed", e));
     for (const file of dirty) {
       await codeApi.writeFile(file.root, file.path, file.content).catch((e) => {
         useAppStore.getState().showToast(`保存 ${file.path} 失败: ${String(e)}`);
@@ -234,6 +241,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       termOpen: false,
       terminals: [],
       activeTermId: null,
+      ...webPaneReset(),
     });
     syncProjectRef(info);
     if (previous) {
@@ -263,6 +271,11 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       await codeApi.lspStop(root).catch(() => {});
     }
     await closeAllTerminals();
+    // The webviews are native views owned by the window, not the React tree:
+    // closing the project must close them or they float over the next mode.
+    await codeApi
+      .webPreviewCloseAll()
+      .catch((e) => console.warn("[code] closing web previews failed", e));
     set({
       project: null,
       tabs: [],
@@ -288,6 +301,7 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       termOpen: false,
       terminals: [],
       activeTermId: null,
+      ...webPaneReset(),
     });
     syncProjectRef(null);
   },
@@ -422,6 +436,8 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       },
     });
   },
+
+  ...createWebActions(set, get),
 
   updateContent(path, content) {
     set((s) => {

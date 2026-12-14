@@ -207,6 +207,22 @@ export function leftDividerWidths(
   return dragLeftEdge(m.leftWidth + RESIZER_WIDTH + dx, m.hostWidth, m.leftWidth + m.middleWidth);
 }
 
+/**
+ * The left|middle divider when there is **no right column** (code mode with
+ * the notes folded): the left column is a fixed preference and the middle
+ * takes the remainder, so the drag returns only the left width. The middle
+ * keeps the 10% floor, clamped against the measured host so the divider can
+ * never eat the content area.
+ */
+export function twoColumnLeftWidth(
+  m: { leftWidth: number; hostWidth: number },
+  dx: number,
+): number {
+  if (!(m.hostWidth > 0)) return Math.round(m.leftWidth);
+  const min = minColumnWidth(m.hostWidth);
+  return Math.round(clamp(m.leftWidth + dx, min, m.hostWidth - RESIZER_WIDTH - min));
+}
+
 /** The middle|notes divider: the middle column absorbs the pointer offset. */
 export function middleDividerWidth(
   m: { middleLeft: number; middleWidth: number; hostWidth: number },

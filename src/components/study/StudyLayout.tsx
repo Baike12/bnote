@@ -124,6 +124,7 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
     stored: Record<string, number>,
     compute: (dx: number) => Record<string, number>,
     commit: (values: Record<string, number>) => void,
+    onReset: () => void,
   ) {
     startSplitDrag({
       event,
@@ -138,6 +139,7 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
       // needed to make it re-report its bounds (see ContentPane's
       // previewSyncRef).
       onMove: () => window.dispatchEvent(new Event("bnote:study-layout-resize")),
+      onReset,
     });
   }
 
@@ -178,6 +180,7 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
           studyAgentWidth: values["--agent-src"],
           studyContentWidth: values["--content-src"],
         }),
+      resetLeftSplit,
     );
   }
 
@@ -204,6 +207,7 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
         ),
       }),
       (values) => patchSettings({ studyContentWidth: values["--content-src"] }),
+      resetMiddleSplit,
     );
   }
 
@@ -268,7 +272,6 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
           aria-label="调整左栏宽度"
           title="拖动调整左栏宽度,双击恢复默认"
           onPointerDown={startAgentDrag}
-          onDoubleClick={resetLeftSplit}
         />
       )}
       {creativeMode ? <CreativePreview /> : <ContentPane />}
@@ -280,7 +283,6 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
           aria-label="调整中间栏宽度"
           title="拖动调整中间栏宽度,双击恢复默认"
           onPointerDown={startContentDrag}
-          onDoubleClick={resetMiddleSplit}
         />
       )}
       {parked ? null : <StudyNotesColumn />}

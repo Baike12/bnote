@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("./api", () => ({
   codeApi: {
+    webPreviewCloseAll: vi.fn(async () => {}),
     openProject: mocks.openProject,
     rescan: mocks.rescan,
     listDir: mocks.listDir,

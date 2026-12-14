@@ -28,6 +28,37 @@ export function IconNewSession() {
   );
 }
 
+/** Scheduled task: a clock, the same mark the agent's own schedule entry uses. */
+export function IconSchedule() {
+  return (
+    <svg {...base}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7v5l3.5 2" />
+    </svg>
+  );
+}
+
+/** Web pane: a globe (the code ↔ browser switch shows it while the code pane is up). */
+export function IconWeb() {
+  return (
+    <svg {...base}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18" />
+      <ellipse cx="12" cy="12" rx="4" ry="9" />
+    </svg>
+  );
+}
+
+/** Back to the code pane: angle brackets, the code area's own mark. */
+export function IconCodePane() {
+  return (
+    <svg {...base}>
+      <path d="m8 7-5 5 5 5" />
+      <path d="m16 7 5 5-5 5" />
+    </svg>
+  );
+}
+
 /** Worktree: the git-branch shape. */
 export function IconWorktree() {
   return (
@@ -88,6 +119,16 @@ export function IconPanelLeft() {
     <svg {...base}>
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M9 4v16" />
+    </svg>
+  );
+}
+
+/** The notes column: the mirror panel, its right side marked. */
+export function IconPanelRight() {
+  return (
+    <svg {...base}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
     </svg>
   );
 }

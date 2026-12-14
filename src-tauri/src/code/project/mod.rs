@@ -115,6 +115,10 @@ pub struct CodeTreeDelta {
     pub added: Vec<CodeEntry>,
     /// Relative paths that no longer exist (a directory covers its subtree).
     pub removed: Vec<String>,
+    /// Existing files whose content changed on disk. The tree shows names, not
+    /// bytes, so these change nothing visible — the web preview uses them to
+    /// reload the page it is showing (the same event the tree already gets).
+    pub changed: Vec<String>,
     /// A `.gitignore` / `.ignore` changed: the ignore rules moved, so the tree
     /// has to be rebuilt from disk (`code_rescan`).
     pub reset: bool,

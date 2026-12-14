@@ -1225,7 +1225,11 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
         | "focus_study_preview"
         | "merge_study_preview_annotations"
         | "show_creative_preview" | "set_creative_preview_bounds"
-        | "set_creative_preview_visible" | "close_creative_preview" => {
+        | "set_creative_preview_visible" | "close_creative_preview"
+        | "code_preview_show" | "code_preview_set_bounds"
+        | "code_preview_set_visible" | "code_preview_close"
+        | "code_preview_close_all" | "code_preview_focus"
+        | "code_preview_action" => {
             return Err(format!(
                 "BROWSER_MODE: `{}` creates a native webview/window in the app — not available from a browser tab",
                 cmd

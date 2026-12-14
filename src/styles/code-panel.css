@@ -348,23 +348,6 @@
   flex: 1;
 }
 
-/* The new-session action and, for a git project, the worktree action before
-   it. The main button keeps the row's full width; the branch icon sits to its
-   left like a split control. */
-.cp-newrow {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 6px;
-}
-
-.cp-newrow .cp-action {
-  width: auto;
-  margin: 0;
-  flex: 1;
-  min-width: 0;
-}
-
 .cp-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1932,4 +1915,224 @@
 /* JSON config editor: the footer reports whether the document parses. */
 .json-file-invalid {
   color: var(--danger);
+}
+
+/* ==========================================================================
+   Web pane (code mode's other content column: file:// HTML and dev servers)
+   ==========================================================================
+
+   The chrome lives in the DOM; the page is a native child webview positioned
+   over `.code-web-stage` (see commands/code/preview.rs). That is why the
+   stage keeps no visible content while a page is shown: the native view
+   paints above the DOM, and it must never be covered by the chrome. */
+
+/* The two occupants are exclusive and both stay mounted. */
+.content-pane.code-mode-content.is-web > .code-pane {
+  display: none;
+}
+
+.code-web-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The `hidden` attribute is the pane's off state; the flex rule above would
+   otherwise beat the UA's [hidden] rule. */
+.code-web-pane[hidden] {
+  display: none;
+}
+
+/* Tab strip: one row at the header height, so its bottom border lines up with
+   the agent header and the notes head. */
+.code-web-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: var(--study-head-h);
+  min-height: var(--study-head-h);
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.code-web-tabs::-webkit-scrollbar {
+  display: none;
+}
+.code-web-tab {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 200px;
+  height: 24px;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--text-faint);
+}
+.code-web-tab:hover {
+  background: var(--bg3);
+}
+.code-web-tab.is-active {
+  background: var(--bg2);
+  color: var(--text);
+}
+.code-web-tab-main {
+  min-width: 0;
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 2px 0 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.code-web-tab-close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-right: 3px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.code-web-tab-close:hover {
+  background: var(--bg3);
+  color: var(--text);
+}
+.code-web-tab-new {
+  flex: none;
+  width: 24px;
+  height: 22px;
+  margin-bottom: 3px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 15px;
+  cursor: pointer;
+}
+.code-web-tab-new:hover {
+  background: var(--bg3);
+  color: var(--text);
+}
+
+/* Address row: back / forward / reload, the address, open-in-browser. */
+.code-web-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg0);
+  flex: none;
+}
+.code-web-btn {
+  flex: none;
+  width: 24px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.code-web-btn:hover:not(:disabled) {
+  background: var(--bg3);
+  color: var(--text);
+}
+.code-web-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.code-web-address {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg0);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  outline: none;
+}
+.code-web-address:focus {
+  border-color: var(--accent-dim);
+}
+
+/* The placeholder the native view is glued to. It must stay empty (and
+   transparent) while a page is shown. */
+.code-web-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg0);
+}
+.code-web-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+  padding: 24px;
+  color: var(--text-faint);
+  font-size: 12.5px;
+  text-align: center;
+}
+.code-web-hint {
+  max-width: 420px;
+  opacity: 0.8;
+}
+.code-web-error {
+  color: var(--danger);
+}
+
+/* Pure mode: code mode's two-column layout (agent left at its own width,
+   content right taking the remainder; the notes column is hidden while its
+   editor stays mounted inside display:none).
+   This is its own arrangement, not a narrowing of the three-column one:
+   `mainColumn` still names the working pane in normal mode, but with two
+   columns there is no middle — the order and positional widths of the focused
+   arrangements would put the agent on the right. Reset them explicitly; the
+   classes stay in the DOM, so leaving pure returns to the normal arrangement
+   the user had. */
+.code-layout.pure-mode > .study-left {
+  order: 0;
+  flex: 0 0 var(--agent-w);
+  width: var(--agent-w);
+}
+.code-layout.pure-mode > .resizer-agent {
+  order: 1;
+}
+.code-layout.pure-mode > .study-right,
+.code-layout.pure-mode > .resizer-content {
+  display: none;
+}
+.code-layout.pure-mode > .content-pane {
+  order: 2;
+  flex: 1 1 0;
+  width: auto;
+}
+/* Pure mode has no notes column to reserve a fifth of the row for: the
+   content's floor is the two-column 10% of `twoColumnLeftWidth`, not the
+   three-column 20%. */
+.code-layout.pure-mode {
+  --agent-w: clamp(10%, var(--agent-src), calc(100% - var(--pane-reserve) - 10%));
+}
+.code-layout.pure-mode.with-projects {
+  --agent-w: clamp(10%, var(--agent-src), calc(100% - var(--projects-w) - 3px - 10%));
 }

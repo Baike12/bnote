@@ -36,7 +36,8 @@
  * command's default region.
  */
 
-export type KeyRegion = "global" | "notes" | "reading" | "agent" | "project" | "code" | "invest";
+export type KeyRegion =
+  "global" | "notes" | "reading" | "agent" | "project" | "code" | "browser" | "invest";
 
 export const KEY_REGIONS: { id: KeyRegion; label: string; hint: string }[] = [
   {
@@ -68,6 +69,11 @@ export const KEY_REGIONS: { id: KeyRegion; label: string; hint: string }[] = [
     id: "code",
     label: "代码区",
     hint: "焦点在代码编辑器时生效。**这是独立的一界**:⌘S 在这里是「保存代码文件」,⌘⇧O 是「快速打开文件」,与笔记区各说各的。全局区的键位在本区同样生效,其余键位归代码区自己,可在 keybindings.json 的 code 段里改绑。",
+  },
+  {
+    id: "browser",
+    label: "网页区",
+    hint: "焦点在网页区时生效:代码模式右栏的浏览器(地址栏、标签栏),以及网页本身——页面是独立的第一响应者,它的键位经 in-page runtime 转发回来。本区是浏览器自己的一界:⌘T/⌘W/⌘1-8/⌘L 是标签页的键位,与代码区的同名键互不影响(代码区的 ⌘W 可以仍是别的命令)。⌘⌥/ 在代码区、Agent区、网页区各有一份,用来在代码与网页之间切换。",
   },
   {
     id: "invest",
@@ -155,6 +161,12 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
 
   "view.toggle-study-mode": "Mod-Shift-s",
   "view.toggle-projects": "Mod-Shift-p",
+  // Code mode's normal ↔ pure layout switch. It acts on the shape of the
+  // window from any pane of code mode, so it lives as per-region copies in
+  // every region code mode can put the keyboard in (see REGION_PLACEMENT) and
+  // travels through the web page's own forwarding list — a global binding
+  // never reaches the native child webview. ⌘⌥. is free in those regions.
+  "view.toggle-code-pure-mode": "Mod-Alt-.",
   // ⌘⇧I is notes-region's toggle-italic; the invest chord sits with the
   // region-navigation family (⌘⌥A/N/R/P) instead — "go somewhere" always
   // reads the same.
@@ -304,6 +316,23 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   // elsewhere (the notes region's vim switch is its own table), so the habit
   // carries over unchanged.
   "code.toggle-markdown-preview": "Mod-Shift-v",
+  // The web pane (ZCode's browser next to the editor). ⌘⌥/ is VS Code's
+  // "open the integrated browser" chord; ⌘T / ⌘W / ⌘1-8 are the browser's
+  // own tab keys and ⌘L focuses the address bar while the page holds the
+  // keyboard. They live in the browser region (see REGION_PLACEMENT), so a
+  // ⌘W bound to another command in the code region is left alone.
+  "code.toggle-web-pane": "Mod-Alt-/",
+  "code.new-web-tab": "Mod-t",
+  "code.close-web-tab": "Mod-w",
+  "code.focus-web-address": "Mod-l",
+  "code.web-tab-1": "Mod-1",
+  "code.web-tab-2": "Mod-2",
+  "code.web-tab-3": "Mod-3",
+  "code.web-tab-4": "Mod-4",
+  "code.web-tab-5": "Mod-5",
+  "code.web-tab-6": "Mod-6",
+  "code.web-tab-7": "Mod-7",
+  "code.web-tab-8": "Mod-8",
 
   // Invest region. ⌘⌥←/→ are free here (code.next/prev-tab own them only in
   // the code region; region isolation is the whole point of the model).
@@ -411,6 +440,30 @@ const REGION_PLACEMENT: Record<string, KeyRegion[]> = {
   // where the keyboard is when the user wants to switch sessions); its `when`
   // narrows it to code mode, whose leftmost column is that list.
   "code.focus-sessions": ["agent"],
+  // Code mode's two layouts. The chord must work from every pane code mode
+  // can put the keyboard in: the code editor, the agent, the browser (its
+  // chrome and the native page, see WEB_KEY_COMMANDS), and the notes while
+  // they hold the middle in normal mode. Each copy is independent, like the
+  // browser toggle below.
+  "view.toggle-code-pure-mode": ["code", "agent", "browser", "notes"],
+  // The browser is its own region. ⌘W / ⌘T are the tab chords the platform
+  // already taught every user, and in the code region they can be (and here
+  // are) bound to something else — a per-region copy keeps the browser's
+  // meanings without taking those chords away from the editor. The switch
+  // itself is placed in the three places the user can be when the browser
+  // appears: the code column, the agent column, and the browser.
+  "code.toggle-web-pane": ["browser", "code", "agent"],
+  "code.new-web-tab": ["browser"],
+  "code.close-web-tab": ["browser"],
+  "code.focus-web-address": ["browser"],
+  "code.web-tab-1": ["browser"],
+  "code.web-tab-2": ["browser"],
+  "code.web-tab-3": ["browser"],
+  "code.web-tab-4": ["browser"],
+  "code.web-tab-5": ["browser"],
+  "code.web-tab-6": ["browser"],
+  "code.web-tab-7": ["browser"],
+  "code.web-tab-8": ["browser"],
 };
 
 /**
@@ -835,6 +888,8 @@ const LEGACY_COMMAND_IDS: Record<string, string> = {
   // **current** default region when they come from a regionless table.
   "study.pdf-prev-page": "view.page-prev",
   "study.pdf-next-page": "view.page-next",
+  // The notes-fold toggle became the normal ↔ pure layout switch of code mode.
+  "view.toggle-code-notes": "view.toggle-code-pure-mode",
 };
 
 function canonicalCommandId(id: string): string {

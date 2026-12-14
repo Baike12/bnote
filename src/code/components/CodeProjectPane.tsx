@@ -115,6 +115,7 @@ export function CodeProjectPane() {
       stored: { "--code-tree-w": codeTreeWidth },
       compute: (dx) => ({ "--code-tree-w": clampTreeWidth(startWidth + dx, paneWidth) }),
       commit: (values) => patchSettings({ codeTreeWidth: values["--code-tree-w"] }),
+      onReset: resetTreeWidth,
     });
   };
 
@@ -139,6 +140,7 @@ export function CodeProjectPane() {
       stored: { "--code-term-h": codeTermHeight },
       compute: (dy) => ({ "--code-term-h": clampTermHeight(startHeight - dy, paneHeight) }),
       commit: (values) => patchSettings({ codeTermHeight: values["--code-term-h"] }),
+      onReset: resetTermHeight,
     });
   };
 
@@ -281,7 +283,6 @@ export function CodeProjectPane() {
               aria-label="调整文件树宽度"
               title="拖动调整文件树宽度,双击恢复默认"
               onPointerDown={startTreeDrag}
-              onDoubleClick={resetTreeWidth}
             />
           </>
         )}
@@ -336,7 +337,6 @@ export function CodeProjectPane() {
             aria-label="调整终端高度"
             title="拖动调整终端高度,双击恢复默认"
             onPointerDown={startTermDrag}
-            onDoubleClick={resetTermHeight}
           />
           <TerminalDrawer />
         </>

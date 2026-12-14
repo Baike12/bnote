@@ -40,6 +40,18 @@ describe("renderInline", () => {
     );
   });
 
+  it("a bare HTML path in prose becomes a link the code pane can open", () => {
+    // The shape agents print ("文件仍是 reports/….html"): the path is the
+    // page's address, so the click handler — not the browser — resolves it.
+    const html = renderInline("报告在 reports/ando-size.html。");
+    expect(html).toContain('data-bnote-file="reports/ando-size.html"');
+    expect(html).toContain('href="#"');
+    expect(html).toContain(">reports/ando-size.html</a>");
+    // Ordinary prose and non-HTML paths are untouched.
+    expect(renderInline("见 reports/a.md")).not.toContain("<a");
+    expect(renderInline("版本 1.2.3")).not.toContain("<a");
+  });
+
   it("inline math goes through katex, and the \\(…\\) delimiters are supported too", () => {
     // Stable features of the katex output: a fraction -> .mfrac, a superscript -> .msupsub
     expect(renderInline("$\\frac{a}{b}$")).toContain("mfrac");

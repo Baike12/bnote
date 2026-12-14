@@ -168,8 +168,9 @@ export function InvestLayout() {
     stored: Record<string, number>,
     compute: (dx: number) => Record<string, number>,
     commit: (values: Record<string, number>) => void,
+    onReset: () => void,
   ) {
-    startSplitDrag({ event, host: hostRef.current, variables, stored, compute, commit });
+    startSplitDrag({ event, host: hostRef.current, variables, stored, compute, commit, onReset });
   }
 
   function startSideDrag(event: React.PointerEvent<HTMLDivElement>) {
@@ -194,6 +195,7 @@ export function InvestLayout() {
           investSideWidth: values["--invest-side-src"],
           investContentWidth: values["--invest-content-src"],
         }),
+      resetSide,
     );
   }
 
@@ -220,6 +222,7 @@ export function InvestLayout() {
         ),
       }),
       (values) => patchSettings({ investContentWidth: values["--invest-content-src"] }),
+      resetMiddle,
     );
   }
 
@@ -292,7 +295,6 @@ export function InvestLayout() {
         aria-label="调整左栏宽度"
         title="拖动调整左栏宽度,双击恢复默认"
         onPointerDown={startSideDrag}
-        onDoubleClick={resetSide}
       />
       <div className="invest-center content-pane">
         <div className="invest-center-head" data-tauri-drag-region="deep">
@@ -330,7 +332,6 @@ export function InvestLayout() {
         aria-label="调整中间栏宽度"
         title="拖动调整中间栏宽度,双击恢复默认"
         onPointerDown={startContentDrag}
-        onDoubleClick={resetMiddle}
       />
       <div className="study-right">
         <div className="study-notes-head" data-tauri-drag-region="deep">

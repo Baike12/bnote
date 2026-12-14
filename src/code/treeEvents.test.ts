@@ -34,6 +34,7 @@ describe("a tree delta is narrowed at the IPC edge", () => {
     expect(parseTreeDelta({ root: "/repo", added: [], removed: [], reset: false })).toEqual({
       added: [],
       removed: [],
+      changed: [],
     });
   });
 

@@ -204,6 +204,7 @@ export function ProjectsLayout() {
         ),
       }),
       commit: (values) => patchSettings({ projectsSideWidth: values["--side-src"] }),
+      onReset: () => patchSettings({ projectsSideWidth: DEFAULT_SIDE_WIDTH }),
     });
   }
 
@@ -230,6 +231,7 @@ export function ProjectsLayout() {
         ),
       }),
       commit: (values) => patchSettings({ projectsDailyWidth: values["--daily-src"] }),
+      onReset: () => patchSettings({ projectsDailyWidth: DEFAULT_DAILY_WIDTH }),
     });
   }
 
@@ -346,7 +348,6 @@ export function ProjectsLayout() {
         aria-label="调整项目导航宽度"
         title="拖动调整项目导航宽度，双击恢复默认"
         onPointerDown={startSideDrag}
-        onDoubleClick={() => patchSettings({ projectsSideWidth: DEFAULT_SIDE_WIDTH })}
       />
 
       <section className="projects-deck" data-key-region="project">
@@ -419,7 +420,6 @@ export function ProjectsLayout() {
         aria-label="调整日记栏宽度"
         title="拖动调整日记栏宽度，双击恢复默认"
         onPointerDown={startDailyDrag}
-        onDoubleClick={() => patchSettings({ projectsDailyWidth: DEFAULT_DAILY_WIDTH })}
       />
 
       <DailyNotePane />

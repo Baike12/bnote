@@ -232,6 +232,14 @@ interface AppState {
   runAgentPanelCommand: (kind: AgentPanelCommand, payload?: AgentPanelPayload) => void;
   /** Put one column in the middle (see mainColumn). */
   setMainColumn: (column: MainColumn) => void;
+  /**
+   * Code mode's two layouts: normal and pure (two columns, agent left and
+   * content right). Entering pure takes the notes out of the middle
+   * (`mainColumn = "notes"`), so the setting and the arrangement cannot
+   * disagree; leaving pure keeps whatever arrangement normal mode had.
+   */
+  setCodePureMode: (pure: boolean) => void;
+  toggleCodePureMode: () => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -484,6 +492,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   // the same column must not re-render them.
   setMainColumn: (column) => {
     if (get().mainColumn !== column) set({ mainColumn: column });
+  },
+
+  setCodePureMode: (pure) => {
+    get().patchSettings({ codePureMode: pure });
+    // Pure mode has no notes column: notes holding the middle would give the
+    // arrangement back an invisible workspace, so they yield to the content.
+    if (pure && get().mainColumn === "notes") set({ mainColumn: "content" });
+  },
+  toggleCodePureMode: () => {
+    get().setCodePureMode(!get().settings.codePureMode);
   },
 }));
 

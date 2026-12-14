@@ -156,6 +156,15 @@ function renderInlineUncached(src: string, options: MarkdownOptions = {}): strin
     /\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener">$1</a>',
   );
+  // A bare path to an HTML document (`reports/x.html`), the shape agents use
+  // to name the page they just wrote. The path stays relative: only the code
+  // pane knows the project root, so the click handler resolves it. href="#"
+  // keeps a missed handler from navigating the app out of itself.
+  out = out.replace(
+    /(^|[\s])((?:\.{1,2}\/)?[\w@.\-/]+\.[hH][tT][mM][lL])(?=$|[\s)）,，。;；:：.,!?])/g,
+    (_whole, lead: string, path: string) =>
+      `${lead}<a href="#" data-bnote-file="${path}" title="${path}">${path}</a>`,
+  );
   out = out.replace(/\x00(\d+)\x00/g, (_, i: string) => stash[Number(i)]);
   return out;
 }

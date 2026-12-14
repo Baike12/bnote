@@ -11,6 +11,7 @@ const EXTERNAL = "/Users/me/Library/Caches/typescript/5.9/node_modules/@types/no
 
 vi.mock("./api", () => ({
   codeApi: {
+    webPreviewCloseAll: vi.fn(async () => {}),
     openProject: vi.fn(async (root: string) => ({
       root,
       name: root.split("/").pop() ?? root,

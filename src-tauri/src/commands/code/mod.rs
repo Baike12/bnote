@@ -262,6 +262,7 @@ fn manager_for(state: &AppState, root: &PathBuf) -> Result<Arc<LspManager>, Stri
 
 pub(crate) mod files;
 pub(crate) mod lsp;
+pub(crate) mod preview;
 pub(crate) mod repo;
 #[cfg(test)]
 mod tests;

@@ -13,6 +13,23 @@ function conv(key: string, sessionId: string | null): Conv {
   return { key, sessionId } as unknown as Conv;
 }
 
+function convWithGoal(status: string): Conv {
+  return {
+    key: "k",
+    sessionId: "s",
+    goal: {
+      objective: "ship",
+      status,
+      turnsUsed: 2,
+      maxTurns: 20,
+      tokensUsed: 100,
+      tokenBudget: 50000,
+      note: "",
+      evidence: "",
+    },
+  } as unknown as Conv;
+}
+
 function context() {
   const calls: string[] = [];
   const compact = vi.fn(async (sessionId: string) => {
@@ -24,14 +41,26 @@ function context() {
   const notice = vi.fn((key: string, _text: string) => {
     calls.push(`notice:${key}`);
   });
-  const setGoal = vi.fn(async (objective: string, replace: boolean) => {
-    calls.push(`setGoal:${objective}:${replace}`);
+  const setGoal = vi.fn(async (objective: string, tokenBudget: number | null, replace: boolean) => {
+    calls.push(`setGoal:${objective}:${tokenBudget ?? "none"}:${replace}`);
+  });
+  const editGoal = vi.fn(async (objective: string, tokenBudget: number | null) => {
+    calls.push(`editGoal:${objective}:${tokenBudget ?? "none"}`);
   });
   const goalAction = vi.fn(async (action: string) => {
     calls.push(`goalAction:${action}`);
   });
-  const ctx: BuiltinContext = { compact, newSession, notice, setGoal, goalAction };
-  return { ctx, calls, compact, newSession, notice, setGoal, goalAction };
+  const confirm = vi.fn((_message: string) => true);
+  const ctx: BuiltinContext = {
+    compact,
+    newSession,
+    notice,
+    setGoal,
+    editGoal,
+    goalAction,
+    confirm,
+  };
+  return { ctx, calls, compact, newSession, notice, setGoal, editGoal, goalAction, confirm };
 }
 
 describe("parseBuiltinCommand", () => {
@@ -98,6 +127,7 @@ describe("runBuiltinCommand", () => {
     expect(key).toBe("session-key");
     expect(text).toContain("/compact");
     expect(text).toContain("/goal");
+    expect(text).toContain("--budget");
     expect(text).toContain("/clear");
   });
 
@@ -110,10 +140,48 @@ describe("runBuiltinCommand", () => {
   it("goal with an objective sets it; 'replace' overrides an unfinished one", async () => {
     const { ctx, setGoal, notice } = context();
     await runBuiltinCommand("goal", "ship it", conv("main", "s"), ctx);
-    expect(setGoal).toHaveBeenCalledWith("ship it", false);
+    expect(setGoal).toHaveBeenCalledWith("ship it", null, false);
     await runBuiltinCommand("goal", "replace ship it again", conv("main", "s"), ctx);
-    expect(setGoal).toHaveBeenLastCalledWith("ship it again", true);
+    expect(setGoal).toHaveBeenLastCalledWith("ship it again", null, true);
     expect(notice).not.toHaveBeenCalled();
+  });
+
+  it("goal takes a trailing --budget and refuses a budget that is not a positive integer", async () => {
+    const { ctx, setGoal, notice } = context();
+    await runBuiltinCommand("goal", "ship it --budget 50000", conv("main", "s"), ctx);
+    expect(setGoal).toHaveBeenCalledWith("ship it", 50000, false);
+    await runBuiltinCommand("goal", "ship it --budget 0", conv("main", "s"), ctx);
+    await runBuiltinCommand("goal", "ship it --budget", conv("main", "s"), ctx);
+    await runBuiltinCommand("goal", "--budget 50000", conv("main", "s"), ctx);
+    expect(notice).toHaveBeenCalledTimes(3);
+    expect(setGoal).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before replacing an unfinished goal; a completed one is replaced silently", async () => {
+    const { ctx, setGoal, confirm } = context();
+    await runBuiltinCommand("goal", "new aim", convWithGoal("active"), ctx);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(setGoal).toHaveBeenLastCalledWith("new aim", null, true);
+    // Declining the dialog leaves the current goal alone.
+    confirm.mockReturnValueOnce(false);
+    await runBuiltinCommand("goal", "another aim", convWithGoal("active"), ctx);
+    expect(setGoal).toHaveBeenCalledTimes(1);
+    await runBuiltinCommand("goal", "next", convWithGoal("complete"), ctx);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(setGoal).toHaveBeenLastCalledWith("next", null, false);
+  });
+
+  it("edit changes the objective in place, keeping the cap unless --budget is given", async () => {
+    const { ctx, editGoal, setGoal, notice } = context();
+    await runBuiltinCommand("goal", "edit aim harder", convWithGoal("active"), ctx);
+    expect(editGoal).toHaveBeenLastCalledWith("aim harder", 50000);
+    await runBuiltinCommand("goal", "edit aim harder --budget 80000", convWithGoal("active"), ctx);
+    expect(editGoal).toHaveBeenLastCalledWith("aim harder", 80000);
+    expect(setGoal).not.toHaveBeenCalled();
+    // Editing a goal that does not exist is a usage notice, not a set.
+    await runBuiltinCommand("goal", "edit something", conv("main", "s"), ctx);
+    expect(notice.mock.calls[notice.mock.calls.length - 1]?.[1]).toContain("没有目标");
+    expect(editGoal).toHaveBeenCalledTimes(2);
   });
 
   it("goal with a control word drives the goal instead of setting one", async () => {
@@ -132,20 +200,7 @@ describe("runBuiltinCommand", () => {
 
   it("goal status (or a bare /goal) reports the current goal as a notice", async () => {
     const { ctx, notice, setGoal } = context();
-    const withGoal = {
-      key: "k",
-      sessionId: "s",
-      goal: {
-        objective: "ship",
-        status: "active",
-        turnsUsed: 2,
-        maxTurns: 20,
-        tokensUsed: 100,
-        tokenBudget: null,
-        note: "",
-        evidence: "",
-      },
-    } as unknown as Conv;
+    const withGoal = convWithGoal("active");
     await runBuiltinCommand("goal", "", withGoal, ctx);
     await runBuiltinCommand("goal", "status", withGoal, ctx);
     expect(notice).toHaveBeenCalledTimes(2);

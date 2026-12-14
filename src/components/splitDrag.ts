@@ -17,10 +17,52 @@ export interface SplitDragOptions {
   /** Called after each pointer move (consumers such as a child webview that must re-report its bounds). */
   onMove?: () => void;
   /**
+   * Restores the split's default. Fires only on a double-click made of two
+   * taps (presses whose pointer did not travel) on the same handle — see
+   * `TAP_SLOP`: the browser synthesizes `click` after every drag, and the OS
+   * counts a second press near the first one as a double-click even when both
+   * gestures were drags, so the native `dblclick` alone would reset the split
+   * at the end of a drag ("adjust then bounce back").
+   */
+  onReset?: () => void;
+  /**
    * Drag axis: `"x"` (default) for column widths, `"y"` for row heights such
    * as the terminal drawer. `compute` receives the offset along that axis.
    */
   axis?: "x" | "y";
+}
+
+/**
+ * Pointer travel (px) under which a press is a tap, not a drag. A real click
+ * moves the pointer only by hand jitter; a drag moves it to change the width.
+ */
+const TAP_SLOP = 3;
+
+interface DividerClicks {
+  /** Whether each of the last completed gestures on this handle moved (> TAP_SLOP), oldest first. */
+  moved: boolean[];
+  reset: (() => void) | undefined;
+}
+
+/**
+ * Per-handle click-chain state. It lives on the handle (weakly) because the
+ * pair of gestures the browser counts as one double-click spans two
+ * `startSplitDrag` calls.
+ */
+const dividerClicks = new WeakMap<HTMLElement, DividerClicks>();
+
+function dividerClickState(handle: HTMLElement): DividerClicks {
+  const existing = dividerClicks.get(handle);
+  if (existing) return existing;
+  const state: DividerClicks = { moved: [], reset: undefined };
+  dividerClicks.set(handle, state);
+  handle.addEventListener("dblclick", () => {
+    const pair = state.moved.slice(-2);
+    // Both presses must have been taps: a drag breaks the click chain, so a
+    // drag that the OS counted as the second click never resets the split.
+    if (pair.length === 2 && !pair[0] && !pair[1]) state.reset?.();
+  });
+  return state;
 }
 
 /**
@@ -45,6 +87,7 @@ export function startSplitDrag({
   compute,
   commit,
   onMove,
+  onReset,
   axis = "x",
 }: SplitDragOptions): void {
   if (!host) return;
@@ -58,6 +101,11 @@ export function startSplitDrag({
   // resizer classes), not by swallowing the event chain.
 
   const handle = event.currentTarget;
+  const clickState = onReset ? dividerClickState(handle) : null;
+  if (clickState) clickState.reset = onReset;
+  const downX = event.clientX;
+  const downY = event.clientY;
+  let moved = false;
   handle.classList.add("dragging");
   // The pointer no longer decides the shape: every element it crosses during
   // the drag shows the axis cursor (see lib/gestureCursor).
@@ -109,6 +157,7 @@ export function startSplitDrag({
       onPointerUp();
       return;
     }
+    if (Math.hypot(move.clientX - downX, move.clientY - downY) > TAP_SLOP) moved = true;
     const delta = (axis === "y" ? move.clientY : move.clientX) - startPos;
     pending = compute(delta);
     if (frame === 0) frame = requestAnimationFrame(paint);
@@ -120,6 +169,10 @@ export function startSplitDrag({
   const onPointerUp = () => {
     if (finished) return;
     finished = true;
+    if (clickState) {
+      clickState.moved.push(moved);
+      if (clickState.moved.length > 2) clickState.moved.shift();
+    }
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onPointerUp);

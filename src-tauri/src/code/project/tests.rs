@@ -385,6 +385,30 @@ fn a_known_directory_event_adds_nothing() {
 }
 
 #[test]
+fn rewriting_a_known_file_reports_it_as_changed() {
+    // The tree looks the same (the name did not move), but the bytes did:
+    // the web preview reloads the page it shows from this signal.
+    let root = tmpdir("delta-changed");
+    std::fs::create_dir_all(root.join("reports")).unwrap();
+    std::fs::write(root.join("reports/r.html"), "<p>1</p>").unwrap();
+    let mut tree = scan(&root);
+    std::fs::write(root.join("reports/r.html"), "<p>a much longer body</p>").unwrap();
+    let delta = apply_changes(&mut tree, &root, &[root.join("reports/r.html")]).unwrap();
+    assert_eq!(delta.changed, vec!["reports/r.html".to_string()]);
+    assert!(delta.added.is_empty() && delta.removed.is_empty());
+    assert!(!delta.reset);
+    // The same path twice in one flush is one change.
+    let delta = apply_changes(
+        &mut tree,
+        &root,
+        &[root.join("reports/r.html"), root.join("reports/r.html")],
+    )
+    .unwrap();
+    assert_eq!(delta.changed.len(), 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_gitignore_change_asks_for_a_rescan() {
     let root = tmpdir("delta-ignore");
     let mut tree = scan(&root);

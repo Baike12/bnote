@@ -57,6 +57,7 @@ vi.mock("@/commands/globalKeys", () => ({ setActiveKeyRegion: mocks.setActiveKey
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.dialogOpen }));
 vi.mock("./api", () => ({
   codeApi: {
+    webPreviewCloseAll: vi.fn(async () => {}),
     lspStop: mocks.lspStop,
     gitStage: mocks.gitStage,
     gitUnstage: mocks.gitUnstage,

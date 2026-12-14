@@ -11,6 +11,7 @@ import {
   focusedClass,
   leftDividerWidths,
   middleDividerWidth,
+  twoColumnLeftWidth,
   minColumnWidth,
   normalizeAgentWidth,
   normalizeContentWidth,
@@ -332,5 +333,25 @@ describe("contentWidthForRenderedPage", () => {
     expect(contentWidthForRenderedPage({ ...base, pageHeight: 0 })).toBeNull();
     expect(contentWidthForRenderedPage({ ...base, availableHeight: 0 })).toBeNull();
     expect(contentWidthForRenderedPage({ ...base, pageRatio: 0 })).toBeNull();
+  });
+});
+
+describe("twoColumnLeftWidth (code mode with the notes folded)", () => {
+  // The left column moves, the middle takes the remainder: only the left
+  // width is a preference, and the middle keeps the same 10% floor.
+  const host = 1400;
+  const min = minColumnWidth(host);
+
+  it("a pointer delta of +10px adds exactly 10px to the left column", () => {
+    expect(twoColumnLeftWidth({ leftWidth: 320, hostWidth: host }, 0)).toBe(320);
+    expect(twoColumnLeftWidth({ leftWidth: 320, hostWidth: host }, 10)).toBe(330);
+  });
+
+  it("stops at either 10% floor and never reports a negative width", () => {
+    expect(twoColumnLeftWidth({ leftWidth: 320, hostWidth: host }, -10000)).toBe(min);
+    expect(twoColumnLeftWidth({ leftWidth: 320, hostWidth: host }, 10000)).toBe(
+      host - RESIZER_WIDTH - min,
+    );
+    expect(twoColumnLeftWidth({ leftWidth: 320, hostWidth: 0 }, 50)).toBe(320);
   });
 });

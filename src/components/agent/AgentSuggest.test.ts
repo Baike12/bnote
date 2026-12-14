@@ -42,7 +42,7 @@ describe("buildSuggestItems: / commands and skills", () => {
     const skills = Array.from({ length: 20 }, (_, i) => skill(`skill-${i}`));
     const items = buildSuggestItems(input({ trigger: { kind: "skill", query: "" }, skills }));
     expect(items).toHaveLength(BUILTIN_COMMANDS.length + 20);
-    expect(names(items).slice(0, 3)).toEqual(["/compact", "/clear", "/help"]);
+    expect(names(items).slice(0, 4)).toEqual(["/compact", "/clear", "/goal", "/help"]);
     expect(names(items)).toContain("/skill-19");
   });
 

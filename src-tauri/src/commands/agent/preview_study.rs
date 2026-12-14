@@ -16,33 +16,10 @@ const STUDY_PREVIEW_LABEL: &str = "study-preview";
 /// inside the embedded view).
 const STUDY_WINDOW_LABEL: &str = "study-preview-window";
 
-/// Rectangle of the middle column's preview placeholder, in logical pixels
-/// relative to the top-left corner of the window's content area — which is
-/// what `Element.getBoundingClientRect()` returns.
-#[derive(serde::Deserialize)]
-pub struct PreviewBounds {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-}
-
-impl PreviewBounds {
-    pub(super) fn position(&self) -> tauri::LogicalPosition<f64> {
-        tauri::LogicalPosition::new(self.x, self.y)
-    }
-
-    pub(super) fn size(&self) -> tauri::LogicalSize<f64> {
-        tauri::LogicalSize::new(self.width, self.height)
-    }
-
-    pub(super) fn rect(&self) -> tauri::Rect {
-        tauri::Rect {
-            position: tauri::Position::Logical(self.position()),
-            size: tauri::Size::Logical(self.size()),
-        }
-    }
-}
+/// The rectangle type lives with the other native-preview plumbing
+/// (`commands/preview.rs`); re-exported here because the study preview's
+/// callers and the creative preview name it through this module.
+pub use crate::commands::preview::PreviewBounds;
 
 /// Whether an absolute path names a local HTML document. Only those are
 /// readable in the column: a page from disk is opened in place, never imported.

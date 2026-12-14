@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import type {
   CSSProperties,
   ClipboardEvent as ReactClipboardEvent,
@@ -22,11 +21,12 @@ import type { SuggestTrigger } from "@/agent/suggest";
 import { stripImageTokens } from "@/agent/attachments";
 import type { AgentImage } from "@/study/agentImages";
 import type { AgentBinding } from "./agentBinding";
+import { openAgentLink } from "./agentLinks";
 import { AgentHeader } from "./AgentHeader";
 import { AgentSuggest, type SuggestItem } from "./AgentSuggest";
 import { AgentTranscript, AgentWelcome } from "./Transcript";
 import { AgentTodos } from "./TodoPanel";
-import { AgentGoalButton, AgentGoalPanel } from "./GoalPanel";
+import { AgentGoalPanel } from "./GoalPanel";
 import { AgentJobs } from "./JobsStrip";
 import { AgentMeta, AgentPermissionMenu } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
@@ -116,10 +116,8 @@ export type AgentPanelViewProps = {
   addImages: (files: File[]) => Promise<void>;
   permissionMode: Settings["agentPermissionMode"];
   planActive: boolean;
-  /** The goal actions the strip/editor call; the backend owns the goal. */
+  /** The goal actions the strip calls; the backend owns the goal and `/goal` writes it. */
   goalActions: {
-    setGoal: (objective: string, tokenBudget: number | null, replace: boolean) => Promise<boolean>;
-    editGoal: (objective: string, tokenBudget: number | null) => Promise<boolean>;
     goalAction: (action: "pause" | "resume" | "complete" | "clear") => Promise<void>;
   };
   agentConfig: AgentConfig | null;
@@ -220,15 +218,9 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     fileInputRef,
   } = props;
 
-  // The goal editor is a popover of the composer footer. Switching the
-  // conversation closes it, so it never edits another session's objective.
-  const [goalOpen, setGoalOpen] = useState(false);
-  useEffect(() => setGoalOpen(false), [activeKey]);
   const goal = activeConv?.goal ?? null;
-  // Study without creative mode cannot close a goal (no UpdateGoal); a
-  // subagent conversation is read-only.
-  const goalCapable = !activeConv?.agent && (mode !== "study" || creativeMode);
-  const { setGoal, editGoal, goalAction } = goalActions;
+  // The strip's buttons are the same actions as `/goal pause|resume|complete|clear`.
+  const { goalAction } = goalActions;
 
   return (
     // The panel is portalled into the layout's column, so the layout's own
@@ -242,6 +234,15 @@ export function AgentPanelView(props: AgentPanelViewProps) {
       data-key-region="agent"
       onClickCapture={() => {
         if (active) useAppStore.getState().setMainColumn("agent");
+      }}
+      // A link in the reply's prose: code mode shows it in the web pane (a
+      // local HTML path resolves against the open project), every other mode
+      // hands it to the system browser. The markdown anchors of a reply are
+      // the only target here — links in tool cards are not documents.
+      onClick={(event) => {
+        const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+        if (!(anchor instanceof HTMLAnchorElement) || !anchor.closest(".agent-md")) return;
+        if (openAgentLink(anchor)) event.preventDefault();
       }}
       style={{ "--agent-fs": String(agentFontScale) } as CSSProperties}
     >
@@ -398,7 +399,6 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           key={`goal:${activeConv?.key ?? ""}`}
           goal={goal}
           onAction={(action) => void goalAction(action)}
-          onEdit={() => setGoalOpen(true)}
         />
       )}
       {/* The session's plan, pinned above the composer; keyed by the session so
@@ -446,7 +446,9 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         <div className="agent-queue">
           <div className="agent-queue-head">
             <span className="agent-queue-title">排队中</span>
-            <span className="agent-queue-count">{queued.length} 条 · 本轮结束后发送</span>
+            <span className="agent-queue-count">
+              {queued.length} 条 · 本轮结束后发送 · 空输入框按回车立即发送第一条
+            </span>
           </div>
           {queued.map((item) => (
             <div key={item.id} className={`agent-queue-item${item.error ? " is-failed" : ""}`}>
@@ -584,31 +586,6 @@ export function AgentPanelView(props: AgentPanelViewProps) {
               planActive={planActive}
               onChange={(id) => patchSettings({ agentPermissionMode: id })}
             />
-            <AgentGoalButton
-              goal={goal}
-              capable={goalCapable}
-              open={goalOpen}
-              setOpen={setGoalOpen}
-              onSet={setGoal}
-              onEdit={editGoal}
-            />
-            <button
-              className="agent-goal-btn"
-              title="定时任务(到点自动运行一个 Agent 会话)"
-              onClick={() => useAppStore.getState().setModal("schedules")}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="8.5" />
-                <path d="M12 7v5l3.5 2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              定时
-            </button>
           </div>
           <AgentMeta
             usage={activeUsage}

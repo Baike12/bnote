@@ -114,6 +114,18 @@ describe("switching modes", () => {
     expect(useAppStore.getState().mode).toBe("study");
     expect(useAppStore.getState().studyContent).toEqual(material);
   });
+
+  it("the pure-layout toggle runs only in code mode and switches the two layouts", () => {
+    useAppStore.setState({ mode: "notes" });
+    runCommand("view.toggle-code-pure-mode");
+    expect(useAppStore.getState().settings.codePureMode).toBe(false);
+
+    useAppStore.setState({ mode: "code" });
+    runCommand("view.toggle-code-pure-mode");
+    expect(useAppStore.getState().settings.codePureMode).toBe(true);
+    runCommand("view.toggle-code-pure-mode");
+    expect(useAppStore.getState().settings.codePureMode).toBe(false);
+  });
 });
 
 describe("the sidebar commands", () => {

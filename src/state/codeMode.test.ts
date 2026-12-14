@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BINDINGS, applyOverrides, commandsForKey, defaultRegionOf } from "@/commands/keys";
 import { getConfigSnapshot, toggleCodeMode, useAppStore } from "@/state/appStore";
+import { DEFAULT_SETTINGS } from "@/state/settings";
 import { codeSessionIdentity, codeSessionPath } from "@/code/sessionScope";
 
 /**
@@ -20,7 +21,14 @@ const state = () => useAppStore.getState();
 
 afterEach(() => {
   applyOverrides({});
-  useAppStore.setState({ mode: "notes", creativeMode: false, sidebarOpen: true });
+  const settings = state().settings;
+  useAppStore.setState({
+    mode: "notes",
+    creativeMode: false,
+    sidebarOpen: true,
+    mainColumn: "content",
+    settings: { ...settings, codePureMode: DEFAULT_SETTINGS.codePureMode },
+  });
 });
 
 describe("the main area has exactly one shape", () => {
@@ -57,6 +65,36 @@ describe("the main area has exactly one shape", () => {
     expect(state().creativeMode).toBe(true);
     state().setCreativeMode(false);
     expect(state().mode).toBe("study");
+  });
+});
+
+describe("code mode has a normal and a pure layout", () => {
+  it("toggles between them and writes the choice into the config", () => {
+    state().setMode("code");
+    expect(state().settings.codePureMode).toBe(false);
+    state().toggleCodePureMode();
+    expect(state().settings.codePureMode).toBe(true);
+    expect(getConfigSnapshot().settings?.codePureMode).toBe(true);
+    state().toggleCodePureMode();
+    expect(state().settings.codePureMode).toBe(false);
+  });
+
+  it("entering pure mode yields the middle column when the notes held it", () => {
+    state().setMode("code");
+    state().setMainColumn("notes");
+    state().setCodePureMode(true);
+    expect(state().mainColumn).toBe("content");
+    state().setCodePureMode(false);
+    expect(state().mainColumn).toBe("content");
+  });
+
+  it("keeps the agent-focused arrangement for the return to normal mode", () => {
+    state().setMode("code");
+    state().setMainColumn("agent");
+    state().setCodePureMode(true);
+    expect(state().mainColumn).toBe("agent");
+    state().setCodePureMode(false);
+    expect(state().mainColumn).toBe("agent");
   });
 });
 

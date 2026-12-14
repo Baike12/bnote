@@ -166,6 +166,7 @@ describe("region naming", () => {
       "Agent区",
       "项目区",
       "代码区",
+      "网页区",
       "投资区",
     ]);
   });
@@ -270,23 +271,45 @@ describe("region dispatch", () => {
     expect(commandsForKey("Mod-Alt-a", "code")).toContain("region.focus-agent");
     expect(bindingsForCommand("region.focus-agent")).toEqual(["Mod-Alt-a"]);
     // The jump is not global: the global layer stays reserved for actions that
-    // belong to no column, and ⌘W is dead until a region binds it.
+    // belong to no column, and ⌘⌥W is dead until a region binds it.
     expect(commandsForKey("Mod-w", "global")).toEqual([]);
   });
 
-  it("the Agent jump can be bound to ⌘W in each region separately, and the copies stay independent", () => {
+  it("the Agent jump can be bound to a free chord in each region separately, and the copies stay independent", () => {
     // The user binds it per region (notes / content / code …): one region's
     // chord does not leak into another, and the global layer keeps its keys.
     applyOverrides(
       normalizeOverrides({
-        notes: { "region.focus-agent": "Mod-w" },
-        code: { "region.focus-agent": "Mod-w" },
+        notes: { "region.focus-agent": "Mod-Alt-w" },
+        code: { "region.focus-agent": "Mod-Alt-w" },
       }),
     );
-    expect(commandsForKey("Mod-w", "notes")).toEqual(["region.focus-agent"]);
-    expect(commandsForKey("Mod-w", "code")).toEqual(["region.focus-agent"]);
-    expect(commandsForKey("Mod-w", "reading")).toEqual([]);
+    expect(commandsForKey("Mod-Alt-w", "notes")).toEqual(["region.focus-agent"]);
+    expect(commandsForKey("Mod-Alt-w", "code")).toEqual(["region.focus-agent"]);
+    expect(commandsForKey("Mod-Alt-w", "reading")).toEqual([]);
     expect(commandsForKey("Mod-w", "global")).toEqual([]);
+  });
+
+  it("code mode's pure-layout toggle is copied into every region code mode can focus", () => {
+    // Per-region rather than global: a global binding never reaches the native
+    // child webview (the page forwards only its own region's chords), and the
+    // toggle must work from the editor, the agent, the browser and the notes.
+    expect(defaultRegionsOf("view.toggle-code-pure-mode")).toEqual([
+      "code",
+      "agent",
+      "browser",
+      "notes",
+    ]);
+    expect(defaultRegionOf("view.toggle-code-pure-mode")).toBe("code");
+    for (const region of ["code", "agent", "browser", "notes"] as const) {
+      expect(commandsForKey("Mod-Alt-.", region)).toEqual(["view.toggle-code-pure-mode"]);
+    }
+    expect(commandsForKey("Mod-Alt-.", "global")).toEqual([]);
+    expect(commandsForKey("Mod-Alt-.", "reading")).toEqual([]);
+    // The old id from an existing keybindings.json resolves to the new command.
+    expect(normalizeOverrides({ code: { "view.toggle-code-notes": "Mod-Alt-," } })).toEqual({
+      code: { "view.toggle-code-pure-mode": "Mod-Alt-," },
+    });
   });
 
   it("the global key set and every region key set are disjoint (one key, one meaning at any focus)", () => {
@@ -445,14 +468,14 @@ describe("region dispatch", () => {
   it("the same key can mean different things in different regions, and a rebind in one does not leak", () => {
     applyOverrides(
       normalizeOverrides({
-        notes: { "edit.toggle-todo": "Mod-w" },
-        reading: { "study.pdf-snap-to-agent": "Mod-w" },
+        notes: { "edit.toggle-todo": "Mod-Alt-w" },
+        reading: { "study.pdf-snap-to-agent": "Mod-Alt-w" },
       }),
     );
-    expect(commandsForKey("Mod-w", "notes")).toEqual(["edit.toggle-todo"]);
-    expect(commandsForKey("Mod-w", "reading")).toEqual(["study.pdf-snap-to-agent"]);
+    expect(commandsForKey("Mod-Alt-w", "notes")).toEqual(["edit.toggle-todo"]);
+    expect(commandsForKey("Mod-Alt-w", "reading")).toEqual(["study.pdf-snap-to-agent"]);
     // The Agent panel's copy of the snapshot keeps its own default key.
-    expect(commandsForKey("Mod-w", "agent")).toEqual([]);
+    expect(commandsForKey("Mod-Alt-w", "agent")).toEqual([]);
     expect(commandsForKey("Mod-Shift-e", "agent")).toEqual(["study.pdf-snap-to-agent"]);
   });
 

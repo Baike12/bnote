@@ -6,6 +6,8 @@ import { peekVimVisual } from "@/editor/vim/vim";
 import { useAppStore } from "@/state/appStore";
 import { codeVimEnabled } from "@/state/codeVim";
 import { useCodeStore } from "./store";
+import { codeApi } from "./api";
+import { webTabLabel } from "./webTabs";
 import { useProjectSidebarStore } from "./projectSidebarStore";
 import { activeCodeEditor } from "./editor/registry";
 import { findReferences, gotoDefinition, renameSymbol } from "./editor/goto";
@@ -61,6 +63,11 @@ function inCodeMode(): boolean {
 function activeIsMarkdown(): boolean {
   const store = useCodeStore.getState();
   return store.activePath !== null && isMarkdownPath(store.activePath);
+}
+
+/** Whether the content column currently shows the web pane (tab commands' target). */
+function webPaneVisible(): boolean {
+  return useCodeStore.getState().webPane;
 }
 
 /**
@@ -510,6 +517,57 @@ export const codeCommandDefs: CommandDef[] = [
     when: activeIsMarkdown,
     run: () => useCodeStore.getState().toggleMarkdownPreview(),
   },
+  {
+    id: "code.toggle-web-pane",
+    title: "切换代码区 / 网页区",
+    category: "代码",
+    run: () => {
+      const showing = !useCodeStore.getState().webPane;
+      useCodeStore.getState().toggleWebPane();
+      // The keyboard follows the content column: leaving the browser puts the
+      // caret back in the file (or at least the code region); showing it ends
+      // with the page focused (the web view hook) or the address bar, which is
+      // also where the browser region comes from.
+      if (!showing) focusCodeContent();
+    },
+  },
+  {
+    id: "code.new-web-tab",
+    title: "新建标签页",
+    category: "代码",
+    run: () => useCodeStore.getState().newWebTab(),
+  },
+  {
+    id: "code.close-web-tab",
+    title: "关闭当前标签页",
+    category: "代码",
+    when: webPaneVisible,
+    run: () => {
+      const { activeWebTabId, closeWebTab } = useCodeStore.getState();
+      if (activeWebTabId !== null) closeWebTab(activeWebTabId);
+    },
+  },
+  {
+    id: "code.focus-web-address",
+    title: "聚焦地址栏",
+    category: "代码",
+    when: webPaneVisible,
+    run: () => useCodeStore.getState().requestWebAddressFocus(),
+  },
+  // Browser habits: ⌘1-8 switches to the Nth tab. One command per slot is
+  // what the command table can express (no arguments at this layer), and it
+  // keeps every slot rebindable on its own.
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((index): CommandDef => ({
+    id: `code.web-tab-${index}`,
+    title: `切换到第 ${index} 个标签页`,
+    category: "代码",
+    when: webPaneVisible,
+    run: () => {
+      const { webTabs, activateWebTab } = useCodeStore.getState();
+      const tab = webTabs[index - 1];
+      if (tab) activateWebTab(tab.id);
+    },
+  })),
 ];
 
 /** The confirm action of the rename dialog (called by the panel). */
@@ -536,6 +594,14 @@ export function focusCodeContent(): void {
   const store = useCodeStore.getState();
   if (store.diffOpen) store.setDiff(false);
   setActiveKeyRegion("code");
+  // The content column may be the browser: then the page is the keyboard's
+  // destination (a native view, focused on the backend side), not the editor
+  // hidden behind it.
+  if (store.webPane) {
+    const id = store.activeWebTabId;
+    if (id !== null) void codeApi.webPreviewFocus(webTabLabel(id)).catch(() => {});
+    return;
+  }
   requestAnimationFrame(() => activeCodeEditor()?.view.focus());
 }
 

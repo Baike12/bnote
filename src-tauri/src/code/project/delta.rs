@@ -51,6 +51,11 @@ pub fn apply_changes(tree: &mut CodeTree, root: &Path, paths: &[PathBuf]) -> Opt
                 Some(entry) => {
                     entry.size = meta.len();
                     entry.is_dir = false;
+                    // Content changed, not the tree: the web preview reloads
+                    // the page it shows; the tree has nothing to redraw.
+                    if !delta.changed.contains(&rel) {
+                        delta.changed.push(rel);
+                    }
                 }
                 None => {
                     // Under an ignore-hidden directory the new file stays out

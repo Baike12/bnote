@@ -14,11 +14,17 @@
    Without the swap rule the traffic lights sit on top of the code toolbar's
    first buttons (file tree / diff / terminal), which is the header of the
    leftmost pane in code mode. */
-.study-layout:not(.agent-focused) .agent-header {
+.study-layout:not(.agent-focused) .agent-header,
+/* Pure mode has no notes column or middle: the agent is leftmost whatever
+   mainColumn says, so it takes the clearance when no projects rail sits to
+   its left. */
+.code-layout.pure-mode:not(.with-projects) .agent-header {
   padding-left: var(--study-lead, 12px);
 }
-.study-layout.agent-focused .content-toolbar,
-.study-layout.agent-focused .code-toolbar {
+/* The swap belongs to the normal three-column arrangement: in pure mode the
+   content column is on the right, not leftmost. */
+.study-layout.agent-focused:not(.pure-mode) .content-toolbar,
+.study-layout.agent-focused:not(.pure-mode) .code-toolbar {
   padding-left: var(--study-lead, 12px);
 }
 /* Code mode with the project column: the project list is leftmost, so it takes

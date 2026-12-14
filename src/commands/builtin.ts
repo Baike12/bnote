@@ -292,6 +292,18 @@ const defs: CommandDef[] = [
     },
   },
   {
+    // Code mode has two layouts: normal (projects | agent | content | notes,
+    // with the focused swaps) and pure (projects | agent | content, agent
+    // left and content right). The notes pane stays mounted in pure mode (the
+    // editor keeps its document and undo stack); CSS hides the column and its
+    // divider, and the content takes the remainder.
+    id: "view.toggle-code-pure-mode",
+    title: "代码模式:切换普通 / 纯净模式(纯净:Agent 左、内容右两栏)",
+    category: "视图",
+    when: () => useAppStore.getState().mode === "code",
+    run: () => useAppStore.getState().toggleCodePureMode(),
+  },
+  {
     id: "view.toggle-projects",
     title: "进入 / 退出项目区(项目列表、项目待办、日记)",
     category: "视图",
@@ -577,10 +589,17 @@ const defs: CommandDef[] = [
       // The notes column takes the middle and stays there, the same rule the
       // assistant's chord follows — the layout's order and the page-turn
       // target both read this state, so they cannot disagree.
-      useAppStore.getState().setMainColumn("notes");
-      // The editor is always visible (the three columns are permanently
-      // mounted), so the focus can move right away.
-      requestAnimationFrame(() => getView()?.focus());
+      const store = useAppStore.getState();
+      // Pure mode hides the notes column (display:none) and has no middle
+      // column: leave pure mode first, then put the notes in the middle. The
+      // setting is written before the paint; two frames later React has
+      // revealed the column and the editor can take the keyboard.
+      const pure = store.mode === "code" && store.settings.codePureMode;
+      if (pure) store.setCodePureMode(false);
+      store.setMainColumn("notes");
+      const focus = () => getView()?.focus();
+      if (pure) requestAnimationFrame(() => requestAnimationFrame(focus));
+      else requestAnimationFrame(focus);
     },
   },
   {

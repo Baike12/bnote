@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../api", () => ({
   codeApi: {
+    webPreviewCloseAll: vi.fn(async () => {}),
     lspRequest: mocks.lspRequest,
     readFile: mocks.readFile,
     writeFile: mocks.writeFile,

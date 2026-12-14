@@ -25,6 +25,38 @@ use super::CmdResult;
 /// `lib.rs`.
 pub const SCHEME: &str = "agent-preview";
 
+/// Rectangle of a placeholder element, in logical pixels relative to the
+/// top-left corner of the window's content area — exactly what
+/// `Element.getBoundingClientRect()` returns.
+///
+/// A native child webview does not take part in DOM layout, so the frontend
+/// reports the rectangle of a placeholder and the backend keeps the native
+/// view glued to it. Shared by the study, creative and code previews.
+#[derive(serde::Deserialize)]
+pub struct PreviewBounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl PreviewBounds {
+    pub fn position(&self) -> tauri::LogicalPosition<f64> {
+        tauri::LogicalPosition::new(self.x, self.y)
+    }
+
+    pub fn size(&self) -> tauri::LogicalSize<f64> {
+        tauri::LogicalSize::new(self.width, self.height)
+    }
+
+    pub fn rect(&self) -> tauri::Rect {
+        tauri::Rect {
+            position: tauri::Position::Logical(self.position()),
+            size: tauri::Size::Logical(self.size()),
+        }
+    }
+}
+
 /// How many previews stay addressable; older ids fall out of the store.
 const MAX_PREVIEWS: usize = 64;
 
