@@ -124,16 +124,30 @@ describe("the exit reason", () => {
     expect(checkExitReason(twenty, EXIT_REASON_MIN_CHARS + 1).ok).toBe(false);
   });
 
-  it("rejects characters that are not Chinese", () => {
-    expect(checkExitReason(`${GOOD}abc`, EXIT_REASON_MIN_CHARS).message).toContain("中文");
+  it("rejects characters that are neither Chinese nor English", () => {
+    expect(checkExitReason(`${GOOD}123`, EXIT_REASON_MIN_CHARS).message).toContain("中文和英文");
     expect(checkExitReason(GOOD, EXIT_REASON_MIN_CHARS)).toEqual({ ok: true, message: "" });
     expect(foreignChars(GOOD + "123")).toEqual(["1", "2", "3"]);
     // The message lists at most five offenders, whatever the input holds.
-    expect(checkExitReason(GOOD + "abcdef", EXIT_REASON_MIN_CHARS).message).toContain("等");
+    expect(checkExitReason(GOOD + "123456", EXIT_REASON_MIN_CHARS).message).toContain("等");
     expect(foreignChars(GOOD + "🙂")).toEqual(["🙂"]);
     expect(foreignChars(GOOD + "かな")).toEqual(["か", "な"]);
     // Han characters alone disqualify nothing.
     expect(foreignChars(distinctHan(200))).toEqual([]);
+  });
+
+  it("lets English through without counting it", () => {
+    expect(foreignChars(GOOD + " today")).toEqual([]);
+    expect(reasonChars(GOOD + " today")).toHaveLength(21);
+    expect(checkExitReason(GOOD + " today", EXIT_REASON_MIN_CHARS)).toEqual({
+      ok: true,
+      message: "",
+    });
+    // English is invisible to the count: two 字 stay two 字.
+    expect(checkExitReason("今天 hello world", 2).ok).toBe(true);
+    expect(checkExitReason("今天 hello world", 3).ok).toBe(false);
+    // ...and invisible to adjacency, like punctuation.
+    expect(checkExitReason("不 English 不", 2).ok).toBe(false);
   });
 
   it("lets punctuation and spacing through without counting them", () => {

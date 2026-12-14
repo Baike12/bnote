@@ -294,7 +294,7 @@ export function FocusScheduleCard() {
             <textarea
               autoFocus
               className="settings-textarea"
-              placeholder={`为什么${cellName(ask, today)}不专注？至少 ${allowance.required} 个字，只能用中文，相邻的字不能重复`}
+              placeholder={`为什么${cellName(ask, today)}不专注？至少 ${allowance.required} 个字（只算中文），相邻的字不能重复`}
               value={reason}
               data-ime-chinese="true"
               onChange={(e) => {
@@ -307,7 +307,8 @@ export function FocusScheduleCard() {
             />
             <div className="exit-reason-row">
               <span className="exit-reason-count">
-                {count} / {allowance.required} 字 · 只能是中文 · 相邻的字不能重复 · 不支持粘贴
+                {count} / {allowance.required} 字 · 英文可以写但不计数 · 相邻的字不能重复 ·
+                不支持粘贴
               </span>
               <span className="exit-reason-actions">
                 <button className="btn" onClick={closeForm}>
@@ -323,7 +324,7 @@ export function FocusScheduleCard() {
         )}
 
         <p className="focus-schedule-note">
-          一次点选只改一小时。把一小时改为不专注要写理由，规则与「退出当前时段」相同：只能用中文、相邻的字不能重复，字数随今天已用掉的次数增加，现在要{" "}
+          一次点选只改一小时。把一小时改为不专注要写理由，规则与「退出当前时段」相同：只有中文字计数，英文可以写但不计数；相邻的字不能重复；字数随今天已用掉的次数增加，现在要{" "}
           {allowance.required} 个字；取消不专注不需要理由。每个没点亮的小时自动进入专注：以{" "}
           {BLOCK_FOCUS_MINUTES} 分钟为一个专注块，随后休息 {BLOCK_BREAK_MINUTES} 分钟。计划只在
           bnote

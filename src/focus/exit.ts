@@ -9,13 +9,15 @@
  * raised for the next day only (a one-day exception, see the store): a looser
  * rule must never become the permanent one.
  *
- * The text itself is constrained: only Chinese characters count (nothing else
- * is accepted), and a character may not repeat its neighbour. That rules out
- * padding the count by holding one key down - the way a row of "啊" would -
- * while leaving ordinary prose alone: a character may come back later in the
- * sentence, only not twice in a row. Whitespace and punctuation are ignored:
- * they neither count nor disqualify, and punctuation between two equal
- * characters ("不，不") still reads as them sitting next to each other.
+ * The text itself is constrained: only Chinese characters count, and a
+ * character may not repeat its neighbour. That rules out padding the count by
+ * holding one key down - the way a row of "啊" would - while leaving ordinary
+ * prose alone: a character may come back later in the sentence, only not
+ * twice in a row. Latin letters are allowed but never counted, so an English
+ * word can be written into the reason without moving the counter; whitespace
+ * and punctuation are likewise ignored: they neither count nor disqualify,
+ * and punctuation between two equal characters ("不，不") still reads as them
+ * sitting next to each other.
  *
  * Pure: the modal and the store share this one verdict and this one allowance,
  * so the counter and the accepted text can never disagree.
@@ -71,8 +73,8 @@ export interface ExitReasonVerdict {
 /** Chinese ideographs. Compatibility ideographs and the astral extension blocks are Han too. */
 const HAN = /\p{Script=Han}/u;
 
-/** What a reason may contain besides Han characters: spacing and punctuation. */
-const ALLOWED = /^[\p{Script=Han}\p{P}\s]$/u;
+/** What a reason may contain besides Han characters: Latin letters count as prose, not as characters. */
+const ALLOWED = /^[\p{Script=Han}\p{Script=Latin}\p{P}\s]$/u;
 
 function isDayKey(value: unknown): value is DayKey {
   return typeof value === "string" && dayDate(value) !== null;
@@ -142,7 +144,7 @@ export function reasonChars(text: string): string[] {
   return [...text].filter((c) => HAN.test(c));
 }
 
-/** Characters that disqualify the reason: anything but Han, spacing and punctuation. */
+/** Characters that disqualify the reason: anything but Han, Latin letters, spacing and punctuation. */
 export function foreignChars(text: string): string[] {
   return [...new Set([...text].filter((c) => !ALLOWED.test(c)))];
 }
@@ -153,7 +155,7 @@ export function checkExitReason(text: string, required: number): ExitReasonVerdi
     const sample = foreign.slice(0, 5).join(" ");
     return {
       ok: false,
-      message: `理由只能用中文汉字，去掉这些字符：${sample}${foreign.length > 5 ? " 等" : ""}`,
+      message: `理由里只能写中文和英文，去掉这些字符：${sample}${foreign.length > 5 ? " 等" : ""}`,
     };
   }
   const chars = reasonChars(text);
