@@ -164,7 +164,17 @@ pub async fn dispatch(
                 return Err(RpcError::new("BAD_PARAMS", "empty message"));
             }
             let Some(guard) = session.claim_turn() else {
-                return Err(RpcError::new("SESSION_BUSY", "a turn is already running"));
+                // Busy: admit as a queued input (no abort of any agent).
+                session
+                    .submit_input(
+                        &text,
+                        Vec::new(),
+                        &client_id,
+                        crate::agent::session::InputMode::Queue,
+                    )
+                    .map_err(|e| RpcError::new("INTERNAL", e))?;
+                audit::append(&data_dir, device, "send", text);
+                return Ok(json!({"accepted": true, "queued": true}));
             };
             if let Some(workdir) = session.ctx.workdir.clone() {
                 let items = session.history().len();
@@ -204,7 +214,7 @@ pub async fn dispatch(
         "sessions.abort" => {
             let live_id = str_param(&params, "liveId")?;
             let session = live(&state, live_id)?;
-            session.ctx.abort.abort();
+            session.stop_turn();
             audit::append(&data_dir, device, "abort", "aborted the turn");
             Ok(json!({}))
         }

@@ -158,6 +158,12 @@ export default function App() {
       const saved = cfg?.settings ?? {};
       const settings = {
         ...DEFAULT_SETTINGS,
+        agentSendWhileBusy: (() => {
+          const savedBusy = saved.agentSendWhileBusy as string | undefined;
+          if (savedBusy === "interrupt" || savedBusy === "start") return "start";
+          if (savedBusy === "steer" || savedBusy === "queue") return savedBusy;
+          return DEFAULT_SETTINGS.agentSendWhileBusy;
+        })(),
         ...saved,
         ime: { ...DEFAULT_SETTINGS.ime, ...(saved.ime ?? {}) },
         latex: { ...DEFAULT_SETTINGS.latex, ...(saved.latex ?? {}) },

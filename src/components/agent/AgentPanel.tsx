@@ -20,7 +20,11 @@ import { buildSuggestItems } from "@/components/agent/AgentSuggest";
 import type { AgentBinding } from "@/components/agent/agentBinding";
 import type { ComposerController } from "@/components/agent/AgentComposer";
 import { AgentPanelView } from "@/components/agent/AgentPanelView";
-import { useBusySessions, useInteractions } from "@/components/agent/useSessionPresence";
+import {
+  useBusySessions,
+  useInputQueue,
+  useInteractions,
+} from "@/components/agent/useSessionPresence";
 import { usePanelCatalog } from "@/components/agent/usePanelCatalog";
 import { useSessionJobs } from "@/components/agent/useSessionJobs";
 import { useSessionFlow } from "@/components/agent/useSessionFlow";
@@ -338,6 +342,7 @@ export function AgentPanel({
    * `jobs` event is what writes it.
    */
   const activeSessionId = activeConv?.sessionId ?? null;
+  const { queues, queuedCount, setQueue } = useInputQueue(activeSessionId);
   const {
     jobs: activeJobs,
     jobsNow,
@@ -511,6 +516,7 @@ export function AgentPanel({
     markBusy,
     onJobs,
     onJobOutput,
+    onQueue: setQueue,
     setInteraction,
     resolveInteraction,
     setPlanActive,
@@ -586,25 +592,14 @@ export function AgentPanel({
 
   /**
    * A queued message is pending work, not conversation: an idle panel holding
-   * one (a refused send waiting for retry) must stay mounted like a busy one,
-   * or switching away would lose the message.
+   * one (a message waiting for the next turn) must stay mounted like a busy
+   * one, so its strip stays visible; the backend still delivers it either way.
    */
-  const queuedCount = Object.keys(sendPath.queues).length;
   useEffect(() => {
     onActivityRef.current(
       busySessions.size > 0 || starting || Object.keys(interactions).length > 0 || queuedCount > 0,
     );
   }, [busySessions, starting, interactions, queuedCount]);
-
-  /**
-   * The queue drains on every idle transition: a message queued while a turn
-   * was generating starts as soon as that turn ends (or, in the immediate
-   * mode, as soon as the aborted turn has unwound). The busy set's identity
-   * changes on each transition, which is what wakes this effect.
-   */
-  useEffect(() => {
-    sendPath.drainQueues();
-  }, [busySessions, sendPath.drainQueues]);
 
   const editPath = useEditPath({
     activeConv,
@@ -753,15 +748,18 @@ export function AgentPanel({
       setSuggestIndex={setSuggestIndex}
       pickSuggestion={prompt.pickSuggestion}
       pendingImages={pendingImages}
-      queued={activeConv ? (sendPath.queues[activeConv.key] ?? []) : []}
+      queued={activeSessionId ? (queues[activeSessionId] ?? []) : []}
       onRemoveQueued={(id) => {
-        if (activeConv) sendPath.removeQueued(activeConv.key, id);
-      }}
-      onRetryQueued={(id) => {
-        if (activeConv) sendPath.retryQueued(activeConv.key, id);
+        if (!activeSessionId) return;
+        void agentApi
+          .removeQueuedInput(activeSessionId, id)
+          .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
       }}
       onSendNowQueued={(id) => {
-        if (activeConv) sendPath.sendNowQueued(activeConv.key, id);
+        if (!activeSessionId) return;
+        void agentApi
+          .sendQueuedNow(activeSessionId, id)
+          .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
       }}
       composerRef={composerRef}
       composingRef={composingRef}

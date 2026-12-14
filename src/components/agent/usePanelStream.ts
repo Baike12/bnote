@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { listen } from "@tauri-apps/api/event";
 import type { AgentEvent } from "@/lib/tauri";
 import { agentConvKey, applyEnd, applyStart, newSubagentRun } from "./subagents";
-import { followTranscript } from "./panelScroll";
+import { followTranscript, measureTurnCap, setScrollTop } from "./panelScroll";
 import { createStreamPacer, type StreamPacer } from "./streamPacer";
 import { createLiveSpeedMeter, type LiveSpeedMeter } from "./liveSpeed";
 import type { ApprovalRequest } from "./ApprovalCard";
@@ -30,6 +30,7 @@ export function usePanelStream(args: {
   markBusy: (sessionId: string) => void;
   onJobs: NonNullable<StreamContext["onJobs"]>;
   onJobOutput: NonNullable<StreamContext["onJobOutput"]>;
+  onQueue: NonNullable<StreamContext["onQueue"]>;
   setInteraction: (sessionId: string, entry: PanelInteraction) => void;
   resolveInteraction: (id: string) => void;
   setPlanActive: Dispatch<SetStateAction<boolean>>;
@@ -54,6 +55,7 @@ export function usePanelStream(args: {
     markBusy,
     onJobs,
     onJobOutput,
+    onQueue,
     setInteraction,
     resolveInteraction,
     setPlanActive,
@@ -87,6 +89,25 @@ export function usePanelStream(args: {
     markBusy,
     onJobs,
     onJobOutput,
+    onQueue,
+    persistUserLine: (convKey, text, images) =>
+      writer.persistUserLine(convKey, {
+        type: "user",
+        at: Date.now(),
+        text,
+        images: images && images.length > 0 ? images : undefined,
+      }),
+    afterUserMessage: (convKey) => {
+      if (activeKeyRef.current !== convKey) return;
+      requestAnimationFrame(() => {
+        const scroller = scrollRef.current;
+        if (!scroller) return;
+        followRef.current = true;
+        lastFollowPosRef.current = null;
+        turnCapRef.current = measureTurnCap(scroller);
+        setScrollTop(scroller, scroller.scrollHeight);
+      });
+    },
     setApproval: (approval: ApprovalRequest | null) => {
       if (approval) setInteraction(approval.sessionId, { kind: "approval", approval });
     },

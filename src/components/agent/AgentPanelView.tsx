@@ -10,6 +10,7 @@ import {
   agentApi,
   type AgentConfig,
   type AgentJobInfo,
+  type AgentQueuedInput,
   type ModelSelection,
   type SavedSessionMeta,
   type StudyContent,
@@ -39,7 +40,6 @@ import type { Conv } from "./model";
 import { transcriptViewKey, type TranscriptViewMemory } from "./transcriptView";
 import type { SubagentRun } from "./subagents";
 import type { PanelEditing } from "./useSendPath";
-import type { QueuedMessage } from "./messageQueue";
 import type { PanelInteraction } from "./useSessionPresence";
 
 export type AgentPanelViewProps = {
@@ -97,11 +97,10 @@ export type AgentPanelViewProps = {
   setSuggestIndex: Dispatch<SetStateAction<number>>;
   pickSuggestion: (item: SuggestItem) => void;
   pendingImages: AgentImage[];
-  /** The messages queued while this conversation was generating (sent as each turn ends). */
-  queued: QueuedMessage[];
+  /** The backend-owned queue of messages waiting for the next turn. */
+  queued: AgentQueuedInput[];
   onRemoveQueued: (id: number) => void;
-  onRetryQueued: (id: number) => void;
-  /** Stops the running turn and sends this queued message first. */
+  /** Yields the running turn and sends this queued message next (agents keep running). */
   onSendNowQueued: (id: number) => void;
   composerRef: RefObject<ComposerController | null>;
   composingRef: RefObject<boolean>;
@@ -189,7 +188,6 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     pendingImages,
     queued,
     onRemoveQueued,
-    onRetryQueued,
     onSendNowQueued,
     composerRef,
     composingRef,
@@ -436,40 +434,28 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         />
       )}
 
-      {/* Messages queued while this session was generating (ZCode's queued
-          send): each leaves this strip for the transcript as its turn starts.
-          The strip is pending work, so it sits above the composer card, like
-          the jobs list. A row's own actions say what can happen to it: send it
-          now (the running turn is stopped first), retry a refused send, or
-          drop it from the queue. */}
+      {/* Messages waiting in the backend queue: the strip is a view of the
+          session's pending inputs. Sending never aborts a running agent; 立即
+          only lets the current turn yield and starts this message next. */}
       {queued.length > 0 && (
         <div className="agent-queue">
           <div className="agent-queue-head">
             <span className="agent-queue-title">排队中</span>
             <span className="agent-queue-count">
-              {queued.length} 条 · 本轮结束后发送 · 空输入框按回车立即发送第一条
+              {queued.length} 条 · 当前轮结束后发送 · 立即不会中止运行中的代理
             </span>
           </div>
           {queued.map((item) => (
-            <div key={item.id} className={`agent-queue-item${item.error ? " is-failed" : ""}`}>
+            <div key={item.id} className="agent-queue-item">
               <span className="agent-queue-text" title={item.text || "图片"}>
                 {item.text || "[图片]"}
               </span>
-              {item.images.length > 0 && (
-                <span className="agent-queue-images">{item.images.length} 图</span>
-              )}
-              {item.error && (
-                <button
-                  className="agent-queue-retry"
-                  title={item.error}
-                  onClick={() => onRetryQueued(item.id)}
-                >
-                  重试
-                </button>
+              {item.imageCount > 0 && (
+                <span className="agent-queue-images">{item.imageCount} 图</span>
               )}
               <button
                 className="agent-queue-send"
-                title="打断当前回合，立即发送这条"
+                title="让当前轮让路并立即发送这条（运行中的代理继续运行）"
                 onClick={() => onSendNowQueued(item.id)}
               >
                 <svg

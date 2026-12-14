@@ -369,6 +369,10 @@ pub fn run() {
             commands::agent::config::agent_list_subagents,
             commands::agent::config::agent_default_levels,
             commands::agent::session::agent_send,
+            commands::agent::session::agent_submit_message,
+            commands::agent::session::agent_queued_inputs,
+            commands::agent::session::agent_remove_queued_input,
+            commands::agent::session::agent_send_queued_now,
             commands::agent::session::agent_edit_user_message,
             commands::agent::session::agent_abort,
             commands::agent::session::agent_stop_subagent,
@@ -542,6 +546,14 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
                 if let Some(state) = app.try_state::<AppState>() {
+                    let sessions: Vec<_> = state
+                        .sessions
+                        .lock()
+                        .map(|registry| registry.values().cloned().collect())
+                        .unwrap_or_default();
+                    for session in sessions {
+                        session.shutdown();
+                    }
                     state.terminals.close_all();
                 }
             }

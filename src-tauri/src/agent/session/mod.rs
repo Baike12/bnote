@@ -11,6 +11,7 @@
 //! next request is `history ++ assistants ++ tool_results`; independent tools
 //! run in parallel; every tool_use gets exactly one tool_result.
 
+mod agent_lifecycle;
 mod background;
 mod compaction;
 mod context;
@@ -27,7 +28,7 @@ mod subagent;
 mod tests;
 mod text;
 
-pub use state::{RunState, RunningGuard};
+pub use state::{InputAdmission, InputMode, PendingInput, QueuedTurn, RunState, RunningGuard};
 
 use super::defs::AgentDefinition;
 use super::defs::DEFAULT_TOOLS as DEFAULT_TOOLS_ITER;
@@ -392,6 +393,31 @@ pub struct Session {
     /// background-task completion callback needs to reach the session without
     /// an `Arc` cycle through the registry it owns).
     pub self_ref: Mutex<Option<Weak<Session>>>,
+    /// The per-request preemption token for the current model stream. Typing
+    /// a message while the model writes aborts only this token; the turn keeps
+    /// running and re-requests with the new message.
+    request_abort: Mutex<Option<Arc<super::cancel::Abort>>>,
+    /// Incremented when the next turn starts; a yield request is matched
+    /// against it so it can never leak into the following turn.
+    active_turn_id: AtomicU64,
+    /// The id and generation of a "start now" request: the running turn yields
+    /// at its next boundary, and the queued input opens the next turn.
+    yield_turn_id: AtomicU64,
+    /// Monotonic wake counter for foreground agent waits. Detaching bumps it
+    /// and notifies; each waiting Agent call returns a synthetic tool result and
+    /// leaves its agent running as a background task.
+    detach_epoch: AtomicU64,
+    detach_notify: tokio::sync::Notify,
+    /// Foreground agents currently awaited by this turn: child id → job id.
+    attached: Mutex<HashMap<String, String>>,
+    /// Every child's current job id (resume replaces it): used to cancel a
+    /// rewound branch and claim its wake notification.
+    agent_jobs: Mutex<HashMap<String, String>>,
+    /// Prompt generation: a child records the generation it was spawned from,
+    /// so edit-and-resend can cancel exactly the branch it cut.
+    prompt_epoch: AtomicU64,
+    last_prompt_epoch: AtomicU64,
+    spawn_prompt_epoch: AtomicU64,
 }
 
 /// One erased tool-call. `Box<dyn Future + Send>` is the type-level firewall:
@@ -559,10 +585,16 @@ impl Session {
             let guard = self.last_prompt.lock().map_err(|e| e.to_string())?;
             *guard
         };
+        let epoch = self.last_prompt_epoch.load(Ordering::SeqCst);
         let kept = self.truncate_history_at_prompt(anchor)?;
         if let Ok(mut guard) = self.last_prompt.lock() {
             *guard = None;
         }
+        // The rewritten branch owns nothing: cancel every agent spawned from
+        // it and drop its pending wake notifications and queued inputs.
+        self.cancel_branch_agents(epoch);
+        self.run.clear_inputs();
+        self.emit_queue();
         // The context just got smaller: the old occupancy would make the next
         // turn compact immediately.
         if let Ok(mut slot) = self.last_usage.lock() {
@@ -740,5 +772,15 @@ pub fn create_session(seed: SessionSeed) -> Session {
         parent_ref: Mutex::new(None),
         agent_dir: None,
         self_ref: Mutex::new(None),
+        request_abort: Mutex::new(None),
+        active_turn_id: AtomicU64::new(0),
+        yield_turn_id: AtomicU64::new(0),
+        detach_epoch: AtomicU64::new(0),
+        detach_notify: tokio::sync::Notify::new(),
+        attached: Mutex::new(HashMap::new()),
+        agent_jobs: Mutex::new(HashMap::new()),
+        prompt_epoch: AtomicU64::new(1),
+        last_prompt_epoch: AtomicU64::new(1),
+        spawn_prompt_epoch: AtomicU64::new(0),
     }
 }

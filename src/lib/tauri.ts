@@ -300,6 +300,12 @@ export interface AgentForkSpec {
   items: number;
 }
 
+export interface AgentQueuedInput {
+  id: number;
+  text: string;
+  imageCount: number;
+}
+
 export type AgentEvent =
   | { type: "text_delta"; text: string }
   | { type: "thinking_delta"; text: string }
@@ -342,6 +348,10 @@ export type AgentEvent =
       model: string;
       background: boolean;
     }
+  /** A foreground agent call was detached to a background task; the agent keeps running. */
+  | { type: "subagent_detached"; agentId: string; taskId: string }
+  /** The queue of messages waiting in the backend changed. */
+  | { type: "input_queue"; inputs: AgentQueuedInput[] }
   /** A subagent finished (or failed): its final report, wall-clock duration and total tokens. */
   | {
       type: "subagent_end";
@@ -394,7 +404,7 @@ export type AgentEvent =
   /** A turn is starting (the send won the busy CAS); clears the previous error. */
   | { type: "turn_start"; items: number }
   /** A user message entered the session; the sending view ignores its own echo by `clientId`. */
-  | { type: "user_message"; text: string; clientId: string }
+  | { type: "user_message"; text: string; clientId: string; images?: AgentImage[] }
   /** The other view answered a permission card: retract it. */
   | { type: "permission_resolved"; id: string; allow: boolean }
   /** The other view answered a question: retract it. */
@@ -752,6 +762,32 @@ export const agentApi = {
     invoke<void>("agent_trust_mcp_server", { mode, workdir, name }),
   send: (sessionId: string, text: string, images: AgentImage[] = []) =>
     invoke<void>("agent_send", { sessionId, text, images }),
+  /**
+   * Admits a user message while a turn may be running. `mode` picks what the
+   * backend does when busy: queue for the next turn, steer into the current
+   * turn's safe boundary, or start now (yield the turn; running agents detach
+   * to background tasks and keep running). Sending never aborts any agent.
+   */
+  submitMessage: (
+    sessionId: string,
+    text: string,
+    images: AgentImage[],
+    clientId: string,
+    mode: "queue" | "steer" | "start",
+  ) =>
+    invoke<{ outcome: "started" | "steered" | "yielded" | "queued" }>("agent_submit_message", {
+      sessionId,
+      text,
+      images,
+      clientId,
+      mode,
+    }),
+  queuedInputs: (sessionId: string) =>
+    invoke<AgentQueuedInput[]>("agent_queued_inputs", { sessionId }),
+  removeQueuedInput: (sessionId: string, id: number) =>
+    invoke<boolean>("agent_remove_queued_input", { sessionId, id }),
+  sendQueuedNow: (sessionId: string, id: number) =>
+    invoke<boolean>("agent_send_queued_now", { sessionId, id }),
   /**
    * Edit the last user message and resend it: a running turn is stopped first,
    * then that prompt and everything it produced leave the session history, and

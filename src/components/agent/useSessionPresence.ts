@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { agentApi, type AgentQueuedInput } from "@/lib/tauri";
 import type { ApprovalRequest } from "./ApprovalCard";
 import type { PendingQuestion } from "./QuestionCard";
 import type { Conv } from "./model";
@@ -39,6 +40,38 @@ export function useBusySessions() {
   );
 
   return { busySessions, busyRef, markBusy, markIdle };
+}
+
+/**
+ * The backend-owned queue of messages waiting for the next turn, per session.
+ * The strip is a view of this; a queue event for a background session still
+ * updates its own entry.
+ */
+export function useInputQueue(activeSessionId: string | null) {
+  const [queues, setQueues] = useState<Record<string, AgentQueuedInput[]>>({});
+  const setQueue = useCallback((sessionId: string, inputs: AgentQueuedInput[]) => {
+    setQueues((prev) => {
+      const next = { ...prev };
+      if (inputs.length === 0) delete next[sessionId];
+      else next[sessionId] = inputs;
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    if (!activeSessionId) return;
+    let alive = true;
+    void agentApi
+      .queuedInputs(activeSessionId)
+      .then((inputs) => {
+        if (alive) setQueue(activeSessionId, inputs);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [activeSessionId, setQueue]);
+  const queuedCount = Object.values(queues).reduce((n, list) => n + list.length, 0);
+  return { queues, queuedCount, setQueue };
 }
 
 export type PanelInteraction =

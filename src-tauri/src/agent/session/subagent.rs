@@ -187,8 +187,9 @@ impl Session {
             vault: self.ctx.vault.clone(),
             data_dir: self.ctx.data_dir.clone(),
             study_content: self.ctx.study_content.clone(),
-            // The child observes the parent's stop but never clears it.
-            abort: self.ctx.abort.child(),
+            // An agent owns its cancellation: parent turn stop never cascades
+            // into it. Explicit stop/TaskStop/session shutdown abort this token.
+            abort: crate::agent::cancel::Abort::new(),
             app: None,
             preview_seq: std::sync::atomic::AtomicU64::new(0),
             workdir: self.ctx.workdir.clone(),
@@ -357,6 +358,16 @@ impl Session {
                     .join(&child_id_for_dir),
             }),
             self_ref: Mutex::new(None),
+            request_abort: Mutex::new(None),
+            active_turn_id: AtomicU64::new(1),
+            yield_turn_id: AtomicU64::new(0),
+            detach_epoch: AtomicU64::new(0),
+            detach_notify: tokio::sync::Notify::new(),
+            attached: Mutex::new(HashMap::new()),
+            agent_jobs: Mutex::new(HashMap::new()),
+            prompt_epoch: AtomicU64::new(1),
+            last_prompt_epoch: AtomicU64::new(1),
+            spawn_prompt_epoch: AtomicU64::new(self.last_prompt_epoch.load(Ordering::SeqCst)),
         });
         if let Ok(mut slot) = child.self_ref.lock() {
             *slot = Some(Arc::downgrade(&child));
@@ -444,6 +455,12 @@ impl Session {
             }));
         }
         child_job.set_on_done(self.job_wake_callback());
+        self.track_agent_job(&child.id, &child_job.id);
+        if !background {
+            if let Ok(mut attached) = self.attached.lock() {
+                attached.insert(child.id.clone(), child_job.id.clone());
+            }
+        }
         let job_for_run = child_job.clone();
         let jobs_for_run = self.ctx.jobs.clone();
         let runner = tauri::async_runtime::spawn(async move {
@@ -538,31 +555,75 @@ impl Session {
                 ),
             );
         }
-        let (report, usage, _ok, _stopped) = match runner.await {
-            Ok(v) => v,
-            Err(e) => {
-                return ToolOutput::text(false, tool_use_error(format!("join failed: {}", e)))
+        // Foreground: wait for the agent, but a new user input detaches it to a
+        // background task (the agent keeps running; its report arrives through
+        // the wake path) and an explicit stop cancels it.
+        tokio::pin!(runner);
+        let wait_epoch = self.detach_epoch.load(Ordering::SeqCst);
+        enum ForegroundWait {
+            Done(Result<(String, Option<crate::agent::types::TokenUsage>, bool, bool), String>),
+            Detached,
+            Aborted,
+        }
+        let outcome = loop {
+            let mut aborted = Box::pin(self.ctx.abort.wait());
+            let mut detached = Box::pin(self.wait_detach_epoch(wait_epoch));
+            tokio::select! {
+                res = &mut runner => break ForegroundWait::Done(res.map_err(|e| e.to_string())),
+                _ = &mut aborted => {
+                    self.stop_child(&child.id);
+                    break ForegroundWait::Aborted;
+                }
+                _ = &mut detached => break ForegroundWait::Detached,
             }
         };
-        let duration = started.elapsed().as_millis();
-        let body = if report.trim().is_empty() {
-            "(Subagent completed but returned no output.)".to_string()
-        } else {
-            report
-        };
-        // CC's trailer: the id (for a follow-up), tokens, duration.
-        let trailer = format!(
-            "\n\nagentId: {}\n<usage>total_tokens: {}\nduration_ms: {}</usage>",
-            child.id,
-            usage.map(|u| u.input + u.output).unwrap_or(0),
-            duration
-        );
-        // "One-shot" read-only agents omit the trailer: there is nothing to
-        // continue, and the ids only add noise.
-        if read_only && !fork {
-            ToolOutput::text(true, body)
-        } else {
-            ToolOutput::text(true, format!("{}{}", body, trailer))
+        match outcome {
+            ForegroundWait::Detached => {
+                self.untrack_attached(&child.id);
+                return ToolOutput::text(
+                    true,
+                    format!(
+                        "Agent moved to background task {}. It keeps running independently; you will be notified when it completes, or read its report with TaskOutput(task_id: \"{}\"). Do not duplicate its work.",
+                        child_job.id, child_job.id
+                    ),
+                );
+            }
+            ForegroundWait::Aborted => {
+                self.untrack_attached(&child.id);
+                return ToolOutput::text(false, tool_use_error("aborted by user"));
+            }
+            ForegroundWait::Done(res) => {
+                self.untrack_attached(&child.id);
+                let (report, usage, _ok, _stopped) = match res {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return ToolOutput::text(
+                            false,
+                            tool_use_error(format!("join failed: {}", e)),
+                        )
+                    }
+                };
+                let duration = started.elapsed().as_millis();
+                let body = if report.trim().is_empty() {
+                    "(Subagent completed but returned no output.)".to_string()
+                } else {
+                    report
+                };
+                // CC's trailer: the id (for a follow-up), tokens, duration.
+                let trailer = format!(
+                    "\n\nagentId: {}\n<usage>total_tokens: {}\nduration_ms: {}</usage>",
+                    child.id,
+                    usage.map(|u| u.input + u.output).unwrap_or(0),
+                    duration
+                );
+                // "One-shot" read-only agents omit the trailer: there is nothing to
+                // continue, and the ids only add noise.
+                if read_only && !fork {
+                    ToolOutput::text(true, body)
+                } else {
+                    ToolOutput::text(true, format!("{}{}", body, trailer))
+                }
+            }
         }
     }
 
@@ -595,162 +656,5 @@ impl Session {
         if let Err(e) = std::fs::write(dir.join("metadata.json"), meta.to_string()) {
             eprintln!("[bnote] subagent metadata: {e}");
         }
-    }
-
-    /// `send_message`: deliver a message to a subagent this session spawned.
-    ///
-    /// Same three outcomes ZCode's SendMessage has: a running agent gets the
-    /// message queued for its next turn, an agent that already finished (or
-    /// died on a rate limit) is resumed in the background with its history
-    /// intact, and an unknown id is refused. The resumed turn reports back
-    /// through the same wakeup channel a background task uses.
-    pub(super) async fn run_send_message(&self, tool_use_id: &str, input: &Value) -> ToolOutput {
-        let to = input["to"].as_str().unwrap_or_default().trim().to_string();
-        let message = input["message"].as_str().unwrap_or_default().to_string();
-        // The summary is the row the user reads while the resumed agent runs:
-        // one line, capped like a shell job's label.
-        let summary = input["summary"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| {
-                let line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or(s).trim();
-                let mut out: String = line.chars().take(120).collect();
-                if line.chars().count() > 120 {
-                    out.push('…');
-                }
-                out
-            });
-        if to.is_empty() || message.trim().is_empty() {
-            return ToolOutput::text(false, tool_use_error("to 和 message 都不能为空"));
-        }
-        let child = self
-            .children
-            .lock()
-            .ok()
-            .and_then(|map| map.get(&to).cloned());
-        let Some(child) = child else {
-            return ToolOutput::text(
-                false,
-                tool_use_error(format!(
-                    "No active local agent found for target {to}. Spawn a new task or fork instead."
-                )),
-            );
-        };
-        let queued = format!(
-            "Message queued for running agent {to}; it will be delivered at its next turn."
-        );
-        // Running: queue it; the child drains the queue at its next turn
-        // boundary (the same channel a background bash completion uses).
-        if child.run.is_running() {
-            child.run.push(format!(
-                "<system-reminder>Message from the parent session:\n{}</system-reminder>",
-                message
-            ));
-            return ToolOutput::text(true, queued);
-        }
-        let Some(guard) = child.claim_turn() else {
-            child.run.push(format!(
-                "<system-reminder>Message from the parent session:\n{}</system-reminder>",
-                message
-            ));
-            return ToolOutput::text(true, queued);
-        };
-        child.push_history(ChatItem::user_text(&message));
-        child.ctx.abort.reset();
-        let parent = self
-            .self_ref
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-            .unwrap_or_default();
-        let child_for_task = child.clone();
-        let gate = self.agent_gate.clone();
-        let call_id = tool_use_id.to_string();
-        // A resumed agent gets a fresh job: it keeps the panel row and the
-        // TaskOutput id honest across runs.
-        let resume_job = self.ctx.jobs.new_job(
-            JobKind::Agent,
-            summary.unwrap_or_else(|| child.def.display_name().to_string()),
-            Some(message.clone()),
-            None,
-            &self.id,
-            true,
-        );
-        {
-            let weak = parent.clone();
-            let child_id = child.id.clone();
-            resume_job.set_cancel(Box::new(move || {
-                if let Some(session) = weak.upgrade() {
-                    session.stop_child(&child_id);
-                }
-            }));
-        }
-        resume_job.set_on_done(self.job_wake_callback());
-        let job_for_run = resume_job.clone();
-        let jobs_for_run = self.ctx.jobs.clone();
-        tauri::async_runtime::spawn(async move {
-            let _guard = guard;
-            let _slot = gate.acquire().await;
-            child_for_task.persist_agent("running");
-            // Same channel rule as a fresh spawn: the lifecycle events go to
-            // the parent's conversation (the child id rides in the payload as
-            // `agentId`, never as the session id). The panel already owns a row
-            // for this agent, so the start only flips it back to running.
-            let parent_session = parent.upgrade();
-            if let Some(parent) = &parent_session {
-                parent.emit(AgentEvent::SubagentStart {
-                    agent_id: child_for_task.id.clone(),
-                    tool_use_id: call_id,
-                    label: child_for_task.def.display_name().to_string(),
-                    kind: child_for_task.def.id.clone(),
-                    model: child_for_task.provider().model.clone(),
-                    background: true,
-                });
-            }
-            let started = std::time::Instant::now();
-            let result = child_for_task.run_loop(&SubDispatch(&child_for_task)).await;
-            let report = last_assistant_text(&child_for_task.history());
-            let status = if result.is_ok() {
-                "completed"
-            } else {
-                "failed"
-            };
-            child_for_task.persist_agent(status);
-            let usage = child_for_task.last_usage.lock().map(|g| *g).unwrap_or(None);
-            if let Some(parent) = &parent_session {
-                parent.emit(AgentEvent::SubagentEnd {
-                    agent_id: child_for_task.id.clone(),
-                    ok: result.is_ok(),
-                    stopped: matches!(&result, Ok(outcome) if outcome.reason == "aborted"),
-                    report: report.clone(),
-                    duration_ms: started.elapsed().as_millis() as u64,
-                    tokens: usage.map(|u| u.input + u.output).unwrap_or(0),
-                });
-            }
-            let body = if report.trim().is_empty() {
-                "(agent produced no new report)".to_string()
-            } else {
-                report
-            };
-            job_for_run.push_text(&body);
-            child_for_task.run.mute();
-            jobs_for_run.kill_owner(&child_for_task.id);
-            let status = if matches!(&result, Ok(outcome) if outcome.reason == "aborted") {
-                JobStatus::Stopped
-            } else if result.is_ok() {
-                JobStatus::Done { ok: true, code: 0 }
-            } else {
-                JobStatus::Done { ok: false, code: 1 }
-            };
-            jobs_for_run.finish(&job_for_run, status);
-        });
-        ToolOutput::text(
-            true,
-            format!(
-                "Agent {to} was resumed in the background with your message as task {}. You will be notified when it completes.",
-                resume_job.id
-            ),
-        )
     }
 }

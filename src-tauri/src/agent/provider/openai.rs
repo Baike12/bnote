@@ -127,6 +127,18 @@ impl Provider {
                     return Ok(turn);
                 }
                 Err(StreamFailure::Aborted) => {
+                    // Keep what already streamed for steering preemption; the
+                    // session decides whether this was a stop (discard) or a
+                    // preempt (push the partial assistant message).
+                    let partial = !turn.text.is_empty() || !turn.thinking.is_empty();
+                    if partial {
+                        finish_openai_turn(&mut turn, Vec::new());
+                        turn.stop_reason = "preempted".into();
+                        if let Some(log) = log {
+                            log.response(request, status, &turn);
+                        }
+                        return Ok(turn);
+                    }
                     if let Some(log) = log {
                         log.error(request, ABORTED);
                     }

@@ -49,6 +49,16 @@ export interface StreamContext {
   markBusy?(sessionId: string): void;
   /** The session's whole background-job table after a start/finish/stop. */
   onJobs?(sessionId: string, jobs: Extract<AgentEvent, { type: "jobs" }>["jobs"]): void;
+  /** The backend's queue of messages waiting for the next turn. */
+  onQueue?(sessionId: string, inputs: Extract<AgentEvent, { type: "input_queue" }>["inputs"]): void;
+  /** Append a user line to the local transcript record (a message delivered from the backend queue or steering). */
+  persistUserLine?(
+    convKey: string,
+    text: string,
+    images?: Extract<AgentEvent, { type: "user_message" }>["images"],
+  ): void;
+  /** A user bubble entered the transcript from a backend event: reveal it and cap the turn. */
+  afterUserMessage?(convKey: string): void;
   /** One job's live output tail (replaces the old tail, never appends). */
   onJobOutput?(sessionId: string, id: string, tail: string, total: number): void;
   setApproval(approval: ApprovalRequest | null): void;
@@ -197,8 +207,22 @@ export function createStreamHandler(
         ctx.onSubagentStart?.(sessionId, event);
         break;
       }
+      case "subagent_detached": {
+        // A foreground agent moved to a background task; its row stays live.
+        ctx.updateConv(conv.key, (c) => ({
+          ...c,
+          agents: (c.agents ?? []).map((run) =>
+            run.agentId === event.agentId ? { ...run, background: true } : run,
+          ),
+        }));
+        break;
+      }
       case "subagent_end": {
         ctx.onSubagentEnd?.(sessionId, event);
+        break;
+      }
+      case "input_queue": {
+        ctx.onQueue?.(sessionId, event.inputs);
         break;
       }
       case "turn_start": {
@@ -220,14 +244,30 @@ export function createStreamHandler(
         break;
       }
       case "user_message": {
-        // The sending view already appended its own message optimistically and
-        // its local IPC echo carries an empty clientId. Only the other view's
-        // message (the phone's, with a real id) is appended here.
+        // The backend is the owner of user messages from the admitted path
+        // (queue delivery, steering, local send, the phone). An empty clientId
+        // is the edit-and-resend local send, which appended its own bubble.
         if (event.clientId === "") break;
+        // A steering message lands mid-turn at a safe boundary: the partial
+        // assistant rows before it are a finished segment, so close the draft
+        // and let the continuation open a fresh entry below the user message.
+        if (ctx.turns.has(conv.key)) commitTurn(conv.key, null);
+        const at = Date.now();
         ctx.updateConv(conv.key, (c) => ({
           ...c,
-          entries: [...c.entries, { role: "user", text: event.text, at: Date.now(), items: null }],
+          entries: [
+            ...c.entries,
+            {
+              role: "user",
+              text: event.text,
+              at,
+              images: event.images && event.images.length > 0 ? event.images : undefined,
+              items: null,
+            },
+          ],
         }));
+        if (conv.origin !== "remote") ctx.persistUserLine?.(conv.key, event.text, event.images);
+        ctx.afterUserMessage?.(conv.key);
         break;
       }
       case "origin_changed": {

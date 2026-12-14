@@ -17,6 +17,15 @@ impl Session {
     /// the remote RPC). The claim is synchronous, so the caller can answer
     /// SESSION_BUSY before it returns; the guard must travel into the spawned
     /// task and is released there.
+    /// A strong handle to this session (for spawning its next turn).
+    pub(super) fn strong(&self) -> Option<Arc<Session>> {
+        self.self_ref
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .and_then(|w| w.upgrade())
+    }
+
     pub fn claim_turn(&self) -> Option<RunningGuard> {
         if !self.run.try_claim() {
             return None;
@@ -48,6 +57,62 @@ impl Session {
         true
     }
 
+    /// The turn lifecycle guard at the start of every turn: a fresh turn id,
+    /// a cleared turn abort flag, no request preemption, no pending yield.
+    /// `ctx.abort` is the turn token; the model-request token is its child and
+    /// can be preempted for steering without marking the turn aborted.
+    fn begin_turn(&self) {
+        self.ctx.abort.reset();
+        if let Ok(mut g) = self.request_abort.lock() {
+            *g = None;
+        }
+        self.yield_turn_id.store(0, Ordering::SeqCst);
+        self.active_turn_id.fetch_add(1, Ordering::SeqCst);
+        self.compacted_this_turn.store(false, Ordering::SeqCst);
+        self.lossy_drops.store(0, Ordering::SeqCst);
+    }
+
+    /// Creates the token for one model request. It is a child of the turn
+    /// token so an explicit stop still cancels the stream, while steering
+    /// aborts only this request.
+    pub(super) fn new_request_token(&self) -> Arc<crate::agent::cancel::Abort> {
+        let token = self.ctx.abort.child();
+        if let Ok(mut g) = self.request_abort.lock() {
+            *g = Some(token.clone());
+        }
+        token
+    }
+
+    /// Preempts only the in-flight model stream (steering / start). Never sets
+    /// the turn token and never touches running agents.
+    pub(super) fn preempt_model_request(&self) {
+        if let Ok(g) = self.request_abort.lock() {
+            if let Some(token) = g.as_ref() {
+                token.abort();
+            }
+        }
+    }
+
+    /// Explicit stop: ends the current turn and its attached foreground agents.
+    /// Background and detached agents have independent tokens and keep running.
+    pub fn stop_turn(&self) {
+        self.ctx.abort.abort();
+        self.preempt_model_request();
+        self.cancel_attached_agents();
+    }
+
+    /// Consumes a "start now" request if it belongs to the running turn.
+    pub(super) fn take_yield_request(&self) -> bool {
+        let turn = self.active_turn_id.load(Ordering::SeqCst);
+        let wanted = self.yield_turn_id.load(Ordering::SeqCst);
+        if wanted != 0 && wanted == turn {
+            self.yield_turn_id.store(0, Ordering::SeqCst);
+            true
+        } else {
+            false
+        }
+    }
+
     /// The turn body for a caller that already owns the claim.
     pub async fn send_claimed(
         &self,
@@ -56,13 +121,8 @@ impl Session {
         client_id: &str,
         _guard: RunningGuard,
     ) {
-        // A new turn starts un-aborted. The flag is sticky inside a turn (a stop
-        // that lands during the final stream must not be cleared by the loop),
-        // so resetting it happens here and only here.
-        self.ctx.abort.reset();
-        // A new turn may compact again (the previous one already did).
-        self.compacted_this_turn.store(false, Ordering::SeqCst);
-        self.lossy_drops.store(0, Ordering::SeqCst);
+        // A new turn starts un-aborted and gets a fresh generation id.
+        self.begin_turn();
         if text.trim().is_empty() && images.is_empty() {
             // The provider would answer an empty content with a 400, so fail here
             // instead — but never return silently, or the front end waits forever
@@ -101,6 +161,8 @@ impl Session {
         if let Ok(mut anchor) = self.last_prompt.lock() {
             *anchor = prompt_index;
         }
+        let epoch = self.prompt_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        self.last_prompt_epoch.store(epoch, Ordering::SeqCst);
         // A turn that runs no tool never reaches the attachment flush inside the
         // loop; the first request still needs the date. Appended after the user
         // message, so the cached prefix stays untouched.
@@ -110,6 +172,11 @@ impl Session {
         self.emit(AgentEvent::UserMessage {
             text: text.to_string(),
             client_id: client_id.to_string(),
+            images: if images.is_empty() {
+                None
+            } else {
+                Some(images.clone())
+            },
         });
         crate::remote::recorder::record_user(self, text);
         self.append_history(text);
@@ -120,6 +187,145 @@ impl Session {
         });
         self.finish_turn(self.run_loop(&ParentDispatch(self)).await)
             .await;
+    }
+
+    /// Runs a queued user input on a turn claim the state machine already
+    /// handed over (`RunningGuard` released into it).
+    pub async fn run_input(&self, text: String, images: Vec<InlineImage>, client_id: String) {
+        let guard = self.held_guard();
+        self.send_claimed(&text, images, &client_id, guard).await;
+    }
+
+    /// Backend admission for a user message: idle starts a turn, busy queues,
+    /// steers into the running turn, or yields it for the next turn. Never
+    /// cancels any agent.
+    pub fn submit_input(
+        &self,
+        text: &str,
+        images: Vec<InlineImage>,
+        client_id: &str,
+        mode: InputMode,
+    ) -> Result<&'static str, String> {
+        if text.trim().is_empty() && images.is_empty() {
+            return Err("BAD_ARGS: 消息不能为空".into());
+        }
+        let input = PendingInput {
+            id: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
+            text: text.to_string(),
+            images,
+            client_id: client_id.to_string(),
+        };
+        match self.run.admit_input(input.clone(), mode) {
+            InputAdmission::Started(input) => {
+                let guard = self.held_guard();
+                let Some(session) = self.strong() else {
+                    drop(guard);
+                    return Ok("queued");
+                };
+                tauri::async_runtime::spawn(async move {
+                    session
+                        .send_claimed(&input.text, input.images, &input.client_id, guard)
+                        .await;
+                });
+                Ok("started")
+            }
+            InputAdmission::Queued => {
+                self.emit_queue();
+                Ok("queued")
+            }
+            InputAdmission::Steered(_) => {
+                self.detach_attached_agents();
+                self.preempt_model_request();
+                Ok("steered")
+            }
+            InputAdmission::Yield(_) => {
+                self.detach_attached_agents();
+                let turn = self.active_turn_id.load(Ordering::SeqCst);
+                self.yield_turn_id.store(turn, Ordering::SeqCst);
+                self.preempt_model_request();
+                Ok("yielded")
+            }
+            InputAdmission::Ignored => Err("SESSION_BUSY: 会话已结束".into()),
+        }
+    }
+
+    /// The current queue snapshot, broadcast to every view of this session.
+    pub fn emit_queue(&self) {
+        let inputs = self
+            .run
+            .pending_inputs()
+            .iter()
+            .map(PendingInput::info)
+            .collect();
+        self.emit(AgentEvent::InputQueue { inputs });
+    }
+
+    /// Drops one queued message (the strip's remove button).
+    pub fn remove_queued_input(&self, id: u64) -> bool {
+        let removed = self.run.remove_input(id);
+        if removed {
+            self.emit_queue();
+        }
+        removed
+    }
+
+    /// Sends one queued message now: detaches attached agents and yields the
+    /// running turn (never cancels any agent). Idle sessions start it at once.
+    pub fn send_queued_input_now(&self, id: u64) -> Result<bool, String> {
+        if !self.run.is_running() {
+            let Some(input) = self.run.take_input(id) else {
+                return Ok(false);
+            };
+            self.emit_queue();
+            self.submit_input(
+                &input.text,
+                input.images,
+                &input.client_id,
+                InputMode::Start,
+            )?;
+            return Ok(true);
+        }
+        if self.run.promote_input_to_start(id).is_none() {
+            return Ok(false);
+        }
+        self.detach_attached_agents();
+        let turn = self.active_turn_id.load(Ordering::SeqCst);
+        self.yield_turn_id.store(turn, Ordering::SeqCst);
+        self.preempt_model_request();
+        self.emit_queue();
+        Ok(true)
+    }
+
+    /// Injects steering messages at the next safe boundary of the running turn
+    /// (after the tool-result batch, before the next model request).
+    pub(super) fn inject_steer_inputs(&self) -> bool {
+        let steers = self.run.take_steers();
+        if steers.is_empty() {
+            return false;
+        }
+        for input in steers {
+            let index = self.push_history(ChatItem::user_message(&input.text, &input.images));
+            if let Ok(mut anchor) = self.last_prompt.lock() {
+                *anchor = index;
+            }
+            let epoch = self.prompt_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+            self.last_prompt_epoch.store(epoch, Ordering::SeqCst);
+            self.extend_history(self.take_attachments().into_iter().map(|reminder| {
+                ChatItem::user_text(&format!("<system-reminder>{reminder}</system-reminder>"))
+            }));
+            self.emit(AgentEvent::UserMessage {
+                text: input.text.clone(),
+                client_id: input.client_id.clone(),
+                images: if input.images.is_empty() {
+                    None
+                } else {
+                    Some(input.images.clone())
+                },
+            });
+            crate::remote::recorder::record_user(self, &input.text);
+            self.append_history(&input.text);
+        }
+        true
     }
 
     /// CC's at-mention attachments: every `@path` in the prompt carries the
@@ -324,9 +530,7 @@ impl Session {
 
     /// The wake turn for a caller that already owns the claim.
     pub async fn run_wakeup_claimed(&self, notice: String, _guard: RunningGuard) {
-        self.ctx.abort.reset();
-        self.compacted_this_turn.store(false, Ordering::SeqCst);
-        self.lossy_drops.store(0, Ordering::SeqCst);
+        self.begin_turn();
         self.push_history(ChatItem::user_text(&notice));
         self.emit(AgentEvent::Notice {
             text: "后台任务完成,继续处理".into(),
@@ -375,7 +579,8 @@ impl Session {
         self.finish_goal_turn(end, error).await;
         // A turn above the speculation share leaves a pending preparation; the
         // guard's release (after this function) is the only point that runs it.
-        if matches!(&result, Ok(outcome) if outcome.reason != "aborted") {
+        if matches!(&result, Ok(outcome) if outcome.reason != "aborted" && outcome.reason != "yielded")
+        {
             self.request_speculation();
         }
         let count = self.history().len();

@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from "react";
+import { useMemo, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { agentApi } from "@/lib/tauri";
 import type { CodeProjectRef, Settings } from "@/state/appStore";
 import { forkLabel } from "@/study/agentFork";
@@ -16,16 +8,6 @@ import { stripImageTokens } from "@/agent/attachments";
 import { measureTurnCap, setScrollTop } from "./panelScroll";
 import { parseBuiltinCommand, runBuiltinCommand } from "./builtinCommands";
 import { rewindKeep, rewindPrefix } from "./editResend";
-import {
-  queueEnqueue,
-  queueEnterTarget,
-  queueFail,
-  queueHead,
-  queuePromote,
-  queueRemove,
-  queueRetry,
-  type QueuedMessage,
-} from "./messageQueue";
 import type { ComposerController } from "./AgentComposer";
 import type { Conv, Turn } from "./model";
 import type { AgentModeName } from "./useSessionFlow";
@@ -76,17 +58,15 @@ export type SendPathArgs = {
   dropStream: (sessionId: string) => void;
 };
 
-/**
- * The backend's busy refusal, as a sentinel: a turn that claimed the session
- * between the panel's idle check and this send is not a user-visible error —
- * the message goes back to the queue and is sent when that turn ends.
- */
-const SESSION_BUSY = "__session_busy__";
+function newClientId(): string {
+  return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 /**
- * Sending: the plain message, the edit-and-resend path, the stop button and
- * the attachment queue. The built-in `/` panel commands are wired here because
- * only `send` routes them.
+ * Sending: the plain message (admitted by the backend as queue / steer /
+ * start — sending never aborts any agent), the edit-and-resend path, the stop
+ * button and the attachment queue. The built-in `/` panel commands are wired
+ * here because only `send` routes them.
  */
 export function useSendPath(args: SendPathArgs) {
   const {
@@ -104,7 +84,6 @@ export function useSendPath(args: SendPathArgs) {
     sendWhileBusy,
     agentModeRef,
     busyRef,
-    convsRef,
     turnsRef,
     titleSeedRef,
     discardingRef,
@@ -123,31 +102,6 @@ export function useSendPath(args: SendPathArgs) {
     writer,
     dropStream,
   } = args;
-
-  /**
-   * convKey -> the messages waiting for that session's turn to end.
-   *
-   * Kept in a ref (plus a state mirror for the strip above the composer): a
-   * queue forms only while the session is generating, and a busy panel is kept
-   * mounted by AgentWorkspace across mode switches, so the queue survives the
-   * view changing around it.
-   */
-  const queueRef = useRef(new Map<string, QueuedMessage[]>());
-  const [queues, setQueues] = useState<Record<string, QueuedMessage[]>>({});
-  const nextQueuedIdRef = useRef(1);
-  /** One delivery per conversation at a time (a drain awaits the skill read). */
-  const drainingRef = useRef(new Set<string>());
-
-  const publishQueues = () => {
-    const next: Record<string, QueuedMessage[]> = {};
-    for (const [key, list] of queueRef.current) if (list.length > 0) next[key] = list;
-    setQueues(next);
-  };
-
-  function setQueue(key: string, list: QueuedMessage[]) {
-    queueRef.current.set(key, list);
-    publishQueues();
-  }
 
   /** The built-in `/` commands: the set and the wiring of their panel effects. */
   const builtinContext = useMemo(
@@ -346,8 +300,8 @@ export function useSendPath(args: SendPathArgs) {
    * the model sees the command metadata (`<command-name>`, which tells it the
    * body is already loaded) plus the expanded instructions. The backend
    * renders the body — base directory, `$ARGUMENTS` substitution — exactly as
-   * the `Skill` tool would. Expanded when the message actually runs: a queued
-   * message may wait a whole turn.
+   * the `Skill` tool would. Expanded before admission so the stored queued
+   * message is already the full prompt.
    */
   async function expandSkill(text: string): Promise<string> {
     const slash = /^\/([A-Za-z0-9_-]+)(?:\s+([\s\S]*))?$/.exec(text);
@@ -366,76 +320,6 @@ export function useSendPath(args: SendPathArgs) {
       // The skill body cannot be read (backend gone / removed meanwhile): the
       // trigger text itself still explains the intent to the model.
       return text;
-    }
-  }
-
-  /**
-   * The one send: the bubble, the busy mark, the IPC and the record line.
-   * Returns the refusal after taking the bubble back, or null when the
-   * backend took the message.
-   */
-  async function deliver(
-    conv: Conv,
-    text: string,
-    modelText: string,
-    images: AgentImage[],
-  ): Promise<string | null> {
-    const info = conv.sessionId;
-    if (!info) return "会话未就绪";
-    markBusy(info);
-    const last = conv.entries[conv.entries.length - 1];
-    const items = last?.items != null ? last.items + 1 : null;
-    const at = Date.now();
-    // The first request of the session itself: remember this message. After
-    // this round succeeded it is used to let the model name the session — the
-    // title of an auxiliary session must come from its own question, the
-    // message of the parent session must not stand in for it.
-    if (conv.titleSource !== "llm" && !titleSeedRef.current.has(conv.key)) {
-      titleSeedRef.current.set(conv.key, text || "[图片]");
-    }
-    updateConv(conv.key, (c) => ({
-      ...c,
-      error: undefined,
-      errorKind: undefined,
-      label: c.label === "主会话" ? forkLabel(text || "[图片]", 30) : c.label,
-      entries: [
-        ...c.entries,
-        { role: "user", text, at, images: images.length > 0 ? images : undefined, items },
-      ],
-    }));
-    revealSentBubble();
-    try {
-      await agentApi.send(info, modelText, images);
-      // The backend accepted the message: the question enters the record now
-      // (Claude Code persists the prompt before the loop), so even a turn that
-      // never terminates leaves it on disk. A failed send never reaches here.
-      writer.persistUserLine(conv.key, {
-        type: "user",
-        at,
-        text,
-        images: images.length > 0 ? images : undefined,
-      });
-      return null;
-    } catch (e) {
-      markIdle(info);
-      const message = String(e).replace(/^[A-Z_]+:\s*/, "");
-      // The backend did not receive this round: the ghost message that was just
-      // inserted into the UI is taken back. A busy refusal is not an error —
-      // the caller queues the message and the next idle transition retries;
-      // anything else stays on the error banner, or the UI would hang on a
-      // message that is never answered.
-      const busy = String(e).includes("SESSION_BUSY");
-      updateConv(conv.key, (c) =>
-        busy
-          ? { ...c, entries: c.entries.slice(0, -1) }
-          : {
-              ...c,
-              error: message,
-              errorKind: "send",
-              entries: c.entries.slice(0, -1),
-            },
-      );
-      return busy ? SESSION_BUSY : message;
     }
   }
 
@@ -463,7 +347,7 @@ export function useSendPath(args: SendPathArgs) {
    * behind up to maxTurns goal turns. `verifying` is left alone: that state
    * only exists inside the running turn, so the message queues normally and a
    * completion claim is not thrown away. A pause failure never blocks the
-   * message (the busy branch of `deliver` handles a live turn).
+   * message (the backend admits it either way).
    */
   async function pauseGoalForInput(conv: Conv): Promise<void> {
     const sid = conv.sessionId;
@@ -476,6 +360,49 @@ export function useSendPath(args: SendPathArgs) {
     }
   }
 
+  /**
+   * Admits the message on the backend. The backend owns the busy transitions
+   * and the queue: it starts a turn when idle, or queues / steers / yields
+   * according to the setting. A user bubble arrives through the backend's
+   * `user_message` event, so the queue strip and the transcript have one
+   * source of truth (and a queued message keeps its images and its record
+   * line when it is later delivered).
+   */
+  async function submit(
+    conv: Conv,
+    text: string,
+    modelText: string,
+    images: AgentImage[],
+    clientId: string,
+  ): Promise<boolean> {
+    const info = conv.sessionId;
+    if (!info) return false;
+    try {
+      const result = await agentApi.submitMessage(info, modelText, images, clientId, sendWhileBusy);
+      if (conv.label === "主会话") {
+        updateConv(conv.key, (c) =>
+          c.label === "主会话" ? { ...c, label: forkLabel(text || "[图片]", 30) } : c,
+        );
+      }
+      if (conv.titleSource !== "llm" && !titleSeedRef.current.has(conv.key)) {
+        titleSeedRef.current.set(conv.key, text || "[图片]");
+      }
+      if (result.outcome !== "queued") revealSentBubble();
+      return true;
+    } catch (e) {
+      const message = String(e).replace(/^[A-Z_]+:\s*/, "");
+      if (composerRef.current) composerRef.current.setContent(text, images);
+      else writeComposer(text);
+      setPendingImages(images);
+      updateConv(conv.key, (c) => ({
+        ...c,
+        error: message,
+        errorKind: "send",
+      }));
+      return false;
+    }
+  }
+
   async function send() {
     // Read from the editor, not the mirrored state: the send key runs in the
     // capture phase, and the last keystroke's React state may still be a render
@@ -485,15 +412,7 @@ export function useSendPath(args: SendPathArgs) {
     // The next ↑ refetches: this prompt is about to enter the history file.
     resetHistory();
     if (!conv) return;
-    if (!text && pendingImages.length === 0) {
-      // Enter on an empty box is the keyboard's 立即: with messages waiting, the
-      // oldest one goes now and the running turn is stopped first, so breaking
-      // into a working turn needs no mouse. A subagent's timeline is read-only
-      // and carries no queue, so the gesture does nothing there.
-      const waiting = queueEnterTarget(queueRef.current.get(conv.key) ?? []);
-      if (waiting && !conv.agent) sendNowQueued(conv.key, waiting.id);
-      return;
-    }
+    if (!text && pendingImages.length === 0) return;
     // A subagent's timeline is read-only: the child lives outside the app's
     // session registry, so there is nothing to send to. Its own input arrived
     // from the model's Agent call, and a follow-up goes through SendMessage
@@ -530,21 +449,6 @@ export function useSendPath(args: SendPathArgs) {
     // A user message is an explicit interruption of autonomy: pause a moving
     // goal before this turn, so no continuation can claim the session behind it.
     await pauseGoalForInput(conv);
-    if (!editingThis && busyRef.current.has(info)) {
-      // A turn is still generating, so the message cannot run now. It leaves
-      // the box for this conversation's queue and goes out when the turn ends;
-      // the immediate mode stops the turn first (CC's interrupt-and-send), so
-      // it starts as soon as the stopped turn has unwound. Nothing is dropped
-      // silently — the strip above the composer shows every queued message.
-      writeComposer("");
-      setPendingImages([]);
-      const immediate = sendWhileBusy === "interrupt";
-      const item: QueuedMessage = { id: nextQueuedIdRef.current, text, images };
-      nextQueuedIdRef.current += 1;
-      setQueue(conv.key, queueEnqueue(queueRef.current.get(conv.key) ?? [], item, immediate));
-      if (immediate) abortSession(info);
-      return;
-    }
     const modelText = await expandSkill(text);
     if (editingThis) {
       // The text in the box replaces the message being edited (the transcript
@@ -554,102 +458,7 @@ export function useSendPath(args: SendPathArgs) {
     }
     writeComposer("");
     setPendingImages([]);
-    const failure = await deliver(conv, text, modelText, images);
-    if (failure === SESSION_BUSY) {
-      // The backend claimed the session in the instant between the idle check
-      // and this send (a goal continuation or a wake turn). Keep the words in
-      // the conversation's queue, where the next idle transition sends them.
-      const item: QueuedMessage = { id: nextQueuedIdRef.current, text, images };
-      nextQueuedIdRef.current += 1;
-      setQueue(conv.key, queueEnqueue(queueRef.current.get(conv.key) ?? [], item, false));
-      return;
-    }
-    if (failure) {
-      // The backend did not take it: the words and the images go back into the
-      // box, the reason stays on the session's error banner (see `deliver`).
-      if (composerRef.current) composerRef.current.setContent(text, images);
-      else writeComposer(text);
-    }
-  }
-
-  /**
-   * Sends the head of every idle conversation's queue. Called on each idle
-   * transition (the panel's busy-set effect) and by the strip's retry button.
-   * The delivery guard keeps one send per conversation even when two drains
-   * land together, and the head leaves the list before the skill read so the
-   * message behind it cannot overtake it.
-   */
-  async function drainQueues(): Promise<void> {
-    for (const [convKey, list] of queueRef.current) {
-      const head = queueHead(list);
-      if (!head || drainingRef.current.has(convKey)) continue;
-      const conv = convsRef.current.find((c) => c.key === convKey);
-      if (!conv) {
-        // The conversation was replaced (a restart dropped it): nothing can
-        // ever send this message, so say it out loud instead of keeping a
-        // queue nobody will drain.
-        setQueue(convKey, []);
-        showToast("排队消息已取消:会话已切换");
-        continue;
-      }
-      if (!conv.sessionId) continue;
-      if (busyRef.current.has(conv.sessionId)) continue;
-      // A queued message is still user input: it pauses a moving goal before
-      // it is delivered, so the goal cannot claim the next turn first.
-      await pauseGoalForInput(conv);
-      drainingRef.current.add(convKey);
-      setQueue(convKey, queueRemove(list, head.id));
-      try {
-        const modelText = await expandSkill(head.text);
-        const failure = await deliver(conv, head.text, modelText, head.images);
-        if (failure === SESSION_BUSY) {
-          // A continuation claimed the session in this same instant; keep the
-          // message at the head, with no failure mark, for the next idle tick.
-          const rest = queueRef.current.get(convKey) ?? [];
-          setQueue(convKey, [head, ...rest]);
-        } else if (failure) {
-          // The backend refused: the head goes back (FIFO holds) with the
-          // reason, visible and retryable instead of vanishing.
-          const rest = queueRef.current.get(convKey) ?? [];
-          setQueue(convKey, queueFail([head, ...rest], head.id, failure));
-          showToast(failure);
-        }
-      } finally {
-        drainingRef.current.delete(convKey);
-      }
-    }
-  }
-
-  /** The latest drain without a new identity per render (the panel calls it from an effect). */
-  const drainRef = useRef(drainQueues);
-  drainRef.current = drainQueues;
-  const drain = useCallback(() => {
-    void drainRef.current();
-  }, []);
-
-  function removeQueued(convKey: string, id: number) {
-    setQueue(convKey, queueRemove(queueRef.current.get(convKey) ?? [], id));
-  }
-
-  function retryQueued(convKey: string, id: number) {
-    setQueue(convKey, queueRetry(queueRef.current.get(convKey) ?? [], id));
-    drain();
-  }
-
-  /**
-   * "Send now" on a queued message: it moves to the head of the queue and the
-   * running turn is stopped, so the next idle transition delivers it first
-   * (the same interrupt-and-send rule the immediate mode uses). An idle queue
-   * — a refused message waiting for a retry — has no turn to stop and simply
-   * drains.
-   */
-  function sendNowQueued(convKey: string, id: number) {
-    const list = queueRef.current.get(convKey) ?? [];
-    if (!list.some((message) => message.id === id)) return;
-    setQueue(convKey, queuePromote(list, id));
-    const sessionId = convsRef.current.find((conv) => conv.key === convKey)?.sessionId;
-    if (sessionId && busyRef.current.has(sessionId)) abortSession(sessionId);
-    else drain();
+    await submit(conv, text, modelText, images, newClientId());
   }
 
   function abort() {
@@ -664,10 +473,5 @@ export function useSendPath(args: SendPathArgs) {
     abort,
     addImages,
     revealSentBubble,
-    queues,
-    removeQueued,
-    retryQueued,
-    sendNowQueued,
-    drainQueues: drain,
   };
 }

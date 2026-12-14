@@ -182,6 +182,15 @@ impl Provider {
                     return Ok(turn);
                 }
                 Err(StreamFailure::Aborted) => {
+                    // Partial output survives a steering preemption (the turn
+                    // checks its own abort token to discard it on a stop).
+                    if !turn.blocks.is_empty() {
+                        turn.stop_reason = "preempted".into();
+                        if let Some(log) = log {
+                            log.response(request, status, &turn);
+                        }
+                        return Ok(turn);
+                    }
                     if let Some(log) = log {
                         log.error(request, ABORTED);
                     }
@@ -231,7 +240,17 @@ impl Provider {
         let mut state = AnthropicStreamState::default();
         let mut sse = SseParser::new();
         let mut stream = resp.bytes_stream();
-        while let Some(bytes) = next_chunk_abort(&mut stream, abort).await? {
+        loop {
+            let chunk = match next_chunk_abort(&mut stream, abort).await {
+                Ok(chunk) => chunk,
+                Err(failure) => {
+                    state.flush_partial(turn);
+                    return Err(failure);
+                }
+            };
+            let Some(bytes) = chunk else {
+                break;
+            };
             if let Some(cassette) = cassette {
                 cassette.push_chunk(&bytes);
             }
@@ -410,6 +429,23 @@ impl AnthropicStreamState {
                 )))
             }
             _ => Ok(Vec::new()),
+        }
+    }
+
+    /// Called when the stream is aborted mid-message: keeps the partial text
+    /// blocks (already in `turn.blocks`) and the open thinking block, drops the
+    /// incomplete tool call (an assistant tool_use needs a matching result).
+    pub(super) fn flush_partial(&mut self, turn: &mut TurnResult) {
+        self.current_tool = None;
+        self.current_text = None;
+        if let Some((text, signature, redacted)) = self.current_thinking.take() {
+            if redacted.is_some() || !text.is_empty() || !signature.is_empty() {
+                turn.blocks.push(Content::Thinking {
+                    text,
+                    signature,
+                    redacted,
+                });
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ use futures::stream::{FuturesUnordered, StreamExt};
 /// token itself; Bash does (`shell::run_command` selects on it and kills the
 /// child). A dropped future leaves anything it already started running outside
 /// the turn — the same cooperative contract CC, codex and ZCode use.
+#[cfg(test)]
 async fn until_stopped(
     abort: &crate::agent::cancel::Abort,
     tool: impl std::future::Future<Output = ToolOutput>,
@@ -50,6 +51,13 @@ impl Session {
             if self.ctx.abort.is_aborted() {
                 return Ok(TurnOutcome::new("aborted"));
             }
+            // "Start now" ends the current turn cleanly at the next boundary;
+            // the queued input opens the next turn and running agents continue.
+            if self.take_yield_request() {
+                return Ok(TurnOutcome::new("yielded"));
+            }
+            // Steering messages enter at the safe boundary between rounds.
+            self.inject_steer_inputs();
             // A subagent writes its transcript before each request: a crash or a
             // quota failure must not erase the work already done.
             if self.parent_id.is_some() {
@@ -70,9 +78,13 @@ impl Session {
             // One provider per round: a model swap mid-turn applies to the next
             // round, never to the request that is already streaming.
             let provider = self.provider();
+            // The request token is a child of the turn token: explicit stop
+            // still cancels the stream, while steering preempts only this
+            // request without aborting the turn.
+            let request_abort = self.new_request_token();
             let opts = TurnOptions {
                 max_tokens: max_tokens_override,
-                abort: self.ctx.abort.clone(),
+                abort: request_abort,
                 thinking: self.thinking_enabled(),
                 log: self.request_log(),
                 session: self.id.clone(),
@@ -88,7 +100,17 @@ impl Session {
                 .await;
             let turn = match turn {
                 Ok(t) => t,
-                Err(e) if e == ABORTED => return Ok(TurnOutcome::new("aborted")),
+                Err(e) if e == ABORTED => {
+                    if self.ctx.abort.is_aborted() {
+                        return Ok(TurnOutcome::new("aborted"));
+                    }
+                    // Preempted before any output (steering/start): continue at
+                    // the next safe boundary without aborting the turn.
+                    if self.take_yield_request() {
+                        return Ok(TurnOutcome::new("yielded"));
+                    }
+                    continue;
+                }
                 // The overflow ladder: the provider refused a request the
                 // usage had not seen coming. Evict first (no model call, the
                 // projection is rebuilt on the retry), summarize second, then
@@ -148,6 +170,38 @@ impl Session {
                 // besides the turn window; a crossing parks the goal (no new
                 // continuation), the current turn finishes.
                 self.account_goal_usage(usage);
+            }
+            // Preempted mid-stream (steering/start): keep the partial text
+            // and thinking, drop any incomplete tool use (an assistant tool
+            // call without a result would break the next request), then yield
+            // or continue with the injected input.
+            if turn.stop_reason == "preempted" {
+                if self.ctx.abort.is_aborted() {
+                    return Ok(TurnOutcome::new("aborted"));
+                }
+                let partial: Vec<Content> = turn
+                    .blocks
+                    .into_iter()
+                    .filter(|block| match block {
+                        Content::ToolUse { .. } => false,
+                        Content::Text { text } => !text.is_empty(),
+                        Content::Thinking { text, redacted, .. } => {
+                            redacted.is_some() || !text.is_empty()
+                        }
+                        _ => true,
+                    })
+                    .collect();
+                if !partial.is_empty() {
+                    self.push_history(ChatItem::Message {
+                        role: "assistant".into(),
+                        content: partial.clone(),
+                    });
+                    crate::remote::recorder::record_round(self, &partial, &[]);
+                }
+                if self.take_yield_request() {
+                    return Ok(TurnOutcome::new("yielded"));
+                }
+                continue;
             }
             // Assemble the assistant message from the ordered blocks: an
             // interleaved-thinking model emits thinking between tool calls, and
@@ -380,6 +434,7 @@ impl Session {
         let mut cursor = 0usize;
         while cursor < ready.len() {
             if self.ctx.abort.is_aborted() {
+                self.cancel_attached_agents();
                 for &index in &ready[cursor..] {
                     outputs[index] =
                         Some(ToolOutput::text(false, tool_use_error("aborted by user")));
@@ -405,11 +460,13 @@ impl Session {
             }
             if group.len() == 1 {
                 let index = group[0];
-                let out = until_stopped(
-                    &self.ctx.abort,
-                    dispatch.call(&calls[index].id, &calls[index].name, &calls[index].input),
-                )
-                .await;
+                let out = tokio::select! {
+                    out = dispatch.call(&calls[index].id, &calls[index].name, &calls[index].input) => out,
+                    _ = self.ctx.abort.wait() => {
+                        self.cancel_attached_agents();
+                        ToolOutput::text(false, tool_use_error("aborted by user"))
+                    }
+                };
                 outputs[index] = Some(out);
                 continue;
             }
@@ -435,7 +492,10 @@ impl Session {
                         Some((index, out)) => outputs[index] = Some(out),
                         None => break,
                     },
-                    _ = self.ctx.abort.wait() => break,
+                    _ = self.ctx.abort.wait() => {
+                        self.cancel_attached_agents();
+                        break;
+                    }
                 }
             }
             drop(pending);

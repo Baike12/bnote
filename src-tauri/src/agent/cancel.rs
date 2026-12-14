@@ -1,11 +1,14 @@
-//! Cancellation for one agent turn.
+//! Cancellation tokens.
 //!
 //! Two rules the type encodes:
 //!
-//! 1. **A child observes its parent's abort, never the reverse.** A subagent's
-//!    own stop must not end the parent turn, and a parent stop must stop every
-//!    child it is waiting on (otherwise the stop button leaves a subagent
-//!    running against the same vault).
+//! 1. **A child token observes its parent's abort, never the reverse.** This is
+//!    used only for a per-request model-stream token, whose parent is the turn
+//!    token: an explicit stop cancels the stream, while steering aborts only
+//!    the request token. **Agents do not use this chain**: every subagent owns
+//!    an independent `Abort::new()` token and is cancelled only by an explicit
+//!    stop (its own stop, `TaskStop`, a branch rewind or session shutdown).
+//!    A parent turn stop therefore never cascades into running agents.
 //! 2. **Abort is sticky within a turn and reset at the start of the next one.**
 //!    The previous contract cleared the flag inside the loop, so an abort that
 //!    arrived while the final model stream was still running stayed set and the
@@ -13,7 +16,7 @@
 //!    called exactly once, by `send`/`run_wakeup`, before the message enters the
 //!    history.
 //!
-//! Polling (50 ms) instead of a notify keeps the parent → child wake-up free of
+//! Polling (50 ms) instead of a notify keeps the preempt token wake-up free of
 //! a shared async primitive: the same cadence the bash tool already uses.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -90,6 +93,17 @@ mod tests {
         child.abort();
         assert!(child.is_aborted());
         assert!(!parent.is_aborted());
+    }
+
+    #[test]
+    fn an_independent_agent_token_is_untouched_by_another_stop() {
+        // Agents use Abort::new(), not child(): a parent turn stop cannot
+        // reach them through the token chain.
+        let turn = Abort::new();
+        let agent = Abort::new();
+        turn.abort();
+        assert!(turn.is_aborted());
+        assert!(!agent.is_aborted());
     }
 
     #[test]

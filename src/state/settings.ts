@@ -201,7 +201,7 @@ export interface Settings {
    * first and sends at once (Claude Code's interrupt-and-send; the partial
    * reply stays in the context).
    */
-  agentSendWhileBusy: "queue" | "interrupt";
+  agentSendWhileBusy: "queue" | "steer" | "start";
   /**
    * The conversation font scale of the study assistant (1 = 100%, 85%–160%).
    * The body baseline is 15px × this factor, and headings / code / tool

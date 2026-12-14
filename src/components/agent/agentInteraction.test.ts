@@ -118,22 +118,22 @@ describe("approval / question cards sit above the composer (ZCode's bottom dock)
   });
 });
 
-describe("a send while the previous turn is still generating", () => {
-  it("leaves the composer for the queue instead of returning silently", () => {
-    // Root cause (2026-11-12): after a stop, the next message was accepted by
-    // the backend, whose model request then failed and retried invisibly. The
-    // panel stayed on "generating", and `send()` returned without a word when
-    // the user pressed Enter again — the only feedback-free path in the panel.
-    // The message now enters the conversation's queue (shown above the
-    // composer); the immediate mode stops the turn first (CC's
-    // interrupt-and-send), so nothing is dropped without a trace.
-    const send = panel.slice(panel.indexOf("async function send()"));
-    const guardAt = send.indexOf("if (!editingThis && busyRef.current.has(info))");
-    expect(guardAt).toBeGreaterThan(-1);
-    const guard = send.slice(guardAt, send.indexOf("return;", guardAt));
-    expect(guard).toMatch(/queueEnqueue\(/);
-    expect(guard).toMatch(/setQueue\(/);
-    expect(guard).toMatch(/abortSession\(/);
+describe("sending while a turn is still generating", () => {
+  it("hands the message to the backend admission and never aborts an agent", () => {
+    // Sending is not a stop. The backend decides queue / steer / start from
+    // the setting and the running state; the panel never calls abort on a
+    // send, so an existing subagent cannot be cancelled by typing.
+    const submitAt = panel.indexOf("async function submit(");
+    expect(submitAt).toBeGreaterThan(-1);
+    const submit = panel.slice(submitAt, panel.indexOf("async function send()", submitAt));
+    expect(submit).toMatch(/submitMessage\(/);
+    expect(submit).toMatch(/sendWhileBusy/);
+    expect(submit).not.toMatch(/abortSession\(/);
+    expect(panel).not.toMatch(/queueEnqueue\(/);
+    const sendAt = panel.indexOf("async function send()");
+    const send = panel.slice(sendAt, panel.indexOf("\n  function abort()", sendAt));
+    expect(send).toMatch(/await submit\(/);
+    expect(send).not.toMatch(/abortSession\(/);
   });
 });
 

@@ -75,7 +75,8 @@ pub use schedule::{
 };
 pub use session::{
     agent_abort, agent_compact, agent_context_breakdown, agent_edit_user_message,
-    agent_get_history, agent_jobs, agent_permission_reply, agent_question_reply, agent_send,
+    agent_get_history, agent_jobs, agent_permission_reply, agent_question_reply,
+    agent_queued_inputs, agent_remove_queued_input, agent_send, agent_send_queued_now,
     agent_set_current_note, agent_set_permission_mode, agent_set_session_model,
-    agent_start_session, agent_stop_job, agent_stop_subagent,
+    agent_start_session, agent_stop_job, agent_stop_subagent, agent_submit_message,
 };

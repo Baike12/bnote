@@ -102,7 +102,7 @@ impl Session {
 
     /// Re-emits the whole job table (terminal open/exit changes are outside the
     /// registry's signals).
-    fn emit_jobs(&self) {
+    pub(super) fn emit_jobs(&self) {
         self.emit(AgentEvent::Jobs {
             jobs: self.jobs_snapshot(),
         });
@@ -414,8 +414,49 @@ impl Session {
             .ok()
             .and_then(|map| map.get(agent_id).cloned())?;
         let running = child.run.is_running();
+        if let Ok(mut attached) = self.attached.lock() {
+            attached.remove(agent_id);
+        }
         child.ctx.abort.abort();
+        // Descendants are independent tokens too: an explicit stop of this
+        // agent stops its own subtree, never its siblings.
+        let grand_children: Vec<String> = child
+            .children
+            .lock()
+            .map(|map| map.keys().cloned().collect())
+            .unwrap_or_default();
+        for grand_child in grand_children {
+            child.stop_child(&grand_child);
+        }
         Some(running)
+    }
+
+    /// Explicit shutdown (app exit): stop the turn, cancel every agent tree
+    /// under this session, kill its owned jobs, and drop pending inputs.
+    /// Sending or a normal turn stop never calls this.
+    pub fn shutdown(&self) {
+        self.stop_turn();
+        let child_ids: Vec<String> = self
+            .children
+            .lock()
+            .map(|map| map.keys().cloned().collect())
+            .unwrap_or_default();
+        for child_id in child_ids {
+            let job_id = self
+                .agent_jobs
+                .lock()
+                .ok()
+                .and_then(|map| map.get(&child_id).cloned());
+            if let Some(job_id) = job_id {
+                if let Some(job) = self.ctx.jobs.get(&job_id) {
+                    job.claim_notification();
+                }
+            }
+            self.stop_child(&child_id);
+        }
+        self.run.clear_inputs();
+        self.ctx.jobs.kill_owner(&self.id);
+        self.emit_queue();
     }
 
     /// Stops a job by id (the panel's stop button). Returns whether it was

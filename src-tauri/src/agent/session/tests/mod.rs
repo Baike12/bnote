@@ -9,6 +9,7 @@ use super::text::{
     strip_analysis, subagent_session_id,
 };
 
+mod admission;
 mod compaction;
 mod plan;
 
@@ -333,10 +334,13 @@ fn a_notice_queued_during_a_turn_is_handed_off_on_release() {
     // for the turn after it.
     assert_eq!(run.push_or_claim("job b2 done".into()), None);
     let first = run.release().expect("the queued notice starts a wake turn");
-    assert_eq!(first, "job b1 done");
+    assert!(matches!(first, QueuedTurn::Notice(text) if text == "job b1 done"));
     assert!(run.is_running());
-    assert_eq!(run.release().as_deref(), Some("job b2 done"));
-    assert_eq!(run.release(), None);
+    let second = run
+        .release()
+        .expect("the second notice starts the next turn");
+    assert!(matches!(second, QueuedTurn::Notice(text) if text == "job b2 done"));
+    assert!(run.release().is_none());
     assert!(!run.is_running());
 }
 

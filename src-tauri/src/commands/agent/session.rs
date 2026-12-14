@@ -462,7 +462,7 @@ pub async fn agent_edit_user_message(
     // live turn is aborted and awaited before the history is cut. Its terminal
     // event still goes out (the panel clears "generating" from it).
     if session.run.is_running() {
-        session.ctx.abort.abort();
+        session.stop_turn();
         let deadline = std::time::Instant::now() + EDIT_IDLE_TIMEOUT;
         while session.run.is_running() {
             if std::time::Instant::now() >= deadline {
@@ -498,6 +498,87 @@ pub async fn agent_edit_user_message(
     Ok(serde_json::json!({ "keptItems": kept }))
 }
 
+/// Admits a user message while a turn may be running: the backend owns the
+/// queue and never aborts an agent. `mode` is queue (wait for the turn), steer
+/// (inject at the next safe boundary) or start (yield the turn and start now;
+/// running agents are detached to background tasks and keep running).
+#[tauri::command]
+pub fn agent_submit_message(
+    state: State<'_, AppState>,
+    session_id: String,
+    text: String,
+    images: Option<Vec<crate::agent::types::InlineImage>>,
+    client_id: Option<String>,
+    mode: Option<String>,
+) -> CmdResult<serde_json::Value> {
+    let session = {
+        let registry = state.sessions.lock().map_err(|e| e.to_string())?;
+        registry
+            .get(&session_id)
+            .cloned()
+            .ok_or_else(|| "SESSION_NOT_FOUND".to_string())?
+    };
+    let mode = match mode.as_deref().unwrap_or("queue") {
+        "steer" => crate::agent::session::InputMode::Steer,
+        "start" | "interrupt" => crate::agent::session::InputMode::Start,
+        "queue" => crate::agent::session::InputMode::Queue,
+        other => return Err(format!("BAD_ARGS: unknown send mode {other}")),
+    };
+    let outcome = session.submit_input(
+        &text,
+        images.unwrap_or_default(),
+        client_id.as_deref().unwrap_or(""),
+        mode,
+    )?;
+    Ok(serde_json::json!({ "outcome": outcome }))
+}
+
+/// The current queue of this session (the queue strip's initial read).
+#[tauri::command]
+pub fn agent_queued_inputs(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CmdResult<Vec<crate::agent::types::QueuedInputInfo>> {
+    let registry = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = registry
+        .get(&session_id)
+        .ok_or_else(|| "SESSION_NOT_FOUND".to_string())?;
+    Ok(session
+        .run
+        .pending_inputs()
+        .iter()
+        .map(crate::agent::session::PendingInput::info)
+        .collect())
+}
+
+/// Drops one queued message from the session's queue.
+#[tauri::command]
+pub fn agent_remove_queued_input(
+    state: State<'_, AppState>,
+    session_id: String,
+    id: u64,
+) -> CmdResult<bool> {
+    let registry = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = registry
+        .get(&session_id)
+        .ok_or_else(|| "SESSION_NOT_FOUND".to_string())?;
+    Ok(session.remove_queued_input(id))
+}
+
+/// Sends one queued message now (yields the running turn; agents keep running).
+#[tauri::command]
+pub fn agent_send_queued_now(
+    state: State<'_, AppState>,
+    session_id: String,
+    id: u64,
+) -> CmdResult<bool> {
+    let registry = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = registry
+        .get(&session_id)
+        .ok_or_else(|| "SESSION_NOT_FOUND".to_string())?;
+    session.send_queued_input_now(id)
+}
+
 /// Stops the running turn. Returns whether the session is still live: `false`
 /// means the backend can never produce a terminal event for it (the process
 /// restarted — a dev rebuild, a replaced binary), so the caller has to clear
@@ -508,7 +589,7 @@ pub async fn agent_edit_user_message(
 pub fn agent_abort(state: State<'_, AppState>, session_id: String) -> CmdResult<bool> {
     let registry = state.sessions.lock().map_err(|e| e.to_string())?;
     if let Some(session) = registry.get(&session_id) {
-        session.ctx.abort.abort();
+        session.stop_turn();
         return Ok(true);
     }
     Ok(false)
@@ -516,10 +597,10 @@ pub fn agent_abort(state: State<'_, AppState>, session_id: String) -> CmdResult<
 
 /// Stops one subagent of a session (the stop button on its row in the panel).
 ///
-/// The abort is the child's own token: it ends that agent's loop and leaves the
-/// parent turn running (see `agent/cancel.rs` — a child observes its parent's
-/// stop, never the reverse). `false` = no such child any more (it finished and
-/// the panel is closing a stale row), which the UI treats as done.
+/// The abort is the child's own independent token: it ends that agent (and its
+/// own descendants) and leaves its parent turn and siblings running. `false` =
+/// no such child any more (it finished and the panel is closing a stale row),
+/// which the UI treats as done.
 #[tauri::command]
 pub fn agent_stop_subagent(
     state: State<'_, AppState>,

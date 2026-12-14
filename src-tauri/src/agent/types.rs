@@ -144,6 +144,15 @@ pub struct ToolDef {
 }
 
 /// Streaming events pushed from backend to the frontend.
+/// The wire view of a message queued in the backend while its session runs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedInputInfo {
+    pub id: u64,
+    pub text: String,
+    pub image_count: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
@@ -277,6 +286,16 @@ pub enum AgentEvent {
     /// arrive (the child's own events carry the child's session id).
     /// `label` is the user-visible name (the call's description); the id is an
     /// internal routing key the panel must never render.
+    /// A foreground agent call was detached to a background task (a new user
+    /// input needed the parent turn to move on without cancelling the agent).
+    SubagentDetached {
+        #[serde(rename = "agentId")]
+        agent_id: String,
+        #[serde(rename = "taskId")]
+        task_id: String,
+    },
+    /// The queue of user messages waiting in the backend changed.
+    InputQueue { inputs: Vec<QueuedInputInfo> },
     SubagentStart {
         #[serde(rename = "agentId")]
         agent_id: String,
@@ -323,6 +342,8 @@ pub enum AgentEvent {
         text: String,
         #[serde(rename = "clientId")]
         client_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        images: Option<Vec<InlineImage>>,
     },
     /// A permission card was answered by either view: the other one retracts it.
     PermissionResolved { id: String, allow: bool },
