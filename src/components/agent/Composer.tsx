@@ -319,7 +319,7 @@ export function AgentMeta({
       ) : (
         <AgentContextBadge usage={usage} contextLimit={contextLimit} sessionId={sessionId} />
       )}
-      <span className="agent-meta-ctx">
+      <span className={`agent-meta-ctx${compacting ? " is-compacting" : ""}`}>
         {compacting ? "正在压缩上下文…" : contextLabel(usage, contextLimit)}
       </span>
       {modelControl}

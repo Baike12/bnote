@@ -29,15 +29,43 @@ function CompactRow({ entry }: { entry: ChatEntry }) {
         onClick={() => setOpen((v) => !v)}
       >
         <span className="agent-compact-rule" aria-hidden="true" />
-        <span className="agent-compact-title">
-          {info?.auto ? "上下文已自动压缩" : "上下文已压缩"}
-        </span>
-        {info && (
-          <span className="agent-compact-meta">
-            {info.before} 条 → {info.after} 条
-            {entry.text ? (open ? " · 收起摘要" : " · 查看摘要") : ""}
+        <span className="agent-compact-pill">
+          <svg
+            className="agent-compact-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 7h16M4 12h16M4 17h10" />
+          </svg>
+          <span className="agent-compact-title">
+            {info?.auto ? "上下文已自动压缩" : "上下文已压缩"}
           </span>
-        )}
+          {info && (
+            <span className="agent-compact-meta">
+              {info.before} 条 → {info.after} 条
+              {entry.text ? (open ? " · 收起摘要" : " · 查看摘要") : ""}
+            </span>
+          )}
+          {entry.text && (
+            <svg
+              className="agent-compact-chevron"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          )}
+        </span>
         <span className="agent-compact-rule" aria-hidden="true" />
       </button>
       {open && entry.text && (

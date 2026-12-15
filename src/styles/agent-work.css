@@ -193,22 +193,41 @@
 /* A system-level status line (subagent / background task): dimmer than a chat
    bubble, centered, never persisted to the transcript. */
 .agent-notice {
-  margin: 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 92%;
+  margin: 8px auto;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg2) 72%, transparent);
   text-align: center;
   font-size: calc(var(--agent-text) * 0.72);
-  color: var(--text-faint);
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+.agent-notice::before {
+  content: "";
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
 }
 
 /* A compaction boundary (Claude Code's "Conversation compacted" line): a rule
    with the history counts, and the summary the model continued from behind a
    click. It is recorded, so it survives a restore. */
 .agent-compact {
-  margin: 12px 0 6px;
+  margin: 14px 0 8px;
 }
 .agent-compact-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   padding: 2px 0;
   border: 0;
@@ -218,13 +237,45 @@
 }
 .agent-compact-rule {
   flex: 1;
+  min-width: 12px;
   height: 1px;
-  background: var(--border);
+}
+.agent-compact-head .agent-compact-rule:first-child {
+  background: linear-gradient(90deg, transparent, var(--border));
+}
+.agent-compact-head .agent-compact-rule:last-child {
+  background: linear-gradient(90deg, var(--border), transparent);
+}
+/* The head is a centered pill between two fading rules: a quiet boundary
+   that can still be clicked open for the summary the model continued from. */
+.agent-compact-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 86%;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--text-dim);
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.agent-compact-head:hover .agent-compact-pill {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg2));
+  color: var(--text);
+}
+.agent-compact-icon {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  color: var(--accent-dim);
 }
 .agent-compact-title {
   flex-shrink: 0;
   font-size: calc(var(--agent-text) * 0.74);
-  color: var(--text-dim);
+  font-weight: 500;
   white-space: nowrap;
 }
 .agent-compact-meta {
@@ -233,19 +284,30 @@
   color: var(--text-faint);
   white-space: nowrap;
 }
-.agent-compact-head:hover .agent-compact-title,
 .agent-compact-head:hover .agent-compact-meta {
-  color: var(--text);
+  color: var(--text-dim);
+}
+.agent-compact-chevron {
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  color: var(--text-faint);
+  transition: transform 0.14s ease;
+}
+.agent-compact-head[aria-expanded="true"] .agent-compact-chevron {
+  transform: rotate(180deg);
 }
 .agent-compact-body {
   margin: 8px 0 0;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--bg2);
 }
 .agent-compact-hint {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   font-size: calc(var(--agent-text) * 0.7);
   color: var(--text-faint);
 }
@@ -257,26 +319,77 @@
   word-break: break-word;
   font: inherit;
   font-size: calc(var(--agent-text) * 0.76);
+  line-height: 1.6;
   color: var(--text-dim);
 }
 
 /* The strip above the composer while the summary request runs (the
-   generating spinner alone said nothing about what the wait was for). */
+   generating spinner alone said nothing about what the wait was for). It
+   borrows the composer's width and accent, and carries a slow indeterminate
+   sweep along its bottom edge so the wait reads as active at a glance. */
 .agent-compact-live {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 6px 10px 0;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg2);
-  font-size: calc(var(--agent-text) * 0.74);
+  gap: 10px;
+  margin: 6px 10px 8px;
+  padding: 8px 12px 9px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 9%, var(--bg2)),
+    var(--bg2) 68%
+  );
   color: var(--text-dim);
 }
+.agent-compact-live::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 38%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: agent-compact-sweep 1.4s ease-in-out infinite;
+}
+@keyframes agent-compact-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(265%); }
+}
+.agent-compact-live-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.agent-compact-live-badge svg {
+  width: 13px;
+  height: 13px;
+}
+.agent-compact-live-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.agent-compact-live-title {
+  font-size: calc(var(--agent-text) * 0.78);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
 .agent-compact-live-hint {
-  margin-left: auto;
-  font-size: calc(var(--agent-text) * 0.7);
+  min-width: 0;
+  font-size: calc(var(--agent-text) * 0.72);
   color: var(--text-faint);
 }
 
@@ -1237,6 +1350,10 @@
 }
 .agent-meta-ctx {
   flex-shrink: 0;
+}
+.agent-meta-ctx.is-compacting {
+  color: var(--accent);
+  font-weight: 500;
 }
 /* The decode speed leads the footnote: the one reading that moves while a
    reply streams, so it gets the left edge where the eye lands first. */
