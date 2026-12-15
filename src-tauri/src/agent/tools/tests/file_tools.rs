@@ -5,14 +5,15 @@
 use super::*;
 
 #[tokio::test]
-async fn a_partial_read_cannot_overwrite_the_whole_file() {
-    let vault = std::env::temp_dir().join("bnote-partial-read-gate");
+async fn a_range_read_counts_as_a_read_for_edit_and_write() {
+    let vault = std::env::temp_dir().join("bnote-range-read-gate");
     let _ = std::fs::remove_dir_all(&vault);
     std::fs::create_dir_all(&vault).unwrap();
     let file = vault.join("note.md");
     std::fs::write(&file, "one\ntwo\nthree\nfour\n").unwrap();
     let c = ctx(&vault, &vault);
 
+    // Claude Code's rule: a range Read is a read, not a partial view.
     let out = run(
         &c,
         Mode::Auto,
@@ -24,18 +25,17 @@ async fn a_partial_read_cannot_overwrite_the_whole_file() {
     let out = run(
         &c,
         Mode::Auto,
-        "Write",
-        json!({"file_path": "note.md", "content": "replaced"}),
+        "Edit",
+        json!({"file_path": "note.md", "old_string": "three", "new_string": "THREE"}),
     )
     .await;
-    assert!(!out.ok && out.text.contains("only part"), "{}", out.text);
+    assert!(out.ok, "{}", out.text);
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
-        "one\ntwo\nthree\nfour\n"
+        "one\ntwo\nTHREE\nfour\n"
     );
-
     let out = read(&c, "note.md").await;
-    assert!(out.ok && out.text.contains("four"), "{}", out.text);
+    assert!(out.ok, "{}", out.text);
     let out = run(
         &c,
         Mode::Auto,
@@ -44,6 +44,109 @@ async fn a_partial_read_cannot_overwrite_the_whole_file() {
     )
     .await;
     assert!(out.ok, "{}", out.text);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "replaced");
+}
+
+#[tokio::test]
+async fn a_later_range_read_does_not_invalidate_an_earlier_full_read() {
+    // The regression that refused every Edit with "only part has been read":
+    // a range Read overwrote the full-read entry instead of just recording
+    // its own range.
+    let vault = std::env::temp_dir().join("bnote-range-after-full-gate");
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(&vault).unwrap();
+    let file = vault.join("note.md");
+    std::fs::write(&file, "one\ntwo\nthree\nfour\n").unwrap();
+    let c = ctx(&vault, &vault);
+
+    let out = read(&c, "note.md").await;
+    assert!(out.ok, "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Read",
+        json!({"file_path": "note.md", "offset": 2, "limit": 2}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "note.md", "old_string": "four", "new_string": "FOUR"}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "one\ntwo\nthree\nFOUR\n"
+    );
+}
+
+#[tokio::test]
+async fn a_clipped_page_read_still_opens_edit_on_a_large_file() {
+    let vault = std::env::temp_dir().join("bnote-large-read-gate");
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(&vault).unwrap();
+    let file = vault.join("big.txt");
+    let mut body = String::from("first line\n");
+    for i in 0..3000 {
+        body.push_str(&format!("line {i} with enough text to pass the byte cap\n"));
+    }
+    std::fs::write(&file, &body).unwrap();
+    let c = ctx(&vault, &vault);
+
+    let out = read(&c, "big.txt").await;
+    assert!(out.ok && out.text.contains("offset="), "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "big.txt", "old_string": "first line", "new_string": "FIRST line"}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    assert!(std::fs::read_to_string(&file)
+        .unwrap()
+        .starts_with("FIRST line\n"));
+}
+
+#[tokio::test]
+async fn a_truncated_compaction_restore_requires_a_fresh_read() {
+    let vault = std::env::temp_dir().join("bnote-partial-view-gate");
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(&vault).unwrap();
+    let file = vault.join("note.md");
+    std::fs::write(&file, "alpha\nbeta\n").unwrap();
+    let c = ctx(&vault, &vault);
+    let out = read(&c, "note.md").await;
+    assert!(out.ok, "{}", out.text);
+    c.files
+        .mark_partial(&file.canonicalize().expect("canonical path"));
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "note.md", "old_string": "beta", "new_string": "BETA"}),
+    )
+    .await;
+    assert!(
+        !out.ok && out.text.contains("has not been read"),
+        "{}",
+        out.text
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "alpha\nbeta\n");
+    let out = read(&c, "note.md").await;
+    assert!(out.ok && out.text.contains("beta"), "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "note.md", "old_string": "beta", "new_string": "BETA"}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "alpha\nBETA\n");
 }
 
 #[tokio::test]

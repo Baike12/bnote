@@ -2,8 +2,12 @@
 //!
 //! Write and Edit must not touch a file the model has not read in this
 //! session, nor one that changed on disk after that read (the user, a
-//! formatter, or a shell command). The entry holds the read mtime and range
-//! only — never the file contents — so it costs a few dozen bytes per path.
+//! formatter, or a shell command). A range Read (offset/limit) still counts as
+//! a read: like Claude Code, the gate rejects only an unread file, a partial
+//! view (content injected into context that differs from disk, e.g. a truncated
+//! compaction restore), and a stale file. The entry holds the read mtime,
+//! range and content fingerprint only — never the file contents — so it costs
+//! a few dozen bytes per path.
 //!
 //! Claude Code keeps contents in the same cache and therefore has to cap it at
 //! 25MB. Nothing on this side reads cached bytes back: Edit re-reads from disk,
@@ -22,30 +26,35 @@ use std::time::SystemTime;
 const MAX_ENTRIES: usize = 100;
 
 /// What one successful Read (or Write/Edit) left behind for a path.
+/// Mirrors Claude Code's `FileState`: range plus a partial-view flag; the
+/// content itself is replaced by a fingerprint of the whole file.
 #[derive(Debug, Clone, Copy)]
 pub struct FileState {
     /// The file's mtime at the moment of the read. A later Write/Edit compares
     /// the disk mtime against it to detect an external change.
     pub mtime: SystemTime,
-    /// The Read range as the model sent it. `None` means the whole file, which
-    /// is what Write/Edit record after they succeed: a following Read must
-    /// re-send the content, because the earlier tool result predates the write.
+    /// The Read range as the model sent it. Write and Edit record `None`, which
+    /// is what `covers` relies on: their result predates the write, so a
+    /// following Read must re-send the content instead of a stub.
     pub offset: Option<u64>,
     pub limit: Option<u64>,
-    /// True only when the whole file was shown: Write and Edit over an existing
-    /// file refuse to run on a partial view, so unseen lines are never erased.
-    pub whole: bool,
-    /// SHA-256 of the raw bytes on disk for a whole-file view. When the mtime
+    /// True when the content the model holds in context is not the whole disk
+    /// content (the compaction restore cut the file short). Write and Edit
+    /// refuse until a fresh Read replaces this entry.
+    pub partial_view: bool,
+    /// Fingerprint of the raw bytes for an entry that vouches for the whole
+    /// file (a full text Read, an image Read, a Write/Edit). When the mtime
     /// moved but the content is identical (a touch or an equivalent formatter
     /// rewrite) the write gate compares this and lets the edit through.
-    pub sha256: [u8; 32],
+    pub whole_sha256: Option<[u8; 32]>,
 }
 
 impl FileState {
     /// True when this entry was recorded by a Read of exactly this range, so a
-    /// repeated call on an unchanged file can be answered with a stub.
+    /// repeated call on an unchanged file can be answered with a stub. Entries
+    /// from Write/Edit (offset `None`) and partial views never match.
     pub fn covers(&self, offset: u64, limit: Option<u64>) -> bool {
-        self.offset == Some(offset) && self.limit == limit
+        !self.partial_view && self.offset == Some(offset) && self.limit == limit
     }
 }
 
@@ -80,6 +89,16 @@ impl FileStateCache {
         cache.put(path.to_path_buf(), state);
     }
 
+    /// Downgrades an entry whose in-context content no longer matches disk
+    /// (compaction restored a truncated excerpt): Write/Edit must wait for a
+    /// real Read, as Claude Code does for injected instruction files.
+    pub fn mark_partial(&self, path: &Path) {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = cache.get_mut(path) {
+            entry.partial_view = true;
+        }
+    }
+
     /// The most recently used paths, newest first (the LRU order Read and
     /// Write/Edit keep). Compaction restores the head of this list.
     pub fn recent(&self, count: usize) -> Vec<PathBuf> {
@@ -101,8 +120,8 @@ mod tests {
             mtime: SystemTime::UNIX_EPOCH,
             offset,
             limit,
-            whole: true,
-            sha256: [0; 32],
+            partial_view: false,
+            whole_sha256: Some([1; 32]),
         }
     }
 
@@ -134,6 +153,20 @@ mod tests {
         let entry = cache.get(path).expect("recorded");
         assert!(!entry.covers(1, None));
         assert!(!entry.covers(1, Some(1)));
+    }
+
+    #[test]
+    fn a_partial_view_never_answers_a_read_or_opens_a_write() {
+        let cache = FileStateCache::new();
+        let path = Path::new("/brief/c.md");
+        cache.record(path, state(Some(1), None));
+        cache.mark_partial(path);
+        let entry = cache.get(path).expect("recorded");
+        assert!(entry.partial_view);
+        assert!(
+            !entry.covers(1, None),
+            "the model's context no longer holds the whole file, so Read must re-send it"
+        );
     }
 
     #[test]

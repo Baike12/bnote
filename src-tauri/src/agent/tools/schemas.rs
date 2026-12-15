@@ -8,7 +8,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     SCHEMAS.get_or_init(|| vec![
     (
         "Read",
-        "Reads a file from the local filesystem. Text files (UTF-8, UTF-8 BOM, UTF-16, GBK) are decoded and returned in cat -n format with line numbers starting at 1 and LF line endings; a large file comes as a page (2000 lines or ~40 KB), and the notice names the offset/limit that continues it. PNG/JPEG/GIF/WebP images are returned as image content (large ones are downscaled); PDFs return the text of the requested pages (`pages`, default 1-10, max 20). Paths are relative to the working directory or absolute. You must read the whole file before editing it. Repeating the same offset/limit on a file that has not changed returns a short note instead of the content.",
+        "Reads a file from the local filesystem. Text files (UTF-8, UTF-8 BOM, UTF-16, GBK) are decoded and returned in cat -n format with line numbers starting at 1 and LF line endings; a large file comes as a page (2000 lines or ~40 KB), and the notice names the offset/limit that continues it. PNG/JPEG/GIF/WebP images are returned as image content (large ones are downscaled); PDFs return the text of the requested pages (`pages`, default 1-10, max 20). Paths are relative to the working directory or absolute. Read a file in this session before editing it. Repeating the same offset/limit on a file that has not changed returns a short note instead of the content.",
         json!({
             "type": "object",
             "properties": {
@@ -22,7 +22,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Write",
-        "Writes a file to the local filesystem, overwriting it if it exists (parent directories are created). Overwriting an existing file requires that the whole file was Read in this session and has not changed on disk since; otherwise the write fails. An existing file's encoding (UTF-8/GBK/UTF-16) and line endings (LF/CRLF) are preserved, the previous version is backed up, and the write is atomic. NEVER create documentation files (*.md) or README files unless explicitly requested.",
+        "Writes a file to the local filesystem, overwriting it if it exists (parent directories are created). Overwriting an existing file requires that it was Read in this session and has not changed on disk since; otherwise the write fails. An existing file's encoding (UTF-8/GBK/UTF-16) and line endings (LF/CRLF) are preserved, the previous version is backed up, and the write is atomic. NEVER create documentation files (*.md) or README files unless explicitly requested.",
         json!({
             "type": "object",
             "properties": {
@@ -34,7 +34,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Edit",
-        "Performs exact string replacement in a file. You must use the Read tool on the whole file in this session before editing, and the edit fails if the file changed on disk since that read. Matching falls back to quote-style-insensitive and trailing-whitespace-insensitive comparisons; the not-found error names the closest line. The edit FAILS if old_string is not unique — include more surrounding context to make it unique, or use replace_all. The file's encoding and line endings are preserved, the previous version is backed up, and the result shows the changed line numbers with surrounding context. To replace many occurrences at once set replace_all to true.",
+        "Performs exact string replacement in a file. You must use the Read tool on the file in this session before editing, and the edit fails if the file changed on disk since that read. Matching falls back to quote-style-insensitive and trailing-whitespace-insensitive comparisons; the not-found error names the closest line. The edit FAILS if old_string is not unique — include more surrounding context to make it unique, or use replace_all. The file's encoding and line endings are preserved, the previous version is backed up, and the result shows the changed line numbers with surrounding context. To replace many occurrences at once set replace_all to true.",
         json!({
             "type": "object",
             "properties": {

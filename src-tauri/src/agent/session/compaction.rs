@@ -417,6 +417,12 @@ impl Session {
             };
             let per_file = crate::agent::compact::RESTORE_FILE_TOKENS.min(budget);
             let excerpt = crate::agent::compact::restore_excerpt(&text, per_file);
+            // A truncated excerpt is a partial view: the model's context no
+            // longer holds the whole file, so Write/Edit must wait for a fresh
+            // Read (Claude Code marks injected content the same way).
+            if excerpt != text {
+                self.ctx.files.mark_partial(&path);
+            }
             budget = budget.saturating_sub(crate::agent::compact::estimate_tokens(&excerpt));
             sections.push_str(&format!(
                 "\n<file path=\"{}\">\n{}\n</file>\n",

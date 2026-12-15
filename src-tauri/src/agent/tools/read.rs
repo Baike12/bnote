@@ -213,8 +213,8 @@ pub(super) async fn read_image(ctx: &ToolContext, path: &Path, declared: &str) -
                 mtime,
                 offset: None,
                 limit: None,
-                whole: true,
-                sha256: content_hash,
+                partial_view: false,
+                whole_sha256: Some(content_hash),
             },
         );
     }
@@ -461,17 +461,18 @@ pub(super) async fn read_text(
     };
 
     ctx.note_read(path);
-    let whole = !writer.clipped && offset == 1;
+    // A full view (offset 1, no limit, nothing clipped) vouches for the whole
+    // file's bytes; a range or page read only records its range. Either way the
+    // range Read counts as a read for the Write/Edit gate, as in Claude Code.
+    let whole = !writer.clipped && offset == 1 && limit.is_none();
     ctx.files.record(
         &key,
         FileState {
             mtime,
-            // A page cut short did not show the whole range, so a repeat must
-            // re-send it: recording no range makes `covers` false.
-            offset: (!writer.clipped).then_some(offset),
+            offset: Some(offset),
             limit,
-            whole,
-            sha256: if whole { hash } else { [0; 32] },
+            partial_view: false,
+            whole_sha256: whole.then_some(hash),
         },
     );
     if writer.out.is_empty() && line_no == 0 {

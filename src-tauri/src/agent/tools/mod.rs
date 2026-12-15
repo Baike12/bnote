@@ -129,12 +129,14 @@ impl ToolContext {
         path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
     }
 
-    /// The write gate shared by Write and Edit: an existing file must have
-    /// been Read in full in this session, and must not have changed on disk
-    /// since. When only the mtime moved while the bytes stayed identical (a
-    /// touch or an equivalent formatter rewrite) the recorded fingerprint
-    /// lets the write proceed. `Ok(None)` means the file does not exist;
-    /// creating it needs no prior Read.
+    /// The write gate shared by Write and Edit, mirroring Claude Code: an
+    /// existing file must have been Read (or written) in this session and must
+    /// not have changed on disk since. A range Read counts — only an unread
+    /// file or a partial view (a truncated compaction restore) is refused.
+    /// When only the mtime moved while the bytes stayed identical (a touch or
+    /// an equivalent formatter rewrite) the recorded fingerprint lets the
+    /// write proceed. `Ok(None)` means the file does not exist; creating it
+    /// needs no prior Read.
     ///
     /// Bash writes are covered without a hook: the next Write/Edit compares
     /// the disk content and mtime against the recorded state and refuses.
@@ -148,34 +150,21 @@ impl ToolContext {
             .modified()
             .map_err(|e| format!("cannot read the mtime of {}: {e}", path.display()))?;
         let key = Self::cache_key(path);
-        let Some(state) = self.files.get(&key) else {
+        let Some(state) = self.files.get(&key).filter(|s| !s.partial_view) else {
             return Err(format!(
                 "{} has not been read in this session: Read it before writing",
                 path.display()
             ));
         };
-        if !state.whole {
-            return Err(format!(
-                "only part of {} has been read in this session (a page or a range): Read the whole file without offset/limit before writing or editing it",
-                path.display()
-            ));
-        }
         let bytes = tokio::fs::read(path)
             .await
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        let hash = sha256(&bytes);
         if mtime != state.mtime {
-            if hash == state.sha256 {
-                self.files.record(
-                    &key,
-                    FileState {
-                        mtime,
-                        offset: None,
-                        limit: None,
-                        whole: true,
-                        sha256: hash,
-                    },
-                );
+            let unchanged = state
+                .whole_sha256
+                .is_some_and(|expected| sha256(&bytes) == expected);
+            if unchanged {
+                self.files.record(&key, FileState { mtime, ..state });
             } else {
                 return Err(format!(
                     "{} changed on disk after it was read (by the user, a formatter, or a shell command): Read it again before writing",
@@ -188,6 +177,8 @@ impl ToolContext {
 
     /// Records a file the tool just wrote, so the next Write/Edit needs no new
     /// Read and a following Read re-sends the new content instead of a stub.
+    /// The entry carries no range (like Claude Code's Write/Edit entries), so
+    /// `covers` never matches it.
     ///
     /// A failed stat is ignored on purpose: the write already succeeded, and
     /// dropping the record only forces the model to Read again (the safe
@@ -201,8 +192,8 @@ impl ToolContext {
                         mtime,
                         offset: None,
                         limit: None,
-                        whole: true,
-                        sha256,
+                        partial_view: false,
+                        whole_sha256: Some(sha256),
                     },
                 );
             }
