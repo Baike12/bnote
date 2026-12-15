@@ -466,7 +466,6 @@ impl Session {
         max_turns: u32,
     ) {
         self.ctx.abort.reset();
-        self.compacted_this_turn.store(false, Ordering::SeqCst);
         self.lossy_drops.store(0, Ordering::SeqCst);
         let message = {
             let Ok(guard) = self.goal.lock() else {

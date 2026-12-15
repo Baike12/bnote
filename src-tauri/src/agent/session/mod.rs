@@ -234,10 +234,14 @@ pub struct Session {
     /// Consecutive failed preparations (2 stops the speculation; not the
     /// auto-compaction breaker's budget).
     spec_failures: AtomicU32,
-    /// Whether this turn already compacted (the auto trigger or the overflow
-    /// ladder); reset when a turn starts. A second compaction in one turn
-    /// summarizes the summary.
-    compacted_this_turn: AtomicBool,
+    /// The history version the newest compaction installed (`u64::MAX` = none
+    /// yet). The auto trigger and speculation skip while the history is
+    /// unchanged: there is nothing newer than the summary to summarize, and a
+    /// turn that keeps working is allowed to compact again as soon as it
+    /// appends. A per-turn flag instead kept a long tool loop un-compacted
+    /// until the next user message, letting the context grow far past the
+    /// threshold.
+    compacted_version: AtomicU64,
     /// The plan the user last approved (`ExitPlanMode`): re-injected after a
     /// compaction so the model keeps the plan it is implementing.
     approved_plan: Mutex<Option<std::path::PathBuf>>,
@@ -720,7 +724,7 @@ pub fn create_session(seed: SessionSeed) -> Session {
         spec_pending: AtomicBool::new(false),
         spec_preparing: AtomicBool::new(false),
         spec_failures: AtomicU32::new(0),
-        compacted_this_turn: AtomicBool::new(false),
+        compacted_version: AtomicU64::new(u64::MAX),
         approved_plan: Mutex::new(None),
         // Empty until a turn is sent, or until `seed_history` derives it from
         // the restored record.

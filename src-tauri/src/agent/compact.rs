@@ -123,6 +123,26 @@ fn is_synthetic_text(text: &str) -> bool {
         || trimmed.starts_with("Output token limit hit.")
 }
 
+/// Whether an item carries only loop-injected text (a compaction summary, a
+/// system reminder, the output-token recovery prompt). Nothing in it is work
+/// the user or the model did, so a compaction over only these would just
+/// re-summarize its own summary.
+pub fn is_synthetic_item(item: &ChatItem) -> bool {
+    match item {
+        ChatItem::Message { role, content } if role == "user" => content
+            .iter()
+            .all(|c| matches!(c, Content::Text { text } if is_synthetic_text(text))),
+        _ => false,
+    }
+}
+
+/// Whether the slice to summarize holds any real conversation at all. The
+/// head of a just-compacted history is the summary plus synthetic reminders;
+/// re-running on them would replace a summary with a summary.
+pub fn has_summarizable_content(items: &[ChatItem]) -> bool {
+    items.iter().any(|item| !is_synthetic_item(item))
+}
+
 /// Whether an item is a prompt the user typed (a user role without a tool
 /// result, and not a synthetic message). Rounds are delimited by these; tool
 /// results ride in user-role messages as well, so the role alone says nothing.
@@ -445,6 +465,24 @@ mod tests {
         // condition for the summary to read the cache.
         assert_eq!(&summary[..older.len() + 1], &real[..older.len() + 1]);
         assert_eq!(&summary[older.len() + 1], &ChatItem::user_text("summarize"));
+    }
+
+    #[test]
+    fn a_summary_only_head_has_nothing_to_summarize() {
+        let summary = ChatItem::user_text(&format!(
+            "{SUMMARY_PREAMBLE}. The conversation is summarized below: ..."
+        ));
+        let reminder = ChatItem::user_text("<system-reminder>today</system-reminder>");
+        let tool_result = ChatItem::Message {
+            role: "user".into(),
+            content: vec![result("file contents")],
+        };
+        assert!(is_synthetic_item(&summary));
+        assert!(is_synthetic_item(&reminder));
+        assert!(!is_synthetic_item(&tool_result));
+        assert!(!has_summarizable_content(&[summary.clone(), reminder]));
+        assert!(!has_summarizable_content(&[]));
+        assert!(has_summarizable_content(&[summary, tool_result]));
     }
 
     #[test]

@@ -57,7 +57,7 @@ impl Session {
         if self.is_subagent() || !self.def.compaction.enabled {
             return;
         }
-        if self.compacted_this_turn.load(Ordering::SeqCst) {
+        if !self.history_moved_since_compaction() {
             return;
         }
         if self.spec_failures.load(Ordering::SeqCst) >= MAX_SPEC_FAILURES {
@@ -101,7 +101,7 @@ impl Session {
         let _lock = self.compaction_lock.lock().await;
         // A turn may have started between the release and this task; a wake
         // turn or a goal continuation claims it first.
-        if self.run.is_running() || self.compacted_this_turn.load(Ordering::SeqCst) {
+        if self.run.is_running() || !self.history_moved_since_compaction() {
             return;
         }
         if self.speculative.lock().map(|g| g.is_some()).unwrap_or(true) {

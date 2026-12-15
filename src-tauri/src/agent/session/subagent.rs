@@ -282,7 +282,7 @@ impl Session {
             spec_pending: AtomicBool::new(false),
             spec_preparing: AtomicBool::new(false),
             spec_failures: AtomicU32::new(0),
-            compacted_this_turn: AtomicBool::new(false),
+            compacted_version: AtomicU64::new(u64::MAX),
             // The plan the parent approved is the parent's to implement.
             approved_plan: Mutex::new(None),
             // A subagent's transcript is read-only in the panel: no prompt of

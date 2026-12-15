@@ -49,26 +49,40 @@ impl Session {
             self.provider().max_tokens,
             self.def.compaction.threshold,
         );
+        // Warning is only for the band before the trigger: at or above the
+        // threshold the compaction itself (live strip + boundary row) speaks,
+        // so the two indicators never contradict each other in one breath.
         if occupancy < warn {
             self.compaction_warned.store(false, Ordering::SeqCst);
-        } else if !self.compaction_warned.swap(true, Ordering::SeqCst) {
-            self.emit(AgentEvent::Notice {
-                text: format!("上下文已接近压缩阈值(约 {occupancy} / {threshold} tokens)"),
-            });
+        } else if occupancy < threshold {
+            if !self.compaction_warned.swap(true, Ordering::SeqCst) {
+                self.emit(AgentEvent::Notice {
+                    text: format!(
+                        "上下文已接近压缩阈值:约 {} / {} tokens",
+                        format_token_count(occupancy),
+                        format_token_count(threshold)
+                    ),
+                });
+            }
+        } else if self.compaction_warned.load(Ordering::SeqCst) {
+            self.compaction_warned.store(false, Ordering::SeqCst);
         }
         if occupancy < threshold {
             return Ok(());
         }
-        // A single round has nothing older to summarize; skipping here keeps
-        // the manual entry's "nothing to compress" notice out of the loop.
-        if split_before_last_round(&self.history(), crate::agent::compact::KEEP_ROUND_TOKENS)
-            .0
-            .is_empty()
-        {
+        // The compaction we just installed has not been followed by any new
+        // work: a second pass would summarize the summary. A turn that keeps
+        // appending is eligible again on its next round.
+        if !self.history_moved_since_compaction() {
             return Ok(());
         }
-        // One compaction per turn: a second one would summarize the summary.
-        if self.compacted_this_turn.load(Ordering::SeqCst) {
+        // A single round (or a history holding only synthetic head lines) has
+        // nothing to summarize; skipping keeps the manual entry's "nothing to
+        // compress" notice out of the loop.
+        let history = self.history();
+        let (older, _) =
+            split_before_last_round(&history, crate::agent::compact::KEEP_ROUND_TOKENS);
+        if older.is_empty() || !crate::agent::compact::has_summarizable_content(older) {
             return Ok(());
         }
         let _lock = self.compaction_lock.lock().await;
@@ -80,7 +94,7 @@ impl Session {
             self.provider().max_tokens,
             self.def.compaction.threshold,
         );
-        if self.occupancy() < threshold {
+        if self.occupancy() < threshold || !self.history_moved_since_compaction() {
             return Ok(());
         }
         if self.try_adopt_speculative(threshold).await {
@@ -100,6 +114,13 @@ impl Session {
                 Ok(())
             }
         }
+    }
+
+    /// Whether the history has changed since the newest compaction installed
+    /// its replacement. Nothing changed means there is nothing newer than the
+    /// summary to summarize: the auto path and the speculation skip it.
+    pub(super) fn history_moved_since_compaction(&self) -> bool {
+        self.compacted_version.load(Ordering::SeqCst) != self.history_version()
     }
 
     /// Manual compaction (`/compact`): replaces the history with a summary and
@@ -228,7 +249,8 @@ impl Session {
         }
         self.force_evict.store(false, Ordering::SeqCst);
         self.compaction_warned.store(false, Ordering::SeqCst);
-        self.compacted_this_turn.store(true, Ordering::SeqCst);
+        self.compacted_version
+            .store(self.history_version(), Ordering::SeqCst);
         self.spec_pending.store(false, Ordering::SeqCst);
         if let Ok(mut slot) = self.speculative.lock() {
             *slot = None;
@@ -444,6 +466,25 @@ impl Session {
         Some(ChatItem::user_text(&format!(
             "<system-reminder>\nThe context was just compacted. Below are the current contents of the files you were working on, the todo list and the approved plan, re-read from disk:\n{sections}{mode_note}</system-reminder>"
         )))
+    }
+}
+
+/// Compact token count for the notice, decimal units: 517 / 3.1k / 380k /
+/// 1.2M — the same reading as the composer's context footer.
+fn format_token_count(n: u64) -> String {
+    fn scaled(v: f64) -> String {
+        if v >= 100.0 {
+            format!("{}", v.round() as u64)
+        } else {
+            format!("{}", (v * 10.0).round() / 10.0)
+        }
+    }
+    if n < 1_000 {
+        n.to_string()
+    } else if n < 1_000_000 {
+        format!("{}k", scaled(n as f64 / 1_000.0))
+    } else {
+        format!("{}M", scaled(n as f64 / 1_000_000.0))
     }
 }
 

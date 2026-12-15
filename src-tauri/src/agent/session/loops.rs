@@ -126,9 +126,9 @@ impl Session {
                         1 => self.force_evict.store(true, Ordering::SeqCst),
                         2 => {
                             self.force_evict.store(false, Ordering::SeqCst);
-                            if self.compacted_this_turn.load(Ordering::SeqCst) {
-                                // Already summarized this turn: another pass
-                                // would summarize the summary.
+                            if !self.history_moved_since_compaction() {
+                                // Nothing new since the last summary: another
+                                // pass would summarize the summary.
                                 self.escalate_lossy();
                             } else if let Err(failure) = self.compact(CompactTrigger::Auto).await {
                                 self.emit(AgentEvent::Notice {

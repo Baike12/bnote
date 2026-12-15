@@ -68,7 +68,6 @@ impl Session {
         }
         self.yield_turn_id.store(0, Ordering::SeqCst);
         self.active_turn_id.fetch_add(1, Ordering::SeqCst);
-        self.compacted_this_turn.store(false, Ordering::SeqCst);
         self.lossy_drops.store(0, Ordering::SeqCst);
     }
 

@@ -122,6 +122,32 @@ fn a_rewind_clears_the_occupancy_and_the_cursors() {
     assert_eq!(session.history(), vec![ChatItem::user_text("first")]);
 }
 
+/// The guard against re-summarizing the summary is the history version, not
+/// the turn: a long tool loop that keeps appending stays eligible for the
+/// next compaction inside the same turn, while an unchanged history is never
+/// compacted twice in a row.
+#[tokio::test]
+async fn a_growing_history_is_eligible_for_another_compaction_in_the_same_turn() {
+    use crate::agent::compact::SUMMARY_PREAMBLE;
+    let session = dispatch_session("s-compaction-version");
+    let next = vec![ChatItem::user_text(&format!(
+        "{SUMMARY_PREAMBLE}. The conversation is summarized below: ..."
+    ))];
+    session.replace_history(next.clone());
+    session
+        .after_compaction(true, 4, &next, "summary", "", false)
+        .await;
+    assert!(
+        !session.history_moved_since_compaction(),
+        "the just-installed summary is not eligible again"
+    );
+    session.push_history(ChatItem::user_text("more work"));
+    assert!(
+        session.history_moved_since_compaction(),
+        "appending inside the same turn makes it eligible"
+    );
+}
+
 /// A compaction keeps the two pieces of working state that live outside the
 /// message history: the todo list and the plan the user approved. Both are
 /// capped and ride in one `<system-reminder>` with the restored files.
