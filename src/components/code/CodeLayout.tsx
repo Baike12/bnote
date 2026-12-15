@@ -19,6 +19,7 @@ import { projectsDividerWidth, projectsReservedWidth } from "@/code/projectsWidt
 import { columnsInOrder } from "../layoutColumns";
 import { startSplitDrag } from "../splitDrag";
 import { releaseColumnCaret } from "@/lib/columnCaret";
+import { regionFromTarget } from "@/commands/globalKeys";
 
 /**
  * Code mode has two layouts: normal (projects | agent | code project | notes,
@@ -213,7 +214,12 @@ export function CodeLayout() {
         const target = event.target as HTMLElement;
         if (target.closest(".content-pane")) {
           setMainColumn("content");
-          releaseColumnCaret("code");
+          // The content column has two occupants with their own key regions:
+          // the code pane ("code") and the web pane ("browser"). Keep the
+          // clicked pane's region — passing "code" unconditionally blurred the
+          // address bar right after the click focused it, so it could not be
+          // clicked into and Enter never reached its input.
+          releaseColumnCaret(regionFromTarget(event.target) ?? "code");
         }
       }}
       style={

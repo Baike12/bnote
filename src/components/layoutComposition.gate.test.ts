@@ -172,8 +172,15 @@ describe("a click inside a column claims the middle", () => {
     // The middle column owns the keyboard: without the release, a click in the
     // reader leaves the caret in the notes editor (a PDF never takes DOM
     // focus), so typing would land in the column that is not in the middle.
-    expect(study).toContain('releaseColumnCaret("reading")');
-    expect(code).toContain('releaseColumnCaret("code")');
+    // The release must keep the CLICKED pane's region, not a fixed one: the
+    // code layout's content column also hosts the web pane (region "browser"),
+    // and a hardcoded "code" blurred the address bar right after the click
+    // focused it — the input could not be clicked into and Enter never ran.
+    expect(study).toContain('releaseColumnCaret(regionFromTarget(event.target) ?? "reading")');
+    expect(code).toContain('releaseColumnCaret(regionFromTarget(event.target) ?? "code")');
+    expect(readFileSync("src/code/components/CodeWebPane.tsx", "utf8")).toContain(
+      'data-key-region="browser"',
+    );
   });
 });
 

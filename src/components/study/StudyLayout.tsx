@@ -10,6 +10,7 @@ import { focusedClass, leftDividerWidths, middleDividerWidth } from "@/study/lay
 import { columnsInOrder } from "../layoutColumns";
 import { startSplitDrag } from "../splitDrag";
 import { releaseColumnCaret } from "@/lib/columnCaret";
+import { regionFromTarget } from "@/commands/globalKeys";
 
 /**
  * Study-mode three-column layout: agent (left) + content (middle) + notes
@@ -244,7 +245,9 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
         const target = event.target as HTMLElement;
         if (target.closest(".content-pane")) {
           setMainColumn("content");
-          releaseColumnCaret("reading");
+          // Keep the region of the clicked occupant: the content column can
+          // host a pane with its own key region (the web preview's "browser").
+          releaseColumnCaret(regionFromTarget(event.target) ?? "reading");
         }
       }}
       style={
