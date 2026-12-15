@@ -13,6 +13,7 @@
 
 mod agent_lifecycle;
 mod background;
+mod breakdown;
 mod compaction;
 mod context;
 mod dispatch;
@@ -28,6 +29,7 @@ mod subagent;
 mod tests;
 mod text;
 
+pub use breakdown::{ContextBreakdown, ToolTokenCost};
 pub use state::{InputAdmission, InputMode, PendingInput, QueuedTurn, RunState, RunningGuard};
 
 use super::defs::AgentDefinition;
@@ -47,7 +49,6 @@ use super::tools::{ToolContext, ToolOutput};
 use super::types::{AgentEvent, ChatItem, Content, InlineImage, ToolDef, UsageTotals};
 use crate::remote::events::SessionEventBus;
 use crate::remote::Origin;
-use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -95,17 +96,6 @@ const MAX_OUTPUT_TOKENS_RECOVERY: u32 = 3;
 const MAX_PAUSE_RESUMES: u32 = 3;
 /// Concurrent tools per batch (CC's CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY).
 const MAX_TOOL_CONCURRENCY: usize = 10;
-
-/// The composer's context card data: rough per-part context sizes. Serialized
-/// camelCase to the front end.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContextBreakdown {
-    pub system: u64,
-    pub tools: u64,
-    pub mcp_tools: u64,
-    pub messages: u64,
-}
 
 use super::compact::{
     estimate_tokens, is_user_prompt, split_before_last_round, trim_oldest_round,

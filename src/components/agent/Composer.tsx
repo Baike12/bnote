@@ -96,6 +96,8 @@ interface ContextBreakdown {
   tools: number;
   mcpTools: number;
   messages: number;
+  /** One row per advertised tool, largest first; the group totals are their sums. */
+  toolCosts: { name: string; tokens: number; mcp: boolean }[];
 }
 
 /** The circular progress ring (ZCode's ContextIcon): a track plus an arc that
@@ -149,6 +151,7 @@ function AgentContextBadge({
 }) {
   const [open, setOpen] = useState(false);
   const [breakdown, setBreakdown] = useState<ContextBreakdown | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const ref = useRef<HTMLDivElement | null>(null);
   const pct = occupancyPercent(usage, contextLimit);
 
@@ -175,12 +178,30 @@ function AgentContextBadge({
   // shown beside it because a cold request is worth seeing on its own.
   const rate = sessionHitRate(usage);
   const latest = cacheHitRate(usage);
-  const parts: { label: string; value: number; tone: string }[] = breakdown
+  const parts: {
+    key: string;
+    label: string;
+    value: number;
+    tone: string;
+    tools?: { name: string; tokens: number }[];
+  }[] = breakdown
     ? [
-        { label: "系统提示词", value: breakdown.system, tone: "var(--ctx-tone-4)" },
-        { label: "系统工具", value: breakdown.tools, tone: "var(--ctx-tone-3)" },
-        { label: "MCP 工具", value: breakdown.mcpTools, tone: "var(--ctx-tone-2)" },
-        { label: "消息", value: breakdown.messages, tone: "var(--ctx-tone-1)" },
+        { key: "system", label: "系统提示词", value: breakdown.system, tone: "var(--ctx-tone-4)" },
+        {
+          key: "tools",
+          label: "系统工具",
+          value: breakdown.tools,
+          tone: "var(--ctx-tone-3)",
+          tools: breakdown.toolCosts.filter((t) => !t.mcp),
+        },
+        {
+          key: "mcpTools",
+          label: "MCP 工具",
+          value: breakdown.mcpTools,
+          tone: "var(--ctx-tone-2)",
+          tools: breakdown.toolCosts.filter((t) => t.mcp),
+        },
+        { key: "messages", label: "消息", value: breakdown.messages, tone: "var(--ctx-tone-1)" },
       ].filter((p) => p.value > 0)
     : [];
   const partsTotal = parts.reduce((sum, p) => sum + p.value, 0);
@@ -241,15 +262,53 @@ function AgentContextBadge({
           </div>
           {parts.length > 0 && (
             <ul className="agent-ctx-rows">
-              {parts.map((p) => (
-                <li key={p.label}>
-                  <span className="agent-ctx-dot" style={{ background: p.tone }} />
-                  <span className="agent-ctx-label">{p.label}</span>
-                  <span className="agent-ctx-val">
-                    {partsTotal > 0 ? formatPercent((p.value / partsTotal) * 100) : "—"}
-                  </span>
-                </li>
-              ))}
+              {parts.map((p) => {
+                const tools = p.tools ?? [];
+                const expandable = tools.length > 0;
+                const isOpen = expandable && !!expanded[p.key];
+                const cells = (
+                  <>
+                    <span className="agent-ctx-dot" style={{ background: p.tone }} />
+                    <span className="agent-ctx-label">{p.label}</span>
+                    <span className="agent-ctx-val">
+                      {partsTotal > 0 ? formatPercent((p.value / partsTotal) * 100) : "—"}
+                    </span>
+                    {expandable && (
+                      <span className="agent-ctx-chevron" aria-hidden="true">
+                        {isOpen ? "▾" : "▸"}
+                      </span>
+                    )}
+                  </>
+                );
+                return (
+                  <li key={p.key}>
+                    {expandable ? (
+                      <button
+                        type="button"
+                        className="agent-ctx-row agent-ctx-toggle"
+                        aria-expanded={isOpen}
+                        onClick={() => setExpanded((prev) => ({ ...prev, [p.key]: !prev[p.key] }))}
+                      >
+                        {cells}
+                      </button>
+                    ) : (
+                      <div className="agent-ctx-row">{cells}</div>
+                    )}
+                    {isOpen && (
+                      <ul className="agent-ctx-tools">
+                        {tools.map((t) => (
+                          <li key={t.name}>
+                            <span className="agent-ctx-tool-name" title={t.name}>
+                              {t.name}
+                            </span>
+                            <span className="agent-ctx-val">{formatTokenCount(t.tokens)} tok</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
           {rate !== null && (

@@ -712,6 +712,10 @@ fn the_context_breakdown_splits_prompt_tools_and_history() {
     assert!(initial.tools > 0, "built-in tool schemas are charged");
     assert_eq!(initial.mcp_tools, 0, "this session declares no MCP tools");
     assert_eq!(initial.messages, 0, "no history yet");
+    let costs = &initial.tool_costs;
+    assert_eq!(costs.iter().map(|c| c.tokens).sum::<u64>(), initial.tools);
+    assert!(costs.windows(2).all(|p| p[0].tokens >= p[1].tokens));
+    assert!(costs.iter().any(|c| c.name == "Read") && costs.iter().all(|c| !c.mcp && c.tokens > 0));
 
     session.push_history(ChatItem::user_text("hello"));
     session.push_history(ChatItem::Message {

@@ -809,10 +809,13 @@ export const agentApi = {
   history: (sessionId: string) => invoke<unknown>("agent_get_history", { sessionId }),
   /** Rough per-part context sizes for the composer's context card (estimated tokens; the real total comes from the usage event). */
   contextBreakdown: (sessionId: string) =>
-    invoke<{ system: number; tools: number; mcpTools: number; messages: number }>(
-      "agent_context_breakdown",
-      { sessionId },
-    ),
+    invoke<{
+      system: number;
+      tools: number;
+      mcpTools: number;
+      messages: number;
+      toolCosts: { name: string; tokens: number; mcp: boolean }[];
+    }>("agent_context_breakdown", { sessionId }),
   /** Resolve/create the on-disk directory of one material (annotations + session records). */
   materialEnsure: (study: StudyContent) => invoke<MaterialInfo>("study_material_ensure", { study }),
   /**

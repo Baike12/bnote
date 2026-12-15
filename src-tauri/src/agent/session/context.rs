@@ -62,50 +62,11 @@ impl Session {
         }
     }
 
-    /// Splits the context into its parts for the composer's context card: the
-    /// system prompt, the tool schemas (built-in vs MCP) and the message
-    /// history. All sizes are estimates (see estimate_tokens) — the real total
-    /// comes from the provider's usage; these parts only proportion it.
-    pub fn context_breakdown(&self) -> ContextBreakdown {
-        let (system, tools, mcp_tools) = self.fixed_context_parts();
-        let messages = crate::agent::compact::estimate_items(&self.projected_history());
-        ContextBreakdown {
-            system,
-            tools,
-            mcp_tools,
-            messages,
-        }
-    }
-
-    fn fixed_context_parts(&self) -> (u64, u64, u64) {
-        let system = estimate_tokens(
-            &self
-                .system_prompt
-                .read()
-                .map(|g| g.clone())
-                .unwrap_or_default(),
-        );
-        let mut tools = 0u64;
-        let mut mcp_tools = 0u64;
-        for def in self.tool_defs() {
-            let schema = serde_json::to_string(&def.input_schema)
-                .map(|s| estimate_tokens(&s))
-                .unwrap_or(0);
-            let size = estimate_tokens(&def.description) + schema;
-            if def.mcp_server.is_some() {
-                mcp_tools += size;
-            } else {
-                tools += size;
-            }
-        }
-        (system, tools, mcp_tools)
-    }
-
     /// The parts of a request that compaction does not shrink: the system
     /// prompt, the tool catalog and the frozen context message (instructions,
     /// memory index, skills). Estimated, like every budget decision here.
     pub(super) fn fixed_context_tokens(&self) -> u64 {
-        let (system, tools, mcp_tools) = self.fixed_context_parts();
+        let (system, tools, mcp_tools, _) = self.fixed_context_parts();
         let context = self
             .user_context()
             .map(|text| estimate_tokens(&text))

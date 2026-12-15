@@ -1,6 +1,13 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const invokeMock = vi.hoisted(() =>
+  vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null),
+);
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+
 import { AgentMeta } from "./Composer";
 import type { AgentUsage } from "@/study/agentUsage";
 
@@ -103,6 +110,60 @@ describe("AgentMeta's speed reading", () => {
     const { host, unmount } = await mount(usage(10_000), null, true);
     expect(host.textContent).toContain("正在压缩上下文…");
     expect(host.textContent).not.toContain("tok/s");
+    await unmount();
+  });
+});
+
+/**
+ * The context card's tool rows: the group totals stay percentages, and each
+ * group expands into its tools with their token estimates, largest first.
+ */
+describe("AgentMeta's context breakdown tool list", () => {
+  it("expands a tool group into named per-tool token costs", async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command !== "agent_context_breakdown") return null;
+      return {
+        system: 1_000,
+        tools: 2_500,
+        mcpTools: 700,
+        messages: 9_000,
+        toolCosts: [
+          { name: "Read", tokens: 1_400, mcp: false },
+          { name: "Edit", tokens: 900, mcp: false },
+          { name: "mcp__browseros__run", tokens: 700, mcp: true },
+        ],
+      };
+    });
+    const { host, unmount } = await mount(usage(10_000));
+    await act(async () => {
+      (host.querySelector(".agent-ctx-trigger") as HTMLElement).click();
+    });
+    await act(async () => {});
+
+    const toggles = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".agent-ctx-toggle"));
+    const tools = toggles().find((b) => b.textContent?.includes("系统工具"));
+    expect(tools?.getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelectorAll(".agent-ctx-tools")).toHaveLength(0);
+
+    await act(async () => {
+      tools?.click();
+    });
+    expect(tools?.getAttribute("aria-expanded")).toBe("true");
+    const rows = Array.from(host.querySelectorAll(".agent-ctx-tools li")).map(
+      (li) => li.textContent,
+    );
+    expect(rows).toEqual(["Read1.4k tok", "Edit900 tok"]);
+
+    // The MCP group expands on its own; the built-in list stays open beside it.
+    const mcp = toggles().find((b) => b.textContent?.includes("MCP 工具"));
+    await act(async () => {
+      mcp?.click();
+    });
+    const mcpRows = Array.from(host.querySelectorAll(".agent-ctx-tools li")).map(
+      (li) => li.textContent,
+    );
+    expect(mcpRows).toContain("mcp__browseros__run700 tok");
+    expect(host.querySelectorAll(".agent-ctx-tools")).toHaveLength(2);
     await unmount();
   });
 });
