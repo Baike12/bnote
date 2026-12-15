@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getKeymapRevision, subscribeKeymap } from "@/commands/keybindingOverrides";
+import { runCommand } from "@/commands/registry";
 import { useCodeStore } from "../store";
 import { parseWebAddress, webTabTitle } from "../webTabs";
 import { webForwardBindings, webKeysScript } from "../webKeys";
@@ -111,6 +112,14 @@ export function CodeWebPane({ active }: { active: boolean }) {
         </button>
       </div>
       <div className="code-web-toolbar" data-tauri-drag-region="deep">
+        <button
+          type="button"
+          className="code-web-btn"
+          title="回到代码区 (⌘⌥/)"
+          onClick={() => runCommand("code.toggle-web-pane")}
+        >
+          {"<>"}
+        </button>
         <button type="button" className="code-web-btn" title="后退" onClick={back}>
           ‹
         </button>

@@ -2101,34 +2101,34 @@
   color: var(--danger);
 }
 
-/* Pure mode: code mode's two-column layout (content left taking the
-   remainder, agent right at its own width; the notes column is hidden while
-   its editor stays mounted inside display:none).
+/* Pure mode: code mode's two-column layout (agent left at its own width,
+   content right taking the remainder; the notes column is hidden while its
+   editor stays mounted inside display:none).
    This is its own arrangement, not a narrowing of the three-column one:
    `mainColumn` still names the working pane in normal mode, but with two
    columns there is no middle — the order and positional widths of the focused
-   arrangements would not put the content on the left and the agent on the
-   right. Reset them explicitly; the classes stay in the DOM, so leaving pure
-   returns to the normal arrangement the user had. */
-.code-layout.pure-mode > .content-pane {
+   arrangements would not put the agent on the left. Reset them explicitly; the
+   classes stay in the DOM, so leaving pure returns to the normal arrangement
+   the user had. */
+.code-layout.pure-mode > .study-left {
   order: 0;
-  flex: 1 1 0;
-  width: auto;
+  flex: 0 0 var(--agent-w);
+  width: var(--agent-w);
 }
 .code-layout.pure-mode > .resizer-agent {
   order: 1;
 }
-.code-layout.pure-mode > .study-left {
+.code-layout.pure-mode > .content-pane {
   order: 2;
-  flex: 0 0 var(--agent-w);
-  width: var(--agent-w);
+  flex: 1 1 0;
+  width: auto;
 }
 .code-layout.pure-mode > .study-right,
 .code-layout.pure-mode > .resizer-content {
   display: none;
 }
 /* Pure mode has no notes column to reserve a fifth of the row for: the
-   content's floor is the two-column 10% of `twoColumnRightWidth`, not the
+   content's floor is the two-column 10% of `twoColumnLeftWidth`, not the
    three-column 20%. */
 .code-layout.pure-mode {
   --agent-w: clamp(10%, var(--agent-src), calc(100% - var(--pane-reserve) - 10%));

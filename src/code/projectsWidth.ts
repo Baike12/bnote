@@ -21,6 +21,23 @@ function clamp(value: number, lo: number, hi: number): number {
 }
 
 /**
+ * The width the columns to the right of this divider never give up. In the
+ * normal three-column arrangement both the agent and the content are fixed
+ * preferences and the notes take the remainder, so both are reserved. In pure
+ * mode the content takes the remainder instead: reserving its measured width
+ * would leave the divider no room to move (the clamp collapses onto the
+ * floor), so only the fixed agent column is reserved; the content's 10% floor
+ * is applied by `projectsDividerWidth` itself.
+ */
+export function projectsReservedWidth(m: {
+  agentWidth: number;
+  contentWidth: number;
+  pureMode: boolean;
+}): number {
+  return m.pureMode ? m.agentWidth : m.agentWidth + m.contentWidth;
+}
+
+/**
  * The **seam** between CodeLayout and this model (docs/TESTING.md, "the seam
  * rule"): measurements are taken once at pointerdown, `dx` is the pointer
  * offset, and `reservedWidth` is the total width of the columns to the right

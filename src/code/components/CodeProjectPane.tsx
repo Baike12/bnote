@@ -5,6 +5,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { runCommand } from "@/commands/registry";
 import { useAppStore } from "@/state/appStore";
 import { startSplitDrag } from "@/components/splitDrag";
 import { useCodeStore } from "../store";
@@ -202,6 +203,18 @@ export function CodeProjectPane() {
           onClick={() => setTermOpen(!termOpen)}
         >
           终端
+        </button>
+        {/* The content column's other occupant: the switch sits with the
+            content it replaces, and the web pane carries the mirror button
+            back, so it is always reachable from where the pointer already is. */}
+        <button
+          type="button"
+          className="code-tool-btn"
+          title="网页区:在内容区打开浏览器(⌘⌥/)"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runCommand("code.toggle-web-pane")}
+        >
+          网页
         </button>
         {markdownFile && (
           <button

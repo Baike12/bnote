@@ -12,7 +12,6 @@ import {
   leftDividerWidths,
   middleDividerWidth,
   twoColumnLeftWidth,
-  twoColumnRightWidth,
   minColumnWidth,
   normalizeAgentWidth,
   normalizeContentWidth,
@@ -354,26 +353,5 @@ describe("twoColumnLeftWidth (code mode with the notes folded)", () => {
       host - RESIZER_WIDTH - min,
     );
     expect(twoColumnLeftWidth({ leftWidth: 320, hostWidth: 0 }, 50)).toBe(320);
-  });
-});
-
-describe("twoColumnRightWidth (pure mode: content left, agent right)", () => {
-  // The fixed preference sits on the right column: dragging the divider right
-  // narrows it, and both columns keep the other's 10% floor.
-  const host = 1400;
-  const min = minColumnWidth(host);
-
-  it("a pointer delta of +10px takes exactly 10px off the right column", () => {
-    expect(twoColumnRightWidth({ rightWidth: 320, hostWidth: host }, 0)).toBe(320);
-    expect(twoColumnRightWidth({ rightWidth: 320, hostWidth: host }, 10)).toBe(310);
-    expect(twoColumnRightWidth({ rightWidth: 320, hostWidth: host }, -10)).toBe(330);
-  });
-
-  it("stops at either 10% floor and never reports a negative width", () => {
-    expect(twoColumnRightWidth({ rightWidth: 320, hostWidth: host }, 10000)).toBe(min);
-    expect(twoColumnRightWidth({ rightWidth: 320, hostWidth: host }, -10000)).toBe(
-      host - RESIZER_WIDTH - min,
-    );
-    expect(twoColumnRightWidth({ rightWidth: 320, hostWidth: 0 }, 50)).toBe(320);
   });
 });

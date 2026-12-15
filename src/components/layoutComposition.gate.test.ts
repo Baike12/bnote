@@ -99,8 +99,8 @@ describe("code layout: projects | agent | code | notes", () => {
     expect(code).toContain("<EditorPane />");
     expect(code).toContain("<JsonFilePane />");
     // The pure-mode seam moves only the agent width: the content is the
-    // remainder on the left while the notes are hidden.
-    expect(code).toContain("twoColumnRightWidth(");
+    // remainder while the notes are hidden.
+    expect(code).toContain("twoColumnLeftWidth(");
     expect(code).toContain("if (pureMode) {");
   });
 
@@ -128,6 +128,16 @@ describe("code layout: projects | agent | code | notes", () => {
     }
     expect(code).toContain("projectsDividerWidth(");
     expect(study).not.toContain("projectsDividerWidth(");
+  });
+
+  it("keeps the code/web switch in both content occupants", () => {
+    // The switch lives with the content it replaces: the code toolbar opens
+    // the web pane and the web toolbar returns to code, so the way back is
+    // never hidden behind the state that replaced it.
+    const projectPane = readFileSync("src/code/components/CodeProjectPane.tsx", "utf8");
+    const webPane = readFileSync("src/code/components/CodeWebPane.tsx", "utf8");
+    expect(projectPane).toContain('runCommand("code.toggle-web-pane")');
+    expect(webPane).toContain('runCommand("code.toggle-web-pane")');
   });
 
   it("never mounts the study mode's panel kind", () => {

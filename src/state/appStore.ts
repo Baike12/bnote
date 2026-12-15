@@ -233,8 +233,8 @@ interface AppState {
   /** Put one column in the middle (see mainColumn). */
   setMainColumn: (column: MainColumn) => void;
   /**
-   * Code mode's two layouts: normal and pure (two columns, content left and
-   * agent right). Entering pure takes the notes out of the middle
+   * Code mode's two layouts: normal and pure (two columns, agent left and
+   * content right). Entering pure takes the notes out of the middle
    * (`mainColumn = "notes"`), so the setting and the arrangement cannot
    * disagree; leaving pure keeps whatever arrangement normal mode had.
    */
