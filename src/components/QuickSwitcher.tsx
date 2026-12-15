@@ -3,6 +3,7 @@ import { Modal } from "./Modal";
 import { buildSwitcherResults } from "@/lib/switcher";
 import { useSwitcherChord } from "./useSwitcherChord";
 import { inputGuards } from "@/lib/inputGuards";
+import { useHoverSelect } from "@/lib/hoverSelect";
 import { useAppStore } from "@/state/appStore";
 import { openNote } from "@/app/actions";
 import { joinPath } from "@/lib/path";
@@ -18,6 +19,7 @@ export function QuickSwitcher() {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const hover = useHoverSelect(setIndex);
 
   // Mirrors for the keyup/keydown listeners registered once per open.
   const resultsRef = useRef<{ item: string; positions: number[] }[]>([]);
@@ -96,7 +98,7 @@ export function QuickSwitcher() {
             <div
               key={rel}
               className={`switcher-row${i === index ? " active" : ""}`}
-              onMouseEnter={() => setIndex(i)}
+              onPointerMove={() => hover(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 choose(i);

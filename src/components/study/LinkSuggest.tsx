@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildSwitcherResults } from "@/lib/switcher";
 import { inputGuards } from "@/lib/inputGuards";
+import { useHoverSelect } from "@/lib/hoverSelect";
 import { editorApi } from "@/editor/api";
 import { imeApply, imeSyncToEditor } from "@/editor/imeSwitch";
 import { insertPickedLink, restoreEditorFocus } from "@/app/actions";
@@ -33,6 +34,7 @@ function LinkSuggestPanel({ anchor }: { anchor: LinkAnchor }) {
   const modal = useAppStore((s) => s.modal);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const hover = useHoverSelect(setIndex);
   const boxRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -153,7 +155,7 @@ function LinkSuggestPanel({ anchor }: { anchor: LinkAnchor }) {
           <div
             key={rel}
             className={`link-suggest-row${i === index ? " active" : ""}`}
-            onMouseEnter={() => setIndex(i)}
+            onPointerMove={() => hover(i)}
             onMouseDown={(e) => {
               e.preventDefault();
               choose(i);

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Modal } from "./Modal";
 import { fuzzySort } from "@/lib/fuzzy";
 import { inputGuards } from "@/lib/inputGuards";
+import { useHoverSelect } from "@/lib/hoverSelect";
 import { allCommands } from "@/commands/registry";
 import { bindingsForCommand, formatBinding } from "@/commands/keys";
 import { useAppStore } from "@/state/appStore";
@@ -11,6 +12,7 @@ export function CommandPalette() {
   const setModal = useAppStore((s) => s.setModal);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const hover = useHoverSelect(setIndex);
 
   const commands = useMemo(() => allCommands(), []);
   const results = useMemo(
@@ -61,7 +63,7 @@ export function CommandPalette() {
             <div
               key={item.id}
               className={`switcher-row${i === index ? " active" : ""}`}
-              onMouseEnter={() => setIndex(i)}
+              onPointerMove={() => hover(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 run(i);

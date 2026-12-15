@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { useSwitcherChord } from "@/components/useSwitcherChord";
 import { inputGuards } from "@/lib/inputGuards";
+import { useHoverSelect } from "@/lib/hoverSelect";
 import { useAppStore } from "@/state/appStore";
 import { filterMaterials, materialKey, recentMaterials } from "@/study/history";
 import { openStudyMaterial } from "@/study/openMaterial";
@@ -29,6 +30,7 @@ export function StudyMaterialsSwitcher() {
   const wereadBook = useAppStore((s) => s.studyWereadBook);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const hover = useHoverSelect(setIndex);
 
   const materials = useMemo(
     () => recentMaterials(history, vaultPath, stateDir),
@@ -112,7 +114,7 @@ export function StudyMaterialsSwitcher() {
               <div
                 key={materialKey(material)}
                 className={`switcher-row${i === index ? " active" : ""}`}
-                onMouseEnter={() => setIndex(i)}
+                onPointerMove={() => hover(i)}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   choose(i);

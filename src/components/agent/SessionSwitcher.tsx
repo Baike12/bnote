@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { useSwitcherChord } from "@/components/useSwitcherChord";
 import { inputGuards } from "@/lib/inputGuards";
+import { useHoverSelect } from "@/lib/hoverSelect";
 import { useAppStore } from "@/state/appStore";
 import { useProjectSidebarStore } from "@/code/projectSidebarStore";
 import { relativeTime } from "@/code/projectGroups";
@@ -31,6 +32,7 @@ export function SessionSwitcher() {
   const activeSession = useProjectSidebarStore((s) => s.activeSession);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const hover = useHoverSelect(setIndex);
   const [openedAt, setOpenedAt] = useState<Record<string, number>>({});
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -126,7 +128,7 @@ export function SessionSwitcher() {
             <div
               key={`${session.workdir}\u0000${session.id}`}
               className={`switcher-row is-session${i === index ? " active" : ""}`}
-              onMouseEnter={() => setIndex(i)}
+              onPointerMove={() => hover(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 choose(i);

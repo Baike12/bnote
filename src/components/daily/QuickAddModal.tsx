@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../Modal";
 import { fuzzySort } from "@/lib/fuzzy";
 import { inputGuards } from "@/lib/inputGuards";
+import { useHoverSelect } from "@/lib/hoverSelect";
 import { useAppStore, type QuickAddCommand } from "@/state/appStore";
 import { quickAddNote } from "@/app/actions";
 import { imeApply, imeSyncToEditor } from "@/editor/imeSwitch";
@@ -17,6 +18,7 @@ export function QuickAddModal() {
   const commands = useAppStore((s) => s.settings.quickAdd);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const hover = useHoverSelect(setIndex);
   const [picked, setPicked] = useState<QuickAddCommand | null>(null);
   const [name, setName] = useState("");
 
@@ -152,7 +154,7 @@ export function QuickAddModal() {
                 <div
                   key={`${cmd.name}-${cmd.folder}`}
                   className={`switcher-row${i === index ? " active" : ""}`}
-                  onMouseEnter={() => setIndex(i)}
+                  onPointerMove={() => hover(i)}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     pick(i);

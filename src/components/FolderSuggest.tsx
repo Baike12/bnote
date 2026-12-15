@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "@/state/appStore";
 import { inputGuards } from "@/lib/inputGuards";
+import { useHoverSelect } from "@/lib/hoverSelect";
 
 interface FolderSuggestProps {
   value: string;
@@ -18,6 +19,7 @@ export function FolderSuggest({ value, onChange, className, placeholder }: Folde
   const folders = useAppStore((s) => s.folders);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
+  const hover = useHoverSelect(setIndex);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const options = useMemo(() => ["", ...folders].sort((a, b) => a.localeCompare(b)), [folders]);
@@ -77,7 +79,7 @@ export function FolderSuggest({ value, onChange, className, placeholder }: Folde
             <div
               key={f || "/"}
               className={`folder-suggest-item${i === index ? " active" : ""}`}
-              onMouseEnter={() => setIndex(i)}
+              onPointerMove={() => hover(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 choose(f);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useHoverSelect } from "@/lib/hoverSelect";
 import { codeApi } from "../api";
 import { useCodeStore } from "../store";
 import { onCodeUiRequest, type CodeUiRequest } from "../ui";
@@ -37,6 +38,7 @@ function QuickOpen({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<CodeEntry[]>([]);
   const [index, setIndex] = useState(0);
+  const hover = useHoverSelect(setIndex);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -122,7 +124,7 @@ function QuickOpen({ onClose }: { onClose: () => void }) {
               type="button"
               key={hit.path}
               className={`code-overlay-row${i === index ? " is-active" : ""}`}
-              onMouseEnter={() => setIndex(i)}
+              onPointerMove={() => hover(i)}
               onClick={() => pick(hit.path)}
             >
               {hit.path}

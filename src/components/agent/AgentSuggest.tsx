@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 
 import { fuzzyMatchPath, fuzzyMatchTerms } from "@/lib/fuzzy";
+import { useHoverSelect } from "@/lib/hoverSelect";
 import { buildSwitcherResults } from "@/lib/switcher";
 import type { SkillInfo } from "@/lib/tauri";
 
@@ -184,6 +185,7 @@ export function AgentSuggest({
   onHover: (index: number) => void;
 }) {
   const empty = useMemo(() => items.length === 0, [items]);
+  const hover = useHoverSelect(onHover);
   const activeRef = useRef<HTMLButtonElement | null>(null);
   // The highlighted item must stay inside the visible window: the full skill
   // list scrolls now, so the keyboard walk has to carry the scroll with it.
@@ -209,7 +211,7 @@ export function AgentSuggest({
           role="option"
           aria-selected={i === activeIndex}
           className={`agent-suggest-item${i === activeIndex ? " is-active" : ""}`}
-          onMouseEnter={() => onHover(i)}
+          onPointerMove={() => hover(i)}
           onMouseDown={(e) => {
             // mousedown instead of click: it fires before the textarea's blur, otherwise the overlay is already gone.
             e.preventDefault();
