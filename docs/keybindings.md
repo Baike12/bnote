@@ -19,7 +19,6 @@ Active whatever has focus. Disjoint from every region's keys.
 | `Cmd+I` | 全局区：聚焦侧边栏 — `nav.focus-sidebar` |
 | `Cmd+P` | 全局区：命令面板 — `nav.command-palette` |
 | `Cmd+Q` | 全局区：退出应用 — `app.quit` |
-| `Cmd+Shift+A` | 全局区：快速添加文件 — `workspace.quick-add` |
 | `Cmd+Shift+K` | 全局区：快速待办:添加到今日日记的临时待办(⌘⇧K) — `workspace.capture-todo` |
 | `Cmd+Shift+P` | 全局区：进入 / 退出项目区(项目列表、项目待办、日记) — `view.toggle-projects` |
 | `Cmd+Shift+R` | 全局区：切换到最近打开的仓库(⌘⇧R) — `workspace.switch-recent-vault` |
@@ -60,6 +59,7 @@ Active while the note editor has focus (the notes column of the three-column wor
 | `Cmd+O` | 笔记区：快速跳转到文件 — `nav.quick-switcher` |
 | `Cmd+S` | 笔记区：保存当前笔记 — `workspace.save-note` |
 | `Cmd+Shift+;` | 笔记区：有序列表:切换当前行编号 — `edit.toggle-numbered-list` |
+| `Cmd+Shift+A` | 笔记区：快速添加文件 — `workspace.quick-add` |
 | `Cmd+Shift+B` | 笔记区：插入 Callout 块 / 跳到关联块 — `edit.insert-callout` |
 | `Cmd+Shift+C` | 笔记区：插入代码块 — `edit.insert-code-block` |
 | `Cmd+Shift+D` | 笔记区：删除线 — `edit.toggle-strikethrough` |
@@ -142,6 +142,7 @@ Active in the project view. The note-editing commands have their own copy here w
 | `Cmd+O` | 项目区：快速跳转到文件 — `nav.quick-switcher` |
 | `Cmd+S` | 项目区：保存当前笔记 — `workspace.save-note` |
 | `Cmd+Shift+;` | 项目区：有序列表:切换当前行编号 — `edit.toggle-numbered-list` |
+| `Cmd+Shift+A` | 项目区：快速添加文件 — `workspace.quick-add` |
 | `Cmd+Shift+ArrowDown` | 项目区：下一个项目 — `project.next` |
 | `Cmd+Shift+ArrowUp` | 项目区：上一个项目 — `project.prev` |
 | `Cmd+Shift+B` | 项目区：插入 Callout 块 / 跳到关联块 — `edit.insert-callout` |

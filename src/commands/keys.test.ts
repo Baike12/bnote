@@ -241,6 +241,18 @@ describe("region dispatch", () => {
     expect(commandsForKey("Mod-Shift-o", "code")).toEqual(["code.quick-open"]);
   });
 
+  it("⌘⇧A quick-adds a note inside the notes region and never outside it", () => {
+    // Quick add only creates a note in a vault folder — note creation, so it
+    // belongs beside new-note instead of in the global layer.
+    expect(defaultRegionOf("workspace.quick-add")).toBe("notes");
+    expect(defaultRegionsOf("workspace.quick-add")).toEqual(["notes", "project"]);
+    expect(commandsForKey("Mod-Shift-a", "notes")).toEqual(["workspace.quick-add"]);
+    expect(commandsForKey("Mod-Shift-a", "project")).toEqual(["workspace.quick-add"]);
+    expect(commandsForKey("Mod-Shift-a", "global")).toEqual([]);
+    expect(commandsForKey("Mod-Shift-a", "agent")).toEqual([]);
+    expect(commandsForKey("Mod-Shift-a", "code")).toEqual([]);
+  });
+
   it("the region switch commands exist in every region that can reach the target (each region holds its own copy)", () => {
     // Code mode is a three-column layout too: the caret can go back to the
     // notes column, the Agent panel, and the content column (the open file).

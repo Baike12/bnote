@@ -386,6 +386,9 @@ const REGION_EXACT: Record<string, KeyRegion> = {
   "nav.back-link": "notes",
   "nav.quick-switcher": "notes",
   "workspace.new-note": "notes",
+  // Quick add only ever creates a note in a vault folder, so it is note
+  // creation, not an app-level action: same region as new-note.
+  "workspace.quick-add": "notes",
   "workspace.open-daily": "notes",
   "workspace.save-note": "notes",
   "workspace.open-drawing": "notes",
