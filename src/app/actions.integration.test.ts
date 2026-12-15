@@ -279,6 +279,37 @@ describe("openVault", () => {
     expect(getConfigSnapshot().recentVaults?.[0]).toBe(ROOT);
   });
 
+  it("re-seeds the config mirrors so opening a file cannot restore the old paths", async () => {
+    await seedVault({ "a.md": "hello" });
+    const home = fakeVault.homeRoot;
+    const state = fakeVault.stateDir;
+    const oldPdf = `${ROOT}/.bnote/materials/pdfs/a.pdf`;
+    const oldRecent = `${ROOT}/.bnote/invest/x.md`;
+    const history = {
+      pdfs: [{ path: oldPdf, relPath: ".bnote/materials/pdfs/a.pdf", title: "a", at: 1 }],
+      urls: [],
+      weread: [],
+    };
+    useAppStore.setState({ homePath: home, recentFiles: [oldRecent], studyHistory: history });
+    setConfigSnapshot({
+      lastVault: ROOT,
+      lastFileByVault: { [ROOT]: `${ROOT}/a.md` },
+      recentFiles: [oldRecent],
+      studyHistory: history,
+    });
+
+    expect(await openVault(ROOT)).toBe(true);
+
+    // openVault opens the last file, whose openFile persists the store list:
+    // the rewrite only survives if the store was re-seeded from it.
+    const held = useAppStore.getState();
+    expect(held.recentFiles).toContain(`${home}/invest/x.md`);
+    expect(held.recentFiles).not.toContain(oldRecent);
+    expect(held.studyHistory.pdfs[0]?.path).toBe(`${state}/materials/pdfs/a.pdf`);
+    expect(getConfigSnapshot().recentFiles).toEqual(held.recentFiles);
+    expect(getConfigSnapshot().studyHistory?.pdfs[0]?.path).toBe(`${state}/materials/pdfs/a.pdf`);
+  });
+
   it("a bad vault path is reported honestly and leaves the old state alone", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     fakeVault.failNext("setVault", "INVALID_VAULT: not a directory");
