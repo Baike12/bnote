@@ -1,5 +1,5 @@
 import { useMemo, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { agentApi } from "@/lib/tauri";
+import { agentApi, type AgentQueuedInput } from "@/lib/tauri";
 import type { CodeProjectRef, Settings } from "@/state/appStore";
 import { forkLabel } from "@/study/agentFork";
 import { MAX_IMAGES_PER_MESSAGE, fileToAgentImage, type AgentImage } from "@/study/agentImages";
@@ -33,6 +33,10 @@ export type SendPathArgs = {
   skills: { name: string }[];
   mode: "study" | "code" | "invest";
   codeProject: CodeProjectRef | null;
+  /** The active session's backend queue of messages waiting for the next turn. */
+  queued: AgentQueuedInput[];
+  /** Yields the running turn and sends one queued message next (agents keep running). */
+  sendQueuedNow: (id: number) => void;
   /** What Enter does while the turn is still generating (the settings choice). */
   sendWhileBusy: Settings["agentSendWhileBusy"];
   agentModeRef: RefObject<AgentModeName>;
@@ -81,6 +85,8 @@ export function useSendPath(args: SendPathArgs) {
     skills,
     mode,
     codeProject,
+    queued,
+    sendQueuedNow,
     sendWhileBusy,
     agentModeRef,
     busyRef,
@@ -412,7 +418,14 @@ export function useSendPath(args: SendPathArgs) {
     // The next ↑ refetches: this prompt is about to enter the history file.
     resetHistory();
     if (!conv) return;
-    if (!text && pendingImages.length === 0) return;
+    if (!text && pendingImages.length === 0) {
+      // Enter in an empty box is the keyboard's 立即: the oldest queued message
+      // goes now through the same backend path as the strip's button, which
+      // yields the turn and detaches running agents instead of cancelling them.
+      const head = queued[0];
+      if (head && !conv.agent) sendQueuedNow(head.id);
+      return;
+    }
     // A subagent's timeline is read-only: the child lives outside the app's
     // session registry, so there is nothing to send to. Its own input arrived
     // from the model's Agent call, and a follow-up goes through SendMessage

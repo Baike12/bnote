@@ -342,7 +342,10 @@ export function AgentPanel({
    * `jobs` event is what writes it.
    */
   const activeSessionId = activeConv?.sessionId ?? null;
-  const { queues, queuedCount, setQueue } = useInputQueue(activeSessionId);
+  const { queuedCount, setQueue, activeQueue, removeQueued, sendQueuedNow } = useInputQueue(
+    activeSessionId,
+    showToast,
+  );
   const {
     jobs: activeJobs,
     jobsNow,
@@ -564,6 +567,8 @@ export function AgentPanel({
     skills,
     mode,
     codeProject,
+    queued: activeQueue,
+    sendQueuedNow,
     sendWhileBusy,
     agentModeRef,
     busyRef,
@@ -748,19 +753,9 @@ export function AgentPanel({
       setSuggestIndex={setSuggestIndex}
       pickSuggestion={prompt.pickSuggestion}
       pendingImages={pendingImages}
-      queued={activeSessionId ? (queues[activeSessionId] ?? []) : []}
-      onRemoveQueued={(id) => {
-        if (!activeSessionId) return;
-        void agentApi
-          .removeQueuedInput(activeSessionId, id)
-          .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
-      }}
-      onSendNowQueued={(id) => {
-        if (!activeSessionId) return;
-        void agentApi
-          .sendQueuedNow(activeSessionId, id)
-          .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
-      }}
+      queued={activeQueue}
+      onRemoveQueued={removeQueued}
+      onSendNowQueued={sendQueuedNow}
       composerRef={composerRef}
       composingRef={composingRef}
       skillNames={skillNames}

@@ -135,6 +135,23 @@ describe("sending while a turn is still generating", () => {
     expect(send).toMatch(/await submit\(/);
     expect(send).not.toMatch(/abortSession\(/);
   });
+
+  it("Enter on an empty composer sends the queue head now through the backend", () => {
+    // The keyboard's 立即: the oldest queued message takes the same backend
+    // path as the strip's button, which yields the turn and detaches attached
+    // agents — it never calls abort, so no running agent is cancelled.
+    const sendAt = panel.indexOf("async function send()");
+    const send = panel.slice(sendAt, panel.indexOf("\n  function abort()", sendAt));
+    const emptyAt = send.indexOf("if (!text && pendingImages.length === 0)");
+    expect(emptyAt).toBeGreaterThan(-1);
+    const empty = send.slice(emptyAt, send.indexOf("return;", emptyAt));
+    expect(empty).toMatch(/const head = queued\[0\];/);
+    expect(empty).toMatch(/if \(head && !conv\.agent\) sendQueuedNow\(head\.id\);/);
+    expect(empty).not.toMatch(/abort/);
+    // One handler for the strip's button and the composer gesture.
+    expect(panel).toContain("onSendNowQueued={sendQueuedNow}");
+    expect(panel).toContain("queued: activeQueue,");
+  });
 });
 
 /**

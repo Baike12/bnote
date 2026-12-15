@@ -45,9 +45,10 @@ export function useBusySessions() {
 /**
  * The backend-owned queue of messages waiting for the next turn, per session.
  * The strip is a view of this; a queue event for a background session still
- * updates its own entry.
+ * updates its own entry. The hook owns the queue's mutations too, so the strip
+ * and the composer's empty-Enter gesture take one path.
  */
-export function useInputQueue(activeSessionId: string | null) {
+export function useInputQueue(activeSessionId: string | null, showToast: (msg: string) => void) {
   const [queues, setQueues] = useState<Record<string, AgentQueuedInput[]>>({});
   const setQueue = useCallback((sessionId: string, inputs: AgentQueuedInput[]) => {
     setQueues((prev) => {
@@ -70,9 +71,31 @@ export function useInputQueue(activeSessionId: string | null) {
       alive = false;
     };
   }, [activeSessionId, setQueue]);
+  const activeQueue = activeSessionId ? (queues[activeSessionId] ?? EMPTY_QUEUE) : EMPTY_QUEUE;
+  const fail = useCallback(
+    (e: unknown) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")),
+    [showToast],
+  );
+  const removeQueued = useCallback(
+    (id: number) => {
+      if (!activeSessionId) return;
+      void agentApi.removeQueuedInput(activeSessionId, id).catch(fail);
+    },
+    [activeSessionId, fail],
+  );
+  const sendQueuedNow = useCallback(
+    (id: number) => {
+      if (!activeSessionId) return;
+      void agentApi.sendQueuedNow(activeSessionId, id).catch(fail);
+    },
+    [activeSessionId, fail],
+  );
   const queuedCount = Object.values(queues).reduce((n, list) => n + list.length, 0);
-  return { queues, queuedCount, setQueue };
+  return { queuedCount, setQueue, activeQueue, removeQueued, sendQueuedNow };
 }
+
+/** Stable empty queue so a session without pending inputs keeps one identity per render. */
+const EMPTY_QUEUE: AgentQueuedInput[] = [];
 
 export type PanelInteraction =
   { kind: "approval"; approval: ApprovalRequest } | { kind: "question"; question: PendingQuestion };

@@ -450,13 +450,15 @@ export function AgentPanelView(props: AgentPanelViewProps) {
 
       {/* Messages waiting in the backend queue: the strip is a view of the
           session's pending inputs. Sending never aborts a running agent; 立即
-          only lets the current turn yield and starts this message next. */}
+          (or Enter on an empty composer) lets the current turn yield and starts
+          this message next. */}
       {queued.length > 0 && (
         <div className="agent-queue">
           <div className="agent-queue-head">
             <span className="agent-queue-title">排队中</span>
             <span className="agent-queue-count">
-              {queued.length} 条 · 当前轮结束后发送 · 立即不会中止运行中的代理
+              {queued.length} 条 · 当前轮结束后发送 ·
+              空输入框按回车立即发送第一条（不中止运行中的代理）
             </span>
           </div>
           {queued.map((item) => (
