@@ -211,9 +211,9 @@ pub enum AgentEvent {
         session_cache_read: u64,
         #[serde(rename = "sessionRequests")]
         session_requests: u64,
-        /// Decode window of this request in milliseconds (first content delta →
-        /// the provider returning), the denominator of the footer's tok/s
-        /// reading. `None` when the request streamed no content delta.
+        /// Decode window of this request in milliseconds (the provider's
+        /// response head → the stream ending), the denominator of the footer's
+        /// tok/s reading. `None` when no response head arrived.
         #[serde(rename = "decodeMs")]
         decode_ms: Option<u64>,
     },
@@ -418,8 +418,8 @@ pub struct TurnResult {
     pub blocks: Vec<Content>,
     pub stop_reason: String,
     pub usage: Option<TokenUsage>,
-    /// The request's decode window (first content delta → the provider
-    /// returning), measured where the bytes arrive. The stream pacer delays
+    /// The request's decode window (the provider's response head → the stream
+    /// ending), measured where the bytes arrive. The stream pacer delays
     /// display events, so the frontend cannot time this honestly.
     pub decode_ms: Option<u64>,
     /// The model's output hit the token ceiling: the loop may raise the ceiling

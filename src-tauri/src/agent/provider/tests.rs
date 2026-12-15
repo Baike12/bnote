@@ -629,27 +629,24 @@ fn openai_image_only_message_has_no_empty_text_part() {
     assert_eq!(parts[0]["type"], "image_url");
 }
 
-/// The decode clock opens on the first *content* delta, not on the request
-/// head or a tool event: that is the window the footer divides output tokens
-/// by, and the frontend cannot time it (the stream pacer delays display).
+/// The decode clock opens on the provider's response head, not on the first
+/// content delta: a buffering gateway flushes content deltas in a burst at the
+/// end of the response, which would collapse a delta-started window to a few
+/// milliseconds and report absurd speeds (27,500 tok/s). A retry's response
+/// head restarts the window so backoff never counts as decode time.
 #[test]
-fn the_decode_clock_opens_on_the_first_content_delta() {
+fn the_decode_clock_opens_at_the_response_head_and_restarts_on_retry() {
     let clock = super::turn::DecodeClock::new();
-    assert_eq!(clock.decode_ms(), None, "nothing has streamed yet");
-    clock.observe(&AgentEvent::ToolStart {
-        id: "t1".into(),
-        name: "Read".into(),
-        input: json!({}),
-    });
-    assert_eq!(clock.decode_ms(), None, "a tool start is not a token");
-    std::thread::sleep(Duration::from_millis(20));
-    clock.observe(&AgentEvent::ThinkingDelta { text: "…".into() });
+    assert_eq!(clock.decode_ms(), None, "no response head yet");
+    clock.mark_response();
     std::thread::sleep(Duration::from_millis(40));
-    // A later delta must not reopen the window: the first one wins.
-    clock.observe(&AgentEvent::TextDelta { text: "x".into() });
     let window = clock.decode_ms().expect("the window is open");
+    assert!(window >= 30, "the window runs from the head: {window}ms");
+    std::thread::sleep(Duration::from_millis(10));
+    clock.mark_response();
+    let restarted = clock.decode_ms().expect("the retry reopens it");
     assert!(
-        window >= 30,
-        "the window starts at the first delta, not the last: {window}ms"
+        restarted < 20,
+        "a retry's head replaces the failed attempt's: {restarted}ms"
     );
 }

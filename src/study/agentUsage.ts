@@ -25,8 +25,9 @@ export interface AgentUsage {
   sessionRequests: number;
   /**
    * The decode window of that request, measured by the backend where the
-   * bytes arrive (first content delta → stream end). The frontend cannot time
-   * it: the stream pacer delays display events behind a display clock.
+   * bytes arrive (response head → stream end; never first content delta,
+   * which a buffering gateway collapses into a burst). The frontend cannot
+   * time it: the stream pacer delays display events behind a display clock.
    */
   decodeMs: number | null;
 }
@@ -53,9 +54,9 @@ export function contextLabel(usage: AgentUsage | null, limit: number): string {
 
 /**
  * The last request's decode speed in tokens/second, or null when the request
- * recorded no window (a restored session, a tool-only round) or streamed no
- * content. Decode time is the backend's measurement; `output` is the
- * provider's count, so the figure is reported, never estimated.
+ * recorded no window (a restored session) or the window collapsed to zero.
+ * Decode time is the backend's measurement (response head → stream end);
+ * `output` is the provider's count, so the figure is reported, never estimated.
  */
 export function decodeSpeed(usage: AgentUsage | null): number | null {
   if (!usage || usage.decodeMs === null || usage.decodeMs <= 0 || usage.output <= 0) return null;

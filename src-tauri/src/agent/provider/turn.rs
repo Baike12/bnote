@@ -5,50 +5,48 @@ use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-/// Times one request's decode phase: from the first content delta to the
-/// provider returning.
+/// Times one request's decode window: from the provider's response head (the
+/// HTTP response opening, i.e. Anthropic's `message_start` / OpenAI's first
+/// stream chunk) to the stream ending.
+///
+/// It deliberately does not open on the first content delta: gateways buffer
+/// and flush SSE deltas in bursts (observed: 70+ deltas within 10 ms), which
+/// collapses a first-delta window to a few milliseconds and turns
+/// output/window into nonsense (27,500 tok/s). The response head is sent before
+/// the provider generates, so head → end always spans the real generation
+/// time; the only extra cost is the short gap between head and first token.
 ///
 /// It lives here because this is where the bytes actually arrive: the UI's
 /// stream pacer queues deltas behind a display clock (a ~120 ms lag), so a
 /// timestamp taken in the panel would report the painter's rate, not the
-/// model's. The clock is lock-free — the first delta only ever wins one
-/// compare-exchange, every later event just reads an atomic.
+/// model's. The clock is lock-free — any thread may mark the response and read
+/// the window concurrently.
 pub(super) struct DecodeClock {
     started: Instant,
-    /// The first delta's offset + 1 in milliseconds; 0 = no delta yet, so
-    /// the encoding is unambiguous (a delta at t=0 is still a delta).
-    first_ms: AtomicU64,
+    /// The latest response head's offset + 1 in milliseconds; 0 = none yet, so
+    /// the encoding is unambiguous (a head at t=0 is still a head).
+    response_ms: AtomicU64,
 }
 
 impl DecodeClock {
     pub(super) fn new() -> Self {
         Self {
             started: Instant::now(),
-            first_ms: AtomicU64::new(0),
+            response_ms: AtomicU64::new(0),
         }
     }
 
-    /// Opens the window on the first text or thinking delta; anything else
-    /// (tool starts, notices) and every later delta is ignored.
-    pub(super) fn observe(&self, event: &AgentEvent) {
-        if !matches!(
-            event,
-            AgentEvent::TextDelta { .. } | AgentEvent::ThinkingDelta { .. }
-        ) {
-            return;
-        }
-        let _ = self.first_ms.compare_exchange(
-            0,
-            self.offset_ms() + 1,
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        );
+    /// Marks the response head of the attempt now streaming. A retry's head
+    /// replaces the failed attempt's, so the window never includes backoff.
+    pub(super) fn mark_response(&self) {
+        self.response_ms
+            .store(self.offset_ms() + 1, Ordering::Relaxed);
     }
 
-    /// The window so far; `None` while no content delta has arrived.
+    /// The window so far; `None` before a response head arrived.
     pub(super) fn decode_ms(&self) -> Option<u64> {
-        let first = self.first_ms.load(Ordering::Relaxed);
-        (first > 0).then(|| self.offset_ms().saturating_sub(first - 1))
+        let start = self.response_ms.load(Ordering::Relaxed);
+        (start > 0).then(|| self.offset_ms().saturating_sub(start - 1))
     }
 
     fn offset_ms(&self) -> u64 {
@@ -179,15 +177,11 @@ impl Provider {
         opts: &TurnOptions,
     ) -> Result<TurnResult, String> {
         let clock = DecodeClock::new();
-        let timed_sink = |event: AgentEvent| {
-            clock.observe(&event);
-            sink(event);
-        };
         let provider = if self.kind == "anthropic" {
-            self.stream_anthropic(system, items, tools, &timed_sink, opts)
+            self.stream_anthropic(system, items, tools, sink, &clock, opts)
                 .await
         } else {
-            self.stream_openai(system, items, tools, &timed_sink, opts)
+            self.stream_openai(system, items, tools, sink, &clock, opts)
                 .await
         };
         let mut turn = provider?;

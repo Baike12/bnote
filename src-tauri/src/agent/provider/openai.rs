@@ -1,5 +1,6 @@
 //! The OpenAI-compatible chat-completions stream.
 
+use super::turn::DecodeClock;
 use super::wire::*;
 use super::*;
 
@@ -10,6 +11,7 @@ impl Provider {
         items: &[ChatItem],
         tools: &[ToolDef],
         sink: &(dyn Fn(AgentEvent) + Send + Sync),
+        clock: &DecodeClock,
         opts: &TurnOptions,
     ) -> Result<TurnResult, String> {
         // OpenAI has a single system message: drop the cache boundary marker and
@@ -85,6 +87,10 @@ impl Provider {
                     STREAM_IDLE_TIMEOUT,
                 )
                 .await?;
+            // The response head is in: the decode window opens here (see
+            // DecodeClock). It must not open on content deltas — a buffering
+            // gateway delivers them in a burst at the very end.
+            clock.mark_response();
             let status = resp.status().as_u16();
             let content_type = resp
                 .headers()
