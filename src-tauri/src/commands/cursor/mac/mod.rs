@@ -73,6 +73,24 @@ fn apply_cursor(cursor: *mut NSCursor) {
     unsafe { original(cursor.cast(), sel!(set)) };
 }
 
+/// The topmost window under the pointer, if it belongs to this app.
+fn window_at_pointer(mtm: MainThreadMarker) -> Option<Retained<NSWindow>> {
+    let mouse = NSEvent::mouseLocation();
+    let number = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0, mtm);
+    if number == 0 {
+        return None;
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    let windows = app.windows();
+    for index in 0..windows.count() {
+        let candidate = windows.objectAtIndex(index);
+        if candidate.windowNumber() == number {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 /// The cursor an owned page reported for the view under the pointer, if any.
 ///
 /// The topmost view under the pointer is found the way AppKit does: the window
@@ -87,21 +105,7 @@ fn owned_cursor_at_pointer() -> Option<*mut NSCursor> {
         return None;
     }
     let mouse = NSEvent::mouseLocation();
-    let number = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0, mtm);
-    if number == 0 {
-        return None;
-    }
-    let app = NSApplication::sharedApplication(mtm);
-    let windows = app.windows();
-    let mut window = None;
-    for index in 0..windows.count() {
-        let candidate = windows.objectAtIndex(index);
-        if candidate.windowNumber() == number {
-            window = Some(candidate);
-            break;
-        }
-    }
-    let window = window?;
+    let window = window_at_pointer(mtm)?;
     let content = window.contentView()?;
     let window_point = window.convertPointFromScreen(mouse);
     let hit_point = match unsafe { content.superview() } {

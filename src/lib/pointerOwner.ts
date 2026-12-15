@@ -21,6 +21,12 @@ import {
  * Resolution runs once per animation frame at most. Every event that can change
  * the element under a pointer that does not move (scroll, resize, a key that
  * toggles a tool, the gesture lock) asks for another pass.
+ *
+ * The pointer position itself comes from pointer events. A window move or
+ * resize changes the client coordinates of a stationary pointer, so the native
+ * layer feeds the window a synthetic mouse move after any geometry change
+ * (focus lock/unlock included); the resulting pointer event refreshes the
+ * position before the next resolve.
  */
 
 /** One owner for one window's document. */

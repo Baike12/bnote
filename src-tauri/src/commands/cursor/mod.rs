@@ -8,7 +8,10 @@
 //! paints exactly that shape and re-asserts it whenever macOS may have replaced
 //! the cursor behind the app's back (app deactivation, a window becoming key,
 //! the focus lock changing the window's shape). The platform therefore cannot
-//! leave a stale pointer on screen.
+//! leave a stale pointer on screen. Window geometry changes also feed the
+//! window a synthetic mouse move: the page's cached client coordinates belong
+//! to the old frame, so a move is what lets it hit-test the new element under a
+//! stationary pointer.
 //!
 //! Why the page resolves instead of relying on WebKit's own cursor pipeline:
 //! the engine re-derives the cursor in its web process on every mouse move and

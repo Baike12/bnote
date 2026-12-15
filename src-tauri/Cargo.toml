@@ -142,6 +142,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSObject",
   "NSOperation",
   "NSString",
+  "NSTimer",
   "block2",
 ] }
 # 专注模式的硬锁(commands/focus.rs):CGEventTap 吞掉 ⌘Tab / ⌘Space 这类系统级

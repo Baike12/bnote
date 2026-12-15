@@ -1,19 +1,23 @@
 //! Installation: the interceptor, the monitors and the activation observers.
 
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp};
 use objc2::{define_class, msg_send, sel, AnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSApplication, NSApplicationDidBecomeActiveNotification, NSEvent, NSEventMask,
     NSEventModifierFlags, NSEventType, NSWindow, NSWindowDidBecomeKeyNotification,
+    NSWindowDidMoveNotification, NSWindowDidResizeNotification,
 };
-use objc2_foundation::{NSDate, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect};
+use objc2_foundation::{
+    NSDate, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect, NSTimer,
+};
 
 use super::{
-    bnote_cursor_set, owned_cursor_at_pointer, repair, SetFn, CLICK_MONITOR, INSTALLED, OBSERVING,
+    bnote_cursor_set, repair, window_at_pointer, SetFn, CLICK_MONITOR, INSTALLED, OBSERVING,
     ORIGINAL_SET, REPAIR_MONITOR, SCROLL_MONITOR,
 };
 
@@ -36,29 +40,56 @@ fn install_once() {
     ORIGINAL_SET.store(original as usize, Ordering::SeqCst);
 }
 
-/// Re-derives the cursor at the pointer for a view this app does not own.
+/// A synthetic move is already scheduled for the next runloop turn.
+static NUDGE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Re-derives the cursor at the pointer by feeding the window a mouse move at
+/// its current location.
 ///
 /// WebKit re-derives a cursor only when a mouse move reaches the page, and the
 /// UI process drops that request from an inactive window, a window another
 /// window covers, or a point AppKit has a cursor rect on. A programmatic window
-/// change (the focus lock's fake fullscreen and its restore) puts a different
-/// element under a stationary pointer, so the previous shape stays until the
-/// user moves the mouse. WebKit feeds the page the same synthetic move after
-/// leaving fullscreen (`WKFullScreenWindowController.mm`, FIXME 53342); this is
-/// that nudge, queued through the app's event loop so it hits the page exactly
-/// like a real move.
+/// change (the focus lock's fake fullscreen and its restore, a move or a
+/// resize) puts a different element under a stationary pointer, so the previous
+/// shape stays until the user moves the mouse. WebKit feeds the page the same
+/// synthetic move after leaving fullscreen (`WKFullScreenWindowController.mm`,
+/// FIXME 53342); this is that nudge, queued through the app's event loop so it
+/// hits the page exactly like a real move.
 ///
-/// Owned views need none of this: their page resolves the shape and this module
-/// paints it.
+/// The nudge is required for owned views too: their page resolves the shape,
+/// but the geometry change invalidates the last pointer event's client
+/// coordinates, so the page needs a fresh move to hit-test the right element.
+///
+/// One geometry change emits several DidMove/DidResize notifications, and
+/// posted events are dispatched after the change has settled. Coalescing to
+/// one timer on the next runloop turn means the move that runs carries the
+/// final frame's coordinates: an intermediate one can never land last and
+/// overwrite the correct pointer position.
 pub fn refresh_at_pointer() {
-    if owned_cursor_at_pointer().is_some() {
+    if MainThreadMarker::new().is_none() {
         return;
     }
+    if NUDGE_PENDING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let block = RcBlock::new(|_timer: NonNull<NSTimer>| {
+        NUDGE_PENDING.store(false, Ordering::SeqCst);
+        refresh_at_pointer_now();
+    });
+    // Scheduled on the current run loop in the default mode: during a live
+    // drag the tracking mode defers it until the drag settles, which is the
+    // geometry the pointer actually rests in.
+    let _ = unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.0, false, &block) };
+}
+
+fn refresh_at_pointer_now() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
     let app = NSApplication::sharedApplication(mtm);
-    let Some(window) = app.keyWindow() else {
+    // The window under the pointer owns the cursor, which is not always the
+    // key window (a child preview window can sit over the main one).
+    let Some(window) = window_at_pointer(mtm).or_else(|| app.keyWindow()) else {
         return;
     };
     refresh_at_window(&window, mtm);
@@ -180,9 +211,20 @@ define_class!(
         fn cursor_refresh(&self, _note: &NSNotification) {
             // Activation and a window becoming key are moments macOS may have
             // replaced the cursor with an arrow without telling this process.
-            // Re-assert what owns the pointer, then let an unowned view
-            // re-derive its own shape.
+            // Re-assert what owns the pointer, then feed the window a move so
+            // its page re-hit-tests at fresh client coordinates.
             repair(true);
+            refresh_at_pointer();
+        }
+
+        /// A geometry change moves a different element under a stationary
+        /// pointer: feed the window one move so the page can hit-test (and an
+        /// unowned view can re-derive its own shape). The owned shape is not
+        /// re-asserted here: it belongs to the element the page is about to
+        /// resolve, so painting the previous shape first would only show a
+        /// stale cursor for a frame.
+        #[unsafe(method(cursorNudge:))]
+        fn cursor_nudge(&self, _note: &NSNotification) {
             refresh_at_pointer();
         }
     }
@@ -216,6 +258,22 @@ fn install_observers() {
             observer,
             sel!(cursorRefresh:),
             Some(NSWindowDidBecomeKeyNotification),
+            None,
+        );
+        // Every geometry change under a stationary pointer changes which
+        // element sits at the page's cached client coordinates (and may change
+        // that coordinate itself). The page can only learn the new position
+        // from a mouse move, so the window has to be fed one.
+        center.addObserver_selector_name_object(
+            observer,
+            sel!(cursorNudge:),
+            Some(NSWindowDidMoveNotification),
+            None,
+        );
+        center.addObserver_selector_name_object(
+            observer,
+            sel!(cursorNudge:),
+            Some(NSWindowDidResizeNotification),
             None,
         );
     }
