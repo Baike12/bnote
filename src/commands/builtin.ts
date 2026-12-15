@@ -293,12 +293,12 @@ const defs: CommandDef[] = [
   },
   {
     // Code mode has two layouts: normal (projects | agent | content | notes,
-    // with the focused swaps) and pure (projects | agent | content, agent
-    // left and content right). The notes pane stays mounted in pure mode (the
+    // with the focused swaps) and pure (projects | content | agent, content
+    // left and agent right). The notes pane stays mounted in pure mode (the
     // editor keeps its document and undo stack); CSS hides the column and its
     // divider, and the content takes the remainder.
     id: "view.toggle-code-pure-mode",
-    title: "代码模式:切换普通 / 纯净模式(纯净:Agent 左、内容右两栏)",
+    title: "代码模式:切换普通 / 纯净模式(纯净:内容左、Agent右两栏)",
     category: "视图",
     when: () => useAppStore.getState().mode === "code",
     run: () => useAppStore.getState().toggleCodePureMode(),

@@ -158,8 +158,8 @@ export interface Settings {
   /** Whether the project-and-session sidebar of code mode is shown. */
   codeProjectsOpen: boolean;
   /**
-   * Whether code mode uses the pure layout: two columns, agent left and
-   * content right, with the projects rail kept. Normal mode is the full
+   * Whether code mode uses the pure layout: two columns, content left and
+   * agent right, with the projects rail kept. Normal mode is the full
    * arrangement (projects | agent | content | notes, with the focused swaps).
    * The notes pane stays mounted in pure mode, so switching back keeps its
    * document and undo history.

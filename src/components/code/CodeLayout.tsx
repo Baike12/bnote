@@ -12,7 +12,7 @@ import {
   focusedClass,
   leftDividerWidths,
   middleDividerWidth,
-  twoColumnLeftWidth,
+  twoColumnRightWidth,
 } from "@/study/layoutModel";
 import { useCodeStore } from "@/code/store";
 import { projectsDividerWidth } from "@/code/projectsWidth";
@@ -22,8 +22,8 @@ import { releaseColumnCaret } from "@/lib/columnCaret";
 
 /**
  * Code mode has two layouts: normal (projects | agent | code project | notes,
- * with the focused swaps) and pure (projects | agent | content, agent left
- * and content right, notes hidden).
+ * with the focused swaps) and pure (projects | content | agent, content left
+ * and agent right, notes hidden).
  *
  * The projects column carries the project-and-session list, so the widths are
  * their own settings (`codeProjectsWidth` / `codeAgentWidth` /
@@ -123,15 +123,16 @@ export function CodeLayout() {
     const leftWidth = leftPane.getBoundingClientRect().width;
     const rightWidth = middlePane.getBoundingClientRect().width;
     if (pureMode) {
-      // Pure mode: the content column is the remainder, so only the agent
-      // width is a preference — committing the measured content width would
-      // shift the split again when normal mode returns.
+      // Pure mode: content on the left takes the remainder and the agent keeps
+      // its own width on the right, so only the agent width is a preference —
+      // committing the measured content width would shift the split again when
+      // normal mode returns. Dragging the divider right narrows the agent.
       startDrag(
         event,
         ["--agent-src"],
         { "--agent-src": agentWidth },
         (dx) => ({
-          "--agent-src": twoColumnLeftWidth({ leftWidth, hostWidth: hostRect.width }, dx),
+          "--agent-src": twoColumnRightWidth({ rightWidth, hostWidth: hostRect.width }, dx),
         }),
         (values) => patchSettings({ codeAgentWidth: values["--agent-src"] }),
         resetAgentWidth,

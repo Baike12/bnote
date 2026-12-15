@@ -223,6 +223,21 @@ export function twoColumnLeftWidth(
   return Math.round(clamp(m.leftWidth + dx, min, m.hostWidth - RESIZER_WIDTH - min));
 }
 
+/**
+ * The two-column divider when the fixed column is on the **right** (pure mode:
+ * content left taking the remainder, agent right at its own width). Dragging
+ * right narrows the right column, so the returned width moves by `-dx`; the
+ * left keeps the same 10% floor.
+ */
+export function twoColumnRightWidth(
+  m: { rightWidth: number; hostWidth: number },
+  dx: number,
+): number {
+  if (!(m.hostWidth > 0)) return Math.round(m.rightWidth);
+  const min = minColumnWidth(m.hostWidth);
+  return Math.round(clamp(m.rightWidth - dx, min, m.hostWidth - RESIZER_WIDTH - min));
+}
+
 /** The middle|notes divider: the middle column absorbs the pointer offset. */
 export function middleDividerWidth(
   m: { middleLeft: number; middleWidth: number; hostWidth: number },

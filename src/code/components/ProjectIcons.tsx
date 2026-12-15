@@ -38,27 +38,6 @@ export function IconSchedule() {
   );
 }
 
-/** Web pane: a globe (the code ↔ browser switch shows it while the code pane is up). */
-export function IconWeb() {
-  return (
-    <svg {...base}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3 12h18" />
-      <ellipse cx="12" cy="12" rx="4" ry="9" />
-    </svg>
-  );
-}
-
-/** Back to the code pane: angle brackets, the code area's own mark. */
-export function IconCodePane() {
-  return (
-    <svg {...base}>
-      <path d="m8 7-5 5 5 5" />
-      <path d="m16 7 5 5-5 5" />
-    </svg>
-  );
-}
-
 /** Worktree: the git-branch shape. */
 export function IconWorktree() {
   return (
@@ -123,12 +102,14 @@ export function IconPanelLeft() {
   );
 }
 
-/** The notes column: the mirror panel, its right side marked. */
-export function IconPanelRight() {
+/** Pure mode: the unfurled corners of a workspace reduced to two columns. */
+export function IconZen() {
   return (
     <svg {...base}>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M15 4v16" />
+      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
     </svg>
   );
 }

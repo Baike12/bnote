@@ -99,8 +99,8 @@ describe("code layout: projects | agent | code | notes", () => {
     expect(code).toContain("<EditorPane />");
     expect(code).toContain("<JsonFilePane />");
     // The pure-mode seam moves only the agent width: the content is the
-    // remainder while the notes are hidden.
-    expect(code).toContain("twoColumnLeftWidth(");
+    // remainder on the left while the notes are hidden.
+    expect(code).toContain("twoColumnRightWidth(");
     expect(code).toContain("if (pureMode) {");
   });
 

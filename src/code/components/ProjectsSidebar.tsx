@@ -5,18 +5,15 @@ import type { ProjectSessionItem } from "../projectGroups";
 import { ArchiveModal } from "./ArchiveModal";
 import {
   IconArchive,
-  IconCodePane,
   IconNewSession,
   IconOpenProject,
   IconPanelLeft,
-  IconPanelRight,
   IconRefresh,
   IconSchedule,
   IconSearch,
   IconSettings,
-  IconWeb,
+  IconZen,
 } from "./ProjectIcons";
-import { useCodeStore } from "../store";
 import { SidebarProjectRow, SidebarSessionRow } from "./SidebarRows";
 import { useProjectSidebarActions } from "./useProjectSidebarActions";
 import { useProjectSidebarData } from "./useProjectSidebarData";
@@ -77,7 +74,6 @@ export function ProjectsSidebar() {
     openWorktreeModal: data.openWorktreeModal,
     toggleGroup: data.toggleGroup,
   });
-  const webPane = useCodeStore((s) => s.webPane);
   const pureMode = useAppStore((s) => s.settings.codePureMode);
   const { bodyRef, focusKey, setFocusKey, handleKeyDown } = useProjectSidebarNav({
     rows,
@@ -127,24 +123,10 @@ export function ProjectsSidebar() {
         >
           <IconPanelLeft />
         </button>
-        {/* The content column's other occupant: the web pane (ZCode's browser
-            tab). The icon names what a click shows — a globe while the code
-            pane is up, brackets while the page is. The click runs the same
-            command as ⌘⌥/ so the keyboard follows the content in both paths
-            (the page or the address bar on show, the editor on hide). */}
-        <button
-          type="button"
-          className={`cp-icon-btn${webPane ? " is-active" : ""}`}
-          title={webPane ? "回到代码区 (⌘⌥/)" : "打开网页区 (⌘⌥/)"}
-          aria-pressed={webPane}
-          onClick={() => runCommand("code.toggle-web-pane")}
-        >
-          {webPane ? <IconCodePane /> : <IconWeb />}
-        </button>
         {/* Code mode's normal ↔ pure layout switch. The button is the mouse's
-            half of ⌘⌥. and is the only control that survives pure mode — the
-            notes column's own header disappears with it. Pressed means pure
-            mode is engaged, which is the state a highlight should report. */}
+            half of ⌘⌥. and is the only layout control in the header — the
+            notes column's own header disappears in pure mode. Pressed means
+            pure mode is engaged, which is the state a highlight should report. */}
         <button
           type="button"
           className={`cp-icon-btn${pureMode ? " is-active" : ""}`}
@@ -152,7 +134,7 @@ export function ProjectsSidebar() {
           aria-pressed={pureMode}
           onClick={() => runCommand("view.toggle-code-pure-mode")}
         >
-          <IconPanelRight />
+          <IconZen />
         </button>
       </div>
 

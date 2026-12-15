@@ -32,7 +32,7 @@ const declsOf = (selector: string): string => {
 
 describe("traffic-light clearance follows the leftmost column", () => {
   it("the assistant header yields while the assistant is leftmost", () => {
-    expect(declsOf(".study-layout:not(.agent-focused) .agent-header")).toMatch(
+    expect(declsOf(".study-layout:not(.agent-focused):not(.pure-mode) .agent-header")).toMatch(
       /padding-left:\s*var\(--study-lead/,
     );
   });
@@ -46,12 +46,16 @@ describe("traffic-light clearance follows the leftmost column", () => {
     );
   });
 
-  it("pure mode has no middle column, so the clearance follows the agent even when agent-focused", () => {
-    expect(declsOf(".code-layout.pure-mode:not(.with-projects) .agent-header")).toMatch(
+  it("pure mode has no middle column, so the clearance follows the content even when not agent-focused", () => {
+    expect(declsOf(".code-layout.pure-mode:not(.with-projects) .content-toolbar")).toMatch(
       /padding-left:\s*var\(--study-lead/,
     );
-    // The content column is on the right in pure mode: the swap's clearance
-    // must not stay on its toolbar.
+    expect(declsOf(".code-layout.pure-mode:not(.with-projects) .code-toolbar")).toMatch(
+      /padding-left:\s*var\(--study-lead/,
+    );
+    // The agent is on the right in pure mode: the normal-mode clearance must
+    // not stay on its header.
+    expect(declsOf(".code-layout.pure-mode:not(.with-projects) .agent-header")).toBe("");
     expect(css).not.toMatch(/\.study-layout\.agent-focused\s+\.content-toolbar/);
     expect(css).not.toMatch(/\.study-layout\.agent-focused\s+\.code-toolbar/);
   });
@@ -68,22 +72,21 @@ describe("traffic-light clearance follows the leftmost column", () => {
 /**
  * Pure mode is a two-column arrangement of its own.
  *
- * Regression (observed 2026-12-14): entering pure mode while the agent held
- * the middle column (`mainColumn = "agent"`, what ⌘⌥A leaves behind) kept the
- * agent-focused order and widths, so the pure layout came out content |
- * agent — the exact mirror of the contract (agent left, content right).
+ * Undo of the first contract (2026-12-14): the layout is content left taking
+ * the remainder and agent right at its own width, whatever mainColumn says —
+ * the focused arrangements' order and widths must not leak into it.
  */
 describe("pure mode is its own two-column arrangement", () => {
-  it("puts the agent left at its own width, whatever mainColumn says", () => {
-    expect(declsOf(".code-layout.pure-mode > .study-left")).toMatch(/order:\s*0/);
-    expect(declsOf(".code-layout.pure-mode > .study-left")).toMatch(/width:\s*var\(--agent-w\)/);
+  it("puts the content left taking the remainder, whatever mainColumn says", () => {
+    const content = declsOf(".code-layout.pure-mode > .content-pane");
+    expect(content).toMatch(/order:\s*0/);
+    expect(content).toMatch(/flex:\s*1 1 0/);
     expect(declsOf(".code-layout.pure-mode > .resizer-agent")).toMatch(/order:\s*1/);
   });
 
-  it("gives the content the remainder on the right", () => {
-    const content = declsOf(".code-layout.pure-mode > .content-pane");
-    expect(content).toMatch(/order:\s*2/);
-    expect(content).toMatch(/flex:\s*1 1 0/);
+  it("puts the agent right at its own width", () => {
+    expect(declsOf(".code-layout.pure-mode > .study-left")).toMatch(/order:\s*2/);
+    expect(declsOf(".code-layout.pure-mode > .study-left")).toMatch(/width:\s*var\(--agent-w\)/);
   });
 
   it("keeps the hidden notes column and its divider out of the row", () => {
