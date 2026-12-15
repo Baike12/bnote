@@ -111,6 +111,7 @@ describe("installing the subscriptions", () => {
     const off = await installCodeEvents();
     expect([...mocks.listeners.keys()].sort()).toEqual([
       "agent-event",
+      "code-git-changed",
       "code-git-status",
       "code-lsp-diagnostics",
       "code-lsp-log",
@@ -120,7 +121,7 @@ describe("installing the subscriptions", () => {
       "remote-event",
     ]);
     off();
-    expect(mocks.unlisten).toHaveBeenCalledTimes(8);
+    expect(mocks.unlisten).toHaveBeenCalledTimes(9);
   });
 });
 
@@ -351,6 +352,45 @@ describe("the git status pushed after the scan", () => {
   });
 });
 
+describe("a repository state change from the watcher", () => {
+  // A commit or a checkout moves `.git`, which the tree ignores: the tree
+  // watcher reports nothing for it, so without this signal the change list
+  // stayed on the pre-commit status until the refresh button was pressed.
+  it("re-reads the git status of the open project", async () => {
+    vi.useFakeTimers();
+    try {
+      await useCodeStore.getState().openProject("/repo-a");
+      await installCodeEvents();
+      mocks.gitStatus.mockClear();
+      emit("code-git-changed", { root: "/repo-a" });
+      expect(mocks.gitStatus).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(mocks.gitStatus).toHaveBeenCalledTimes(1);
+      expect(mocks.gitStatus).toHaveBeenCalledWith("/repo-a");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a change of another project and a malformed payload", async () => {
+    vi.useFakeTimers();
+    try {
+      await useCodeStore.getState().openProject("/repo-a");
+      await installCodeEvents();
+      mocks.gitStatus.mockClear();
+      emit("code-git-changed", { root: "/repo-b" });
+      emit("code-git-changed", null);
+      emit("code-git-changed", { root: "/repo-a", files: [] });
+      await vi.advanceTimersByTimeAsync(50);
+      // The well-formed one for this project is the only one that reads.
+      expect(mocks.gitStatus).toHaveBeenCalledTimes(1);
+      expect(mocks.gitStatus).toHaveBeenCalledWith("/repo-a");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("a diagnostics push", () => {
   const diagnostic = {
     range: { start: { line: 2, character: 4 }, end: { line: 2, character: 8 } },
@@ -478,7 +518,7 @@ describe("a subscription that cannot be installed", () => {
     vi.doMock("@tauri-apps/api/event", () => ({ listen: listenMock }));
     const { installCodeEvents: install } = await import("./events");
     const off = await install();
-    expect(listenMock).toHaveBeenCalledTimes(8);
+    expect(listenMock).toHaveBeenCalledTimes(9);
     expect(typeof off).toBe("function");
     expect(() => off()).not.toThrow();
     vi.doUnmock("@tauri-apps/api/event");

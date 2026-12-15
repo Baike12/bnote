@@ -10,16 +10,26 @@
 import { codeApi } from "./api";
 import { applyEntries } from "./tree";
 import type { CodeState } from "./storeTypes";
-import type { CodeEntry } from "./types";
+import type { CodeEntry, GitStatus } from "./types";
 
 type Get = () => CodeState;
 type Set = (partial: Partial<CodeState> | ((state: CodeState) => Partial<CodeState>)) => void;
 
-/** How long the watcher's file events settle before the git status is re-read. */
-const GIT_REFRESH_DELAY_MS = 300;
+/**
+ * How long the watcher notifications settle before the status is read. The
+ * backend already debounces the disk burst (300 ms), so this only folds the
+ * tree and git notifications of one flush into a single status read.
+ */
+const GIT_REFRESH_COALESCE_MS = 50;
 
-/** Pending debounce of the watcher-driven git refresh (coalesces one agent turn's events). */
+/** Pending debounce of the watcher-driven git refresh. */
 let gitRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * The newest status request. A read that finishes after a later one started,
+ * or after the project changed, is stale and must not write.
+ */
+let gitRefreshSeq = 0;
 
 /**
  * Lazy tree rows whose level is being fetched, keyed by `root\0path`. The tree
@@ -61,6 +71,8 @@ export function createTreeActions(set: Set, get: Get): TreeActions {
     },
 
     setGitStatus(status) {
+      // A push is the newest state: any status read still in flight is older.
+      gitRefreshSeq += 1;
       set({ git: status, gitRev: get().gitRev + 1 });
     },
 
@@ -97,18 +109,23 @@ export function createTreeActions(set: Set, get: Get): TreeActions {
       gitRefreshTimer = setTimeout(() => {
         gitRefreshTimer = null;
         void get().refreshGit();
-      }, GIT_REFRESH_DELAY_MS);
+      }, GIT_REFRESH_COALESCE_MS);
     },
 
     async refreshGit() {
       const root = get().project?.root;
       if (!root) return;
+      const seq = ++gitRefreshSeq;
+      let git: GitStatus | null = null;
       try {
-        const git = await codeApi.gitStatus(root);
-        set({ git, gitRev: get().gitRev + 1 });
+        git = await codeApi.gitStatus(root);
       } catch {
-        set({ git: null, gitRev: get().gitRev + 1 });
+        git = null;
       }
+      // The project may have changed or a newer refresh started while the read
+      // was in flight: only the newest answer for the project on screen writes.
+      if (seq !== gitRefreshSeq || get().project?.root !== root) return;
+      set({ git, gitRev: get().gitRev + 1 });
     },
   };
 }

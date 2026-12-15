@@ -200,6 +200,11 @@ fn split_n(tok: &[u8], n: usize) -> Vec<&[u8]> {
 fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new("git")
         .args(args)
+        // A status or diff read must not rewrite `.git/index` (the stat-cache
+        // refresh): the write would feed the file watcher a change the user
+        // never made, and lock the index against a git command running in a
+        // terminal. Commands that really stage still take their own locks.
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .current_dir(root)
         .output()
         .map_err(|e| format!("GIT_FAILED: {}", e))?;
@@ -226,6 +231,56 @@ pub fn repo_root(root: &Path) -> Option<PathBuf> {
     } else {
         Some(PathBuf::from(text))
     }
+}
+
+/// The directories holding the state a status read depends on: the worktree's
+/// own git dir first, then the shared common dir (the same directory except in
+/// a linked worktree, where refs live in the main repository's `.git`). Empty
+/// when `root` is not inside a repository.
+pub fn state_dirs(root: &Path) -> Vec<PathBuf> {
+    let Some(repo) = repo_root(root) else {
+        return Vec::new();
+    };
+    let Ok(out) = Command::new("git")
+        .args(["rev-parse", "--absolute-git-dir", "--git-common-dir"])
+        .current_dir(&repo)
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut dirs = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let p = Path::new(line);
+        let abs = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            repo.join(p)
+        };
+        let Ok(canon) = abs.canonicalize() else {
+            continue;
+        };
+        if !dirs.contains(&canon) {
+            dirs.push(canon);
+        }
+    }
+    dirs
+}
+
+/// Whether a changed path can move the visible git status: a state file inside
+/// one of `dirs`, excluding the object store (the loose objects of a commit, a
+/// `gc` repack) which never changes the status by itself.
+pub fn is_state_change(dirs: &[PathBuf], path: &Path) -> bool {
+    dirs.iter().any(|dir| {
+        path.strip_prefix(dir).is_ok_and(|rel| {
+            rel.components()
+                .next()
+                .is_some_and(|c| c.as_os_str() != "objects")
+        })
+    })
 }
 
 /// The repository identity a project open needs before the status is available.

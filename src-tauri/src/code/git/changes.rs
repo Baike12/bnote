@@ -125,6 +125,7 @@ pub fn diff(root: &Path, path: &str, staged: bool) -> Result<String, String> {
 pub(super) fn is_tracked(repo: &Path, path: &str) -> bool {
     Command::new("git")
         .args(["ls-files", "--error-unmatch", "--", path])
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .current_dir(repo)
         .output()
         .map(|o| o.status.success())

@@ -257,6 +257,14 @@ export async function installCodeEvents(): Promise<() => void> {
     const status = parseGitStatus(data.status);
     if (status) useCodeStore.getState().setGitStatus(status);
   });
+  // The repository's own state files moved (a commit, a checkout, a stage):
+  // `.git` is not part of the tree, so the tree watcher reports nothing for
+  // those, and the change list would otherwise keep showing the old status.
+  await add("code-git-changed", (payload) => {
+    const data = payload as { root?: unknown } | null;
+    if (!data || !fromThisProject(data.root)) return;
+    useCodeStore.getState().scheduleGitRefresh();
+  });
 
   await add("code-lsp-diagnostics", (payload) => {
     const data = payload as { root?: unknown; path?: unknown; diagnostics?: unknown } | null;

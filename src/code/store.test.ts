@@ -936,7 +936,7 @@ describe("tree deltas from the watcher", () => {
     });
     expect(before().map((e) => e.path)).toEqual(["new.ts"]);
     expect(mocks.gitStatus).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(50);
     expect(mocks.gitStatus).toHaveBeenCalledTimes(1);
   });
 
@@ -950,10 +950,41 @@ describe("tree deltas from the watcher", () => {
         removed: [],
       });
     }
-    await vi.advanceTimersByTimeAsync(299);
+    await vi.advanceTimersByTimeAsync(49);
     expect(mocks.gitStatus).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(mocks.gitStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps only the newest status when two reads overlap", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    let resolveFirst: (s: GitStatus) => void = () => {};
+    let resolveSecond: (s: GitStatus) => void = () => {};
+    mocks.gitStatus.mockReset();
+    mocks.gitStatus
+      .mockImplementationOnce(() => new Promise<GitStatus>((r) => (resolveFirst = r)))
+      .mockImplementationOnce(() => new Promise<GitStatus>((r) => (resolveSecond = r)));
+    const first = useCodeStore.getState().refreshGit();
+    const second = useCodeStore.getState().refreshGit();
+    resolveSecond({ ...gitStatus(), branch: "newer" });
+    await second;
+    resolveFirst({ ...gitStatus(), branch: "older" });
+    await first;
+    expect(useCodeStore.getState().git?.branch).toBe("newer");
+  });
+
+  it("drops a status that lands after the project switched", async () => {
+    await useCodeStore.getState().openProject("/repo-a");
+    let resolveOld: (s: GitStatus) => void = () => {};
+    mocks.gitStatus.mockReset();
+    mocks.gitStatus
+      .mockImplementationOnce(() => new Promise<GitStatus>((r) => (resolveOld = r)))
+      .mockResolvedValue({ ...gitStatus(), root: "/repo-b", branch: "b-branch" });
+    const old = useCodeStore.getState().refreshGit();
+    await useCodeStore.getState().openProject("/repo-b");
+    resolveOld({ ...gitStatus(), root: "/repo-a", branch: "a-branch" });
+    await old;
+    expect(useCodeStore.getState().git?.branch).toBe("b-branch");
   });
 
   it("with no project a delta is dropped", () => {

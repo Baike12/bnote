@@ -48,6 +48,13 @@ pub struct CodeProjectInfo {
     pub tree: CodeTree,
 }
 
+/// The repository's own state changed (a commit, a checkout, a stage) without
+/// a tracked file moving: the UI re-reads the git status.
+#[derive(Clone, Serialize)]
+struct GitChanged {
+    root: String,
+}
+
 /// Language server state for one language.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,6 +174,11 @@ fn scan_full_merging(state: &AppState, root: &Path) -> CodeTree {
 /// the cache search reads is updated in the same step, so the two can never
 /// disagree.
 ///
+/// The same watcher also reports the repository's own state files: a commit, a
+/// branch switch or a `git add` moves the diff pane without touching a tracked
+/// file, and `.git` is excluded from the tree, so without this signal the
+/// change list stayed on the pre-commit state until a manual refresh.
+///
 /// Same shape as the vault watcher: plain `notify` (recursive FSEvents
 /// registration is O(1)) plus a hand-rolled 300 ms debounce. The debounce
 /// thread is the only writer of the cache besides open/rescan, and it drops
@@ -186,10 +198,23 @@ fn start_tree_watcher(app: &AppHandle, state: &State<'_, AppState>, root: &Path)
     watcher
         .watch(root, RecursiveMode::Recursive)
         .map_err(|e| format!("WATCHER_FAILED: {}", e))?;
+    // A project opened in a subdirectory or in a linked worktree keeps its git
+    // state outside the project root: watching it too lets a commit there reach
+    // the diff pane. A failure to watch git state must not block the project.
+    let git_dirs = git::state_dirs(root);
+    for dir in &git_dirs {
+        if dir.starts_with(root) {
+            continue;
+        }
+        if let Err(e) = watcher.watch(dir, RecursiveMode::Recursive) {
+            eprintln!("[bnote] watching git dir {} failed: {e}", dir.display());
+        }
+    }
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = stop.clone();
     let root = root.to_path_buf();
+    let event_root = root.to_string_lossy().to_string();
     let app_handle = app.clone();
 
     std::thread::spawn(move || {
@@ -213,6 +238,7 @@ fn start_tree_watcher(app: &AppHandle, state: &State<'_, AppState>, root: &Path)
                         continue;
                     }
                     let paths = std::mem::take(&mut pending);
+                    let git_changed = paths.iter().any(|p| git::is_state_change(&git_dirs, p));
                     let delta = {
                         let state = app_handle.state::<AppState>();
                         let Ok(mut trees) = state.code_trees.lock() else {
@@ -226,6 +252,16 @@ fn start_tree_watcher(app: &AppHandle, state: &State<'_, AppState>, root: &Path)
                     };
                     if let Some(delta) = delta {
                         let _ = app_handle.emit("code-tree-changed", delta);
+                    }
+                    if git_changed {
+                        if let Err(e) = app_handle.emit(
+                            "code-git-changed",
+                            GitChanged {
+                                root: event_root.clone(),
+                            },
+                        ) {
+                            eprintln!("[bnote] code-git-changed emit failed: {e}");
+                        }
                     }
                 }
             }

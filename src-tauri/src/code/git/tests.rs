@@ -376,3 +376,64 @@ fn worktree_name_guard() {
         );
     }
 }
+
+/// The watcher's git signal: state files count, the object store and the
+/// worktree do not, and a non-repository has no state dirs at all.
+#[test]
+fn state_dirs_and_state_changes_cover_git_state_but_not_objects() {
+    let dir = std::fs::canonicalize(tmpdir("state-dirs")).unwrap();
+    git_init(&dir);
+    let dirs = state_dirs(&dir);
+    assert_eq!(dirs, vec![dir.join(".git")]);
+    assert!(is_state_change(&dirs, &dir.join(".git/HEAD")));
+    assert!(is_state_change(&dirs, &dir.join(".git/index")));
+    assert!(is_state_change(&dirs, &dir.join(".git/refs/heads/main")));
+    assert!(is_state_change(&dirs, &dir.join(".git/packed-refs")));
+    // Every commit writes objects and a repack rewrites them: neither moves
+    // the status, and watching them would refresh on unrelated churn.
+    assert!(!is_state_change(&dirs, &dir.join(".git/objects/ab/cdef")));
+    assert!(!is_state_change(&dirs, &dir.join("a.txt")));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let plain = tmpdir("state-not-a-repo");
+    assert!(state_dirs(&plain).is_empty());
+    assert!(!is_state_change(&[], &plain.join("HEAD")));
+    let _ = std::fs::remove_dir_all(&plain);
+}
+
+/// A linked worktree keeps HEAD in its own git dir and refs in the shared
+/// common dir: both must be watched, or a commit there is invisible.
+#[test]
+fn a_linked_worktrees_state_includes_the_shared_common_dir() {
+    let dir = std::fs::canonicalize(tmpdir("state-worktree")).unwrap();
+    git_init(&dir);
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    Command::new("git")
+        .args(["add", "."])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    Command::new("git")
+        .args(["commit", "-qm", "init"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let wt = worktree_add(&dir, "state-wt", true, "state-wt", None).unwrap();
+    let wt_root = std::fs::canonicalize(&wt.path).unwrap();
+
+    let dirs = state_dirs(&wt_root);
+    assert_eq!(dirs.len(), 2, "{:?}", dirs);
+    assert!(dirs.contains(&dir.join(".git")), "{:?}", dirs);
+    assert!(is_state_change(
+        &dirs,
+        &dir.join(".git/worktrees/state-wt/HEAD")
+    ));
+    assert!(is_state_change(
+        &dirs,
+        &dir.join(".git/refs/heads/state-wt")
+    ));
+    assert!(!is_state_change(&dirs, &dir.join(".git/objects/ab/cdef")));
+
+    worktree_remove(&dir, &wt.path, false).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

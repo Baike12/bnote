@@ -40,6 +40,7 @@ const EVENTS = [
   "code-tree-changed",
   "code-tree-scanned",
   "code-git-status",
+  "code-git-changed",
   "term-output",
   "term-exit",
   "term-created",
