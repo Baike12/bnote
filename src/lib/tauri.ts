@@ -1281,13 +1281,25 @@ export const api = {
   setInputSource: (id: string) => invoke<SetImeOutcome>("set_input_source", { id }),
 
   /**
-   * Re-hit-tests the cursor at the pointer's resting location. WebKit only
-   * re-derives the cursor from a mouse move, so a state change that replaces
-   * the CSS under a stationary pointer (leaving the highlight tool with Esc,
-   * cancelling a crop, a drag ending) has to ask for that hit test.
+   * Tells the native layer which shape the pointer shows at its resting point
+   * (see `lib/pointerShape` and `commands/cursor`). The page resolves the shape
+   * from the CSS under the pointer and the platform paints it, so a dropped
+   * engine cursor request cannot leave a stale pointer on screen.
    */
-  refreshPointerCursor: () => invoke<void>("refresh_pointer_cursor"),
+  setPointerCursor: (payload: PointerCursorPayload) =>
+    invoke<void>("set_pointer_cursor", {
+      shape: payload.shape,
+      image: payload.image ?? null,
+    }),
 };
+
+/** One `setPointerCursor` report: a shape token plus, for a `url(...)` cursor, its image. */
+export interface PointerCursorPayload {
+  /** The shape token; for an image cursor this is its fallback keyword. */
+  shape: string;
+  /** The image cursor itself (base64 bytes + hot spot in pixels). */
+  image?: { data: string; hotX: number; hotY: number };
+}
 
 /** The native state of focus mode (fake full-screen lock + hard lock). The field names match the Rust side. */
 export interface FocusStatus {

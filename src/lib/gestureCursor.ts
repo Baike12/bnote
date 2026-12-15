@@ -1,4 +1,4 @@
-import { api } from "@/lib/tauri";
+import { requestPointerResolve } from "@/lib/pointerOwner";
 
 /** The cursors a pointer gesture can lock (see `lockGestureCursor`). */
 export type GestureCursor =
@@ -61,10 +61,8 @@ function apply(): void {
   }
   root.removeAttribute("data-gesture-cursor");
   root.style.removeProperty("--gesture-cursor");
-  // The pointer did not move when the gesture ended: without a hit test the
-  // last gesture shape stays until the next move. The platform owns that
-  // request (see the native cursor module); a browser tab has no native layer.
-  // A failed refresh only delays the shape to the next move, so it is not
-  // surfaced as an error.
-  void api.refreshPointerCursor().catch(() => {});
+  // The pointer did not move when the gesture ended: the CSS under it changed
+  // without a pointer event, so the owner resolves it again at the resting
+  // point (see lib/pointerOwner).
+  requestPointerResolve();
 }

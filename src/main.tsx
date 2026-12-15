@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { installBrowserMode } from "@/dev/browserMode";
 import { editorApi } from "@/editor/api";
+import { installPointerOwner } from "@/lib/pointerOwner";
 import { mathRegions, getContextAt } from "@/editor/context";
 import { blockDecorationsField } from "@/editor/livePreview";
 import { findSnippet } from "@/editor/snippets/engine";
@@ -15,6 +16,10 @@ import { installPerf } from "@/perf";
 // Browser tab instead of the Tauri window? Route IPC to the debug bridge
 // before anything mounts (no-op inside the app and in production builds).
 installBrowserMode();
+
+// The pointer shape belongs to the CSS under the pointer; the owner resolves it
+// in the page and hands it to the native layer (see lib/pointerOwner).
+installPointerOwner();
 
 // E2E build only (`VITE_E2E=1` in `pnpm test:e2e:build`): the WebdriverIO
 // service executes scripts through `window.__wdio_original_core__`, which this

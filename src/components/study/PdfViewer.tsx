@@ -6,6 +6,7 @@ import { type PDFDocumentProxy } from "pdfjs-dist";
 import "pdfjs-dist/web/pdf_viewer.css";
 import { openPdfDocument, type PdfDocumentSession } from "@/study/pdfDocument";
 import { api } from "@/lib/tauri";
+import { requestPointerResolve } from "@/lib/pointerOwner";
 import { bindingsForCommand, formatBinding } from "@/commands/keys";
 import { useAppStore } from "@/state/appStore";
 import { TranslateCard } from "./TranslateCard";
@@ -92,10 +93,10 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
   const [tool, setTool] = useState<PdfTool | null>(null);
 
   // The tool and the crop change the cursor under a pointer that may not move
-  // (Esc leaves the highlight, Esc cancels the crop). WebKit re-derives a
-  // cursor only on a move, so the state change asks the platform to hit-test.
+  // (Esc leaves the highlight, Esc cancels the crop): the pointer owner resolves
+  // the CSS under the resting pointer again (see lib/pointerOwner).
   useEffect(() => {
-    void api.refreshPointerCursor().catch(() => {});
+    requestPointerResolve();
   }, [tool, cropping]);
 
   const {

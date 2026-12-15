@@ -48,8 +48,11 @@ if (typeof window.matchMedia !== "function") {
 }
 
 if (typeof document.elementFromPoint !== "function") {
+  // Configurable: a test that drives the pointer replaces the hit test with its
+  // own (the pointer owner resolves the element under the pointer that way).
   Object.defineProperty(document, "elementFromPoint", {
     value: () => document.body,
+    configurable: true,
   });
 }
 

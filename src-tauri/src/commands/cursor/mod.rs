@@ -1,61 +1,37 @@
-//! Stable cursors for WKWebView surfaces (macOS).
+//! Pointer shape ownership (macOS).
 //!
-//! Two layers, one owner each.
+//! One pointer, one owner.
 //!
-//! **The page's CSS owns the shape.** The element under the pointer (and the
-//! CSS of that element) decides whether it is an I-beam, a hand or a
-//! magnifier. This module never chooses a shape and never replaces one cursor
-//! with a different picture. An earlier design chose the pen from the pointer's
-//! rectangle and the annotation mode; that is a second owner that is always one
-//! layout update behind, which is the class of bug this module rules out.
+//! **A page owns the shape of its own pixels.** The element under the pointer
+//! decides the cursor through its CSS; the page resolves that shape
+//! (`lib/pointerShape`) and reports it with `set_pointer_cursor`. This module
+//! paints exactly that shape and re-asserts it whenever macOS may have replaced
+//! the cursor behind the app's back (app deactivation, a window becoming key,
+//! the focus lock changing the window's shape). The platform therefore cannot
+//! leave a stale pointer on screen.
 //!
-//! **This module owns identity.** WKWebView rebuilds the platform cursor for
-//! CSS on every mouse move and sends it to the UI process
-//! (`WebChromeClient::setCursor` -> `PageClientImplMac::setCursor`), which skips
-//! `[NSCursor set]` only when the new platform cursor is the **same object** as
-//! the current one. AppKit's own cursors (`arrow`, `text`, `pointer`,
-//! `crosshair`...) are singletons and compare equal; everything WebKit builds
-//! itself is a fresh object on every move and is re-set on every move, which the
-//! user sees as a flickering pointer:
+//! Why the page resolves instead of relying on WebKit's own cursor pipeline:
+//! the engine re-derives the cursor in its web process on every mouse move and
+//! ships it to the UI process, where `PageClientImpl::setCursor` drops it unless
+//! the view sits in the active key window, no cursor rect is active, the window
+//! is topmost under the mouse, the hit view descends from the web view and a
+//! text input context does not hold the event queue. Any of those conditions
+//! fails silently: the previous shape stays on screen until some later event
+//! happens to pass the same gates (a click's synthetic move is what users see as
+//! "clicking once fixes the cursor"). Resolving in the page and painting in the
+//! UI process removes every one of those gates from the path.
 //!
-//! - `cursor: zoom-in` / `zoom-out` -> a new `WebCustomCursor` each time; mapped
-//!   to AppKit's stable zoom instances.
-//! - `cursor: url(...)` -> WebKit decodes the image and builds a fresh cursor on
-//!   every move; every image cursor is reduced to one instance per
-//!   `(size, hot spot, pixels)`.
+//! **WebKit keeps the views bnote does not drive** — the embedded preview
+//! webviews (study page, creative preview, code web pane) and any other window
+//! whose document is not ours. Their WebKit cursor requests pass through; this
+//! module only gives the cursors WebKit builds per mouse move a stable identity
+//! (a rebuilt `NSCursor` re-set on every move is a flickering pointer) and
+//! repairs the cursor after activation. An owned view's requests are ignored:
+//! the page is the only writer for its own region.
 //!
-//! Identity is content, never classification: the retained instance was built
-//! by WebKit from the same bytes, so a cache lookup cannot substitute another
-//! picture. That is why a generic image cache is safe here while caching core
-//! cursors by `cursorType` is not — one core type can carry different images.
-//!
-//! macOS also replaces the cursor with an arrow when the app is deactivated;
-//! that step does not go through `-[NSCursor set]`, so the interceptor cannot
-//! see it. The last request is retained and painted again when the app becomes
-//! active or the same window becomes key, so the pointer never stays an arrow
-//! while it sits still over a zoom card or the editor.
-//!
-//! **Refresh is a platform adaption.** The cursor at rest is re-derived in
-//! exactly one reliable way: a mouse-move event delivered to the page
-//! (`EventHandler::mouseMoved` -> `updateCursor(view, hitTestResult)` ->
-//! `ChromeClient::setCursor` -> `PageClientImpl::setCursor` -> `-[NSCursor set]`).
-//! A CSS change alone is not enough: `RenderElement::styleDidChange` only asks
-//! for a deferred update (`scheduleCursorUpdate` -> the `CursorUpdate`
-//! rendering-update step), and the UI process drops the request unless the view
-//! is in the active key window, no cursor-rect cursor is active, the window is
-//! topmost under the mouse and the hit view descends from the web view
-//! (`PageClientImpl::setCursor`).
-//!
-//! WebKit works around the same gap for elements moving under a stationary
-//! pointer by feeding the page a synthetic mouse move
-//! (`WKFullScreenWindowController.mm`, FIXME 53342). bnote does the same after
-//! every click, after every wheel event, after the focus lock and its restore,
-//! and when the app becomes active: `refresh_at_pointer` posts that move through
-//! the app's event queue. The frontend calls the `refresh_pointer_cursor`
-//! command when a state change replaces the cursor under a stationary pointer
-//! without a pointer event (leaving the highlight tool with Esc, cancelling a
-//! crop, releasing a gesture). The CSS keeps owning the shape; this module only
-//! asks for the hit test.
+//! **AppKit keeps its own chrome**: over a cursor rect (window edges, traffic
+//! lights, native controls) and during a drag session, the system cursor is the
+//! right one and this module stays out of the way.
 
 use crate::commands::CmdResult;
 
@@ -71,21 +47,41 @@ pub fn install() {}
 #[cfg(not(target_os = "macos"))]
 pub fn refresh_at_pointer() {}
 
-/// Re-hit-tests the cursor at the pointer's resting location.
-///
-/// Call this from every state change that replaces the CSS under a pointer
-/// that may not move; a pointer event already triggers the hit test on its own.
-/// The hit test needs the main thread (AppKit), and running it through the
-/// event queue also lands it after the frontend's state commit.
-#[tauri::command]
-pub fn refresh_pointer_cursor(app: tauri::AppHandle) -> CmdResult<()> {
-    app.run_on_main_thread(refresh_at_pointer)
-        .map_err(|e| format!("MAIN_THREAD: {e}"))
+/// The image of a `url(...)` cursor: the bytes and the hot spot in pixels.
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CursorImage {
+    /// Base64 PNG/JPEG bytes.
+    pub data: String,
+    pub hot_x: f64,
+    pub hot_y: f64,
 }
 
-/// The interceptor has no UI to look at and no JS caller: it lives entirely in
-/// the UI process's `-[NSCursor set]`, and its only observable effect is drawn
-/// by the window server. These are the checks that can run outside the app —
-/// they pin the one condition every other branch depends on.
+/// Reports the pointer shape the calling webview resolved at the pointer.
+///
+/// Called by `lib/pointerOwner` whenever the resolved shape changes. The shape
+/// tokens are the closed set in `lib/pointerShape`; an unknown token paints the
+/// arrow. `image` carries the picture of a CSS `url(...)` cursor, with `shape`
+/// as its fallback.
+#[tauri::command]
+pub fn set_pointer_cursor(
+    webview: tauri::Webview,
+    shape: String,
+    image: Option<CursorImage>,
+) -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    {
+        mac::set_pointer_cursor(&webview, &shape, image.as_ref())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (&webview, &shape, &image);
+        Ok(())
+    }
+}
+
+/// The native side has no UI to look at: its only observable effect is the
+/// cursor the window server draws. These are the checks that can run outside
+/// the app.
 #[cfg(all(test, target_os = "macos"))]
 mod tests;

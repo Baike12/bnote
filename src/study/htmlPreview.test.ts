@@ -31,6 +31,23 @@ describe("wrapPreviewDocument", () => {
     expect(doc.slice(0, -1).lastIndexOf("<script>")).toBeLessThan(doc.lastIndexOf("</script>"));
   });
 
+  it("reports the pointer's shape from the framed document as well", () => {
+    const doc = wrapPreviewDocument("<p>x</p>", "t1");
+    // The framed document owns the cursor while the pointer is inside it: it
+    // reports the facts at the pointer and the app resolves them with the one
+    // resolver (its collector is embedded as source text).
+    expect(doc).toContain("cursorFacts");
+    expect(doc).toContain("caretRangeFromPoint");
+    expect(doc).toContain("pointermove");
+    // The embedded collector carries no markup that could close the script,
+    // and the whole reporter still parses as JavaScript.
+    expect(doc.endsWith("</script>")).toBe(true);
+    const open = doc.slice(0, -1).lastIndexOf("<script>");
+    expect(open).toBeLessThan(doc.lastIndexOf("</script>"));
+    const script = doc.slice(open + "<script>".length, doc.lastIndexOf("</script>"));
+    expect(() => new Function(script)).not.toThrow();
+  });
+
   it("measures the body's content-sized box, never the viewport it is given", () => {
     const doc = wrapPreviewDocument("<p>x</p>", "t");
     // `documentElement.scrollHeight` is floored by the iframe viewport, and the
