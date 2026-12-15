@@ -105,9 +105,11 @@ pub async fn get_current_input_source() -> CmdResult<String> {
 /// text session on the path of the next keystroke ("notes area janks").
 ///
 /// A missed context is kept as a generation-stamped pending intent. A one-shot
-/// AppKit window-update observer retries it as soon as a context exists; a
-/// delayed thread must not start a destructive transition while the user is
-/// already typing.
+/// AppKit window-update observer retries it as soon as a context exists, as an
+/// ordinary property write: the miss never moved the system source, so no
+/// WebView session can be stale and the retry must not rebuild the session
+/// (deactivate/activate blocks typing right after focus). The rebuild is
+/// reserved for a present context that refused the transition.
 ///
 /// The system select runs only after the context accepted the target. A miss
 /// leaves the system source (and the menu bar) on the previous source: the
@@ -124,10 +126,13 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
     let intent = crate::ime_tis::begin_intent(id.clone())?;
 
     // Context first: the property is still different while the system source
-    // has not moved, so AppKit performs one real context transition. The
-    // recovery rebuild only runs when an older pass knew there was no context.
-    let mut handoff = hand_off_context(app.clone(), id.clone(), intent.rebuild).await?;
-    if handoff.applied == Some(false) && !intent.rebuild {
+    // has not moved, so AppKit performs one real context transition. A pass
+    // that missed the context (either a deferred retry from the context-ready
+    // watcher, or the app simply had no context yet) writes the same way; the
+    // destructive rebuild is only the retry for a present context whose
+    // property transition did not stick.
+    let mut handoff = hand_off_context(app.clone(), id.clone(), false).await?;
+    if handoff.applied == Some(false) {
         // The property did not stick. Retry once before exposing the system
         // source; it is a destructive rebuild only when the property already
         // reads the target (the stale-session case).

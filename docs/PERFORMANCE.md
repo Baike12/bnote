@@ -262,11 +262,11 @@ lived, one JSON line per request over stdin/stdout:
   missing-context path, instead of being repaired afterwards.
 - The normal path does **not** call `deactivate`/`activate`. That sequence
   tears down the active text session and blocks the next key while the input
-  method reconnects. It is recovery-only: when an earlier pass had no context
-  at all, the generation-stamped pending intent is retried by the context-ready
-  watcher. If the source property already equals the target but the session is
-  known stale, the recovery rebuild drops the session once, pins the source,
-  and re-activates. A successful property transition never pays that cost.
+  method reconnects. It is recovery-only: a retry after a present context
+  refused the property transition and already reads the target (the
+  stale-session case). A context miss never moved the system source, so no
+  WebView session can be stale: its context-ready retry is an ordinary
+  property write. A successful property transition never pays that cost.
 - **The system source and the context are two authorities.** "Already active"
   from the helper says nothing about the context: when the switch runs before
   the web view is the window's first responder (the window is still

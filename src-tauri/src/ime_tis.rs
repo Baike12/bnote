@@ -16,7 +16,9 @@
 //! made in the helper process does not reach it. The normal path writes
 //! `selectedKeyboardInputSource` before the system source changes, when that
 //! write is still a real context transition. A destructive session rebuild is
-//! reserved for an intent that missed the context entirely on an earlier pass.
+//! reserved for a present context that refused the property transition: an
+//! intent that merely missed the context never moved the system source, so its
+//! retry is an ordinary write, not a rebuild.
 
 use crate::commands::ime::InputSourceInfo;
 
@@ -276,7 +278,9 @@ pub fn warm_select_current() {
 struct PendingContext {
     generation: u64,
     target: String,
-    needs_rebuild: bool,
+    /// The pass ran before a context existed: the system source stayed on the
+    /// previous value and the AppKit watcher retries once a context appears.
+    awaiting_context: bool,
 }
 
 /// The native side's input-source state. The system source and the WebView
@@ -291,27 +295,18 @@ struct ImeCoordinator {
 pub(crate) struct ImeIntent {
     generation: u64,
     pub(crate) target: String,
-    pub(crate) rebuild: bool,
 }
 
 impl ImeCoordinator {
     fn begin(&mut self, target: String) -> ImeIntent {
         self.next_generation = self.next_generation.wrapping_add(1).max(1);
-        let rebuild = self
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.target == target && pending.needs_rebuild);
         let generation = self.next_generation;
         self.pending = Some(PendingContext {
             generation,
             target: target.clone(),
-            needs_rebuild: false,
+            awaiting_context: false,
         });
-        ImeIntent {
-            generation,
-            target,
-            rebuild,
-        }
+        ImeIntent { generation, target }
     }
 
     fn is_current(&self, intent: &ImeIntent) -> bool {
@@ -329,7 +324,7 @@ impl ImeCoordinator {
     fn mark_missed(&mut self, intent: &ImeIntent) {
         if let Some(pending) = self.pending.as_mut() {
             if pending.generation == intent.generation && pending.target == intent.target {
-                pending.needs_rebuild = true;
+                pending.awaiting_context = true;
             }
         }
     }
@@ -338,6 +333,13 @@ impl ImeCoordinator {
         if self.is_current(intent) {
             self.pending = None;
         }
+    }
+
+    fn deferred_target(&self) -> Option<String> {
+        self.pending
+            .as_ref()
+            .filter(|pending| pending.awaiting_context)
+            .map(|pending| pending.target.clone())
     }
 }
 
@@ -375,12 +377,7 @@ pub(crate) fn abandon_intent(intent: &ImeIntent) -> Result<(), String> {
 /// context. A normal in-flight intent is not exposed: focus reconciliation must
 /// not duplicate a command that is still running.
 pub(crate) fn deferred_target() -> Option<String> {
-    let coordinator = coordinator_mutex().ok()?;
-    coordinator
-        .pending
-        .as_ref()
-        .filter(|pending| pending.needs_rebuild)
-        .map(|pending| pending.target.clone())
+    coordinator_mutex().ok()?.deferred_target()
 }
 
 type ObserverToken = Retained<ProtocolObject<dyn NSObjectProtocol>>;
@@ -473,13 +470,15 @@ pub(crate) fn watch_for_context_ready(
 /// already mirrored the new identifier into the property, so writing the same
 /// value did not rebuild the session.
 ///
-/// `rebuild` is a recovery path, not the steady state. It is used only when a
-/// previous intent had no input context at all and the system source was
-/// already changed; dropping and activating the context is then the only way
-/// to prove the stale session is replaced. Deactivating first drops it
-/// unconditionally; writing while detached pins the source; activating opens a
-/// session that reads that source. The trailing re-write covers the
-/// per-context restore (`TextInputGlobalPropertyPerContextInput`).
+/// `rebuild` is a recovery path, not the steady state. It runs only when a
+/// present context refused the property transition (the retry after an
+/// `applied == Some(false)` pass) and already reads the target — the stale
+/// session case; deactivating first drops that session unconditionally,
+/// writing while detached pins the source, and activating opens a session that
+/// reads it. The trailing re-write covers the per-context restore
+/// (`TextInputGlobalPropertyPerContextInput`). A pass that missed the context
+/// never moved the system source, so its context-ready retry writes the
+/// property once and never pays this destructive transition.
 ///
 /// Must run on the app's main thread (the context is main-thread only).
 ///
@@ -564,24 +563,22 @@ mod tests {
     }
 
     #[test]
-    fn a_retry_for_the_same_missed_target_is_the_only_path_that_requests_a_rebuild() {
+    fn a_deferred_miss_retries_as_a_plain_transition_not_a_rebuild() {
         let mut coordinator = ImeCoordinator::default();
         let first = coordinator.begin("ABC".into());
-        assert!(!first.rebuild);
+        assert!(coordinator.deferred_target().is_none());
 
-        // An overlapping focus request is not evidence that the first pass
-        // missed; it must remain a normal context transition.
-        let overlap = coordinator.begin("ABC".into());
-        assert!(!overlap.rebuild);
+        // The pass missed the context: the system source stayed put, and the
+        // watcher is told which target still waits for a context.
+        coordinator.mark_missed(&first);
+        assert_eq!(coordinator.deferred_target().as_deref(), Some("ABC"));
 
-        // The first pass then completed its system select without a context.
-        coordinator.mark_missed(&overlap);
-        let retry = coordinator.begin("ABC".into());
-        assert!(retry.rebuild);
-
-        // A newer target is a normal context transition, not a recovery.
+        // A newer intent replaces the deferred one: it settles once and the
+        // watcher no longer retries the old target.
         let changed = coordinator.begin("Pinyin".into());
-        assert!(!changed.rebuild);
+        assert!(coordinator.deferred_target().is_none());
+        coordinator.settle(&changed);
+        assert!(!coordinator.is_current(&changed));
     }
 
     #[test]
