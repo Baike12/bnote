@@ -4,7 +4,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentForkPopup } from "./AgentForkPopup";
+import { AgentForkPopup, type ForkComposer } from "./AgentForkPopup";
 import type { Conv } from "./model";
 
 /**
@@ -36,7 +36,11 @@ const conv: Conv = {
   goal: null,
 };
 
-async function mount(onClose: () => void, holdEscape = false): Promise<HTMLDivElement> {
+async function mount(
+  onClose: () => void,
+  holdEscape = false,
+  composerRef?: { readonly current: ForkComposer | null },
+): Promise<HTMLDivElement> {
   const host = document.createElement("div");
   document.body.append(host);
   hosts.push(host);
@@ -56,9 +60,32 @@ async function mount(onClose: () => void, holdEscape = false): Promise<HTMLDivEl
         }),
       ],
     };
-    root.render(createElement(AgentForkPopup, { conv, holdEscape, onClose, children }));
+    root.render(
+      createElement(AgentForkPopup, { conv, holdEscape, composerRef, onClose, children }),
+    );
   });
   return host;
+}
+
+/** A composer whose editor is a DOM node plus a mutable vim mode. */
+function fakeComposer(mode: "normal" | "insert" | "visual" | null) {
+  const contentDOM = document.createElement("div");
+  contentDOM.tabIndex = 0;
+  document.body.append(contentDOM);
+  hosts.push(contentDOM);
+  const state = { mode };
+  return {
+    state,
+    ref: {
+      get current(): ForkComposer | null {
+        return {
+          view: () => ({ contentDOM }),
+          mode: () => state.mode,
+        };
+      },
+    },
+    contentDOM,
+  };
 }
 
 function press(target: Element, key: string): void {
@@ -95,6 +122,56 @@ describe("the side-question popup closes on Esc", () => {
     const input = host.querySelector("[data-input]");
     if (!(input instanceof HTMLInputElement)) throw new Error("input missing");
     press(input, "Escape");
+    expect(closes).toBe(1);
+  });
+
+  it("keeps Esc for the composer in vim insert and visual modes", async () => {
+    let closes = 0;
+    const { state, ref, contentDOM } = fakeComposer("insert");
+    const host = await mount(() => closes++, false, ref);
+    const popup = host.querySelector(".agent-fork-pop");
+    if (!(popup instanceof HTMLElement)) throw new Error("popup missing");
+    popup.append(contentDOM);
+    const escaped = (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      act(() => contentDOM.dispatchEvent(event));
+      return event;
+    };
+    // insert: Esc belongs to vim (leaving the mode), the popup stays open.
+    const insertEsc = escaped("Escape");
+    expect(insertEsc.defaultPrevented).toBe(false);
+    expect(closes).toBe(0);
+    // visual: same, Esc exits visual mode.
+    state.mode = "visual";
+    press(contentDOM, "Escape");
+    expect(closes).toBe(0);
+    // normal: Esc collapses the popup.
+    state.mode = "normal";
+    press(contentDOM, "Escape");
+    expect(closes).toBe(1);
+  });
+
+  it("closes on Esc outside the composer even in vim insert mode", async () => {
+    let closes = 0;
+    const { ref, contentDOM } = fakeComposer("insert");
+    const host = await mount(() => closes++, false, ref);
+    const popup = host.querySelector(".agent-fork-pop");
+    if (!(popup instanceof HTMLElement)) throw new Error("popup missing");
+    popup.append(contentDOM);
+    const input = host.querySelector("[data-input]");
+    if (!(input instanceof HTMLInputElement)) throw new Error("input missing");
+    press(input, "Escape");
+    expect(closes).toBe(1);
+  });
+
+  it("closes on Esc in the composer when vim is off", async () => {
+    let closes = 0;
+    const { ref, contentDOM } = fakeComposer(null);
+    const host = await mount(() => closes++, false, ref);
+    const popup = host.querySelector(".agent-fork-pop");
+    if (!(popup instanceof HTMLElement)) throw new Error("popup missing");
+    popup.append(contentDOM);
+    press(contentDOM, "Escape");
     expect(closes).toBe(1);
   });
 

@@ -188,6 +188,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         <AgentForkPopup
           conv={popup.conv}
           holdEscape={Boolean(popup.suggestTrigger && popup.suggestItems.length > 0)}
+          composerRef={popup.composerRef}
           onClose={onClosePopup}
         >
           <ConversationBody
