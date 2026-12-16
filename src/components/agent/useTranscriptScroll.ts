@@ -22,8 +22,8 @@ export function useTranscriptScroll(args: {
   /** Whether this view's scroller is rendered (an auxiliary popup mounts on open). */
   mounted: boolean;
   active: boolean;
-  /** Whether this view registers the page-turn target (the main panel only). */
-  pageTurn: boolean;
+  /** Which assistant surface registers the page-turn target (null: neither). */
+  pageTurn: "main" | "popup" | null;
   activeConv: Conv | null;
   followRef: RefObject<boolean>;
   lastFollowPosRef: RefObject<number | null>;
@@ -116,8 +116,11 @@ export function useTranscriptScroll(args: {
       if (direction === -1) followRef.current = false;
       scroller.scrollBy({ top: direction * lineY, behavior: "smooth" });
     };
-    setAgentPageTurn({ canFlip: () => true, prev: () => pageBy(-1), next: () => pageBy(1) });
-    return () => setAgentPageTurn(null);
+    setAgentPageTurn(
+      { canFlip: () => true, prev: () => pageBy(-1), next: () => pageBy(1) },
+      pageTurn,
+    );
+    return () => setAgentPageTurn(null, pageTurn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageTurn, mounted]);
 

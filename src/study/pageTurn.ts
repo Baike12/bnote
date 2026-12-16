@@ -43,9 +43,14 @@ export function pageTurnTarget(): "agent" | "content" | null {
 // overwrites what the other just registered.
 let pdfHandlers: PageTurnHandlers | null = null;
 let webHandlers: PageTurnHandlers | null = null;
-// The assistant panel registers on mount: "is it the middle column" is the
-// resolver's question, not the registration's.
+// Each assistant surface registers its own slot: the main panel stays mounted
+// behind the side-question popup, and only one of them may own the key. The
+// popup wins while it is open; its cleanup never clears the main slot. The
+// "is it the middle column" question stays the resolver's.
 let agentHandlers: PageTurnHandlers | null = null;
+let agentPopupHandlers: PageTurnHandlers | null = null;
+
+export type AgentPageTurnSlot = "main" | "popup";
 
 export function setPdfPageTurn(handlers: PageTurnHandlers | null): void {
   pdfHandlers = handlers;
@@ -55,8 +60,12 @@ export function setWebPageTurn(handlers: PageTurnHandlers | null): void {
   webHandlers = handlers;
 }
 
-export function setAgentPageTurn(handlers: PageTurnHandlers | null): void {
-  agentHandlers = handlers;
+export function setAgentPageTurn(
+  handlers: PageTurnHandlers | null,
+  slot: AgentPageTurnSlot = "main",
+): void {
+  if (slot === "popup") agentPopupHandlers = handlers;
+  else agentHandlers = handlers;
 }
 
 function activeHandlers(): PageTurnHandlers | null {
@@ -65,7 +74,9 @@ function activeHandlers(): PageTurnHandlers | null {
   if (useAppStore.getState().modal !== null) return null;
   switch (pageTurnTarget()) {
     case "agent":
-      return agentHandlers;
+      // The popup floats above the panel: while it is open, it is the
+      // assistant surface the reader sees and pages.
+      return agentPopupHandlers ?? agentHandlers;
     case "content":
       // Only one kind of study content is active at a time; preferring the PDF
       // only defends against the two slots briefly coexisting.

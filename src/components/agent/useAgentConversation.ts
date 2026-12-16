@@ -59,7 +59,7 @@ export type AgentConversationArgs = {
   mounted: boolean;
   /** Whether its view is on screen (an off-screen host hides it). */
   visible: boolean;
-  /** The main panel owns the page-turn registration; the popup does not. */
+  /** Which surface owns the page-turn key while on screen: main or the floating popup. */
   mainView: boolean;
   starting: boolean;
   readingKey: string | null;
@@ -353,7 +353,7 @@ export function useAgentConversation(args: AgentConversationArgs) {
     scrollRef,
     mounted,
     active,
-    pageTurn: mainView && active,
+    pageTurn: active ? (mainView ? "main" : "popup") : null,
     activeConv,
     followRef,
     lastFollowPosRef,

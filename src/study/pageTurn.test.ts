@@ -81,6 +81,7 @@ describe("turning the middle column's page", () => {
     setPdfPageTurn(null);
     setWebPageTurn(null);
     setAgentPageTurn(null);
+    setAgentPageTurn(null, "popup");
   });
 
   afterEach(() => mode("notes", "content"));
@@ -135,6 +136,20 @@ describe("turning the middle column's page", () => {
     mode("study", "content");
     expect(turnPage(-1)).toBe(true);
     expect(calls).toEqual(["agent-next", "pdf-prev"]);
+  });
+
+  it("the side-question popup owns the key while open and hands it back to the main panel", () => {
+    setAgentPageTurn(recorder("agent", calls));
+    setAgentPageTurn(recorder("popup", calls), "popup");
+
+    mode("study", "agent");
+    expect(turnPage(1)).toBe(true);
+    expect(calls).toEqual(["popup-next"]);
+
+    // Closing the popup clears only its own slot; the panel behind keeps paging.
+    setAgentPageTurn(null, "popup");
+    expect(turnPage(-1)).toBe(true);
+    expect(calls).toEqual(["popup-next", "agent-prev"]);
   });
 
   it("code mode scrolls the assistant in the middle and leaves the code editor's keys alone", () => {

@@ -86,7 +86,8 @@ describe("the transcript is the only writer of the reading position", () => {
 
   it("the scroll hook owns gestures and the follow flag, never the placement", () => {
     // The page-turn command resolves the middle column and scrolls it.
-    expect(scrollHook).toContain("setAgentPageTurn({");
+    expect(scrollHook).toMatch(/setAgentPageTurn\(\s*\{/);
+    expect(scrollHook).toContain("pageTurn,");
     expect(scrollHook).toContain('el.addEventListener("scroll"');
     expect(scrollHook).toContain('el.addEventListener("wheel"');
     expect(scrollHook).toContain("followRef.current = false");
