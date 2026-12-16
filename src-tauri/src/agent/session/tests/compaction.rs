@@ -185,3 +185,53 @@ async fn a_compaction_restores_the_todo_list_and_the_approved_plan() {
     assert!(!text.contains("Plan mode is still on"));
     let _ = std::fs::remove_file(&plan_path);
 }
+
+/// Occupancy adds the estimate of everything appended after the request the
+/// provider reported: without it a long tool loop checked the previous
+/// round's input and compacted a whole round late. A rewrite invalidates the
+/// measured prefix instead of pairing an old count with a new history.
+#[test]
+fn occupancy_adds_what_was_appended_since_the_measured_request() {
+    let session = dispatch_session("s-occupancy-anchor");
+    session.push_history(ChatItem::user_text("first prompt"));
+    let (rewrite, len) = session.history_len_snapshot();
+    let usage = crate::agent::types::TokenUsage {
+        input: 900,
+        output: 40,
+        cache_read: 0,
+    };
+    session.record_measured_usage(rewrite, len, usage);
+    if let Ok(mut slot) = session.last_usage.lock() {
+        *slot = Some(usage);
+    }
+    assert_eq!(session.occupancy(), 900);
+
+    let appended = "x".repeat(9_000);
+    session.push_history(ChatItem::user_text(&appended));
+    let after = session.occupancy();
+    let delta = crate::agent::compact::estimate_tokens(&appended);
+    assert!(
+        after >= 900 + delta - 2 && after <= 900 + delta + 2,
+        "expected 900 + {delta}, got {after}"
+    );
+
+    // Compaction / rewind / restore rewrite the history: the old measurement
+    // describes items that are gone, so occupancy falls back to the estimate.
+    session.replace_history(Vec::new());
+    assert_eq!(session.occupancy(), session.fixed_context_tokens());
+}
+
+/// A settings ratio overrides the definition's threshold ratio, the same
+/// override Claude Code offers; 0 keeps the arithmetic formula.
+#[test]
+fn the_settings_ratio_overrides_the_definition() {
+    let session = dispatch_session("s-compaction-ratio");
+    assert_eq!(session.compaction_ratio(), 0.0);
+    if let Ok(mut slot) = session.settings.lock() {
+        *slot = Arc::new(crate::agent::settings::Settings {
+            compaction_threshold: Some(0.9),
+            ..crate::agent::settings::Settings::default()
+        });
+    }
+    assert_eq!(session.compaction_ratio(), 0.9);
+}

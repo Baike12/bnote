@@ -21,10 +21,13 @@ use super::evict::EVICT_AT_PERCENT;
 use super::types::{ChatItem, Content};
 
 /// Output tokens held free below the window before an input threshold is
-/// computed. ZCode reserves `max(max_tokens, 21k)`; the floor matters because
-/// the reply itself must fit after the input, and a configured `max_tokens`
-/// above it raises the reserve.
+/// computed. ZCode reserves `min(max_tokens, max(21k, window/8))`: the reply
+/// must fit after the input, but a large configured ceiling (72k on a 380k
+/// window) must not push the trigger a quarter of the window down; the reserve
+/// scales with the window and is capped by the actual reply ceiling.
 pub const OUTPUT_RESERVE_TOKENS: u64 = 21_000;
+/// Share of the window the reserve may occupy (`~ZCode`'s 8%).
+const OUTPUT_RESERVE_PERCENT: u64 = 8;
 
 /// Headroom kept between the threshold and the window's end (Claude Code's
 /// 13k, the same number its cache math uses). Scaled down for small windows.
@@ -77,9 +80,8 @@ pub fn auto_compact_threshold(window: u64, max_tokens: u32, ratio: f64) -> u64 {
     if ratio > 0.0 {
         return (ratio.clamp(0.3, 1.0) * window as f64) as u64;
     }
-    let reserve = u64::from(max_tokens)
-        .max(OUTPUT_RESERVE_TOKENS)
-        .min(window / 2);
+    let scaled = OUTPUT_RESERVE_TOKENS.max(window * OUTPUT_RESERVE_PERCENT / 100);
+    let reserve = u64::from(max_tokens).min(scaled).min(window / 2);
     let buffer = BUFFER_TOKENS.min(window / 10);
     window
         .saturating_sub(reserve)
@@ -175,16 +177,39 @@ pub fn split_before_last_round(items: &[ChatItem], keep_budget: u64) -> (&[ChatI
     if index == 0 {
         return (&[], items);
     }
-    let kept = &items[index..];
-    // A long tool loop makes "the newest round" the whole turn: keeping it
-    // would leave the context where it was, and the next request would pass
-    // the threshold again — a compaction that compacts nothing, in a loop.
-    // Past the budget the round is summarized like everything else and the
-    // restored files carry what the model was holding.
-    if estimate_items(kept) > keep_budget {
-        return (items, &[]);
+    let newest = &items[index..];
+    if estimate_items(newest) <= keep_budget {
+        return (&items[..index], newest);
     }
-    (&items[..index], kept)
+    // A long tool loop makes "the newest round" the whole turn. Keeping it
+    // whole would leave the context where it was and compact again forever;
+    // summarizing it all loses the tool outputs the model is working from.
+    // Keep the newest suffix that starts at an assistant step (a tool-use
+    // step starts a complete pair, a text step is the answer just reached):
+    // the summary message is a user turn, so the retained suffix continues
+    // the conversation with valid role alternation.
+    let mut best: Option<usize> = None;
+    for cut in (index + 1)..items.len() {
+        if !is_assistant(&items[cut]) {
+            continue;
+        }
+        if estimate_items(&items[cut..]) <= keep_budget {
+            best = Some(cut);
+            break;
+        }
+    }
+    if let Some(cut) = best {
+        if has_summarizable_content(&items[..cut]) {
+            return (&items[..cut], &items[cut..]);
+        }
+    }
+    // Nothing in the newest round fits the budget: summarize everything and
+    // let the caller re-inject the recent user requests verbatim.
+    (items, &[])
+}
+
+fn is_assistant(item: &ChatItem) -> bool {
+    matches!(item, ChatItem::Message { role, .. } if role == "assistant")
 }
 
 /// The summary request's message list: the session's frozen context message,
@@ -241,6 +266,72 @@ pub fn trim_oldest_round(items: &[ChatItem]) -> Option<Vec<ChatItem>> {
         .find(|(_, item)| is_user_prompt(item))
         .map(|(index, _)| index)?;
     Some(items[second..].to_vec())
+}
+
+/// The token overshoot named by an overflow message, when the provider states
+/// it ("prompt is too long: 208813 tokens > 200000 maximum"). `None` when the
+/// message carries only the window size or no number at all.
+pub fn overflow_gap(message: &str) -> Option<u64> {
+    let lower = message.to_ascii_lowercase();
+    let at = lower.find("tokens >")?;
+    let before = lower[..at].trim_end();
+    let used: u64 = before
+        .rsplit(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|s| s.parse().ok())?;
+    let after = lower[at + "tokens >".len()..].trim_start();
+    let limit: u64 = after
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|s| s.parse().ok())?;
+    (used > limit).then(|| used - limit)
+}
+
+/// Trims the oldest rounds until the dropped size covers `target`: the
+/// provider's stated overshoot plus a small margin, or a fifth of the body
+/// when the error named no numbers (grok-build's lossy step).
+pub fn trim_for_overflow(items: &[ChatItem], target: Option<u64>) -> Option<Vec<ChatItem>> {
+    let prompts: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| is_user_prompt(item))
+        .map(|(index, _)| index)
+        .collect();
+    if prompts.len() < 2 {
+        return None;
+    }
+    let current = estimate_items(items);
+    let wanted = target
+        .map(|gap| gap.saturating_add(2_000))
+        .unwrap_or_else(|| (current / 5).max(1_000));
+    let summary_head = items
+        .first()
+        .filter(|item| is_summary_message(item) && !is_user_prompt(item))
+        .cloned();
+    let mut chosen: Option<Vec<ChatItem>> = None;
+    for keep_from_round in 1..prompts.len() {
+        let start = prompts[keep_from_round];
+        let mut next = Vec::with_capacity(items.len() - start + 1);
+        if let Some(head) = &summary_head {
+            next.push(head.clone());
+        }
+        next.extend_from_slice(&items[start..]);
+        if current.saturating_sub(estimate_items(&next)) >= wanted {
+            chosen = Some(next);
+            break;
+        }
+    }
+    // The loops stops before the newest round is dropped; keep at least one
+    // round even when the gap asked for more.
+    chosen.or_else(|| {
+        let start = prompts[prompts.len() - 1];
+        let mut next = Vec::with_capacity(items.len() - start + 1);
+        if let Some(head) = &summary_head {
+            next.push(head.clone());
+        }
+        next.extend_from_slice(&items[start..]);
+        (!next.is_empty()).then_some(next)
+    })
 }
 
 /// Whether a provider error means "the request was longer than the window".
@@ -326,18 +417,22 @@ mod tests {
 
     #[test]
     fn the_threshold_reserves_the_reply_and_the_buffer() {
-        // 200k window, a small reply: 21k reserve, 13k buffer.
-        assert_eq!(auto_compact_threshold(200_000, 8_192, 0.0), 166_000);
-        // A configured ceiling above the floor raises the reserve: the reply
-        // must still fit after the input.
-        assert_eq!(auto_compact_threshold(200_000, 64_000, 0.0), 123_000);
-        // A 128k window keeps the same reserve and scales the buffer to 10%.
-        assert_eq!(auto_compact_threshold(128_000, 8_192, 0.0), 94_200);
+        // 200k window, an 8k reply ceiling: the reserve is the ceiling itself,
+        // plus the 13k buffer.
+        assert_eq!(auto_compact_threshold(200_000, 8_192, 0.0), 178_808);
+        // A large configured ceiling is capped at the window's 8% (21k floor
+        // below 262.5k), like ZCode: input + full 64k reply need not both fit.
+        assert_eq!(auto_compact_threshold(200_000, 64_000, 0.0), 166_000);
+        // A 128k window scales the buffer to 10%.
+        assert_eq!(auto_compact_threshold(128_000, 8_192, 0.0), 107_008);
         // Small windows no longer collapse to zero: the floor is 60%, above
         // the 55% eviction line.
         assert_eq!(auto_compact_threshold(20_000, 8_192, 0.0), 12_000);
-        assert_eq!(auto_compact_threshold(32_000, 8_192, 0.0), 19_200);
-        assert_eq!(auto_compact_threshold(1_000_000, 8_192, 0.0), 966_000);
+        assert_eq!(auto_compact_threshold(32_000, 8_192, 0.0), 20_608);
+        assert_eq!(auto_compact_threshold(1_000_000, 8_192, 0.0), 978_808);
+        // 380k with a 72.7k reply ceiling: reserve is the 8% band (30.4k), so
+        // the trigger sits at 336.6k instead of 294k.
+        assert_eq!(auto_compact_threshold(380_000, 72_704, 0.0), 336_600);
     }
 
     #[test]
@@ -371,7 +466,7 @@ mod tests {
 
     #[test]
     fn the_warning_fires_before_the_threshold_but_not_at_zero() {
-        assert_eq!(warn_threshold(200_000, 8_192, 0.0), 146_000);
+        assert_eq!(warn_threshold(200_000, 8_192, 0.0), 158_808);
         // A 20k window warns at the eviction line (11k), just below its 12k
         // threshold, instead of at a negative number.
         assert_eq!(warn_threshold(20_000, 8_192, 0.0), 11_000);
@@ -437,14 +532,56 @@ mod tests {
     }
 
     #[test]
-    fn a_round_over_the_keep_budget_is_summarized_too() {
+    fn a_round_over_the_keep_budget_keeps_the_newest_fitting_suffix() {
+        let assistant = ChatItem::Message {
+            role: "assistant".into(),
+            content: vec![Content::ToolUse {
+                id: "t".into(),
+                name: "Read".into(),
+                input: serde_json::json!({}),
+                input_error: None,
+            }],
+        };
         let mut items = vec![prompt("older"), prompt("long round")];
-        items.extend(tool_results(40, 4_000));
+        for _ in 0..40 {
+            items.push(assistant.clone());
+            items.extend(tool_results(1, 4_000));
+        }
         let (older, newest) = split_before_last_round(&items, KEEP_ROUND_TOKENS);
-        // Keeping it would leave the context where it was and the next
-        // request would compact again, forever.
-        assert_eq!(older.len(), items.len());
+        // Keeping the whole round would leave the context where it was and the
+        // next request would compact again forever; the newest suffix that
+        // starts at an assistant step stays, tool pairs intact.
+        assert!(!older.is_empty(), "the older part is still summarized");
+        assert!(!newest.is_empty(), "the newest work is kept verbatim");
+        assert!(estimate_items(newest) <= KEEP_ROUND_TOKENS);
+        assert!(matches!(&newest[0], ChatItem::Message { role, .. } if role == "assistant"));
+        // When even the newest single step is over budget, nothing is kept.
+        let mut huge = vec![prompt("older"), prompt("long round")];
+        huge.push(assistant);
+        huge.extend(tool_results(1, 80_000));
+        let (older, newest) = split_before_last_round(&huge, KEEP_ROUND_TOKENS);
+        assert_eq!(older.len(), huge.len());
         assert!(newest.is_empty());
+    }
+
+    #[test]
+    fn an_overflow_gap_is_trimmed_by_whole_rounds() {
+        let gap = overflow_gap("HTTP 400: prompt is too long: 208813 tokens > 200000 maximum");
+        assert_eq!(gap, Some(8_813));
+        assert_eq!(
+            overflow_gap("maximum context length is 128000 tokens"),
+            None
+        );
+        let mut items = vec![prompt("one"), prompt("two"), prompt("three")];
+        items[1] = ChatItem::user_message(&"x".repeat(4_000), &[]);
+        items[2] = ChatItem::user_message(&"y".repeat(4_000), &[]);
+        let trimmed = trim_for_overflow(&items, Some(2_000)).expect("trimmed");
+        assert!(trimmed.len() < items.len(), "older rounds were dropped");
+        // The newest round is never dropped.
+        assert!(trimmed.iter().any(|item| *item == items[2]));
+        // No reported gap falls back to losing a fifth of the body.
+        assert!(trim_for_overflow(&items, None).is_some());
+        assert!(trim_for_overflow(&items[..1], Some(1)).is_none());
     }
 
     #[test]

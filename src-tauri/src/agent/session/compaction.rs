@@ -36,19 +36,16 @@ impl Session {
         if self.compact_failures.load(Ordering::SeqCst) >= MAX_COMPACT_FAILURES {
             return Ok(());
         }
+        let ratio = self.compaction_ratio();
         let threshold = crate::agent::compact::auto_compact_threshold(
             window,
             self.provider().max_tokens,
-            self.def.compaction.threshold,
+            ratio,
         );
         let occupancy = self.occupancy();
         // The warning is informational and fires once per crossing. A small
         // window computes its warning at the eviction line, not at zero.
-        let warn = crate::agent::compact::warn_threshold(
-            window,
-            self.provider().max_tokens,
-            self.def.compaction.threshold,
-        );
+        let warn = crate::agent::compact::warn_threshold(window, self.provider().max_tokens, ratio);
         // Warning is only for the band before the trigger: at or above the
         // threshold the compaction itself (live strip + boundary row) speaks,
         // so the two indicators never contradict each other in one breath.
@@ -92,7 +89,7 @@ impl Session {
         let threshold = crate::agent::compact::auto_compact_threshold(
             self.context_window(),
             self.provider().max_tokens,
-            self.def.compaction.threshold,
+            self.compaction_ratio(),
         );
         if self.occupancy() < threshold || !self.history_moved_since_compaction() {
             return Ok(());
@@ -197,27 +194,60 @@ impl Session {
                 return Err(e);
             }
         };
+        let threshold = crate::agent::compact::auto_compact_threshold(
+            self.context_window(),
+            self.provider().max_tokens,
+            self.compaction_ratio(),
+        );
+        let fixed = self.fixed_context_tokens();
+        let over = |items: &[ChatItem]| {
+            threshold > 0 && crate::agent::compact::estimate_items(items) + fixed >= threshold
+        };
         let mut next = vec![summary_message(&summary)];
-        if retained.is_empty() {
-            // The whole turn was summarized: the model must still see the
-            // request it is answering (Codex re-keeps recent user messages).
-            if let Some(block) = crate::agent::summary::latest_prompt_block(
-                &snapshot,
-                crate::agent::summary::LATEST_PROMPT_TOKENS,
-            ) {
-                next.push(block);
+        // Retain the newest suffix only when the compacted form actually fits
+        // under the threshold; otherwise the very next round would compact
+        // again. A dropped suffix falls back to the recent user requests.
+        let mut kept_count = 0usize;
+        if !retained.is_empty()
+            && (threshold == 0
+                || crate::agent::compact::estimate_items(&next)
+                    + crate::agent::compact::estimate_items(retained)
+                    + fixed
+                    < threshold)
+        {
+            next.extend_from_slice(retained);
+            kept_count = retained.len();
+        } else if let Some(block) = crate::agent::summary::recent_prompts_block(
+            &snapshot,
+            crate::agent::summary::RECENT_PROMPTS_TOKENS,
+        ) {
+            next.push(block);
+        }
+        let restored = self.restore_context().await;
+        let mut has_context = restored.is_some();
+        if let Some(item) = restored {
+            let mut probe = next.clone();
+            probe.push(item.clone());
+            if !over(&probe) {
+                next.push(item);
+            } else {
+                has_context = false;
             }
         }
-        next.extend_from_slice(retained);
-        let restored = self.restore_context().await;
-        let has_context = restored.is_some();
-        next.extend(restored);
+        // Still above the trigger: drop the oldest droppable rounds (the lossy
+        // rule) before the request goes out.
+        while over(&next) {
+            match crate::agent::evict::drop_oldest_rounds(&next, 1) {
+                Some(trimmed) => next = trimmed,
+                None => break,
+            }
+        }
         let before = snapshot.len();
         self.replace_history(next.clone());
-        let kept_note = if retained.is_empty() {
+        let kept_note = if kept_count == 0 {
             String::new()
         } else {
-            format!(" + 最近 1 轮({} 条)", retained.len())
+            format!(" + 最近 1 轮({kept_count} 条)")
         };
         self.after_compaction(auto, before, &next, &summary, &kept_note, has_context)
             .await;
@@ -244,9 +274,7 @@ impl Session {
         if let Ok(mut anchor) = self.last_prompt.lock() {
             *anchor = None;
         }
-        if let Ok(mut slot) = self.last_usage.lock() {
-            *slot = None;
-        }
+        self.clear_usage();
         self.force_evict.store(false, Ordering::SeqCst);
         self.compaction_warned.store(false, Ordering::SeqCst);
         self.compacted_version
@@ -380,7 +408,11 @@ impl Session {
                     if crate::agent::compact::is_context_overflow(&e)
                         && overflows < MAX_SUMMARY_RETRIES =>
                 {
-                    let Some(trimmed) = trim_oldest_round(body) else {
+                    // Drop enough whole rounds to cover the provider's stated
+                    // overshoot (a fifth of the body when it named no numbers),
+                    // not just one small round per retry.
+                    let gap = crate::agent::compact::overflow_gap(&e);
+                    let Some(trimmed) = crate::agent::compact::trim_for_overflow(body, gap) else {
                         return Err(e);
                     };
                     *body = trimmed;
@@ -460,6 +492,26 @@ impl Session {
                 ));
             }
         }
+        let mut running: Vec<String> = Vec::new();
+        for info in self.ctx.jobs.background_infos(512) {
+            if info.status.is_running() {
+                running.push(format!(
+                    "{:<4} {:<9} {}",
+                    info.id,
+                    info.kind.label(),
+                    info.label
+                ));
+            }
+        }
+        if !running.is_empty() {
+            let text = crate::agent::summary::cap_text(
+                &running.join("\n"),
+                crate::agent::compact::RESTORE_CONTEXT_TOKENS,
+            );
+            sections.push_str(&format!(
+                "\n<background_tasks>\n{text}\n</background_tasks>\n"
+            ));
+        }
         let plan_mode = self.permission_mode() == permissions::Mode::Plan;
         if sections.trim().is_empty() && !plan_mode {
             return None;
@@ -470,7 +522,7 @@ impl Session {
             ""
         };
         Some(ChatItem::user_text(&format!(
-            "<system-reminder>\nThe context was just compacted. Below are the current contents of the files you were working on, the todo list and the approved plan, re-read from disk:\n{sections}{mode_note}</system-reminder>"
+            "<system-reminder>\nThe context was just compacted. Below are the current contents of the files you were working on, the todo list, the approved plan and any running background tasks, re-read from disk:\n{sections}{mode_note}</system-reminder>"
         )))
     }
 }
@@ -505,4 +557,4 @@ pub(super) fn summary_message(summary: &str) -> ChatItem {
 
 /// The compaction prompt. Faithful to Claude Code's nine-section summary: the
 /// analysis pass organizes the drafting, the sections pin what must survive.
-const COMPACTION_PROMPT: &str = "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions. This summary will be used to continue the work in a fresh context without losing important information.\n\nBefore providing your final summary, wrap your analysis in <analysis> tags to organize your thoughts. In your analysis process, chronologically analyze each message: the user's explicit requests and intents, your approach, key decisions, file names and code snippets, errors and how you fixed them, and any user feedback about doing something differently.\n\nYour summary should include the following sections:\n\n1. Primary Request and Intent: Capture all of the user's explicit requests and intents in detail.\n2. Key Technical Concepts: List all important technical concepts, technologies, and frameworks discussed.\n3. Files and Code Sections: Enumerate specific files and code sections examined, modified, or created, with short code snippets where applicable and why they matter.\n4. Errors and fixes: List errors you ran into and how you fixed them, especially user feedback about doing something differently.\n5. Problem Solving: Document problems solved and any ongoing troubleshooting.\n6. All user messages: List ALL user messages that are not tool results. These are critical for understanding the user's feedback and changing intent.\n7. Pending Tasks: Outline pending tasks you have been explicitly asked to work on.\n8. Current Work: Describe precisely what was being worked on immediately before this summary request.\n9. Optional Next Step: List the next step directly in line with the user's most recent request. If the last task was concluded, say so instead of inventing new work. Include verbatim quotes from the most recent conversation so the next step is unambiguous.\n\nAfter the <analysis> block, output the summary as plain text with the nine numbered sections.\n\nIf the conversation already contains a previous compaction summary (it begins with \"This session is being continued from a previous conversation\"), treat that summary as authoritative: carry forward everything still relevant to the work, especially pending tasks, files and code sections, errors and their fixes, and the current state. Do not summarize the summary alone — merge it with what has happened since.\n\nREMINDER: Do NOT call any tools. Respond with plain text only — an <analysis> block followed by a <summary> block. Tool calls will be rejected and you will fail the task.";
+const COMPACTION_PROMPT: &str = "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions. This summary will be used to continue the work in a fresh context without losing important information.\n\nBefore providing your final summary, wrap your analysis in <analysis> tags to organize your thoughts. In your analysis process, chronologically analyze each message: the user's explicit requests and intents, your approach, key decisions, file names and code snippets, errors and how you fixed them, and any user feedback about doing something differently.\n\nYour summary should include the following sections:\n\n1. Primary Request and Intent: Capture all of the user's explicit requests and intents in detail. Preserve the user's explicit constraints, preferences and security-relevant instructions verbatim.\n2. Key Technical Concepts: List all important technical concepts, technologies, and frameworks discussed.\n3. Files and Code Sections: Enumerate specific files and code sections examined, modified, or created, with short code snippets where applicable and why they matter.\n4. Errors and fixes: List errors you ran into and how you fixed them, especially user feedback about doing something differently.\n5. Problem Solving: Document problems solved and any ongoing troubleshooting.\n6. All user messages: List ALL user messages that are not tool results. These are critical for understanding the user's feedback and changing intent.\n7. Pending Tasks: Outline pending tasks you have been explicitly asked to work on.\n8. Current Work: Describe precisely what was being worked on immediately before this summary request.\n9. Optional Next Step: List the next step directly in line with the user's most recent request. If the last task was concluded, say so instead of inventing new work. Include verbatim quotes from the most recent conversation so the next step is unambiguous.\n\nAfter the <analysis> block, output the summary as plain text with the nine numbered sections.\n\nIf the conversation already contains a previous compaction summary (it begins with \"This session is being continued from a previous conversation\"), treat that summary as authoritative: carry forward everything still relevant to the work, especially pending tasks, files and code sections, errors and their fixes, and the current state. Do not summarize the summary alone — merge it with what has happened since.\n\nREMINDER: Do NOT call any tools. Respond with plain text only — an <analysis> block followed by a <summary> block. Tool calls will be rejected and you will fail the task.";

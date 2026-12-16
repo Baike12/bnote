@@ -83,11 +83,55 @@ impl Session {
     /// a restored long conversation sent its whole record unfiltered and the
     /// provider answered with an overflow.
     pub(super) fn occupancy(&self) -> u64 {
-        if let Some(usage) = self.last_usage.lock().map(|g| *g).unwrap_or(None) {
-            return usage.input;
+        let usage = self.last_usage.lock().map(|g| *g).unwrap_or(None);
+        let anchor = self.usage_anchor.lock().map(|g| *g).unwrap_or(None);
+        if let (Some(usage), Some(anchor)) = (usage, anchor) {
+            if usage.input > 0 && anchor.rewrite == self.history_rewrite() {
+                let history = self.history();
+                if anchor.len <= history.len() {
+                    return anchor.input
+                        + crate::agent::compact::estimate_items(&history[anchor.len..]);
+                }
+            }
         }
         self.fixed_context_tokens()
             + crate::agent::compact::estimate_items(&self.projected_history())
+    }
+
+    /// Records the usage a request reported together with the history prefix
+    /// it measured. The prompt that produced it starts at `rewrite`/`len`.
+    pub(super) fn record_measured_usage(
+        &self,
+        rewrite: u64,
+        len: usize,
+        usage: crate::agent::types::TokenUsage,
+    ) {
+        if let Ok(mut slot) = self.usage_anchor.lock() {
+            *slot = Some(UsageAnchor {
+                rewrite,
+                len,
+                input: usage.input,
+            });
+        }
+    }
+
+    /// Drops the measured usage and its anchor: compaction and rewind make
+    /// both describe a history that no longer exists.
+    pub(super) fn clear_usage(&self) {
+        if let Ok(mut slot) = self.last_usage.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.usage_anchor.lock() {
+            *slot = None;
+        }
+    }
+
+    /// The auto-compact threshold ratio: settings `compactionThreshold`
+    /// overrides, then the definition, 0 = the arithmetic formula.
+    pub(super) fn compaction_ratio(&self) -> f64 {
+        self.current_settings()
+            .compaction_threshold
+            .unwrap_or(self.def.compaction.threshold)
     }
 
     /// The composer's permission mode.
@@ -418,24 +462,18 @@ impl Session {
         if window == 0 {
             return;
         }
-        let input = self
-            .last_usage
-            .lock()
-            .map(|guard| guard.map(|usage| usage.input))
-            .unwrap_or(None);
+        let occupancy = self.occupancy();
         let force = self.force_evict.load(Ordering::SeqCst);
-        let trigger = force
-            || input
-                .map(|input| crate::agent::evict::should_evict(input, window))
-                .unwrap_or(false);
+        let trigger = force || crate::agent::evict::should_evict(occupancy, window);
         if !trigger {
             return;
         }
-        let target_savings = match input {
-            Some(input) => input.saturating_sub(
+        let target_savings = if occupancy > 0 {
+            occupancy.saturating_sub(
                 window.saturating_mul(crate::agent::evict::EVICT_TARGET_PERCENT) / 100,
-            ),
-            None => u64::MAX,
+            )
+        } else {
+            u64::MAX
         };
         let hot_tokens = window.saturating_mul(crate::agent::evict::HOT_TAIL_PERCENT) / 100;
         let current = self.evict_before.load(Ordering::SeqCst);

@@ -67,10 +67,7 @@ impl Session {
         if window == 0 {
             return;
         }
-        let Some(usage) = self.last_usage.lock().map(|g| *g).unwrap_or(None) else {
-            return;
-        };
-        if usage.input.saturating_mul(100) < window.saturating_mul(SPECULATIVE_AT_PERCENT) {
+        if self.occupancy().saturating_mul(100) < window.saturating_mul(SPECULATIVE_AT_PERCENT) {
             return;
         }
         if self.speculative.lock().map(|g| g.is_some()).unwrap_or(true) {
@@ -134,9 +131,9 @@ impl Session {
         };
         let mut head = vec![super::compaction::summary_message(&summary)];
         if retained.is_empty() {
-            if let Some(block) = crate::agent::summary::latest_prompt_block(
+            if let Some(block) = crate::agent::summary::recent_prompts_block(
                 &snapshot,
-                crate::agent::summary::LATEST_PROMPT_TOKENS,
+                crate::agent::summary::RECENT_PROMPTS_TOKENS,
             ) {
                 head.push(block);
             }

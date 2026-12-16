@@ -43,6 +43,13 @@ impl Session {
         }
     }
 
+    /// The history length and the rewrite generation it belongs to, read
+    /// under the same lock: the request anchor a reported usage measures.
+    pub(super) fn history_len_snapshot(&self) -> (u64, usize) {
+        let len = self.items.lock().map(|g| g.len()).unwrap_or(0);
+        (self.history_rewrite(), len)
+    }
+
     /// The history and the rewrite generation it belongs to, read under the
     /// same lock. A speculative preparation anchors its candidate to this pair;
     /// reading them separately could pair an old snapshot with a newer

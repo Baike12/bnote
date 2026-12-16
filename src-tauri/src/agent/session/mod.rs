@@ -97,8 +97,7 @@ const MAX_PAUSE_RESUMES: u32 = 3;
 const MAX_TOOL_CONCURRENCY: usize = 10;
 
 use super::compact::{
-    estimate_tokens, is_user_prompt, split_before_last_round, trim_oldest_round,
-    MAX_SUMMARY_RETRIES,
+    estimate_tokens, is_user_prompt, split_before_last_round, MAX_SUMMARY_RETRIES,
 };
 use super::evict::{prune_old_results, KEEP_RECENT_RESULTS};
 use compaction::CompactTrigger;
@@ -304,6 +303,12 @@ pub struct Session {
     context_window: AtomicU64,
     /// Latest reported usage; the auto-compact trigger input.
     pub last_usage: Mutex<Option<super::types::TokenUsage>>,
+    /// The request prefix the latest reported usage measured. Occupancy adds
+    /// an estimate of everything appended after that point (the assistant
+    /// reply, tool results, the next prompt): `usage.input` alone lags a
+    /// whole round behind a long tool loop. Invalidated by a history rewrite
+    /// (compaction, rewind, restore) via the rewrite generation.
+    usage_anchor: Mutex<Option<UsageAnchor>>,
     /// Token totals over every main-turn request of this session: the source of
     /// the displayed cache hit rate (one cold request must not speak for the
     /// session). Compaction summaries and other sidecar calls stay out.
@@ -409,6 +414,15 @@ pub struct Session {
     prompt_epoch: AtomicU64,
     last_prompt_epoch: AtomicU64,
     spawn_prompt_epoch: AtomicU64,
+}
+
+/// Where a provider-reported usage was measured: the history generation and
+/// length of the prompt that produced it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct UsageAnchor {
+    pub(super) rewrite: u64,
+    pub(super) len: usize,
+    pub(super) input: u64,
 }
 
 /// One erased tool-call. `Box<dyn Future + Send>` is the type-level firewall:
@@ -588,9 +602,7 @@ impl Session {
         self.emit_queue();
         // The context just got smaller: the old occupancy would make the next
         // turn compact immediately.
-        if let Ok(mut slot) = self.last_usage.lock() {
-            *slot = None;
-        }
+        self.clear_usage();
         Ok(kept)
     }
 
@@ -734,6 +746,7 @@ pub fn create_session(seed: SessionSeed) -> Session {
         app: seed.app,
         context_window: AtomicU64::new(seed.context_window),
         last_usage: Mutex::new(None),
+        usage_anchor: Mutex::new(None),
         usage_totals: Mutex::new(UsageTotals::default()),
         todos: Mutex::new(todos),
         todos_path,

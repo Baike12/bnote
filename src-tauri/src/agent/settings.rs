@@ -86,6 +86,10 @@ pub struct Settings {
     /// Skills that stay on disk but are hidden from the model and the `/`
     /// completion.
     pub disabled_skills: Vec<String>,
+    /// Optional compaction threshold ratio of the context window (0.3-1.0).
+    /// Absent/0 uses the arithmetic formula (reserve + buffer). The same
+    /// override Claude Code's `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` offers.
+    pub compaction_threshold: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -284,6 +288,9 @@ fn merge(into: &mut Settings, from: Settings) {
     }
     if from.thinking.is_some() {
         into.thinking = from.thinking;
+    }
+    if from.compaction_threshold.is_some() {
+        into.compaction_threshold = from.compaction_threshold;
     }
     for (name, server) in from.mcp_servers {
         into.mcp_servers.insert(name, server);

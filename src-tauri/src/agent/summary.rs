@@ -21,7 +21,7 @@ pub const SUMMARY_MAX_TOKENS: u64 = 20_000;
 
 /// The latest user request is re-injected verbatim when the newest round was
 /// too large to keep (Codex keeps its recent user messages within 20k).
-pub const LATEST_PROMPT_TOKENS: u64 = 4_000;
+pub const RECENT_PROMPTS_TOKENS: u64 = 20_000;
 
 /// How many times the summary request is sent when the reply is empty or
 /// degenerate. A retry costs one request; installing a stub costs the
@@ -128,13 +128,65 @@ pub fn latest_user_prompt(items: &[ChatItem]) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
+/// The text of a user prompt item (text blocks only, images counted).
+fn prompt_text(item: &ChatItem) -> Option<String> {
+    if !is_user_prompt(item) {
+        return None;
+    }
+    let ChatItem::Message { content, .. } = item;
+    let mut text = String::new();
+    let mut images = 0usize;
+    for block in content {
+        match block {
+            Content::Text { text: block } => {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(block);
+            }
+            Content::Image { .. } => images += 1,
+            _ => {}
+        }
+    }
+    if images > 0 {
+        text.push_str(&format!("\n[{images} image(s) attached]"));
+    }
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
 /// The user message appended after a summary when the newest round was too
-/// large to keep verbatim: the request the model is actually answering.
-pub fn latest_prompt_block(items: &[ChatItem], budget: u64) -> Option<ChatItem> {
-    let prompt = latest_user_prompt(items)?;
-    let prompt = cap_text(&prompt, budget);
+/// large to keep verbatim: the recent user requests, newest first, within the
+/// budget (Codex keeps recent user messages the same way). Keeping more than
+/// the last one preserves the constraints the user stated a few rounds back,
+/// which a summary often compresses into a paraphrase.
+pub fn recent_prompts_block(items: &[ChatItem], budget: u64) -> Option<ChatItem> {
+    let mut prompts: Vec<String> = Vec::new();
+    for item in items.iter().rev() {
+        let Some(text) = prompt_text(item) else {
+            continue;
+        };
+        if prompts.iter().any(|existing| existing == &text) {
+            continue;
+        }
+        prompts.push(text);
+        if prompts.len() >= 5 {
+            break;
+        }
+    }
+    if prompts.is_empty() {
+        return None;
+    }
+    let mut body = String::new();
+    for (index, prompt) in prompts.iter().enumerate() {
+        if index > 0 {
+            body.push_str("\n\n");
+        }
+        body.push_str(&format!("{}. {prompt}", index + 1));
+    }
+    let body = cap_text(&body, budget);
     Some(ChatItem::user_text(&format!(
-        "The user's most recent request (verbatim; the newest round was too large to keep):\n\n{prompt}"
+        "The user's recent requests (verbatim; the newest round was too large to keep), most recent first:\n\n{body}"
     )))
 }
 
@@ -210,13 +262,36 @@ mod tests {
     }
 
     #[test]
+    fn recent_prompts_are_kept_newest_first_within_budget() {
+        let items = vec![
+            ChatItem::user_text("first request"),
+            ChatItem::user_text("second request"),
+            ChatItem::user_text("<system-reminder>today</system-reminder>"),
+            ChatItem::user_text("third request"),
+        ];
+        let block = recent_prompts_block(&items, 1_000).expect("block");
+        let ChatItem::Message { content, .. } = block else {
+            panic!("not a message");
+        };
+        let Content::Text { text } = &content[0] else {
+            panic!("not text");
+        };
+        let third = text.find("third request").expect("newest");
+        let second = text.find("second request").expect("second");
+        let first = text.find("first request").expect("first");
+        assert!(third < second && second < first, "newest first: {text}");
+        assert!(estimate_tokens(text) <= 1_100);
+        assert!(recent_prompts_block(&[], 1_000).is_none());
+    }
+
+    #[test]
     fn the_latest_prompt_prefers_the_last_real_prompt() {
         let items = vec![
             ChatItem::user_text("first"),
             ChatItem::user_text("<system-reminder>Today's date is ...</system-reminder>"),
         ];
         assert_eq!(latest_user_prompt(&items), Some("first".to_string()));
-        let block = latest_prompt_block(&items, LATEST_PROMPT_TOKENS).expect("block");
+        let block = recent_prompts_block(&items, RECENT_PROMPTS_TOKENS).expect("block");
         match block {
             ChatItem::Message { content, .. } => {
                 assert!(matches!(&content[0], Content::Text { text } if text.contains("first")));

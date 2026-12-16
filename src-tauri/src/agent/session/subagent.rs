@@ -309,6 +309,7 @@ impl Session {
             app: self.app.clone(),
             context_window: AtomicU64::new(child_window),
             last_usage: Mutex::new(None),
+            usage_anchor: Mutex::new(None),
             usage_totals: Mutex::new(UsageTotals::default()),
             todos: Mutex::new(todo::load(&crate::agent::home::todo_file(
                 &child_session_id,

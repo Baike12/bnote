@@ -190,6 +190,8 @@ export function AgentAdvancedTab({ mode, workdir }: { mode: AgentMode; workdir: 
             <div className="setting-hint">
               {loaded ? "保存前校验 JSON;权限示例:" : "加载中…"}{" "}
               <code>{'{"permissions":{"deny":["Bash(git push:*)"]}}'}</code>
+              <br />
+              压缩阈值比例(可选,默认按公式计算): <code>{'"compactionThreshold": 0.9'}</code>
             </div>
           )}
           <div className="settings-actions">

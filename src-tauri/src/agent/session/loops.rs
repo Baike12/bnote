@@ -72,6 +72,7 @@ impl Session {
             let tools = self.tool_defs();
             let sink = |event: AgentEvent| self.emit(event);
             let snapshot = self.request_items();
+            let (request_rewrite, request_len) = self.history_len_snapshot();
             let system = self
                 .system_prompt
                 .read()
@@ -85,8 +86,27 @@ impl Session {
             // still cancels the stream, while steering preempts only this
             // request without aborting the turn.
             let request_abort = self.new_request_token();
+            // Leave room for the reply inside the window: the threshold may be
+            // loosened to the window's 8% band, but a configured 72k reply
+            // ceiling must not make input + max_tokens exceed the window.
+            let (system_tokens, tools_tokens, mcp_tokens, _) = self.fixed_context_parts();
+            let prompt_estimate = crate::agent::compact::estimate_items(&snapshot)
+                + system_tokens
+                + tools_tokens
+                + mcp_tokens;
+            let configured_ceiling = max_tokens_override.unwrap_or(provider.max_tokens);
+            let window = self.context_window();
+            let ceiling = if window > 0 {
+                let room = window
+                    .saturating_sub(prompt_estimate)
+                    .saturating_sub(1_000)
+                    .clamp(1_024, u64::from(u32::MAX)) as u32;
+                configured_ceiling.min(room).max(1_024)
+            } else {
+                configured_ceiling
+            };
             let opts = TurnOptions {
-                max_tokens: max_tokens_override,
+                max_tokens: Some(ceiling),
                 abort: request_abort,
                 thinking: self.thinking_enabled(),
                 log: self.request_log(),
@@ -149,6 +169,7 @@ impl Session {
             // and the full history rides on the next request.
             self.lossy_drops.store(0, Ordering::SeqCst);
             if let Some(usage) = turn.usage {
+                self.record_measured_usage(request_rewrite, request_len, usage);
                 self.last_usage
                     .lock()
                     .map(|mut g| *g = Some(usage))
