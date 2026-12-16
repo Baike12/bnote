@@ -300,3 +300,119 @@ fn cancelling_a_branch_claims_its_job_notification_and_drops_notices() {
         "parked notices of the cut job are gone"
     );
 }
+
+/// The queue head opening the next turn leaves the backend queue: every view
+/// gets the shortened snapshot before the new turn's `user_message`, so a
+/// delivered message never keeps showing in the queue strip.
+#[test]
+fn queue_handoff_broadcasts_the_shortened_queue() {
+    let session = Arc::new(dispatch_session("s-handoff"));
+    *session.self_ref.lock().expect("self_ref") = Some(Arc::downgrade(&session));
+    let guard = session.claim_turn().expect("claim turn");
+    session
+        .submit_input("first", "first", vec![], "c1", InputMode::Queue)
+        .unwrap();
+    session
+        .submit_input("second", "second", vec![], "c2", InputMode::Queue)
+        .unwrap();
+    let mut events = session.events.subscribe();
+    while events.try_recv().is_ok() {}
+    drop(guard);
+    let first = events.try_recv().map(|r| r.event);
+    assert!(
+        matches!(first, Ok(AgentEvent::InputQueue { inputs }) if inputs.len() == 1 && inputs[0].text == "second"),
+        "expected the remaining queue to be broadcast first"
+    );
+    assert_eq!(session.run.pending_inputs().len(), 1);
+}
+
+/// The full handoff order every view relies on: the shortened queue snapshot
+/// arrives before the delivered message opens the next turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queue_handoff_orders_the_queue_snapshot_before_the_next_turn() {
+    let session = Arc::new(dispatch_session("s-handoff-order"));
+    *session.self_ref.lock().expect("self_ref") = Some(Arc::downgrade(&session));
+    let guard = session.claim_turn().expect("claim turn");
+    session
+        .submit_input("first", "first", vec![], "c1", InputMode::Queue)
+        .unwrap();
+    session
+        .submit_input("second", "second", vec![], "c2", InputMode::Queue)
+        .unwrap();
+    let mut events = session.events.subscribe();
+    while events.try_recv().is_ok() {}
+    drop(guard);
+
+    let mut seen = Vec::new();
+    while !seen
+        .iter()
+        .any(|event| matches!(event, AgentEvent::TurnStart { .. }))
+    {
+        let record = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+            .await
+            .expect("the next turn starts in time")
+            .expect("session event");
+        seen.push(record.event);
+    }
+    session.stop_turn();
+
+    assert!(
+        matches!(
+            &seen[0],
+            AgentEvent::InputQueue { inputs }
+                if inputs.len() == 1 && inputs[0].text == "second"
+        ),
+        "first event must be the shortened queue: {:?}",
+        seen
+    );
+    assert!(
+        matches!(
+            &seen[1],
+            AgentEvent::UserMessage { text, .. } if text == "first"
+        ),
+        "second event must be the delivered message: {:?}",
+        seen
+    );
+    assert!(
+        matches!(&seen[2], AgentEvent::TurnStart { .. }),
+        "third event must open the next turn: {:?}",
+        seen
+    );
+}
+
+/// Every queue mutation broadcasts its snapshot: a remove and a send-now must
+/// never leave a view holding a stale queue.
+#[test]
+fn queue_mutations_broadcast_their_snapshot() {
+    let session = dispatch_session("s-queue-snapshots");
+    let _guard = session.claim_turn().expect("claim turn");
+    let mut events = session.events.subscribe();
+    session
+        .submit_input("a", "a", vec![], "c1", InputMode::Queue)
+        .unwrap();
+    session
+        .submit_input("b", "b", vec![], "c2", InputMode::Queue)
+        .unwrap();
+    let first = session.run.pending_inputs()[0].id;
+    while events.try_recv().is_ok() {}
+
+    assert!(session.remove_queued_input(first));
+    assert!(
+        matches!(
+            events.try_recv().map(|r| r.event),
+            Ok(AgentEvent::InputQueue { inputs }) if inputs.len() == 1 && inputs[0].text == "b"
+        ),
+        "remove must broadcast the remaining queue"
+    );
+
+    let remaining = session.run.pending_inputs()[0].id;
+    assert!(session.send_queued_input_now(remaining).expect("send now"));
+    assert!(
+        matches!(
+            events.try_recv().map(|r| r.event),
+            Ok(AgentEvent::InputQueue { inputs }) if inputs.is_empty()
+        ),
+        "send-now must broadcast the emptied queue"
+    );
+    assert!(session.run.pending_inputs().is_empty());
+}

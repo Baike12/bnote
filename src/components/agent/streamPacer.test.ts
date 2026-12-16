@@ -236,6 +236,33 @@ describe("createStreamPacer", () => {
     expect(revealed(h.dispatched)).toBe("ab");
   });
 
+  it("orders a queued user message after the paced tail it follows", () => {
+    const h = makeHarness();
+    const tail = "z".repeat(120);
+    h.pacer.accept("s1", text("head "));
+    h.pacer.accept("s1", text(tail));
+    h.pacer.accept("s1", { type: "turn_end", reason: "end_turn", items: 1 });
+    h.pacer.accept("s1", {
+      type: "user_message",
+      text: "queued next",
+      clientId: "c1",
+      images: [],
+    });
+    h.pacer.accept("s1", { type: "turn_start", items: 2 });
+    h.pacer.accept("s1", text("answer"));
+    for (let t = 16; t <= 400; t += 16) {
+      if (h.pending() === 0) break;
+      h.fire(t);
+    }
+    const types = h.dispatched.map(([, event]) => event.type);
+    const userIndex = types.indexOf("user_message");
+    expect(userIndex).toBeGreaterThan(0);
+    expect(revealed(h.dispatched.slice(0, userIndex))).toBe(`head ${tail}`);
+    expect(types.slice(userIndex, userIndex + 2)).toEqual(["user_message", "turn_start"]);
+    expect(types.slice(userIndex + 2).every((type) => type === "text_delta")).toBe(true);
+    expect(revealed(h.dispatched.slice(userIndex))).toBe("answer");
+  });
+
   it("drains a queued turn_end smoothly instead of dumping at the cap", () => {
     const h = makeHarness();
     const burst = "q".repeat(120);

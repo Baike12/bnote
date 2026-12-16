@@ -49,12 +49,17 @@ const DEFAULT_DRAIN_CAP_MS = 200;
 
 /**
  * Events that must not wait behind text: a pending permission/question is a
- * card the user has to answer, another view's message changes the
- * conversation, and `subagent_start` creates the child session's `Conv` (its
- * deltas arrive under their own session id and would be dropped while the row
- * is still queued). They bypass the queue without flushing it: none of them
- * depends on the text prefix, and flushing would paint a whole chunk at the
- * one moment the reader is watching a reply.
+ * card the user has to answer, and `subagent_start` creates the child
+ * session's `Conv` (its deltas arrive under their own session id and would be
+ * dropped while the row is still queued). They bypass the queue without
+ * flushing it: none of them depends on the text prefix, and flushing would
+ * paint a whole chunk at the one moment the reader is watching a reply.
+ *
+ * `user_message` is deliberately not immediate: the reducer splits the turn at
+ * it (closing the draft above and starting the next segment below), so it must
+ * stay behind every delta that precedes it — a queued message delivered right
+ * after `turn_end` would otherwise jump ahead of the still-paced tail of the
+ * previous answer and cut that paragraph in half.
  */
 const IMMEDIATE_EVENTS: ReadonlySet<AgentEvent["type"]> = new Set<AgentEvent["type"]>([
   "error",
@@ -62,7 +67,6 @@ const IMMEDIATE_EVENTS: ReadonlySet<AgentEvent["type"]> = new Set<AgentEvent["ty
   "question",
   "permission_resolved",
   "question_resolved",
-  "user_message",
   "origin_changed",
   "subagent_start",
 ]);

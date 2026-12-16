@@ -357,6 +357,12 @@ impl Drop for RunningGuard {
             self.run.requeue_front(item);
             return;
         };
+        // The queue head is leaving the backend queue to open the next turn:
+        // broadcast the shorter queue now, ordered before the new turn's
+        // `user_message`, so no view keeps showing a delivered message.
+        if matches!(&item, QueuedTurn::Input(_)) {
+            session.emit_queue();
+        }
         tauri::async_runtime::spawn(async move {
             match item {
                 QueuedTurn::Notice(notice) => session.run_wakeup(notice).await,
