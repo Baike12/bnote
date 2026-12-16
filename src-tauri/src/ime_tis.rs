@@ -292,6 +292,7 @@ struct ImeCoordinator {
     pending: Option<PendingContext>,
 }
 
+#[derive(Clone)]
 pub(crate) struct ImeIntent {
     generation: u64,
     pub(crate) target: String,
@@ -356,6 +357,14 @@ fn coordinator_mutex() -> Result<std::sync::MutexGuard<'static, ImeCoordinator>,
 
 pub(crate) fn begin_intent(target: String) -> Result<ImeIntent, String> {
     Ok(coordinator_mutex()?.begin(target))
+}
+
+/// Whether `intent` still owns the coordinator's pending slot. A newer intent
+/// supersedes it at `begin_intent`; the older command must then skip its
+/// expensive steps (the main-thread context write, the helper system select)
+/// so it cannot overwrite the newer target.
+pub(crate) fn intent_is_current(intent: &ImeIntent) -> bool {
+    coordinator_mutex().is_ok_and(|coordinator| coordinator.is_current(intent))
 }
 
 pub(crate) fn settle_intent(intent: &ImeIntent) -> Result<(), String> {

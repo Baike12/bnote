@@ -49,6 +49,32 @@ struct ContextHandoff {
     previous: Option<String>,
     source: Option<String>,
     ms: f64,
+    /// A newer intent was registered before this command reached the main
+    /// thread: the write was skipped so it cannot overwrite the newer target.
+    superseded: bool,
+}
+
+/// The helper's system select is a blocking stdin/stdout round trip in the
+/// helper process. Commands may now overlap (latest intent wins), so the
+/// select leg is serialized here and re-checks the intent while holding the
+/// lock: an older command that already passed its hand-off must not move the
+/// menu bar after a newer intent exists.
+static SYSTEM_SELECT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn select_guard() -> std::sync::MutexGuard<'static, ()> {
+    SYSTEM_SELECT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn superseded_outcome(ms: f64) -> SetImeOutcome {
+    SetImeOutcome {
+        switched: false,
+        tis_ms: 0.0,
+        context_applied: None,
+        context_ms: ms,
+        context_source: None,
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -131,12 +157,18 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
     // watcher, or the app simply had no context yet) writes the same way; the
     // destructive rebuild is only the retry for a present context whose
     // property transition did not stick.
-    let mut handoff = hand_off_context(app.clone(), id.clone(), false).await?;
+    let mut handoff = hand_off_context(app.clone(), id.clone(), intent.clone(), false).await?;
+    if handoff.superseded {
+        return Ok(superseded_outcome(handoff.ms));
+    }
     if handoff.applied == Some(false) {
         // The property did not stick. Retry once before exposing the system
         // source; it is a destructive rebuild only when the property already
         // reads the target (the stale-session case).
-        handoff = hand_off_context(app.clone(), id.clone(), true).await?;
+        handoff = hand_off_context(app.clone(), id.clone(), intent.clone(), true).await?;
+        if handoff.superseded {
+            return Ok(superseded_outcome(handoff.ms));
+        }
     }
 
     // The context is the authority for typing. Without a confirmed context
@@ -161,9 +193,14 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
         });
     }
 
-    let target = intent.target.clone();
+    let select_intent = intent.clone();
     let selected = match spawn_blocking(move || {
-        ime_daemon::with_client(|client| client.select(&target))
+        let _guard = select_guard();
+        if !crate::ime_tis::intent_is_current(&select_intent) {
+            return Ok(None);
+        }
+        let target = select_intent.target.clone();
+        ime_daemon::with_client(|client| client.select(&target)).map(Some)
     })
     .await
     {
@@ -171,13 +208,23 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
         Err(error) => Err(format!("join error: {error}")),
     };
     let (switched, tis_ms) = match selected {
-        Ok(outcome) => outcome,
+        Ok(Some(outcome)) => outcome,
+        Ok(None) => return Ok(superseded_outcome(handoff.ms)),
         Err(error) => {
             // The system select never completed. Put the WebView back on its
-            // previous source so it cannot be left ahead of the menu bar.
-            if let Some(previous) = handoff.previous.clone() {
-                if let Err(rollback) = hand_off_context(app.clone(), previous, false).await {
-                    eprintln!("[bnote] ime context rollback failed: {rollback}");
+            // previous source so it cannot be left ahead of the menu bar —
+            // unless a newer intent already owns the context.
+            if crate::ime_tis::intent_is_current(&intent) {
+                if let Some(previous) = handoff.previous.clone() {
+                    let rollback =
+                        hand_off_context(app.clone(), previous, intent.clone(), false).await;
+                    match rollback {
+                        Ok(handoff) if handoff.superseded => {}
+                        Ok(_) => {}
+                        Err(rollback) => {
+                            eprintln!("[bnote] ime context rollback failed: {rollback}")
+                        }
+                    }
                 }
             }
             if let Err(coordinator) = crate::ime_tis::abandon_intent(&intent) {
@@ -235,10 +282,21 @@ fn arm_context_ready_retry(app: tauri::AppHandle) {
 async fn hand_off_context(
     app: tauri::AppHandle,
     id: String,
+    intent: crate::ime_tis::ImeIntent,
     rebuild: bool,
 ) -> CmdResult<ContextHandoff> {
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
+        if !crate::ime_tis::intent_is_current(&intent) {
+            let _ = tx.send(ContextHandoff {
+                applied: None,
+                previous: None,
+                source: None,
+                ms: 0.0,
+                superseded: true,
+            });
+            return;
+        }
         let started = std::time::Instant::now();
         let previous = crate::ime_tis::context_source_id();
         let applied = crate::ime_tis::apply_context_source(&id, rebuild);
@@ -251,6 +309,7 @@ async fn hand_off_context(
             previous,
             source,
             ms,
+            superseded: false,
         }) {
             eprintln!("[bnote] ime hand-off reply dropped: {e}");
         }

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -470,8 +471,10 @@ export function useAgentConversation(args: AgentConversationArgs) {
   // The `/` picker searches skill names with the English source; the moment it
   // closes (Tab pick, Esc, deleting the slash, leaving the box) the composer
   // takes its own source back. Typing "/" by hand and the ⌘/ shortcut both
-  // land here, so one rule covers both entry points.
-  useEffect(() => {
+  // land here, so one rule covers both entry points. A layout effect: the
+  // cleanup runs in the same task as the key/click that closed the picker, so
+  // the return switch is issued before the next typed character can race it.
+  useLayoutEffect(() => {
     if (suggestTrigger?.kind === "skill") imeBeginSkillSearch();
     return () => imeEndSkillSearch();
   }, [suggestTrigger?.kind]);

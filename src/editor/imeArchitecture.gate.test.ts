@@ -87,6 +87,39 @@ describe("the typing context follows a real switch", () => {
     expect(tis).toContain("deferred_target");
   });
 
+  it("a newer intent fences a stale command's main-thread write and helper select", () => {
+    // The helper select can take tens of milliseconds; holding the next
+    // intent behind it let the following keystroke arrive on the old IME.
+    // Overlapping commands are safe only because the stale command re-checks
+    // its generation before both expensive steps.
+    const commands = read("src-tauri/src/commands/ime.rs");
+    const handoff = commands.slice(commands.indexOf("async fn hand_off_context"));
+    const fence = handoff.indexOf("intent_is_current");
+    expect(fence).toBeGreaterThan(-1);
+    expect(fence).toBeLessThan(handoff.indexOf("apply_context_source"));
+    const select = commands.slice(
+      commands.indexOf("let select_intent"),
+      commands.indexOf("let (switched, tis_ms)"),
+    );
+    expect(select).toContain("intent_is_current");
+    expect(select.indexOf("intent_is_current")).toBeLessThan(select.indexOf("with_client"));
+  });
+
+  it("the skill picker's return-to-writing scope runs in the task that closes it", () => {
+    // A passive effect cleanup runs after paint and can land on the next
+    // typed character; the layout effect issues the Chinese intent in the
+    // same commit task as the pick key.
+    const conversation = read("src/components/agent/useAgentConversation.ts");
+    const begin = conversation.indexOf("imeBeginSkillSearch()");
+    expect(begin).toBeGreaterThan(-1);
+    const layout = conversation.lastIndexOf("useLayoutEffect", begin);
+    const passive = conversation.lastIndexOf("useEffect", begin);
+    expect(layout).toBeGreaterThan(passive);
+    const effect = conversation.slice(layout, begin + 120);
+    expect(effect).toContain('suggestTrigger?.kind === "skill"');
+    expect(effect).toContain("imeEndSkillSearch");
+  });
+
   it("the source goes to the app's own context, not through a focus re-mount", () => {
     // The blur + focus re-mount was the earlier mechanism. It is indirect
     // (it re-captures whatever the context restores) and must not come back:

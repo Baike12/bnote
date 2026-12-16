@@ -312,6 +312,16 @@ Two things this leg deliberately does **not** do:
   starts the context-first request before the next input event. Waiting for a
   `setTimeout(0)` only widened the window in which Vim was already in insert
   mode while WebKit had not prepared its input context.
+- **Latest intent wins; commands overlap without a front-end queue.** The
+  helper select can take tens of milliseconds. Holding a newer intent behind
+  that older round trip left the next key with the old IME (the normal-mode
+  and skill-picker stutter). Every `set_input_source` stamps a generation in
+  the backend coordinator; before the main-thread context write and again
+  under the system-select lock, a stale command checks `intent_is_current`
+  and skips its expensive step, so a newer intent's context hand-off starts
+  immediately and a late old command cannot overwrite it. The picker's
+  return-to-Chinese scope runs from a layout effect so the key/click that
+  closes the picker issues the new intent in the same task.
 
 ## 7. Where the hot path lives (map)
 

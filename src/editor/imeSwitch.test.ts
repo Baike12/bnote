@@ -8,12 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    queued as a microtask (after the mode change's synchronous work but before
  *    the next input event); consecutive flips collapse into one, and only the
  *    latest intent goes out.
- * 2. **At most one in-flight call at a time**. The helper keeps TIS off the
- *    app's main thread, while the context hand-off and system source still
- *    need a serialized order. A burst collapses into "one first call + one
- *    trailing call"; the trailing call carries the latest intent, a forced
- *    focus reconcile may legitimately repeat the same target, and nothing is
- *    re-sent after a blur suspend.
+ * 2. **Latest intent wins, even while an older call is in flight**. The
+ *    backend stamps every command with a generation and skips the stale
+ *    command's main-thread context write and helper system select, so the
+ *    new intent goes out at once instead of waiting behind a helper select
+ *    that can take tens of milliseconds. A forced focus reconcile may
+ *    legitimately repeat the same target, and nothing is re-sent after a blur
+ *    suspend.
  */
 
 const setInputSource = vi.hoisted(() => vi.fn());
@@ -165,6 +166,24 @@ describe("imeApply launch timing and in-flight merging", () => {
     expect(setInputSource).toHaveBeenCalledTimes(2);
   });
 
+  it("a new intent is sent immediately while an older call is still in flight (latest-intent overlap)", async () => {
+    imeApply("A");
+    await Promise.resolve();
+    expect(setInputSource).toHaveBeenCalledTimes(1);
+    expect(pending).toHaveLength(1);
+
+    // The older command still awaits its helper select; the newer intent must
+    // not wait for it: its context hand-off supersedes the stale command.
+    imeApply("B");
+    await Promise.resolve();
+    expect(setInputSource).toHaveBeenCalledTimes(2);
+    expect(setInputSource).toHaveBeenLastCalledWith("B");
+    expect(pending).toHaveLength(2);
+
+    await drain();
+    expect(setInputSource.mock.calls.map(([source]) => source)).toEqual(["A", "B"]);
+  });
+
   it("a forced focus reconcile is replayed even when it has the same target as the in-flight call", async () => {
     const { patchSettings } = useAppStore.getState();
     patchSettings({
@@ -180,7 +199,9 @@ describe("imeApply launch timing and in-flight merging", () => {
 
     imeOnChineseFocus(true);
     await Promise.resolve();
-    expect(pending).toHaveLength(1);
+    expect(setInputSource).toHaveBeenCalledTimes(2);
+    expect(setInputSource).toHaveBeenLastCalledWith("A");
+    expect(pending).toHaveLength(2);
 
     await drain();
 
@@ -217,20 +238,22 @@ describe("imeApply launch timing and in-flight merging", () => {
     expect(setInputSource).toHaveBeenLastCalledWith("com.apple.keylayout.ABC");
   });
 
-  it("a blur while the switch is in flight queues the hand-back after it instead of overlapping commands", async () => {
+  it("a blur while the switch is in flight sends the hand-back immediately and supersedes the stale switch", async () => {
     imeApply("A");
     await Promise.resolve();
     await Promise.resolve();
     expect(pending).toHaveLength(1);
 
     imeOnWindowBlur();
-    await drain();
-
+    await Promise.resolve();
+    await Promise.resolve();
     expect(setInputSource).toHaveBeenCalledTimes(2);
     expect(setInputSource.mock.calls.map(([source]) => source)).toEqual([
       "A",
       "com.apple.keylayout.ABC",
     ]);
+
+    await drain();
   });
 
   it("after refocusing it switches once more according to the current context", async () => {
@@ -288,7 +311,7 @@ describe("annotation input focus", () => {
     expect(setInputSource).toHaveBeenLastCalledWith("com.apple.inputmethod.SCIM");
   });
 
-  it("force while a switch to English is in flight: Chinese is sent again once it settles (the trailing intent is not lost)", async () => {
+  it("force while a switch to English is in flight: Chinese is sent at once and supersedes it", async () => {
     // A yield leaves `desired` on the restored source, so this flow re-enters
     // the way the app does after a hand-back: blur suspends, focus re-applies.
     imeOnWindowBlur();
@@ -297,13 +320,10 @@ describe("annotation input focus", () => {
     await new Promise((r) => setTimeout(r, 0)); // the English switch is out and in flight
     expect(pending.length).toBe(1);
     imeOnChineseFocus(true);
-    await new Promise((r) => setTimeout(r, 0)); // the forced intent expires and queues into the trailing step
-    pending.shift()!(); // English settles → the trailing step sends Chinese
     await new Promise((r) => setTimeout(r, 0));
     expect(setInputSource).toHaveBeenCalledTimes(2);
     expect(setInputSource).toHaveBeenLastCalledWith("com.apple.inputmethod.SCIM");
-    pending.shift()!(); // Chinese settles, so `switching` does not stay stuck
-    await new Promise((r) => setTimeout(r, 0));
+    await drain();
   });
 
   it("force is bound by the enabled / chineseFields switches as well", async () => {
@@ -656,7 +676,7 @@ describe("transient Chinese input scope (quick todo popup)", () => {
     expect(setInputSource).toHaveBeenLastCalledWith(EN);
   });
 
-  it("closing while the Chinese switch is in flight: the trailing call carries the original source and does not late-push the user back to Chinese", async () => {
+  it("closing while the Chinese switch is in flight: the hand-back is sent immediately and supersedes the stale switch", async () => {
     imeBeginTransientChinese();
     await waitInFlight(); // the Chinese switch is out but not settled yet
     expect(setInputSource).toHaveBeenLastCalledWith(ZH);

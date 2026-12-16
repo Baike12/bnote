@@ -64,15 +64,15 @@ let forcedThisSession = false;
 /** Focus-session counter — invalidates in-flight baseline captures. */
 let focusSeq = 0;
 
-/** At most one setInputSource in flight; a burst of flips collapses into the
- *  one trailing call that matches the final intent. The helper keeps TIS off
- *  the app's thread, but the context hand-off and system source still need a
- *  serialized order, so overlapping commands must not invent their own. */
-let switching = false;
-let queued: { target: string; resendSame: boolean; handback: boolean } | null = null;
+/** Latest intent wins across overlapping commands. The backend gives every
+ *  set_input_source a generation and fences the expensive steps (the
+ *  main-thread context write and the helper system select) on it, so a newer
+ *  intent must be sent immediately instead of waiting behind an older command
+ *  whose helper select alone can take tens of milliseconds. */
 let launchScheduled = false;
-let desiredResendSame = false;
 let launchHandback = false;
+/** Focus session whose baseline capture is already in flight (one helper read per session). */
+let baselineCapture = -1;
 
 /** One-shot timer that re-checks the input source after the focus settles (see scheduleFocusVerify). */
 let focusVerifyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -99,15 +99,9 @@ function scheduleLaunch(): void {
   queueMicrotask(() => {
     launchScheduled = false;
     const target = desired;
-    const resendSame = desiredResendSame;
     const handback = launchHandback;
-    desiredResendSame = false;
     launchHandback = false;
     if (target === null || (suspended && !handback)) return;
-    if (switching) {
-      queued = { target, resendSame, handback };
-      return;
-    }
     launchSwitch(target, handback);
   });
 }
@@ -123,24 +117,30 @@ const IME_FIELDS = perfFields("tisMs", "ctxMs", "ctx", "switched");
 const IME_FAILED_FIELDS = perfFields("target");
 
 function launchSwitch(target: string, handback = false): void {
-  switching = true;
   if (!handback) forcedThisSession = true;
   const seq = focusSeq;
   // End-to-end cost of the switch: IPC + the main-thread context hand-off +
   // the helper's system select. The context comes first, so the next key can
   // never arrive while the WebView still has the previous session.
   const t = perfStart();
-  if (!handback && baseline === null) {
+  if (!handback && baseline === null && baselineCapture !== seq) {
+    baselineCapture = seq;
     void api
       .getCurrentInputSource()
       .then((id) => {
+        if (baselineCapture === seq) baselineCapture = -1;
         if (seq === focusSeq && id !== target) baseline = id;
       })
-      .catch(() => {});
+      .catch(() => {
+        if (baselineCapture === seq) baselineCapture = -1;
+      });
   }
   // Fire-and-forget: one command carries both halves in context-first order —
   // the main thread prepares WebKit's input context, then the helper updates
-  // the system source. A newer intent invalidates an older pending one.
+  // the system source. Overlapping sends are safe: the backend stamps each
+  // intent with a generation and skips the stale intent's main-thread write
+  // and helper select, so the latest intent's context hand-off never waits
+  // behind an older system select.
   void api
     .setInputSource(target)
     .then((outcome) => {
@@ -153,28 +153,14 @@ function launchSwitch(target: string, handback = false): void {
         console.warn("[bnote] input context hand-off missed", target, outcome.contextSource);
       }
       // `contextApplied === null` means "no input context at that instant"
-      // (the window was still activating). The intent stays pending until the
-      // native context-ready watcher proves a context exists.
+      // (the window was still activating) or a superseded command. The
+      // backend keeps the live intent pending until the native context-ready
+      // watcher proves a context exists.
     })
     .catch((e) => {
       console.warn("[bnote] set input source failed", e);
       lastEditorTarget = null; // allow retry on the next transition
       perfEnd(t, "ime.switch", IME_FAILED_FIELDS, target);
-    })
-    .finally(() => {
-      switching = false;
-      const next = queued;
-      queued = null;
-      // No re-send after suspending (blur / hand-back): the user's original
-      // input source has just been returned to them. A queued hand-back is the
-      // one exception: it is the final intent of the focus session.
-      if (
-        next !== null &&
-        (next.target !== target || next.resendSame) &&
-        (!suspended || next.handback)
-      ) {
-        launchSwitch(next.target, next.handback);
-      }
     });
 }
 
@@ -184,7 +170,6 @@ function requestTarget(target: string, force: boolean): void {
   if (!force && desired === target && !suspended) return;
   cancelFocusVerify();
   desired = target;
-  desiredResendSame = force;
   launchHandback = false;
   suspended = false;
   scheduleLaunch();
@@ -218,8 +203,7 @@ export function imeOnChineseFocus(force = false): void {
     imeApply(settings.ime.insertSource);
     return;
   }
-  // The latest explicit focus intent replaces whatever was queued. The single
-  // in-flight command settles before this one is sent, so it cannot race it.
+  // The latest explicit focus intent supersedes any older in-flight command.
   requestTarget(settings.ime.insertSource, true);
   scheduleFocusVerify(settings.ime.insertSource);
 }
@@ -315,7 +299,6 @@ function scheduleFocusVerify(target: string): void {
         if (desired !== target || suspended || !focusInChineseField()) return;
         if (current === target) return;
         desired = target;
-        queued = null;
         scheduleLaunch();
       })
       .catch(() => {});
@@ -328,9 +311,9 @@ function scheduleFocusVerify(target: string): void {
  * On open, **read the user's current input source first, then switch to
  * Chinese** — switching first and reading later would mistake the Chinese
  * source for "the original one". On close the original source is handed back
- * through the single intent channel (the in-flight Chinese switch is
- * overwritten by that trailing step, so there is never a "hand-back followed
- * by a late switch back to Chinese"). If the popup closes before the capture
+ * through the single intent channel (the newer intent supersedes the in-flight
+ * Chinese switch, so there is never a "hand-back followed by a late switch
+ * back to Chinese"). If the popup closes before the capture
  * returns, that capture finishes the teardown itself and leaves no half state
  * behind.
  */
@@ -384,14 +367,12 @@ export function imeEndTransientChinese(): void {
   if (scope.applied) restoreSource(scope.source);
 }
 
-/** Hands the user's original source back: through the single intent channel, so the queued Chinese switch is overwritten by this one. */
+/** Hands the user's original source back: through the single intent channel, so an older in-flight switch is superseded by this one. */
 function restoreSource(source: string): void {
   cancelFocusVerify();
   desired = source;
   suspended = false;
-  queued = null;
-  desiredResendSame = false;
-  launchHandback = false;
+  launchHandback = true;
   scheduleLaunch();
 }
 
@@ -416,12 +397,11 @@ export function imeYield(): void {
   cancelFocusVerify();
   desired = null;
   suspended = false;
-  queued = null;
-  desiredResendSame = false;
   launchHandback = false;
   forcedThisSession = false;
   transient = null; // control is handed back: no popup's "original source" is remembered any more
   baseline = null; // consumed: handing it back twice would re-send the same source
+  baselineCapture = -1;
   if (restore) restoreSource(restore);
 }
 
@@ -522,17 +502,14 @@ function insertRegionWantsEnglish(settings: Settings, view: EditorView): boolean
 export function imeOnWindowBlur(): void {
   const restore = forcedThisSession && desired !== null && baseline !== null ? baseline : null;
   focusSeq++;
-  queued = null;
   cancelFocusVerify();
   forcedThisSession = false;
   baseline = null;
   suspended = true;
-  // The hand-back goes through the same latest-wins queue. Sending it beside
-  // an in-flight mode switch would allow their context/system halves to
-  // interleave even though the backend's generation is newer.
+  // The hand-back is a new intent like any other: it is sent immediately and
+  // supersedes the previous command's stale steps in the backend.
   if (restore !== null) {
     desired = restore;
-    desiredResendSame = true;
     launchHandback = true;
     scheduleLaunch();
   }
