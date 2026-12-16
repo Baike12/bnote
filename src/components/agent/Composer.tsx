@@ -135,8 +135,8 @@ function ContextRing({ pct }: { pct: number | null }) {
 }
 
 /**
- * The context indicator + its hover card (ZCode's composer): the ring shows
- * the occupancy at a glance; hovering opens the breakdown — estimated
+ * The context indicator + its card (ZCode's composer): the ring shows
+ * the occupancy at a glance; clicking opens the breakdown — estimated
  * per-part sizes (the real total comes from the provider's usage), a stacked
  * bar and the cache hit rate when the provider reports cache reads.
  */
@@ -173,6 +173,24 @@ function AgentContextBadge({
       cancelled = true;
     };
   }, [open, sessionId]);
+
+  // Click-to-open only: hover handlers raced with the click toggle. Dismiss on
+  // an outside pointerdown or Escape.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   // The session's token-weighted rate is the headline; the latest request is
   // shown beside it because a cold request is worth seeing on its own.
@@ -211,12 +229,7 @@ function AgentContextBadge({
   const occupancy = contextOccupancy(usage, contextLimit, partsTotal > 0 ? partsTotal : null);
 
   return (
-    <div
-      className="agent-ctx"
-      ref={ref}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-    >
+    <div className="agent-ctx" ref={ref}>
       <button
         className="agent-ctx-trigger"
         title={
