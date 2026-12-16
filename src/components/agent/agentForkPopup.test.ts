@@ -25,14 +25,14 @@ function rule(source: string, selector: string): string {
   return source.slice(start, source.indexOf("}", start));
 }
 
-describe("the side-question popup floats half-size in the bottom-right corner", () => {
-  it("is anchored to the panel's bottom-right at 50% width and 50% height", () => {
+describe("the side-question popup floats at the golden ratio in the bottom-right corner", () => {
+  it("is anchored to the panel's bottom-right at 61.8% width and 61.8% height", () => {
     const pop = rule(css, ".agent-fork-pop");
     expect(pop).toMatch(/position:\s*absolute;/);
     expect(pop).toMatch(/right:\s*0;/);
     expect(pop).toMatch(/bottom:\s*0;/);
-    expect(pop).toMatch(/width:\s*50%;/);
-    expect(pop).toMatch(/height:\s*50%;/);
+    expect(pop).toMatch(/width:\s*61\.8%;/);
+    expect(pop).toMatch(/height:\s*61\.8%;/);
     expect(pop).toMatch(/z-index:\s*\d+;/);
     // Its containing block is the assistant panel column itself.
     expect(rule(layoutCss, ".agent-panel")).toMatch(/position:\s*relative;/);

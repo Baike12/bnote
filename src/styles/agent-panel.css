@@ -212,14 +212,14 @@
 }
 
 /* The mid-conversation side question: an auxiliary session floats in the
-   bottom-right corner of the panel at half its width and height, so the main
-   conversation stays visible and interactive behind it. */
+   bottom-right corner of the panel at the golden ratio of its width and
+   height, so the main conversation stays visible and interactive behind it. */
 .agent-fork-pop {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 50%;
-  height: 50%;
+  width: 61.8%;
+  height: 61.8%;
   min-width: 0;
   min-height: 0;
   display: flex;
