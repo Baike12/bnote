@@ -6,7 +6,7 @@ import type {
 import { isImeEnter } from "@/lib/imeEnter";
 import { imeSyncToEditor } from "@/editor/imeSwitch";
 import { parseSuggestTrigger, type SuggestTrigger } from "@/agent/suggest";
-import { composerKeyAction } from "@/agent/composerKeys";
+import { composerKeyAction, composerKeyNeedsDoc } from "@/agent/composerKeys";
 import { stripImageTokens } from "@/agent/attachments";
 import type { AgentImage } from "@/study/agentImages";
 import type { SuggestItem } from "./AgentSuggest";
@@ -56,9 +56,7 @@ export function useComposerHandlers(args: {
     addImages,
   } = args;
 
-  function onComposerChange(text: string, caret: number, docChanged: boolean) {
-    // A caret move changes no trigger; only a real edit can open or close one.
-    if (!docChanged) return;
+  function onComposerChange(text: string, caret: number) {
     setInput(text);
     // The document is the single source of the attachments: they enter it as
     // tokens (paste, restore) and leave it by deletion or undo, so the panel's
@@ -76,25 +74,36 @@ export function useComposerHandlers(args: {
   function onComposerKeyDownCapture(e: ReactKeyboardEvent<HTMLDivElement>) {
     if (e.defaultPrevented) return;
     const composer = composerRef.current;
-    // The prompt is the document after the attachment row; the row's tokens
-    // are images, not text (the mirror keeps them — see onComposerChange).
-    const raw = composer?.rawText() ?? input;
-    const prompt = composer ? composer.text() : stripImageTokens(input);
-    // The prompt starts right after the row, one position past its length.
-    const promptStart = raw.length - prompt.length;
-    const caret = composer?.selection().from ?? promptStart;
+    const ime = isImeEnter(e.nativeEvent, composingRef.current);
+    // In normal/visual mode the arrows are vim's motions, not the history walk.
+    const edits = !vim || composerRef.current?.mode() === "insert";
+    // The prompt is read only when the routing decision depends on it: every
+    // motion and ordinary typing key takes the document out of the hot path.
+    let prompt = "";
+    let imageCount = 0;
+    let caretInPrompt = true;
+    if (composerKeyNeedsDoc({ key: e.key, shift: e.shiftKey, ime, suggestOpen, edits })) {
+      // The prompt is the document after the attachment row; the row's tokens
+      // are images, not text (the mirror keeps them — see onComposerChange).
+      const raw = composer?.rawText() ?? input;
+      prompt = composer ? composer.text() : stripImageTokens(input);
+      // The prompt starts right after the row, one position past its length.
+      const promptStart = raw.length - prompt.length;
+      const caret = composer?.selection().from ?? promptStart;
+      imageCount = composer?.images().length ?? 0;
+      caretInPrompt = caret >= promptStart;
+    }
     const action = composerKeyAction({
       key: e.key,
       shift: e.shiftKey,
-      ime: isImeEnter(e.nativeEvent, composingRef.current),
+      ime,
       suggestOpen,
       historyActive: historyIndexRef.current >= 0,
       empty: prompt === "",
       promptEmpty: prompt === "",
-      imageCount: composer?.images().length ?? 0,
-      caretInPrompt: caret >= promptStart,
-      // In normal/visual mode the arrows are vim's motions, not the history walk.
-      edits: !vim || composerRef.current?.mode() === "insert",
+      imageCount,
+      caretInPrompt,
+      edits,
     });
     if (action === "pass") return;
     e.preventDefault();

@@ -491,6 +491,19 @@ pub(crate) fn watch_for_context_ready(
 ///   activating). The caller keeps the generation-stamped intent pending until
 ///   an AppKit window update exposes a context; a skipped hand-off would leave
 ///   WebKit typing with the old IME for the whole mode session.
+fn needs_context_write(already_selected: bool, rebuild: bool) -> bool {
+    // The ordinary hand-off is a property write that starts an AppKit session
+    // transition. When the context already reads the target source there is no
+    // transition to make: writing the same identifier still walks AppKit's
+    // input-context path — measured up to 25 ms on the app's UI thread in the
+    // 2026-12-16 trace (ctx=1, switched=false, ctxMs=25.0) on every focus and
+    // mode switch, which is visible as input-box stutter. Skip it; the helper
+    // still proves/selects the system source below. The destructive rebuild
+    // stays unconditional: it is the recovery path for a stale session whose
+    // property already reads the target.
+    rebuild || !already_selected
+}
+
 pub fn apply_context_source(id: &str, rebuild: bool) -> Option<bool> {
     let mtm = MainThreadMarker::new()?;
     let context = NSTextInputContext::currentInputContext(mtm)?;
@@ -510,7 +523,7 @@ pub fn apply_context_source(id: &str, rebuild: bool) -> Option<bool> {
             // this write is the real change that corrects it.
             context.setSelectedKeyboardInputSource(Some(&source));
         }
-    } else {
+    } else if needs_context_write(already_selected, rebuild) {
         context.setSelectedKeyboardInputSource(Some(&source));
     }
     Some(
@@ -589,6 +602,14 @@ mod tests {
 
         coordinator.abandon(&old);
         assert!(coordinator.is_current(&current));
+    }
+
+    #[test]
+    fn a_handoff_already_on_target_does_not_rewrite_the_context() {
+        assert!(!needs_context_write(true, false));
+        assert!(needs_context_write(false, false));
+        assert!(needs_context_write(true, true));
+        assert!(needs_context_write(false, true));
     }
 
     /// Gate: **one mode switch must not re-enumerate the input sources**.

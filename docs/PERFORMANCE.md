@@ -325,6 +325,6 @@ Two things this leg deliberately does **not** do:
 | KaTeX widgets | `src/editor/widgets.ts` |
 | IME follow | `src/editor/imeSwitch.ts`, `src-tauri/src/commands/ime.rs` |
 | Typewriter measure | `src/editor/typewriter.ts` |
-| Vim cursor flush | `src/editor/setup.ts` (`scheduleVimCursorFlush`) |
+| Vim cursor flush | `src/editor/vim/cursorFlush.ts` (`vimCursorFlushExtension`, shared by the notes editor and the agent composer) |
 | Heading renumbering | `src/editor/numbering.ts` |
 | Perf core / probe / sink | `src/perf/` |

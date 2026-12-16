@@ -3,7 +3,8 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { GFM } from "@lezer/markdown";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { vimCursorNeedsFlush, scheduleVimCursorFlush } from "./setup";
+import { vimCursorNeedsFlush, scheduleVimCursorFlush } from "./vim/cursorFlush";
+import { selectionAffectsDecos } from "./livePreview";
 import { currentVimMode, vimDrawsBlockCursor } from "./vim/vim";
 
 /**
@@ -40,16 +41,25 @@ function moved(doc: string, from: number, to: number): boolean {
     start.update({ selection: EditorSelection.cursor(to) }).state,
     false,
     false,
+    false,
+    selectionAffectsDecos,
   );
 }
 
 describe("vim cursor flush criterion", () => {
-  it("a no-op switch like normal→insert (the selection did not move) does not flush", () => {
-    // `i` goes through selectForInsert: the transaction carries a selection, but
-    // the position did not change.
+  it("a no-op transaction without a block-cursor change does not flush", () => {
     const start = state(PLAIN, 3);
     const next = start.update({ selection: EditorSelection.cursor(3) }).state;
     expect(vimCursorNeedsFlush(start, next, false, false)).toBe(false);
+  });
+
+  it("normal→insert toggles the block cursor off: the stale block cursor must leave in the same task", () => {
+    // `i` keeps the selection but swaps the cursor painter: without the
+    // toggle term the old block cursor stays in the DOM until the rAF measure
+    // paints one frame next to the insert caret.
+    const start = state(PLAIN, 3);
+    const next = start.update({ selection: EditorSelection.cursor(3) }).state;
+    expect(vimCursorNeedsFlush(start, next, false, false, true)).toBe(true);
   });
 
   it("horizontal movement in the body while in insert mode does not flush (no DOM is rebuilt)", () => {
@@ -74,17 +84,23 @@ describe("vim cursor flush criterion", () => {
     // crosses the slot boundary.
     const start = state(LIST, 2);
     const next = start.update({ selection: EditorSelection.cursor(3) }).state;
-    expect(vimCursorNeedsFlush(start, next, false, false)).toBe(true);
+    expect(vimCursorNeedsFlush(start, next, false, false, false, selectionAffectsDecos)).toBe(true);
   });
 
   it("any selection change on a line that hits an inline trigger flushes (an upper bound, over-paying is fine)", () => {
     const start = state(INLINE_TRIGGER, 1);
     const next = start.update({ selection: EditorSelection.cursor(5) }).state;
-    expect(vimCursorNeedsFlush(start, next, false, false)).toBe(true);
+    expect(vimCursorNeedsFlush(start, next, false, false, false, selectionAffectsDecos)).toBe(true);
     // Same for a formula line ($ is part of the trigger set)
     const ms = state(MATH, 1);
     const mn = ms.update({ selection: EditorSelection.cursor(4) }).state;
-    expect(vimCursorNeedsFlush(ms, mn, false, false)).toBe(true);
+    expect(vimCursorNeedsFlush(ms, mn, false, false, false, selectionAffectsDecos)).toBe(true);
+  });
+
+  it("a surface without live-preview decorations (the composer) skips same-line moves in insert mode", () => {
+    const start = state(INLINE_TRIGGER, 1);
+    const next = start.update({ selection: EditorSelection.cursor(5) }).state;
+    expect(vimCursorNeedsFlush(start, next, false, false)).toBe(false);
   });
 });
 

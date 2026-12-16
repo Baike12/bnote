@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composerKeyAction, type ComposerKeyState } from "./composerKeys";
+import { composerKeyAction, composerKeyNeedsDoc, type ComposerKeyState } from "./composerKeys";
 
 /**
  * The composer's key routing: Enter sends, the completion popup owns its keys,
@@ -119,5 +119,40 @@ describe("⌫ in a prompt with no text removes the last image", () => {
         state({ key: "Backspace", promptEmpty: true, imageCount: 1, edits: false }),
       ),
     ).toBe("pass");
+  });
+});
+
+describe("the document is read only for keys whose routing needs it", () => {
+  const probe = (patch: {
+    key: string;
+    shift?: boolean;
+    ime?: boolean;
+    suggestOpen?: boolean;
+    edits?: boolean;
+  }) => ({
+    key: patch.key,
+    shift: patch.shift ?? false,
+    ime: patch.ime ?? false,
+    suggestOpen: patch.suggestOpen ?? false,
+    edits: patch.edits ?? true,
+  });
+
+  it("normal-mode motions and ordinary typing never touch the document", () => {
+    for (const key of ["j", "k", "h", "l", "i", "x", "w", "Escape", "a"]) {
+      expect(composerKeyNeedsDoc(probe({ key, edits: false }))).toBe(false);
+      expect(composerKeyNeedsDoc(probe({ key }))).toBe(false);
+    }
+  });
+
+  it("only Backspace and ArrowUp read the prompt; popup and IME keys do not", () => {
+    expect(composerKeyNeedsDoc(probe({ key: "Backspace" }))).toBe(true);
+    expect(composerKeyNeedsDoc(probe({ key: "ArrowUp" }))).toBe(true);
+    expect(composerKeyNeedsDoc(probe({ key: "ArrowDown" }))).toBe(false);
+    expect(composerKeyNeedsDoc(probe({ key: "Backspace", suggestOpen: true }))).toBe(false);
+    expect(composerKeyNeedsDoc(probe({ key: "Backspace", ime: true }))).toBe(false);
+    expect(composerKeyNeedsDoc(probe({ key: "Backspace", edits: false }))).toBe(false);
+    expect(composerKeyNeedsDoc(probe({ key: "ArrowUp", edits: false }))).toBe(false);
+    expect(composerKeyNeedsDoc(probe({ key: "Enter" }))).toBe(false);
+    expect(composerKeyNeedsDoc(probe({ key: "Enter", shift: true }))).toBe(false);
   });
 });

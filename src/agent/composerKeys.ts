@@ -55,6 +55,27 @@ export interface ComposerKeyState {
   edits: boolean;
 }
 
+/**
+ * Whether this key's routing depends on the prompt's text or images.
+ *
+ * Only Backspace (image-row deletion) and ArrowUp (history walk on an empty
+ * prompt) inspect the document. Every other key — normal-mode motions,
+ * ordinary typing — resolves from the key, the mode and the popup state
+ * alone, so the hot key path never builds the prompt string.
+ */
+export function composerKeyNeedsDoc(input: {
+  key: string;
+  shift: boolean;
+  ime: boolean;
+  suggestOpen: boolean;
+  edits: boolean;
+}): boolean {
+  if (input.ime || input.suggestOpen) return false;
+  if (input.key === "Enter" && !input.shift) return false;
+  if (!input.edits) return false;
+  return input.key === "Backspace" || input.key === "ArrowUp";
+}
+
 export function composerKeyAction(state: ComposerKeyState): ComposerKeyAction {
   if (state.ime) return "pass";
 

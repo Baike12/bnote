@@ -65,12 +65,18 @@ describe("the composer routes its keys in the capture phase", () => {
   it("normal/visual vim modes keep the arrows for their motions", () => {
     // History walk only when the box holds no text and the editor would take
     // the arrow; in normal mode ↑ is vim's k.
-    expect(handlers).toContain('edits: !vim || composerRef.current?.mode() === "insert"');
+    expect(handlers).toContain('const edits = !vim || composerRef.current?.mode() === "insert";');
     // "Empty" is the prompt, read from the editor: the attachment row's
     // tokens are images, not text (the mirror is a render behind).
-    expect(handlers).toContain(
-      "const prompt = composer ? composer.text() : stripImageTokens(input);",
-    );
+    expect(handlers).toContain("prompt = composer ? composer.text() : stripImageTokens(input);");
     expect(handlers).toContain('empty: prompt === ""');
+  });
+
+  it("the prompt is read only behind the doc gate (motions and typing never scan the document)", () => {
+    const gateAt = handlers.indexOf("composerKeyNeedsDoc({");
+    const promptAt = handlers.indexOf("composer.text()");
+    expect(gateAt).toBeGreaterThan(-1);
+    expect(promptAt).toBeGreaterThan(gateAt);
+    expect(handlers).toContain("if (e.defaultPrevented) return;");
   });
 });

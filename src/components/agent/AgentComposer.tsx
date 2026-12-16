@@ -33,6 +33,7 @@ import {
 import type { VimMapping, VimMode } from "@/editor/vim/vimrc";
 import { ensureVimrcLoaded, onVimMappingsChanged, vimMappings } from "@/editor/vim/loader";
 import { registerVimSurface } from "@/editor/vim/surfaces";
+import { vimCursorFlushExtension } from "@/editor/vim/cursorFlush";
 import { imeOnComposerFocus, imeSwitchExtension } from "@/editor/imeSwitch";
 import { useAppStore } from "@/state/appStore";
 import { skillChipExtension } from "@/agent/skillChip";
@@ -105,9 +106,9 @@ export interface AgentComposerProps {
   readOnly: boolean;
   /** User-invocable skill names: a `/name` prompt opens with one gets a pill. */
   skillNames?: readonly string[];
-  /** Mirrors the document and the caret; `docChanged` separates typing from
-   *  a mere caret move (the completion index resets only on a real change). */
-  onChange: (text: string, caret: number, docChanged: boolean) => void;
+  /** Mirrors the document and the caret on a document change (a mere caret
+   *  move changes neither the mirror nor the completion index). */
+  onChange: (text: string, caret: number) => void;
   onBlur: () => void;
   /** The panel's own keys (send, the completion popup, the history walk),
    *  handled before the editor and the vim engine. */
@@ -358,9 +359,14 @@ export function AgentComposer({
           compartments.skillChips.of(skillChipExtension(skillNamesRef.current)),
           imeSwitchExtension(),
           EditorView.updateListener.of((update) => {
-            if (!update.docChanged && !update.selectionSet) return;
-            const text = update.state.doc.toString();
-            handlers.current.onChange(text, update.state.selection.main.head, update.docChanged);
+            // A selection-only transaction (a vim normal-mode motion) must not
+            // copy the document: the mirror and the completion trigger change
+            // only on a real edit.
+            if (!update.docChanged) return;
+            handlers.current.onChange(
+              update.state.doc.toString(),
+              update.state.selection.main.head,
+            );
           }),
         ],
       }),
@@ -465,7 +471,16 @@ export function AgentComposer({
       effects: [
         compartments.vim.reconfigure(
           vim
-            ? [vimModeExtension(), vimKeyCaptureExtension(), vimActiveLine(), vimVisualHighlight()]
+            ? [
+                vimModeExtension(),
+                vimKeyCaptureExtension(),
+                vimActiveLine(),
+                vimVisualHighlight(),
+                // Same paint contract as the notes editor: the cursor layers
+                // land in the same frame as the text (the composer has no
+                // live-preview decorations, so selection moves need no flush).
+                vimCursorFlushExtension(),
+              ]
             : [],
         ),
         compartments.commandMap.reconfigure(vim ? commandMappingKeymap(mappings) : []),
@@ -525,8 +540,13 @@ export function AgentComposer({
       onPasteCapture={onPasteCapture}
       onFocus={() => imeOnComposerFocus(true)}
       // A click must re-assert the mode even when the box already has the
-      // focus (the focus event does not fire twice).
-      onPointerDown={() => imeOnComposerFocus(true)}
+      // focus (the focus event does not fire twice). While the box is
+      // unfocused the press only starts the gesture: the focus event that
+      // follows owns the single intent, and reading the mode before the focus
+      // has moved would read the previous surface (the notes editor).
+      onPointerDown={() => {
+        if (hostRef.current?.contains(document.activeElement)) imeOnComposerFocus(true);
+      }}
       onBlur={onBlur}
       onCompositionStart={() => {
         composing.current = true;

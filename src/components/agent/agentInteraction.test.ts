@@ -249,7 +249,12 @@ describe("the agent composer runs the shared vim engine", () => {
 
   it("the vim mount is the notes area's extension set, driven by the global switch", () => {
     expect(composer).toMatch(/useAppStore\(\(s\) => s\.settings\.vim\)/);
-    for (const ext of ["vimModeExtension()", "vimKeyCaptureExtension()", "vimActiveLine()"]) {
+    for (const ext of [
+      "vimModeExtension()",
+      "vimKeyCaptureExtension()",
+      "vimActiveLine()",
+      "vimCursorFlushExtension()",
+    ]) {
       expect(composer).toContain(ext);
     }
     expect(composer).toContain("commandMappingKeymap(mappings)");

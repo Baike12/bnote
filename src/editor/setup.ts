@@ -35,14 +35,13 @@ import {
   commandMappingKeymap,
   vimVisualHighlight,
   currentVimMode,
-  vimDrawsBlockCursor,
   vimActiveLine,
 } from "./vim/vim";
+import { vimCursorFlushExtension } from "./vim/cursorFlush";
 import { cutSelection, copySelection, pasteClipboard } from "./ops";
 import { useAppStore } from "@/state/appStore";
 import { enterContinueListItem } from "./ops";
 import { editorPerfProbe } from "@/perf/editorProbe";
-import { perfEnd, perfStart } from "@/perf/trace";
 import type { VimMapping } from "./vim/vimrc";
 
 export interface EditorCallbacks {
@@ -310,114 +309,11 @@ export function baseExtensions(
         });
       }
     }),
-    // The vim block cursor is not the native cursor: the plugin draws it into
-    // .cm-vimCursorLayer itself, and its position is written one frame later
-    // through view.requestMeasure (@replit/codemirror-vim's
-    // BlockCursorPlugin.update → requestMeasure → rAF), while the DOM
-    // updates of lines and decorations are synchronous. A list indent shifts
-    // the whole line 28px to the right, and in the frame right after the
-    // indent the cursor still sits at the old x — exactly on top of the new
-    // bullet, and only on the next frame does it jump behind the bullet.
-    // Reading the cursor coordinates once here flushes the pending measure so
-    // the cursor lands in the same frame as the text. Pure cursor moves
-    // (vim's j/k, h/l) are one frame late too, so they are flushed as well.
-    //
-    // Timing contract of the flush: it is queued as a **microtask** instead
-    // of running synchronously inside updateListener. The engine's mode class
-    // flip (vim-mode-change → updateClass flips .cm-vimMode on the
-    // scrollDOM) happens after dispatch returns, within the same key task —
-    // reading the coordinates synchronously computes a layout round with the
-    // "pre-flip" styles, the class flip that follows invalidates that
-    // result, and the rAF measure computes another round: one Esc, two
-    // layout rounds. The microtask still runs inside this key task, before
-    // rendering (rAF / paint), so the block cursor still lands in the same
-    // frame; but it comes after every synchronous change of the task
-    // (including the class flip), so a single measure round sees the final
-    // styles — two rounds collapse into one. Later microtask transactions of
-    // the same task (such as the heading renumbering) are covered by this
-    // flush as well and no longer pay a round each.
-    //
-    // Cost and gate: coordsAtPos **synchronously** runs a full measure round
-    // (block cursor + selection layer + typewriter centering) and forces a
-    // style recalculation + layout. Measured: 2.0ms per doc/selection
-    // transaction, 4.3ms inside a formula block (real app). What it buys is
-    // only the "cursor layer lands in the same frame", so it is paid only
-    // when **a layer really moves**:
-    //   - the document changed: the DOM of lines/decorations may be rebuilt
-    //     and the insert-mode anchor paints one frame with the old offset;
-    //   - or the engine is drawing the block cursor (normal/visual/replace) —
-    //     under measureCursor's criterion the block cursor layer is empty in
-    //     insert mode, so the flush has no target;
-    //   - or this selection change can affect decorations (crossing a marker
-    //     slot, hitting an inline trigger), so the line box may shift
-    //     (selectionAffectsDecos is that upper bound).
-    // When none of the three holds (idle transitions such as normal→insert,
-    // an insert-mode cursor move inside the text) the flush buys no
-    // same-frame gain and only costs a full forced layout.
-    EditorView.updateListener.of((u) => {
-      if (!useAppStore.getState().settings.vim) return;
-      if (!u.docChanged && !u.selectionSet) return;
-      if (!vimCursorNeedsFlush(u.startState, u.state, vimDrawsBlockCursor(u.view), u.docChanged)) {
-        return;
-      }
-      scheduleVimCursorFlush(u.view);
-    }),
-
     // This instance's own extensions (the project card's drag handles) come
     // after the base extensions: they do not change the existing precedence,
     // they only add another layer of decorations/gutters.
     ...(options.extraExtensions ?? []),
   ];
-}
-
-/** The minimal view surface of the flush: it is exported as a pure structure
- *  so the timing contract ("runs inside a microtask, gives up when the view
- *  is gone") can be locked in a DOM-free gate. */
-export interface FlushableView {
-  dom: { isConnected: boolean };
-  state: { selection: { main: { head: number } } };
-  coordsAtPos(pos: number): unknown;
-}
-
-/**
- * Queues the cursor flush into a microtask (reason: see the timing contract
- * above the updateListener). If the view is destroyed before the microtask
- * runs (file switch / window closed) the flush is abandoned — an async
- * callback must prove it is still current instead of writing blindly.
- */
-export function scheduleVimCursorFlush(view: FlushableView): void {
-  queueMicrotask(() => {
-    if (!view.dom.isConnected) return;
-    const t = perfStart();
-    view.coordsAtPos(view.state.selection.main.head);
-    perfEnd(t, "cursor.flush");
-  });
-}
-
-/**
- * The criterion for the cursor flush (reason: see the comment block above).
- * The three sources of "a layer really moves":
- *   - the document changed: the DOM of lines/decorations may be rebuilt and
- *     the native anchor in insert mode paints one frame with the old offset;
- *   - the engine is drawing the block cursor (normal/visual/replace): the
- *     block cursor layer only has geometry after a measure;
- *   - this selection change can affect decorations (crossing a marker slot,
- *     hitting an inline trigger): the line box may shift.
- * When none holds (idle transitions such as normal→insert, an insert-mode
- * cursor move inside the text) the flush buys no same-frame gain and only
- * costs a full forced layout — it is exported so the gate can lock this
- * model, which is the root cause of the mode-switch stutter.
- */
-export function vimCursorNeedsFlush(
-  start: EditorState,
-  state: EditorState,
-  drawsBlockCursor: boolean,
-  docChanged: boolean,
-): boolean {
-  if (docChanged) return true;
-  if (drawsBlockCursor) return true;
-  if (start.selection.eq(state.selection)) return false;
-  return selectionAffectsDecos(start, state);
 }
 
 /**
@@ -548,7 +444,13 @@ export function reconfigureVim(view: EditorView, enabled: boolean, mappings: Vim
       // capture dispatch comment block in vim.ts).
       vimCompartment.reconfigure(
         enabled
-          ? [vimModeExtension(), vimKeyCaptureExtension(), vimActiveLine(), vimVisualHighlight()]
+          ? [
+              vimModeExtension(),
+              vimKeyCaptureExtension(),
+              vimActiveLine(),
+              vimVisualHighlight(),
+              vimCursorFlushExtension(selectionAffectsDecos),
+            ]
           : [],
       ),
       vimCommandMapCompartment.reconfigure(enabled ? commandMappingKeymap(mappings) : []),

@@ -95,8 +95,7 @@ function Harness({
     composing: composingRef,
     placeholder: "",
     readOnly: false,
-    onChange: (_text, _caret, docChanged) => {
-      if (!docChanged) return;
+    onChange: (_text, _caret) => {
       const composer = composerRef.current;
       setInput(composer?.text() ?? "");
       setImages(composer?.images() ?? []);
