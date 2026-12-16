@@ -299,6 +299,7 @@ fn session_bound_commands_report_an_unknown_session_by_its_code() {
             missing.into(),
             "   ".into(),
             None,
+            None,
         ))
         .expect_err("edit"),
     ] {

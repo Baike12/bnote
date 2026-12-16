@@ -168,6 +168,7 @@ pub async fn dispatch(
                 session
                     .submit_input(
                         &text,
+                        &text,
                         Vec::new(),
                         &client_id,
                         crate::agent::session::InputMode::Queue,
@@ -197,6 +198,7 @@ pub async fn dispatch(
             tauri::async_runtime::spawn(async move {
                 use futures::FutureExt;
                 let fut = std::panic::AssertUnwindSafe(turn.send_claimed(
+                    &text,
                     &text,
                     Vec::new(),
                     &client_id,

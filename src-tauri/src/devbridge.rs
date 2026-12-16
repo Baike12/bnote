@@ -581,6 +581,7 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
                     app.state(),
                     arg_str(args, "sessionId")?,
                     arg_str(args, "text")?,
+                    arg_opt_str(args, "prompt"),
                     Some(images)
                 )
                 .await
@@ -590,6 +591,7 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             app.state(),
             arg_str(args, "sessionId")?,
             arg_str(args, "text")?,
+            arg_opt_str(args, "prompt"),
             arg_opt_value(args, "images").and_then(|v| serde_json::from_value(v).ok()),
             arg_opt_str(args, "clientId"),
             arg_opt_str(args, "mode"),

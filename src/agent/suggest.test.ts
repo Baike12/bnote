@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applySuggestion,
   buildSkillPrompt,
+  commandDisplay,
   insertSlashCommand,
   parseSuggestTrigger,
 } from "./suggest";
@@ -147,5 +148,24 @@ describe("buildSkillPrompt", () => {
     const prompt = buildSkillPrompt("总结仓库", "simplify", "");
     expect(prompt).not.toContain("<command-args>");
     expect(prompt).toContain("总结仓库");
+  });
+});
+
+describe("commandDisplay (the transcript bubble of a skill prompt)", () => {
+  it("turns an expanded skill prompt back into the command the user typed", () => {
+    const prompt = buildSkillPrompt("# Skill: html-explainer\n正文", "html-explainer", "解释项目");
+    expect(commandDisplay(prompt)).toBe("/html-explainer 解释项目");
+  });
+
+  it("keeps a bare command when the send had no arguments", () => {
+    const prompt = buildSkillPrompt("总结仓库", "simplify", "");
+    expect(commandDisplay(prompt)).toBe("/simplify");
+  });
+
+  it("leaves ordinary messages untouched", () => {
+    expect(commandDisplay("普通消息")).toBe("普通消息");
+    expect(commandDisplay("<command-name>/only</command-name>")).toBe(
+      "<command-name>/only</command-name>",
+    );
   });
 });

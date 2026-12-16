@@ -26,6 +26,7 @@ import {
 } from "@/study/transcript";
 import type { AgentUsage } from "@/study/agentUsage";
 import type { SubagentRun } from "@/components/agent/subagents";
+import { commandDisplay } from "@/agent/suggest";
 
 export interface ToolRecord {
   id: string;
@@ -428,7 +429,7 @@ export function nextConvKey(): string {
 function userEntry(line: Extract<TranscriptLine, { type: "user" }>): ChatEntry {
   return {
     role: "user",
-    text: line.text,
+    text: commandDisplay(line.text),
     at: line.at,
     items: null,
     images: line.images,

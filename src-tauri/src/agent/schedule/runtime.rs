@@ -448,7 +448,9 @@ async fn fire(app: tauri::AppHandle, task: Task, trigger: Trigger) {
     let text = format!("定时任务「{}」\n\n{}", task.title, task.prompt);
     let sid = session.id.clone();
     let record = session.transcript_id().to_string();
-    session.send_claimed(&text, Vec::new(), "", guard).await;
+    session
+        .send_claimed(&text, &text, Vec::new(), "", guard)
+        .await;
     scheduler.release(&task.id);
     scheduler.finish(
         &app,

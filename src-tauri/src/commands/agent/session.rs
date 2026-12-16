@@ -409,6 +409,7 @@ pub async fn agent_send(
         use futures::FutureExt;
         let turn = std::panic::AssertUnwindSafe(session.send_claimed(
             &text,
+            &text,
             images.unwrap_or_default(),
             "",
             guard,
@@ -444,6 +445,7 @@ pub async fn agent_edit_user_message(
     state: State<'_, AppState>,
     session_id: String,
     text: String,
+    prompt: Option<String>,
     images: Option<Vec<crate::agent::types::InlineImage>>,
 ) -> CmdResult<serde_json::Value> {
     let session = {
@@ -480,10 +482,16 @@ pub async fn agent_edit_user_message(
         Ok(kept) => kept,
         Err(message) => return Err(message),
     };
+    // The transcript keeps the user's own text; the model gets the expanded
+    // skill prompt when the client supplied one (see Session::send_claimed).
+    let prompt = prompt
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| text.clone());
     tauri::async_runtime::spawn(async move {
         use futures::FutureExt;
         let turn = std::panic::AssertUnwindSafe(session.send_claimed(
             &text,
+            &prompt,
             images.unwrap_or_default(),
             "",
             guard,
@@ -507,6 +515,7 @@ pub fn agent_submit_message(
     state: State<'_, AppState>,
     session_id: String,
     text: String,
+    prompt: Option<String>,
     images: Option<Vec<crate::agent::types::InlineImage>>,
     client_id: Option<String>,
     mode: Option<String>,
@@ -524,8 +533,12 @@ pub fn agent_submit_message(
         "queue" => crate::agent::session::InputMode::Queue,
         other => return Err(format!("BAD_ARGS: unknown send mode {other}")),
     };
+    let prompt = prompt
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| text.clone());
     let outcome = session.submit_input(
         &text,
+        &prompt,
         images.unwrap_or_default(),
         client_id.as_deref().unwrap_or(""),
         mode,

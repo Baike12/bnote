@@ -247,7 +247,7 @@ export function useSendPath(args: SendPathArgs) {
     discardingRef.current.add(conv.key);
     editSubmittingRef.current = true;
     try {
-      const { keptItems } = await agentApi.editUserMessage(info, modelText, images);
+      const { keptItems } = await agentApi.editUserMessage(info, text, images, modelText);
       // The rewind is confirmed: whatever the stopped turn had not revealed
       // yet is part of the cut branch, and must not paint (or persist) after
       // the rewritten message.
@@ -392,7 +392,14 @@ export function useSendPath(args: SendPathArgs) {
     const info = conv.sessionId;
     if (!info) return false;
     try {
-      const result = await agentApi.submitMessage(info, modelText, images, clientId, sendWhileBusy);
+      const result = await agentApi.submitMessage(
+        info,
+        text,
+        images,
+        clientId,
+        sendWhileBusy,
+        modelText,
+      );
       if (conv.label === "主会话") {
         updateConv(conv.key, (c) =>
           c.label === "主会话" ? { ...c, label: forkLabel(text || "[图片]", 30) } : c,

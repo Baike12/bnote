@@ -9,7 +9,12 @@ use std::collections::VecDeque;
 #[derive(Debug, Clone)]
 pub struct PendingInput {
     pub id: u64,
+    /// What the user typed: the transcript bubble, the queue strip and the
+    /// prompt history show this text.
     pub text: String,
+    /// What the model receives: the same text, except that a `/skill args`
+    /// send expands to the command metadata plus the skill body.
+    pub prompt: String,
     pub images: Vec<InlineImage>,
     pub client_id: String,
 }
@@ -357,7 +362,7 @@ impl Drop for RunningGuard {
                 QueuedTurn::Notice(notice) => session.run_wakeup(notice).await,
                 QueuedTurn::Input(input) => {
                     session
-                        .run_input(input.text, input.images, input.client_id)
+                        .run_input(input.text, input.prompt, input.images, input.client_id)
                         .await;
                 }
             }

@@ -53,7 +53,8 @@ impl Session {
         let Some(guard) = self.claim_turn() else {
             return false;
         };
-        self.send_claimed(text, images, client_id, guard).await;
+        self.send_claimed(text, text, images, client_id, guard)
+            .await;
         true
     }
 
@@ -113,9 +114,13 @@ impl Session {
     }
 
     /// The turn body for a caller that already owns the claim.
+    /// `text` is the user-visible message (transcript, record, history);
+    /// `prompt` is what the model receives — they differ only when a
+    /// `/skill args` send has expanded to the command metadata plus the body.
     pub async fn send_claimed(
         &self,
         text: &str,
+        prompt: &str,
         images: Vec<InlineImage>,
         client_id: &str,
         _guard: RunningGuard,
@@ -152,11 +157,11 @@ impl Session {
         for context in &prompt_hook.context {
             self.push_reminder(context);
         }
-        self.attach_at_mentions(text);
+        self.attach_at_mentions(prompt);
         // The anchor of "edit and resend": the prompt's own index, recorded
         // before any reminder joins the history behind it. A poisoned history
         // leaves no anchor rather than one that names the previous prompt.
-        let prompt_index = self.push_history(ChatItem::user_message(text, &images));
+        let prompt_index = self.push_history(ChatItem::user_message(prompt, &images));
         if let Ok(mut anchor) = self.last_prompt.lock() {
             *anchor = prompt_index;
         }
@@ -190,9 +195,16 @@ impl Session {
 
     /// Runs a queued user input on a turn claim the state machine already
     /// handed over (`RunningGuard` released into it).
-    pub async fn run_input(&self, text: String, images: Vec<InlineImage>, client_id: String) {
+    pub async fn run_input(
+        &self,
+        text: String,
+        prompt: String,
+        images: Vec<InlineImage>,
+        client_id: String,
+    ) {
         let guard = self.held_guard();
-        self.send_claimed(&text, images, &client_id, guard).await;
+        self.send_claimed(&text, &prompt, images, &client_id, guard)
+            .await;
     }
 
     /// Backend admission for a user message: idle starts a turn, busy queues,
@@ -201,6 +213,7 @@ impl Session {
     pub fn submit_input(
         &self,
         text: &str,
+        prompt: &str,
         images: Vec<InlineImage>,
         client_id: &str,
         mode: InputMode,
@@ -211,6 +224,7 @@ impl Session {
         let input = PendingInput {
             id: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
             text: text.to_string(),
+            prompt: prompt.to_string(),
             images,
             client_id: client_id.to_string(),
         };
@@ -223,7 +237,13 @@ impl Session {
                 };
                 tauri::async_runtime::spawn(async move {
                     session
-                        .send_claimed(&input.text, input.images, &input.client_id, guard)
+                        .send_claimed(
+                            &input.text,
+                            &input.prompt,
+                            input.images,
+                            &input.client_id,
+                            guard,
+                        )
                         .await;
                 });
                 Ok("started")
@@ -278,6 +298,7 @@ impl Session {
             self.emit_queue();
             self.submit_input(
                 &input.text,
+                &input.prompt,
                 input.images,
                 &input.client_id,
                 InputMode::Start,
@@ -303,7 +324,7 @@ impl Session {
             return false;
         }
         for input in steers {
-            let index = self.push_history(ChatItem::user_message(&input.text, &input.images));
+            let index = self.push_history(ChatItem::user_message(&input.prompt, &input.images));
             if let Ok(mut anchor) = self.last_prompt.lock() {
                 *anchor = index;
             }

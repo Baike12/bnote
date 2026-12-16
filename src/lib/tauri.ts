@@ -774,10 +774,12 @@ export const agentApi = {
     images: AgentImage[],
     clientId: string,
     mode: "queue" | "steer" | "start",
+    prompt = text,
   ) =>
     invoke<{ outcome: "started" | "steered" | "yielded" | "queued" }>("agent_submit_message", {
       sessionId,
       text,
+      prompt,
       images,
       clientId,
       mode,
@@ -794,8 +796,13 @@ export const agentApi = {
    * the new text opens the next turn. Resolves with the number of history
    * entries kept — the new prompt is the entry right after them.
    */
-  editUserMessage: (sessionId: string, text: string, images: AgentImage[] = []) =>
-    invoke<{ keptItems: number }>("agent_edit_user_message", { sessionId, text, images }),
+  editUserMessage: (sessionId: string, text: string, images: AgentImage[] = [], prompt = text) =>
+    invoke<{ keptItems: number }>("agent_edit_user_message", {
+      sessionId,
+      text,
+      prompt,
+      images,
+    }),
   /** Stops the running turn; resolves false when the session is gone (no terminal event can arrive — the caller must clear busy itself). */
   abort: (sessionId: string) => invoke<boolean>("agent_abort", { sessionId }),
   /** Stops one subagent of a session (its own abort token; the parent turn keeps running). */

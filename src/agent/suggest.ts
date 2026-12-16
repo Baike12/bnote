@@ -96,3 +96,18 @@ export function buildSkillPrompt(body: string, name: string, args: string): stri
   const meta = `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>`;
   return `${meta}${args ? `\n<command-args>${args}</command-args>` : ""}\n\n${body}`;
 }
+
+/**
+ * The user-visible command an expanded skill prompt came from. A record written
+ * before the banner fix still holds `<command-message>` metadata plus the full
+ * skill body; the transcript must show the `/name args` the user typed.
+ */
+export function commandDisplay(text: string): string {
+  const header =
+    /^<command-message>[^\n]*<\/command-message>\n<command-name>(\/[^\n<]+)<\/command-name>(?:\n<command-args>([\s\S]*?)<\/command-args>)?(?:\n\n|$)/.exec(
+      text,
+    );
+  if (!header) return text;
+  const args = header[2]?.trim() ?? "";
+  return args ? `${header[1]} ${args}` : header[1];
+}

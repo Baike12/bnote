@@ -11,16 +11,29 @@ fn busy_send_is_admitted_as_queue_steer_or_start_without_aborting() {
     session.active_turn_id.store(1, Ordering::SeqCst);
 
     // Queue: listed in the backend queue, removable, broadcast as an event.
+    // A `/skill args` message carries a different model prompt; the queue and
+    // transcript keep the text the user typed.
     let mut events = session.events.subscribe();
     assert_eq!(
         session
-            .submit_input("queued one", vec![], "c1", InputMode::Queue)
+            .submit_input(
+                "/queued args",
+                "<command-name>/queued</command-name>\n\nskill body",
+                vec![],
+                "c1",
+                InputMode::Queue,
+            )
             .expect("queue"),
         "queued"
     );
     let pending = session.run.pending_inputs();
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].text, "queued one");
+    assert_eq!(pending[0].text, "/queued args");
+    assert_eq!(
+        pending[0].prompt,
+        "<command-name>/queued</command-name>\n\nskill body"
+    );
+    assert_eq!(pending[0].info().text, "/queued args");
     let id = pending[0].id;
     assert!(matches!(
         events.try_recv().map(|r| r.event),
@@ -30,33 +43,67 @@ fn busy_send_is_admitted_as_queue_steer_or_start_without_aborting() {
     assert!(session.run.pending_inputs().is_empty());
     while events.try_recv().is_ok() {}
 
-    // Steer: injected at the next safe boundary, not a new turn.
+    // Steer: injected at the next safe boundary, not a new turn. The model
+    // history receives the expanded prompt; the transcript event receives the
+    // command the user typed.
     assert_eq!(
         session
-            .submit_input("steer me", vec![], "c2", InputMode::Steer)
+            .submit_input(
+                "steer me",
+                "expanded steer body",
+                vec![],
+                "c2",
+                InputMode::Steer
+            )
             .expect("steer"),
         "steered"
     );
     assert!(session.inject_steer_inputs());
     let hist = session.history();
-    let last = hist.last().expect("user message appended");
-    assert!(matches!(last, ChatItem::Message { role, .. } if role == "user"));
+    let has_user_text = |wanted: &str| {
+        hist.iter().any(|item| {
+            matches!(
+                item,
+                ChatItem::Message { role, content }
+                    if role == "user"
+                        && matches!(
+                            content.first(),
+                            Some(Content::Text { text }) if text == wanted
+                        )
+            )
+        })
+    };
+    assert!(has_user_text("expanded steer body"), "history = {hist:?}");
+    assert!(
+        !has_user_text("steer me"),
+        "the model must not receive the display text: {hist:?}"
+    );
     assert!(matches!(
         events.try_recv().map(|r| r.event),
         Ok(AgentEvent::UserMessage { text, client_id, .. }) if text == "steer me" && client_id == "c2"
     ));
 
-    // Start: yields the running turn; the next turn claims the input.
+    // Start: yields the running turn; the next turn claims the input and keeps
+    // both the display text and the model prompt.
     assert_eq!(
         session
-            .submit_input("start now", vec![], "c3", InputMode::Start)
+            .submit_input(
+                "start now",
+                "expanded start body",
+                vec![],
+                "c3",
+                InputMode::Start,
+            )
             .expect("start"),
         "yielded"
     );
     assert!(session.take_yield_request());
     drop(guard);
     match session.run.release() {
-        Some(QueuedTurn::Input(input)) => assert_eq!(input.text, "start now"),
+        Some(QueuedTurn::Input(input)) => {
+            assert_eq!(input.text, "start now");
+            assert_eq!(input.prompt, "expanded start body");
+        }
         _ => panic!("the yielded input must open the next turn"),
     }
 }
@@ -66,13 +113,13 @@ fn edit_clear_drops_all_pending_inputs() {
     let session = dispatch_session("s-clear-inputs");
     let _guard = session.claim_turn().expect("claim");
     session
-        .submit_input("a", vec![], "c1", InputMode::Queue)
+        .submit_input("a", "a", vec![], "c1", InputMode::Queue)
         .unwrap();
     session
-        .submit_input("b", vec![], "c2", InputMode::Steer)
+        .submit_input("b", "b", vec![], "c2", InputMode::Steer)
         .unwrap();
     session
-        .submit_input("c", vec![], "c3", InputMode::Start)
+        .submit_input("c", "c", vec![], "c3", InputMode::Start)
         .unwrap();
     session.run.clear_inputs();
     assert!(session.run.pending_inputs().is_empty());
