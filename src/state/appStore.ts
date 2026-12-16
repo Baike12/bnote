@@ -233,6 +233,13 @@ interface AppState {
   /** Put one column in the middle (see mainColumn). */
   setMainColumn: (column: MainColumn) => void;
   /**
+   * Lock or unlock the notes column's right-hand position. Locking while the
+   * notes hold the middle returns the arrangement to the default (content in
+   * the middle), so the setting and `mainColumn` can never disagree.
+   */
+  setNotesPositionLocked: (locked: boolean) => void;
+  toggleNotesPositionLocked: () => void;
+  /**
    * Code mode's two layouts: normal and pure (two columns, agent left and
    * content right). Entering pure takes the notes out of the middle
    * (`mainColumn = "notes"`), so the setting and the arrangement cannot
@@ -491,7 +498,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   // A real transition is what the layouts react to; repeated clicks inside
   // the same column must not re-render them.
   setMainColumn: (column) => {
+    // A locked notes column never takes the middle: its position is fixed on
+    // the right, whatever UI path asks for it.
+    if (column === "notes" && get().settings.notesPositionLocked) return;
     if (get().mainColumn !== column) set({ mainColumn: column });
+  },
+  setNotesPositionLocked: (locked) => {
+    get().patchSettings({ notesPositionLocked: locked });
+    // Locking the notes while they hold the middle sends them back to their
+    // fixed right-hand position; the default arrangement takes over.
+    if (locked && get().mainColumn === "notes") set({ mainColumn: "content" });
+  },
+  toggleNotesPositionLocked: () => {
+    get().setNotesPositionLocked(!get().settings.notesPositionLocked);
   },
 
   setCodePureMode: (pure) => {

@@ -166,6 +166,13 @@ export interface Settings {
    */
   codePureMode: boolean;
   /**
+   * Whether the notes column is locked to its right-hand position: it no
+   * longer takes part in the focused swaps (`mainColumn` never becomes
+   * "notes"), while the assistant and content can still trade the left and
+   * middle columns. The notes remain editable in place.
+   */
+  notesPositionLocked: boolean;
+  /**
    * The three columns of the project view: left "project navigation", middle
    * "project board", right "journal". The navigation and journal widths are
    * pixel values and the board takes the remaining width — dragging the
@@ -265,6 +272,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codeProjectsWidth: DEFAULT_PROJECTS_WIDTH,
   codeProjectsOpen: true,
   codePureMode: false,
+  notesPositionLocked: false,
   projectsSideWidth: DEFAULT_SIDE_WIDTH,
   projectsDailyWidth: DEFAULT_DAILY_WIDTH,
   investSideWidth: DEFAULT_INVEST_SIDE_WIDTH,

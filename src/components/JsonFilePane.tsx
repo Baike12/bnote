@@ -66,9 +66,11 @@ export function JsonFilePane() {
   const typewriterPosition = useAppStore((s) => s.settings.typewriterPosition);
   const mode = useAppStore((s) => s.mode);
   const mainColumn = useAppStore((s) => s.mainColumn);
+  const notesLocked = useAppStore((s) => s.settings.notesPositionLocked);
   // A side notes column in study/code is a preview, not a typing surface (the
-  // same rule as the markdown pane; see notesColumnEditable).
-  const editable = notesColumnEditable(mode, mainColumn);
+  // same rule as the markdown pane; see notesColumnEditable). Locked notes
+  // keep their fixed right-hand position and stay editable in place.
+  const editable = notesColumnEditable(mode, mainColumn, notesLocked);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -142,7 +144,11 @@ export function JsonFilePane() {
       if (cancelled || !hostRef.current) return;
       const settings = useAppStore.getState().settings;
       const store = useAppStore.getState();
-      const editableNow = notesColumnEditable(store.mode, store.mainColumn);
+      const editableNow = notesColumnEditable(
+        store.mode,
+        store.mainColumn,
+        settings.notesPositionLocked,
+      );
       const view = new EditorView({
         parent: hostRef.current,
         state: EditorState.create({
@@ -305,7 +311,10 @@ export function JsonFilePane() {
   return (
     // The region attribute claims keyboard ownership; a side notes column is a
     // read-only preview, so it must not claim it (see notesKeyRegion).
-    <div className="editor-pane" data-key-region={notesKeyRegion(mode, mainColumn) ?? undefined}>
+    <div
+      className="editor-pane"
+      data-key-region={notesKeyRegion(mode, mainColumn, notesLocked) ?? undefined}
+    >
       <div className="json-editor-host" ref={hostRef} />
       <div className="status-bar">
         <span className={valid ? undefined : "json-file-invalid"}>

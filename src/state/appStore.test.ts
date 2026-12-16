@@ -381,6 +381,24 @@ describe("mainColumn", () => {
     expect(useAppStore.getState().mainColumn).toBe("notes");
     unsub();
   });
+
+  it("a locked notes column refuses the middle and yields it when locking", () => {
+    useAppStore.setState({ mainColumn: "notes", settings: { ...DEFAULT_SETTINGS } });
+    useAppStore.getState().setNotesPositionLocked(true);
+    expect(useAppStore.getState().settings.notesPositionLocked).toBe(true);
+    expect(getConfigSnapshot().settings?.notesPositionLocked).toBe(true);
+    // Locking while the notes held the middle restores the default layout.
+    expect(useAppStore.getState().mainColumn).toBe("content");
+
+    useAppStore.getState().setMainColumn("agent");
+    useAppStore.getState().setMainColumn("notes");
+    expect(useAppStore.getState().mainColumn).toBe("agent");
+
+    useAppStore.getState().toggleNotesPositionLocked();
+    expect(useAppStore.getState().settings.notesPositionLocked).toBe(false);
+    useAppStore.getState().setMainColumn("notes");
+    expect(useAppStore.getState().mainColumn).toBe("notes");
+  });
 });
 
 describe("vault reset", () => {

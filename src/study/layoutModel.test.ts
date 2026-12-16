@@ -116,6 +116,12 @@ describe("notesColumnEditable (a side notes column is a preview)", () => {
     expect(notesColumnEditable("invest", "agent")).toBe(true);
     expect(notesColumnEditable("projects", "content")).toBe(true);
   });
+
+  it("locked notes stay editable in their fixed right-hand column", () => {
+    expect(notesColumnEditable("study", "content", true)).toBe(true);
+    expect(notesColumnEditable("study", "agent", true)).toBe(true);
+    expect(notesColumnEditable("code", "content", true)).toBe(true);
+  });
 });
 
 describe("notesKeyRegion (a preview must not claim the keyboard)", () => {
@@ -135,6 +141,11 @@ describe("notesKeyRegion (a preview must not claim the keyboard)", () => {
     expect(notesKeyRegion("notes", "content")).toBe("notes");
     expect(notesKeyRegion("invest", "agent")).toBe("notes");
     expect(notesKeyRegion("projects", "content")).toBe("notes");
+  });
+
+  it("locked notes claim the keyboard in place", () => {
+    expect(notesKeyRegion("study", "content", true)).toBe("notes");
+    expect(notesKeyRegion("code", "agent", true)).toBe("notes");
   });
 });
 

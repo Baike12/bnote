@@ -62,10 +62,19 @@ export function focusedClass(mainColumn: MainColumn): "agent-focused" | "notes-f
  * was not the centered one). ⌘⌥N is the explicit "work in the notes" command.
  * Every other shape — the notes view, the invest workspace, the project view
  * — mounts the notes as the working pane and has no `mainColumn` arrangement.
+ * When the notes position is locked (`notesPositionLocked`), the notes stay on
+ * the right in study and code too, and remain the working pane there.
  */
-export function notesColumnEditable(mode: AppMode, mainColumn: MainColumn): boolean {
+export function notesColumnEditable(
+  mode: AppMode,
+  mainColumn: MainColumn,
+  notesLocked = false,
+): boolean {
   if (mode !== "study" && mode !== "code") return true;
-  return mainColumn === "notes";
+  // Locked notes keep their fixed right-hand position, so they are the
+  // working pane there: otherwise the lock would make them unreachable for
+  // editing in the two layouts that otherwise center the working column.
+  return notesLocked || mainColumn === "notes";
 }
 
 /**
@@ -80,8 +89,12 @@ export function notesColumnEditable(mode: AppMode, mainColumn: MainColumn): bool
  * (the notes switch itself included) would silently stop running. The pane is
  * a keyboard region exactly while it is the working pane.
  */
-export function notesKeyRegion(mode: AppMode, mainColumn: MainColumn): "notes" | null {
-  return notesColumnEditable(mode, mainColumn) ? "notes" : null;
+export function notesKeyRegion(
+  mode: AppMode,
+  mainColumn: MainColumn,
+  notesLocked = false,
+): "notes" | null {
+  return notesColumnEditable(mode, mainColumn, notesLocked) ? "notes" : null;
 }
 
 /** Minimum width of a column as a ratio of the layout width. */

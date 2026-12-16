@@ -383,7 +383,7 @@ function restoreCompartments(view: EditorView) {
   // A state recreated by loadDocument starts all compartments at their initial
   // values: without this a read-only side notes pane would become typable on
   // the next file switch.
-  reconfigureEditable(view, notesColumnEditable(mode, mainColumn));
+  reconfigureEditable(view, notesColumnEditable(mode, mainColumn, settings.notesPositionLocked));
 }
 
 /**

@@ -524,6 +524,12 @@ const defs: CommandDef[] = [
     run: () => useAppStore.getState().bumpAgentSwitchSessionSignal(),
   },
   {
+    id: "agent.toggle-notes-lock",
+    title: "锁定/解锁笔记区位置",
+    category: "Agent区",
+    run: () => useAppStore.getState().toggleNotesPositionLocked(),
+  },
+  {
     id: "agent.schedules",
     title: "定时任务…",
     category: "Agent区",
@@ -588,7 +594,9 @@ const defs: CommandDef[] = [
       setActiveKeyRegion("notes");
       // The notes column takes the middle and stays there, the same rule the
       // assistant's chord follows — the layout's order and the page-turn
-      // target both read this state, so they cannot disagree.
+      // target both read this state, so they cannot disagree. While the notes
+      // position is locked, setMainColumn keeps them on the right and the
+      // command only moves the keyboard into the editable notes column.
       const store = useAppStore.getState();
       // Pure mode hides the notes column (display:none) and has no middle
       // column: leave pure mode first, then put the notes in the middle. The

@@ -145,7 +145,9 @@ describe("reaching the notes editor", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     const store = useAppStore.getState();
-    useAppStore.setState({ settings: { ...store.settings, codePureMode: false } });
+    useAppStore.setState({
+      settings: { ...store.settings, codePureMode: false, notesPositionLocked: false },
+    });
   });
 
   /**
@@ -182,6 +184,18 @@ describe("reaching the notes editor", () => {
     getCommand("region.focus-notes")?.run();
     expect(useAppStore.getState().settings.codePureMode).toBe(false);
     expect(useAppStore.getState().mainColumn).toBe("notes");
+  });
+
+  it("keeps locked notes in place and only moves the keyboard into them", () => {
+    const settings = useAppStore.getState().settings;
+    useAppStore.setState({
+      mode: "study",
+      mainColumn: "content",
+      settings: { ...settings, notesPositionLocked: true },
+    });
+    getCommand("region.focus-notes")?.run();
+    expect(useAppStore.getState().mainColumn).toBe("content");
+    expect(keyRegionOwner()).toBe("notes");
   });
 });
 

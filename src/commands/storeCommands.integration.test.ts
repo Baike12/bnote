@@ -230,6 +230,20 @@ describe("region signals", () => {
     expect(useAppStore.getState().agentPanelCommand?.kind).toBe("focus-input");
   });
 
+  it("the notes lock command flips the lock and yields the middle when locking", () => {
+    const settings = useAppStore.getState().settings;
+    useAppStore.setState({
+      mode: "study",
+      mainColumn: "notes",
+      settings: { ...settings, notesPositionLocked: false },
+    });
+    runCommand("agent.toggle-notes-lock");
+    expect(useAppStore.getState().settings.notesPositionLocked).toBe(true);
+    expect(useAppStore.getState().mainColumn).toBe("content");
+    runCommand("agent.toggle-notes-lock");
+    expect(useAppStore.getState().settings.notesPositionLocked).toBe(false);
+  });
+
   it("the focus-reading command centers the content and takes the keyboard with it", () => {
     useAppStore.setState({ mode: "study", mainColumn: "notes" });
     // The notes editor's DOM holds the caret. The real editor is a

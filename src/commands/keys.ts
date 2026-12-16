@@ -231,6 +231,11 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   // Switch between the main and the auxiliary session of the study assistant
   // (the session list lives inside the panel; the command only signals).
   "agent.switch-session": "Mod-Shift-y",
+  // Lock the notes column to the right-hand position. ⌘⇧E is the Agent
+  // region's key; the content snapshot that used to share the chord there
+  // moves to ⌘⌥E in this region only (see REGION_DEFAULTS), its defaults in
+  // the reading and notes regions are unchanged.
+  "agent.toggle-notes-lock": "Mod-Shift-e",
   // The Agent region's own "switch" chord: the notes and code regions switch
   // files with ⌘S, and the assistant's analogue of a file is a session. A
   // global binding on ⌘S is shadowed while the focus is in the panel — the
@@ -484,6 +489,11 @@ const REGION_PLACEMENT: Record<string, KeyRegion[]> = {
  * there like any other binding.
  */
 const REGION_DEFAULTS: Partial<Record<KeyRegion, BindingMap>> = {
+  agent: {
+    // ⌘⇧E in the Agent region now toggles the notes position lock; the
+    // content snapshot keeps its own key there instead of disappearing.
+    "study.pdf-snap-to-agent": "Mod-Alt-e",
+  },
   code: {
     "agent.fork-session": "Mod-n",
     // Back to the main session while the code editor owns the keyboard. ⌘[ is

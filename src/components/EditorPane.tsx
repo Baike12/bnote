@@ -14,6 +14,7 @@ import { currentVimMode } from "@/editor/vim/vim";
 import { fileName } from "@/lib/path";
 import { notesColumnEditable, notesKeyRegion } from "@/study/layoutModel";
 import { FocusChip } from "@/components/focus/FocusChip";
+import { NotesLockButton } from "@/components/NotesLockButton";
 
 const AUTOSAVE_DELAY = 800;
 
@@ -52,7 +53,8 @@ export function EditorPane() {
   const autoSave = useAppStore((s) => s.settings.autoSave);
   const mode = useAppStore((s) => s.mode);
   const mainColumn = useAppStore((s) => s.mainColumn);
-  const editable = notesColumnEditable(mode, mainColumn);
+  const notesLocked = useAppStore((s) => s.settings.notesPositionLocked);
+  const editable = notesColumnEditable(mode, mainColumn, notesLocked);
   const viewRef = useRef<ReturnType<typeof createEditor> | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -88,8 +90,15 @@ export function EditorPane() {
     viewRef.current = view;
     // The pane's editability follows the arrangement, not the document (see
     // notesColumnEditable); this instance's initial value comes from the store.
-    const { mode: initialMode, mainColumn: initialColumn } = useAppStore.getState();
-    reconfigureEditable(view, notesColumnEditable(initialMode, initialColumn));
+    const {
+      mode: initialMode,
+      mainColumn: initialColumn,
+      settings: initialSettings,
+    } = useAppStore.getState();
+    reconfigureEditable(
+      view,
+      notesColumnEditable(initialMode, initialColumn, initialSettings.notesPositionLocked),
+    );
     // Scrolling with the wheel is reading progress too: the scroll position and the caret share one debounced save.
     const disposeScrollSave = observeScrollSave(view, () => useAppStore.getState().currentFile);
     if (reuse) {
@@ -207,7 +216,10 @@ export function EditorPane() {
   return (
     // The region attribute claims keyboard ownership; a side notes column is a
     // read-only preview, so it must not claim it (see notesKeyRegion).
-    <div className="editor-pane" data-key-region={notesKeyRegion(mode, mainColumn) ?? undefined}>
+    <div
+      className="editor-pane"
+      data-key-region={notesKeyRegion(mode, mainColumn, notesLocked) ?? undefined}
+    >
       <div className="editor-host" ref={hostRef} />
       {!currentFile && vaultPath && (
         <div className="editor-empty">
@@ -222,6 +234,7 @@ export function EditorPane() {
             exclusive lock). Right: vim mode and the caret position. The file
             path is not repeated here, the title bar on top already has it. */}
         <FocusChip />
+        <NotesLockButton />
         <span className="spacer" />
         {dirty && (
           <span className="dirty-dot" title="未保存">

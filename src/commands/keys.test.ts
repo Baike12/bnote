@@ -117,9 +117,14 @@ describe("default bindings", () => {
     expect(others).toEqual([]);
   });
 
-  it("⌘⇧E: the screenshot in the reading region and the focus file tree in the code region each belong to their own region", () => {
-    expect(bindingsForCommand("study.pdf-snap-to-agent")).toEqual(["Mod-Shift-e"]);
+  it("⌘⇧E: each region's meaning belongs to its own region", () => {
+    expect(bindingsForCommand("study.pdf-snap-to-agent")).toEqual(["Mod-Shift-e", "Mod-Alt-e"]);
     expect(defaultRegionOf("study.pdf-snap-to-agent")).toBe("reading");
+    // The Agent region's ⌘⇧E toggles the notes position lock; the content
+    // snapshot keeps its own key there instead of disappearing.
+    expect(bindingsForCommand("agent.toggle-notes-lock")).toEqual(["Mod-Shift-e"]);
+    expect(defaultRegionOf("agent.toggle-notes-lock")).toBe("agent");
+    expect(defaultBindingsFor("study.pdf-snap-to-agent", "agent")).toEqual(["Mod-Alt-e"]);
     // The code region's "focus file tree" uses the same physical key. Each
     // region has its own binding and they do not interfere (a region's own
     // binding is ordered before the cross-region chords, see
@@ -129,6 +134,7 @@ describe("default bindings", () => {
     const others = Object.entries(DEFAULT_BINDINGS).filter(
       ([id, key]) =>
         id !== "study.pdf-snap-to-agent" &&
+        id !== "agent.toggle-notes-lock" &&
         id !== "code.focus-tree" &&
         keysOf(key).includes("Mod-Shift-e"),
     );
@@ -423,10 +429,12 @@ describe("region dispatch", () => {
     expect(commandsForKey("PageDown", "reading")).toContain("view.page-next");
   });
 
-  it("the content snapshot is placed in content / Agent / notes, and not in code (⌘⇧E there is the file tree)", () => {
-    for (const region of ["reading", "notes", "agent"] as const) {
+  it("the content snapshot is placed in content / notes, with its own Agent key; ⌘⇧E there is the notes lock", () => {
+    for (const region of ["reading", "notes"] as const) {
       expect(commandsForKey("Mod-Shift-e", region)).toContain("study.pdf-snap-to-agent");
     }
+    expect(commandsForKey("Mod-Alt-e", "agent")).toContain("study.pdf-snap-to-agent");
+    expect(commandsForKey("Mod-Shift-e", "agent")).toEqual(["agent.toggle-notes-lock"]);
     expect(commandsForKey("Mod-Shift-e", "code")).toEqual(["code.focus-tree"]);
   });
 
@@ -488,7 +496,8 @@ describe("region dispatch", () => {
     expect(commandsForKey("Mod-Alt-w", "reading")).toEqual(["study.pdf-snap-to-agent"]);
     // The Agent panel's copy of the snapshot keeps its own default key.
     expect(commandsForKey("Mod-Alt-w", "agent")).toEqual([]);
-    expect(commandsForKey("Mod-Shift-e", "agent")).toEqual(["study.pdf-snap-to-agent"]);
+    expect(commandsForKey("Mod-Alt-e", "agent")).toEqual(["study.pdf-snap-to-agent"]);
+    expect(commandsForKey("Mod-Shift-e", "agent")).toEqual(["agent.toggle-notes-lock"]);
   });
 
   it("⌘A is not intercepted by default; when it is written only into the notes region, the Agent / reading region let it through unchanged", () => {

@@ -100,11 +100,12 @@ Active while the Agent panel has focus: input, transcript, history.
 | `Cmd+Alt+.` | Agent区：代码模式:切换普通 / 纯净模式(纯净:Agent 左、内容右两栏) — `view.toggle-code-pure-mode` |
 | `Cmd+Alt+/` | Agent区：切换代码区 / 网页区 — `code.toggle-web-pane` |
 | `Cmd+Alt+A` | Agent区：切换到 Agent 输入框 — `region.focus-agent` |
+| `Cmd+Alt+E` | Agent区：截取内容区可见内容到 Agent(⌘⇧E) — `study.pdf-snap-to-agent` |
 | `Cmd+Alt+L` | Agent区：聚焦到会话列表 — `code.focus-sessions` |
 | `Cmd+Alt+N` | Agent区：切换到笔记区 — `region.focus-notes` |
 | `Cmd+Alt+R` | Agent区：切换到内容区 — `region.focus-reading` |
 | `Cmd+S` | Agent区：切换项目会话(⌘S) — `agent.session-switcher` |
-| `Cmd+Shift+E` | Agent区：截取内容区可见内容到 Agent(⌘⇧E) — `study.pdf-snap-to-agent` |
+| `Cmd+Shift+E` | Agent区：锁定/解锁笔记区位置 — `agent.toggle-notes-lock` |
 | `Cmd+Shift+F` | Agent区：从当前会话分叉出一个新会话 — `agent.fork-session` |
 | `Cmd+Shift+G` | Agent区：切换创作模式(生成 HTML 实时预览) — `agent.toggle-creative` |
 | `Cmd+Shift+H` | Agent区：打开并聚焦历史会话列表 — `agent.focus-history` |

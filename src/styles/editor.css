@@ -814,6 +814,32 @@
   color: var(--accent);
 }
 
+/* The notes position lock, next to the focus chips: always an icon button,
+   filled with the accent while locked (the same state language as the focus
+   chip's locked look). */
+.notes-lock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.notes-lock-btn:hover {
+  background: var(--bg3);
+  color: var(--text-dim);
+}
+.notes-lock-btn.locked {
+  border-color: var(--accent-dim);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 /* Focus chips (left end of the status bar): one chip per configured duration,
    each showing only its length; one click starts a stretch that long, after
    which the row becomes a single pure status display.
