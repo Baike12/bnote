@@ -7,18 +7,12 @@ import {
   type SessionModelConfig,
 } from "@/lib/tauri";
 import { useAppStore } from "@/state/appStore";
-import { imeBeginSkillSearch, imeEndSkillSearch } from "@/editor/imeSwitch";
 import type { CodeSessionScope } from "@/code/sessionScope";
 import { useActiveSessionReport } from "@/components/agent/useActiveSessionReport";
 import { useRunningSessionReport } from "@/components/agent/useRunningSessionReport";
-import type { SuggestTrigger } from "@/agent/suggest";
-import type { AgentImage } from "@/study/agentImages";
 import { type Conv, type Turn } from "@/components/agent/model";
 import { collectAgentCards, createAgentCards } from "@/components/agent/agentCards";
-import { lastUserEntryIndex } from "@/components/agent/editResend";
-import { buildSuggestItems } from "@/components/agent/AgentSuggest";
 import type { AgentBinding } from "@/components/agent/agentBinding";
-import type { ComposerController } from "@/components/agent/AgentComposer";
 import { AgentPanelView } from "@/components/agent/AgentPanelView";
 import {
   useBusySessions,
@@ -31,17 +25,11 @@ import { useSessionFlow } from "@/components/agent/useSessionFlow";
 import { useSessionBootstrap } from "@/components/agent/useSessionBootstrap";
 import { useAgentModeRef } from "@/components/agent/useAgentMode";
 import { useProjectFiles } from "@/components/agent/useProjectFiles";
-import { usePromptHistory } from "@/components/agent/usePromptHistory";
-import { useTranscriptScroll } from "@/components/agent/useTranscriptScroll";
 import { agentTranscriptViews } from "@/components/agent/transcriptView";
 import { onPanelHostMoved } from "@/components/agent/agentPanelHost";
-import { usePanelStream } from "@/components/agent/usePanelStream";
-import { useComposerHandlers } from "@/components/agent/useComposerHandlers";
-import { useSendPath, type PanelEditing } from "@/components/agent/useSendPath";
-import { useEditPath } from "@/components/agent/useEditPath";
+import { usePanelStream, type ScrollOwner } from "@/components/agent/usePanelStream";
+import { useAgentConversation } from "@/components/agent/useAgentConversation";
 import { usePanelCommands } from "@/components/agent/usePanelCommands";
-import { useModelSwitch } from "@/components/agent/useModelSwitch";
-import { useGoal } from "@/components/agent/useGoal";
 
 /**
  * The assistant column of one scope: study content, a code project or an
@@ -50,8 +38,11 @@ import { useGoal } from "@/components/agent/useGoal";
  * The session model: a main session (follows the scope, it is reopened when
  * the content or the config changes) plus a few auxiliary sessions (forked
  * from any message with the "fork" button, the backend copies the history
- * prefix and the original session stays untouched). The dropdown in the
- * header and ⌘⇧Y switch between the sessions.
+ * prefix and the original session stays untouched). An auxiliary session is a
+ * mid-conversation side question and lives in a floating popup anchored
+ * bottom-right over the panel (half the panel's width and height), so the main
+ * conversation stays visible behind it; Esc collapses it. The header dropdown
+ * and ⌘⇧Y open the latest auxiliary session in that popup.
  *
  * The events are routed by sessionId: a streaming reply of a background
  * session (one that is not displayed) is still written into its own entries
@@ -107,17 +98,12 @@ export function AgentPanel({
    * session starts with, and the agent must not change the user's default.
    */
   const [planActive, setPlanActive] = useState(false);
-  const [modeOpen, setModeOpen] = useState(false);
-  const modeRef = useRef<HTMLDivElement | null>(null);
   const [convs, setConvs] = useState<Conv[]>([]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const [input, setInput] = useState("");
-  /** The images waiting to be sent (pasted screenshots / picked files), they enter the backend session history together with the message. */
-  const [pendingImages, setPendingImages] = useState<AgentImage[]>([]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  /** The IME composition session (bookkeeping via compositionstart/end): Enter must not send while a candidate is confirmed. */
-  const composingRef = useRef(false);
-  const [starting, setStarting] = useState(false);
+  /** The auxiliary conversation shown in the floating side-question popup (null = collapsed). */
+  const [popupKey, setPopupKey] = useState<string | null>(null);
+  /** The conversation currently starting (connecting status shows in its own view only). */
+  const [startingKey, setStartingKey] = useState<string | null>(null);
   /** The conv whose record is being read from disk (the transcript shows a placeholder, not the welcome state). */
   const [readingKey, setReadingKey] = useState<string | null>(null);
   /**
@@ -137,7 +123,6 @@ export function AgentPanel({
   const modelSeqRef = useRef<Map<string, number>>(new Map());
   /** convKey → the queue that keeps the backend's `set_model` calls in issue order. */
   const modelChainRef = useRef<Map<string, Promise<void>>>(new Map());
-  const scrollRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const convsRef = useRef<Conv[]>([]);
   /** The restore generation: after switching the material, starting a new session or restoring the family again, the old read results are all void. */
@@ -169,35 +154,11 @@ export function AgentPanel({
    */
   const { interactions, setInteraction, resolveInteraction, clearSessionInteractions } =
     useInteractions(convsRef);
-  /** The prompt box's editor (text, caret, vim mode); null until mounted. */
-  const composerRef = useRef<ComposerController | null>(null);
-  /** The global vim switch: with it on, the composer is a vim surface too. */
-  const vim = useAppStore((s) => s.settings.vim);
-
-  // The composer's own auto height follows the content (CM sizes itself); a
-  // font-size change re-wraps every line at a new height, and the CSS var
-  // lands without an editor transaction, so the measurement is requested.
-  useEffect(() => {
-    composerRef.current?.view()?.requestMeasure();
-  }, [agentFontScale]);
-  /**
-   * The message loaded in the composer to be rewritten and resent (ZCode's
-   * composer edit mode): which conv, which row, and the draft it replaced —
-   * cancel puts that draft back.
-   */
-  const [editing, setEditing] = useState<PanelEditing | null>(null);
   /**
    * The convs whose in-flight turn is being thrown away by an edit: the stream
    * handler must draw and record nothing for them until the rewrite is done.
    */
   const discardingRef = useRef<Set<string>>(new Set());
-  /** An edit is being submitted: neither cancel nor another target may move under the backend's rewind. */
-  const editSubmittingRef = useRef(false);
-  /** The pending images, readable from callbacks whose identity must not follow every keystroke. */
-  const pendingImagesRef = useRef<AgentImage[]>([]);
-  useEffect(() => {
-    pendingImagesRef.current = pendingImages;
-  }, [pendingImages]);
   const historyRef = useRef<HTMLDivElement>(null);
   const historyFocusPending = useRef(false);
   /**
@@ -239,28 +200,6 @@ export function AgentPanel({
   /** The code project's file index for `@` completion (CC's ls-files snapshot). */
   const projectFiles = useProjectFiles(mode, codeProject);
   /**
-   * Streaming auto-follow is on while a turn streams; an upward scroll by the
-   * user (wheel / trackpad / a page flip) turns it off for the rest of the
-   * turn — once they take the scroll, the view must not fight back.
-   */
-  const followRef = useRef(true);
-  /**
-   * The freeze cap of the running turn: the scrollTop at which the reply start
-   * (the line right below the newest user message) sits on the shade line. The
-   * follow never scrolls past it — reached it, the view stays put and the
-   * growing reply below is read by scrolling manually. Null = no shade, no cap.
-   */
-  const turnCapRef = useRef<number | null>(null);
-  /** The scrollTop the follow last left the view at: any decrease below it
-   *  while streaming is the user taking over (see the scroll listener). */
-  const lastFollowPosRef = useRef<number | null>(null);
-  /**
-   * The reader is parked at the end. A column swap, a window resize or a
-   * divider drag reflows every row, so the same scrollTop then sits above the
-   * end; this is what tells the resize handler to go back there.
-   */
-  const atEndRef = useRef(true);
-  /**
    * Each conversation's reading position (unit + delta + whether it followed
    * the tail). The transcript restores it before paint on a switch; this is
    * also what tells the streaming follow whether the new conversation's
@@ -288,11 +227,16 @@ export function AgentPanel({
   useEffect(() => {
     savedSessionsRef.current = savedSessions;
   }, [savedSessions]);
-  /** A live copy of the key of the current session (the shortcut effect must not rerun when the session changes). */
+  /** A live copy of the key of the current main session (the shortcut effect must not rerun when the session changes). */
   const activeKeyRef = useRef<string | null>(null);
   useEffect(() => {
     activeKeyRef.current = activeKey;
   }, [activeKey]);
+  /** A live copy of the popup conversation key (read by the command / stream effects). */
+  const popupKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    popupKeyRef.current = popupKey;
+  }, [popupKey]);
 
   const agentMode =
     mode === "code" ? "coding" : mode === "invest" ? "invest" : creativeMode ? "creative" : "study";
@@ -305,91 +249,9 @@ export function AgentPanel({
     [skills],
   );
 
-  const [suggestTrigger, setSuggestTrigger] = useState<SuggestTrigger | null>(null);
-  const [suggestIndex, setSuggestIndex] = useState(0);
-
-  const suggestItems = useMemo(
-    () =>
-      buildSuggestItems({
-        trigger: suggestTrigger,
-        skills,
-        flatFiles,
-        recentFiles,
-        vaultPath,
-        currentFile,
-        projectFiles: mode === "code" ? (projectFiles?.files ?? []) : null,
-        dirs: mode === "code" ? (projectFiles?.dirs ?? []) : folders,
-      }),
-    [
-      suggestTrigger,
-      skills,
-      flatFiles,
-      recentFiles,
-      vaultPath,
-      currentFile,
-      mode,
-      projectFiles,
-      folders,
-    ],
-  );
-
-  const activeConv = convs.find((c) => c.key === activeKey) ?? null;
-  /** The visible session's own parked card: a background session's card stays hidden until it is activated. */
-  const activeInteraction = activeConv ? interactions[activeConv.key] : undefined;
-  /**
-   * The visible session's background jobs. Keyed by session id: two panels (or
-   * a switched-away session) each keep their own table, and the backend's
-   * `jobs` event is what writes it.
-   */
-  const activeSessionId = activeConv?.sessionId ?? null;
-  const { queuedCount, setQueue, activeQueue, removeQueued, sendQueuedNow } = useInputQueue(
-    activeSessionId,
-    showToast,
-  );
-  const {
-    jobs: activeJobs,
-    jobsNow,
-    onJobs,
-    onJobOutput,
-    stopJob,
-  } = useSessionJobs(activeSessionId, showToast);
-  /**
-   * The row the "edit and resend" handle sits on: the last user message of a
-   * conversation that has a live session. A subagent's timeline and a session
-   * that never came up have nothing to resend to.
-   */
-  const editTargetIndex =
-    activeConv && !activeConv.agent && activeConv.sessionId
-      ? lastUserEntryIndex(activeConv.entries)
-      : null;
-  const activeSessionFileId = activeConv?.sessionFileId ?? null;
-  // The sidebar's highlight and the switcher's order follow what is on screen.
-  useActiveSessionReport(active, mode, codeProject, activeSessionFileId);
-  // The sidebar's running indicator for the session on screen (the immediate
-  // spinner before the backend's live-session overlay read lands).
-  const runningFileId =
-    activeConv?.sessionId != null && busySessions.has(activeConv.sessionId)
-      ? activeConv.sessionFileId
-      : null;
-  useRunningSessionReport(active, mode, codeProject, runningFileId);
-  // Only a non-empty sessionId counts as "generating": while the session is
-  // not up yet (or the start failed) it is not in the busy set.
-  // A subagent's own transcript streams while its row is running — it is not
-  // the panel's busy session (that one is the parent's), so it is derived from
-  // the run record instead.
-  const activeBusy = activeConv?.agent
-    ? activeConv.agent.status === "running"
-    : activeConv?.sessionId != null && busySessions.has(activeConv.sessionId);
-  /** The active session's compaction (it runs before the next model request of a turn). */
-  const activeCompacting = activeConv?.compacting ?? null;
-
   const updateConv = useCallback((key: string, patch: (c: Conv) => Conv) => {
     setConvs((prev) => prev.map((c) => (c.key === key ? patch(c) : c)));
   }, []);
-
-  // The strip's goal buttons; setting and editing the objective is `/goal`'s
-  // (useSendPath). The backend owns the goal and these write its answer back.
-  const goalActions = useGoal({ activeConv, updateConv, showToast });
 
   /**
    * The workspace's keep-alive signal: a turn that streams, a session that is
@@ -420,12 +282,16 @@ export function AgentPanel({
     materialContent,
     setConvs,
     setActiveKey,
+    setPopupKey,
     setSavedSessions,
     setReadingKey,
-    setStarting,
+    setStarting: setStartingKey,
     updateConv,
     showToast,
   });
+
+  const closePopup = useCallback(() => setPopupKey(null), []);
+  const openForked = useCallback((key: string) => setPopupKey(key), []);
 
   const wasActiveRef = useRef(active);
   useSessionBootstrap({
@@ -452,7 +318,6 @@ export function AgentPanel({
     showToast,
     convsRef,
     savedSessionsRef,
-    activeKeyRef,
     codeScopeRef,
     materialRef,
     startedKeyRef,
@@ -462,6 +327,8 @@ export function AgentPanel({
     lastAgentSwitchSignal,
     wasActiveRef,
     agentSwitchSignal,
+    popupKeyRef,
+    closePopup,
   });
 
   /**
@@ -480,26 +347,61 @@ export function AgentPanel({
     return () => el.removeEventListener("focusin", onFocusIn);
   }, []);
 
-  useTranscriptScroll({
-    scrollRef,
-    active,
-    activeConv,
-    followRef,
-    lastFollowPosRef,
-    atEndRef,
-    viewMemory,
-  });
+  const activeConv = convs.find((c) => c.key === activeKey) ?? null;
+  const popupConv = popupKey ? (convs.find((c) => c.key === popupKey) ?? null) : null;
 
-  const prompt = usePromptHistory({
-    composerRef,
-    input,
-    setInput,
-    setSuggestTrigger,
-    setSuggestIndex,
-    suggestTrigger,
-    codeScopeRef,
-    vaultPath,
-  });
+  // The popup conversation can leave the list (new main session / family
+  // restore / scope switch): collapse the popup instead of showing a ghost.
+  useEffect(() => {
+    if (popupKey && !convs.some((c) => c.key === popupKey)) setPopupKey(null);
+  }, [convs, popupKey]);
+
+  /**
+   * The visible session's background jobs. Keyed by session id: two panels (or
+   * a switched-away session) each keep their own table, and the backend's
+   * `jobs` event is what writes it.
+   */
+  const sessionIds = useMemo(
+    () => [activeConv?.sessionId ?? null, popupConv?.sessionId ?? null],
+    [activeConv?.sessionId, popupConv?.sessionId],
+  );
+  const { queuedCount, setQueue, queueFor, removeQueued, sendQueuedNow } = useInputQueue(
+    sessionIds,
+    showToast,
+  );
+  const { jobsFor, jobsNow, onJobs, onJobOutput, stopJob } = useSessionJobs(sessionIds, showToast);
+
+  const activeSessionFileId = activeConv?.sessionFileId ?? null;
+  // The sidebar's highlight and the switcher's order follow what is on screen.
+  useActiveSessionReport(active, mode, codeProject, activeSessionFileId);
+  // The sidebar's running indicator for the session on screen (the immediate
+  // spinner before the backend's live-session overlay read lands).
+  const runningFileId =
+    activeConv?.sessionId != null && busySessions.has(activeConv.sessionId)
+      ? activeConv.sessionFileId
+      : null;
+  useRunningSessionReport(active, mode, codeProject, runningFileId);
+
+  /**
+   * Each mounted conversation view lends its scroll state to the streaming
+   * follow path by conversation key; a hidden or closed view is not here, so
+   * a background reply never moves the view the reader is looking at.
+   */
+  const scrollOwnersRef = useRef(new Map<string, ScrollOwner>());
+  const registerScroll = useCallback((convKey: string, owner: ScrollOwner) => {
+    scrollOwnersRef.current.set(convKey, owner);
+    return () => {
+      if (scrollOwnersRef.current.get(convKey) === owner) scrollOwnersRef.current.delete(convKey);
+    };
+  }, []);
+  const scrollOwnerFor = useCallback(
+    (convKey: string) => scrollOwnersRef.current.get(convKey) ?? null,
+    [],
+  );
+  const isVisibleConv = useCallback(
+    (convKey: string) => convKey === activeKeyRef.current || convKey === popupKeyRef.current,
+    [],
+  );
 
   /**
    * The live subagent cards, keyed by the `Agent` tool call. The panel is the
@@ -525,75 +427,20 @@ export function AgentPanel({
     setPlanActive,
     titleSeedRef,
     generateTitle: flow.generateTitle,
-    activeKeyRef,
     discardingRef,
-    scrollRef,
-    followRef,
-    lastFollowPosRef,
-    turnCapRef,
+    isVisibleConv,
+    scrollOwnerFor,
   });
 
   // Stream events; route by sessionId into the owning conversation.
   // The composer mode is a settings value (new sessions inherit it) mirrored
   // onto the live session, which is where the tool dispatch reads it.
   useEffect(() => {
-    if (!activeSessionId) return;
+    if (!activeConv?.sessionId) return;
     void agentApi
-      .setPermissionMode(activeSessionId, permissionMode)
+      .setPermissionMode(activeConv.sessionId, permissionMode)
       .catch((e) => console.warn("[agent] failed to set permission mode", e));
-  }, [activeSessionId, permissionMode]);
-
-  // The mode popover closes on any click outside it.
-  useEffect(() => {
-    if (!modeOpen) return;
-    const onDown = (event: MouseEvent) => {
-      if (modeRef.current && !modeRef.current.contains(event.target as Node)) {
-        setModeOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [modeOpen]);
-
-  const sendPath = useSendPath({
-    composerRef,
-    input,
-    pendingImages,
-    setPendingImages,
-    activeConv,
-    editing,
-    setEditing,
-    setSuggestTrigger,
-    skills,
-    mode,
-    codeProject,
-    queued: activeQueue,
-    sendQueuedNow,
-    sendWhileBusy,
-    agentModeRef,
-    busyRef,
-    convsRef,
-    turnsRef,
-    titleSeedRef,
-    discardingRef,
-    editSubmittingRef,
-    scrollRef,
-    followRef,
-    lastFollowPosRef,
-    turnCapRef,
-    updateConv,
-    resetHistory: () => {
-      prompt.historyIndexRef.current = -1;
-      prompt.historyItemsRef.current = null;
-    },
-    markBusy,
-    markIdle,
-    showToast,
-    setRestartNonce,
-    writeComposer: prompt.writeComposer,
-    writer: flow.writer,
-    dropStream,
-  });
+  }, [activeConv?.sessionId, permissionMode]);
 
   /**
    * A queued message is pending work, not conversation: an idle panel holding
@@ -602,27 +449,101 @@ export function AgentPanel({
    */
   useEffect(() => {
     onActivityRef.current(
-      busySessions.size > 0 || starting || Object.keys(interactions).length > 0 || queuedCount > 0,
+      busySessions.size > 0 ||
+        startingKey !== null ||
+        Object.keys(interactions).length > 0 ||
+        queuedCount > 0,
     );
-  }, [busySessions, starting, interactions, queuedCount]);
+  }, [busySessions, startingKey, interactions, queuedCount]);
 
-  const editPath = useEditPath({
-    activeConv,
-    activeKey,
-    editing,
-    setEditing,
-    composerRef,
-    pendingImagesRef,
-    setInput,
-    setPendingImages,
-    setSuggestTrigger,
-    editSubmittingRef,
-    showToast,
-    startSession: flow.startSession,
-    setConvs,
-    setActiveKey,
+  const conversationBase = {
+    mode,
+    creativeMode,
+    codeProject,
     materialContent,
+    vaultPath,
+    flatFiles,
+    folders,
+    recentFiles,
+    currentFile,
+    agentFontScale,
+    skills,
+    skillNames,
+    agentConfig,
+    permissionMode,
+    sendWhileBusy,
+    showToast,
+    busySessions,
+    busyRef,
+    convsRef,
+    turnsRef,
+    titleSeedRef,
+    discardingRef,
+    selectionByConvRef,
+    modelSeqRef,
+    modelChainRef,
+    modelByConvRef,
+    codeScopeRef,
+    projectFiles,
+    agentModeRef,
+    setConvs,
+    updateConv,
+    writer: flow.writer,
+    dropStream,
+    startSession: flow.startSession,
+    markBusy,
+    markIdle,
+    viewMemory,
+    hostMoves,
+    registerScroll,
+    resolveInteraction,
+    openForked,
+  };
+
+  const mainConversation = useAgentConversation({
+    ...conversationBase,
+    conv: activeConv,
+    mounted: true,
+    visible: active,
+    mainView: true,
+    starting: startingKey !== null && startingKey === activeConv?.key,
+    readingKey,
+    interaction: activeConv ? interactions[activeConv.key] : undefined,
+    queued: queueFor(activeConv?.sessionId ?? null),
+    onRemoveQueued: removeQueued,
+    onSendNowQueued: sendQueuedNow,
+    jobs: jobsFor(activeConv?.sessionId ?? null),
+    jobsNow,
+    onStopJob: stopJob,
+    newSession: () => setRestartNonce((n) => n + 1),
   });
+
+  const popupConversation = useAgentConversation({
+    ...conversationBase,
+    conv: popupConv,
+    mounted: popupConv !== null,
+    visible: active && popupConv !== null,
+    mainView: false,
+    starting: startingKey !== null && startingKey === popupConv?.key,
+    readingKey,
+    interaction: popupConv ? interactions[popupConv.key] : undefined,
+    queued: queueFor(popupConv?.sessionId ?? null),
+    onRemoveQueued: removeQueued,
+    onSendNowQueued: sendQueuedNow,
+    jobs: jobsFor(popupConv?.sessionId ?? null),
+    jobsNow,
+    onStopJob: stopJob,
+    newSession: closePopup,
+  });
+
+  // Opening (or replacing) the side-question popup hands the keyboard to its
+  // composer; the panel behind keeps its own draft and focus target.
+  useEffect(() => {
+    if (!popupKey) return;
+    const frame = requestAnimationFrame(() => popupConversation.focusInput());
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [popupKey]);
 
   const parentConv = activeConv?.parent
     ? (convs.find((c) => c.key === activeConv.parent) ?? null)
@@ -639,72 +560,28 @@ export function AgentPanel({
     command: agentPanelCommand,
     lastCommandSeq: lastAgentCommandSeq,
     active,
-    insertIntoInput: prompt.insertIntoInput,
-    openSlashCommands: prompt.openSlashCommands,
-    suggestTrigger,
+    insertIntoInput: mainConversation.insertIntoInput,
+    openSlashCommands: mainConversation.openSlashCommands,
+    suggestTrigger: mainConversation.suggestTrigger,
     activeConv,
     parentConv,
     showToast,
-    forkFrom: editPath.forkFrom,
+    forkFrom: mainConversation.forkFrom,
     activateConv: flow.activateConv,
-    pendingImages,
+    pendingImages: mainConversation.pendingImages,
     setRestartNonce,
     setHistoryOpen,
     historyOpen,
     setCreativeMode,
     creativeModeRef,
-    composerRef,
+    composerRef: mainConversation.composerRef,
     historyRef,
     historyFocusPending,
     convsRef,
+    popupOpen: popupConv !== null,
+    focusPopup: popupConversation.focusInput,
+    closePopup,
   });
-
-  const { changeModel, activeSelection, contextLimit, activeUsage } = useModelSwitch({
-    activeConv,
-    agentConfig,
-    activeKeyRef,
-    convsRef,
-    selectionByConvRef,
-    modelSeqRef,
-    modelChainRef,
-    modelByConvRef,
-    updateConv,
-    writer: flow.writer,
-    showToast,
-  });
-
-  /** The completion popup is showing: its keys are the popup's (see composerKeys). */
-  const suggestOpen = Boolean(suggestTrigger && suggestItems.length > 0);
-
-  // The `/` picker searches skill names with the English source; the moment it
-  // closes (Tab pick, Esc, deleting the slash, leaving the box) the composer
-  // takes its own source back. Typing "/" by hand and the ⌘/ shortcut both
-  // land here, so one rule covers both entry points.
-  useEffect(() => {
-    if (suggestTrigger?.kind === "skill") imeBeginSkillSearch();
-    return () => imeEndSkillSearch();
-  }, [suggestTrigger?.kind]);
-
-  const { onComposerChange, onComposerKeyDownCapture, onComposerPasteCapture, onComposerBlur } =
-    useComposerHandlers({
-      composerRef,
-      composingRef,
-      input,
-      setInput,
-      setPendingImages,
-      setSuggestTrigger,
-      setSuggestIndex,
-      vim,
-      suggestOpen,
-      suggestItems,
-      suggestIndex,
-      pickSuggestion: prompt.pickSuggestion,
-      historyBack: prompt.historyBack,
-      stepHistory: prompt.stepHistory,
-      historyIndexRef: prompt.historyIndexRef,
-      send: sendPath.send,
-      addImages: sendPath.addImages,
-    });
 
   return (
     <AgentPanelView
@@ -723,64 +600,18 @@ export function AgentPanel({
       setHistoryOpen={setHistoryOpen}
       setRestartNonce={setRestartNonce}
       parentConv={parentConv}
-      activeConv={activeConv}
-      starting={starting}
-      send={sendPath.send}
       startSession={flow.startSession}
       updateConv={updateConv}
-      scrollRef={scrollRef}
-      activeBusy={activeBusy}
-      reading={readingKey !== null && readingKey === activeConv?.key}
-      viewMemory={viewMemory}
-      hostMoves={hostMoves}
-      atEndRef={atEndRef}
-      forkFrom={editPath.forkFrom}
-      editTargetIndex={editTargetIndex}
-      editing={editing}
-      beginEdit={editPath.beginEdit}
       agentCards={agentCards}
       stopAgent={stopAgent}
-      activeSessionId={activeSessionId}
-      activeJobs={activeJobs}
-      jobsNow={jobsNow}
-      stopJob={stopJob}
-      activeInteraction={activeInteraction}
-      resolveInteraction={resolveInteraction}
-      showToast={showToast}
-      suggestTrigger={suggestTrigger}
-      suggestItems={suggestItems}
-      suggestIndex={suggestIndex}
-      setSuggestIndex={setSuggestIndex}
-      pickSuggestion={prompt.pickSuggestion}
-      pendingImages={pendingImages}
-      queued={activeQueue}
-      onRemoveQueued={removeQueued}
-      onSendNowQueued={sendQueuedNow}
-      composerRef={composerRef}
-      composingRef={composingRef}
-      skillNames={skillNames}
-      input={input}
-      cancelEdit={editPath.cancelEdit}
-      onComposerChange={onComposerChange}
-      onComposerBlur={onComposerBlur}
-      onComposerKeyDownCapture={onComposerKeyDownCapture}
-      onComposerPasteCapture={onComposerPasteCapture}
-      addImages={sendPath.addImages}
-      permissionMode={permissionMode}
-      planActive={planActive}
-      goalActions={goalActions}
-      agentConfig={agentConfig}
-      activeSelection={activeSelection}
-      activeUsage={activeUsage}
-      activeCompacting={activeCompacting}
-      contextLimit={contextLimit}
-      changeModel={changeModel}
       historyRef={historyRef}
       scopeLabel={scopeLabel}
       savedSessions={savedSessions}
       restoreFamily={flow.restoreFamily}
-      abort={sendPath.abort}
-      fileInputRef={fileInputRef}
+      planActive={planActive}
+      main={mainConversation}
+      popup={popupConv ? popupConversation : null}
+      onClosePopup={closePopup}
     />
   );
 }

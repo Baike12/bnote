@@ -50,7 +50,6 @@ export type SessionBootstrapArgs = {
   // Refs the effects read through (stable, but typed here for the flow).
   convsRef: RefObject<Conv[]>;
   savedSessionsRef: RefObject<SavedSessionMeta[]>;
-  activeKeyRef: RefObject<string | null>;
   codeScopeRef: RefObject<CodeSessionScope | null>;
   materialRef: RefObject<{ identity: string; info: MaterialInfo | null } | null>;
   startedKeyRef: RefObject<string | null>;
@@ -60,6 +59,9 @@ export type SessionBootstrapArgs = {
   lastAgentSwitchSignal: RefObject<number>;
   wasActiveRef: RefObject<boolean>;
   agentSwitchSignal: number;
+  /** The auxiliary conversation shown in the floating popup (null = closed). */
+  popupKeyRef: RefObject<string | null>;
+  closePopup: () => void;
 };
 
 /**
@@ -92,7 +94,6 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
     showToast,
     convsRef,
     savedSessionsRef,
-    activeKeyRef,
     codeScopeRef,
     materialRef,
     startedKeyRef,
@@ -102,6 +103,8 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
     lastAgentSwitchSignal,
     wasActiveRef,
     agentSwitchSignal,
+    popupKeyRef,
+    closePopup,
   } = args;
 
   /** The sidebar's click on a remote row while the project is already open. */
@@ -407,7 +410,9 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
     startTokenRef,
   ]);
 
-  // ⌘⇧Y / the command: switch back and forth between the main session and the most recent auxiliary session.
+  // ⌘⇧Y / the command: switch between the main session and the floating
+  // auxiliary-session popup (open the most recent auxiliary session, or close
+  // the popup when it is already showing).
   useEffect(() => {
     if (!active || agentSwitchSignal === 0) {
       lastAgentSwitchSignal.current = agentSwitchSignal;
@@ -415,17 +420,16 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
     }
     if (agentSwitchSignal === lastAgentSwitchSignal.current) return;
     lastAgentSwitchSignal.current = agentSwitchSignal;
-    const list = convsRef.current;
-    if (list.length < 2) {
+    if (popupKeyRef.current) {
+      closePopup();
+      return;
+    }
+    const aux = convsRef.current.filter((c) => c.parent && !c.agent);
+    if (aux.length === 0) {
       showToast("还没有辅助会话:悬停消息点「⤷」创建");
       return;
     }
-    const cur = list.find((c) => c.key === activeKeyRef.current);
-    let next = list[list.length - 1].key;
-    if (cur?.parent) {
-      const parent = list.find((c) => c.key === cur.parent);
-      next = parent ? parent.key : list[0].key;
-    }
+    const next = aux[aux.length - 1].key;
     activateConv(next);
   }, [
     active,
@@ -434,6 +438,7 @@ export function useSessionBootstrap(args: SessionBootstrapArgs) {
     activateConv,
     lastAgentSwitchSignal,
     convsRef,
-    activeKeyRef,
+    popupKeyRef,
+    closePopup,
   ]);
 }

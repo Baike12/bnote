@@ -1,16 +1,6 @@
-import type {
-  CSSProperties,
-  ClipboardEvent as ReactClipboardEvent,
-  Dispatch,
-  KeyboardEvent as ReactKeyboardEvent,
-  RefObject,
-  SetStateAction,
-} from "react";
+import type { CSSProperties, Dispatch, RefObject, SetStateAction } from "react";
 import {
   agentApi,
-  type AgentConfig,
-  type AgentJobInfo,
-  type AgentQueuedInput,
   type ModelSelection,
   type SavedSessionMeta,
   type StudyContent,
@@ -18,13 +8,11 @@ import {
 import type { CodeProjectRef, Settings } from "@/state/appStore";
 import { useAppStore } from "@/state/appStore";
 import { DEFAULT_AGENT_FONT, stepAgentFont } from "@/study/agentFont";
-import type { SuggestTrigger } from "@/agent/suggest";
 import { stripImageTokens } from "@/agent/attachments";
-import type { AgentImage } from "@/study/agentImages";
 import type { AgentBinding } from "./agentBinding";
 import { openAgentLink } from "./agentLinks";
 import { AgentHeader } from "./AgentHeader";
-import { AgentSuggest, type SuggestItem } from "./AgentSuggest";
+import { AgentSuggest } from "./AgentSuggest";
 import { AgentTranscript, AgentWelcome } from "./Transcript";
 import { AgentTodos } from "./TodoPanel";
 import { AgentGoalPanel } from "./GoalPanel";
@@ -34,13 +22,13 @@ import { ModelPicker } from "./ModelPicker";
 import { AgentHistoryDrawer } from "./HistoryDrawer";
 import { AgentApprovalCard } from "./ApprovalCard";
 import { AgentQuestionCard } from "./QuestionCard";
-import { AgentComposer, type ComposerController } from "./AgentComposer";
+import { AgentComposer } from "./AgentComposer";
+import { AgentForkPopup } from "./AgentForkPopup";
 import type { AgentCards } from "./agentCards";
 import type { Conv } from "./model";
-import { transcriptViewKey, type TranscriptViewMemory } from "./transcriptView";
+import { transcriptViewKey } from "./transcriptView";
 import type { SubagentRun } from "./subagents";
-import type { PanelEditing } from "./useSendPath";
-import type { PanelInteraction } from "./useSessionPresence";
+import type { AgentConversationController } from "./useAgentConversation";
 
 export type AgentPanelViewProps = {
   panelRef: RefObject<HTMLElement | null>;
@@ -58,9 +46,6 @@ export type AgentPanelViewProps = {
   setHistoryOpen: Dispatch<SetStateAction<boolean>>;
   setRestartNonce: Dispatch<SetStateAction<number>>;
   parentConv: Conv | null;
-  activeConv: Conv | null;
-  starting: boolean;
-  send: () => Promise<void>;
   startSession: (
     convKey: string,
     content: StudyContent | null,
@@ -71,61 +56,8 @@ export type AgentPanelViewProps = {
     },
   ) => Promise<void>;
   updateConv: (key: string, patch: (c: Conv) => Conv) => void;
-  scrollRef: RefObject<HTMLDivElement | null>;
-  activeBusy: boolean;
-  reading: boolean;
-  viewMemory: TranscriptViewMemory;
-  /** How often the workspace re-parented this panel's mount (see `agentPanelHost`). */
-  hostMoves: number;
-  atEndRef: RefObject<boolean>;
-  forkFrom: (index: number) => void;
-  editTargetIndex: number | null;
-  editing: PanelEditing | null;
-  beginEdit: (index: number) => void;
   agentCards: AgentCards;
   stopAgent: (run: SubagentRun) => void;
-  activeSessionId: string | null;
-  activeJobs: AgentJobInfo[];
-  jobsNow: number;
-  stopJob: (sessionId: string, id: string) => void;
-  activeInteraction: PanelInteraction | undefined;
-  resolveInteraction: (id: string) => void;
-  showToast: (msg: string) => void;
-  suggestTrigger: SuggestTrigger | null;
-  suggestItems: SuggestItem[];
-  suggestIndex: number;
-  setSuggestIndex: Dispatch<SetStateAction<number>>;
-  pickSuggestion: (item: SuggestItem) => void;
-  pendingImages: AgentImage[];
-  /** The backend-owned queue of messages waiting for the next turn. */
-  queued: AgentQueuedInput[];
-  onRemoveQueued: (id: number) => void;
-  /** Yields the running turn and sends this queued message next (agents keep running). */
-  onSendNowQueued: (id: number) => void;
-  composerRef: RefObject<ComposerController | null>;
-  composingRef: RefObject<boolean>;
-  /** The user-invocable skill names: a `/name` prompt opens with one is marked. */
-  skillNames: readonly string[];
-  input: string;
-  cancelEdit: () => void;
-  onComposerChange: (text: string, caret: number, docChanged: boolean) => void;
-  onComposerBlur: () => void;
-  onComposerKeyDownCapture: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
-  onComposerPasteCapture: (e: ReactClipboardEvent<HTMLDivElement>) => void;
-  addImages: (files: File[]) => Promise<void>;
-  permissionMode: Settings["agentPermissionMode"];
-  planActive: boolean;
-  /** The goal actions the strip calls; the backend owns the goal and `/goal` writes it. */
-  goalActions: {
-    goalAction: (action: "pause" | "resume" | "complete" | "clear") => Promise<void>;
-  };
-  agentConfig: AgentConfig | null;
-  activeSelection: ModelSelection | null;
-  activeUsage: Conv["usage"];
-  /** The compaction this session is running right now (null = none). */
-  activeCompacting: Conv["compacting"];
-  contextLimit: number;
-  changeModel: (selection: ModelSelection) => void;
   historyRef: RefObject<HTMLDivElement | null>;
   scopeLabel: { title: string; detail: string } | null;
   savedSessions: SavedSessionMeta[];
@@ -134,8 +66,12 @@ export type AgentPanelViewProps = {
     sessions: SavedSessionMeta[],
     activate: "root" | "anchor",
   ) => Promise<void>;
-  abort: () => void;
-  fileInputRef: RefObject<HTMLInputElement | null>;
+  planActive: boolean;
+  /** The main conversation shown in the panel. */
+  main: AgentConversationController;
+  /** The auxiliary conversation shown in the floating popup (null = closed). */
+  popup: AgentConversationController | null;
+  onClosePopup: () => void;
 };
 
 /** The assistant column's markup: header, transcript, dock and composer. */
@@ -156,69 +92,20 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     setHistoryOpen,
     setRestartNonce,
     parentConv,
-    activeConv,
-    starting,
-    send,
     startSession,
     updateConv,
-    scrollRef,
-    activeBusy,
-    reading,
-    viewMemory,
-    hostMoves,
-    atEndRef,
-    forkFrom,
-    editTargetIndex,
-    editing,
-    beginEdit,
     agentCards,
     stopAgent,
-    activeSessionId,
-    activeJobs,
-    jobsNow,
-    stopJob,
-    activeInteraction,
-    resolveInteraction,
-    showToast,
-    suggestTrigger,
-    suggestItems,
-    suggestIndex,
-    setSuggestIndex,
-    pickSuggestion,
-    pendingImages,
-    queued,
-    onRemoveQueued,
-    onSendNowQueued,
-    composerRef,
-    composingRef,
-    skillNames,
-    input,
-    cancelEdit,
-    onComposerChange,
-    onComposerBlur,
-    onComposerKeyDownCapture,
-    onComposerPasteCapture,
-    addImages,
-    permissionMode,
-    planActive,
-    goalActions,
-    agentConfig,
-    activeSelection,
-    activeUsage,
-    activeCompacting,
-    contextLimit,
-    changeModel,
     historyRef,
     scopeLabel,
     savedSessions,
     restoreFamily,
-    abort,
-    fileInputRef,
+    planActive,
+    main,
+    popup,
+    onClosePopup,
   } = props;
-
-  const goal = activeConv?.goal ?? null;
-  // The strip's buttons are the same actions as `/goal pause|resume|complete|clear`.
-  const { goalAction } = goalActions;
+  const activeConv = main.conv;
 
   return (
     // The panel is portalled into the layout's column, so the layout's own
@@ -283,6 +170,158 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         }
         onFontReset={() => patchSettings({ agentFontScale: DEFAULT_AGENT_FONT })}
       />
+      <ConversationBody
+        c={main}
+        mode={mode}
+        creativeMode={creativeMode}
+        codeProject={codeProject}
+        materialContent={materialContent}
+        agentCards={agentCards}
+        onOpenConv={activateConv}
+        stopAgent={stopAgent}
+        startSession={startSession}
+        updateConv={updateConv}
+        planActive={planActive}
+        patchSettings={patchSettings}
+      />
+      {popup?.conv && (
+        <AgentForkPopup
+          conv={popup.conv}
+          holdEscape={Boolean(popup.suggestTrigger && popup.suggestItems.length > 0)}
+          onClose={onClosePopup}
+        >
+          <ConversationBody
+            c={popup}
+            mode={mode}
+            creativeMode={creativeMode}
+            codeProject={codeProject}
+            materialContent={materialContent}
+            agentCards={agentCards}
+            onOpenConv={activateConv}
+            stopAgent={stopAgent}
+            startSession={startSession}
+            updateConv={updateConv}
+            planActive={planActive}
+            patchSettings={patchSettings}
+          />
+        </AgentForkPopup>
+      )}
+      {/* The history drawer: the conversations saved under this material, clicking one restores it and continues. */}
+      {historyOpen && (
+        <AgentHistoryDrawer
+          containerRef={historyRef}
+          scopeLabel={scopeLabel}
+          savedSessions={savedSessions}
+          activeSessionFileId={activeConv?.sessionFileId ?? null}
+          isCode={mode === "code"}
+          onClose={() => setHistoryOpen(false)}
+          onNew={() => {
+            setHistoryOpen(false);
+            setRestartNonce((n) => n + 1);
+          }}
+          onPick={(id) => {
+            setHistoryOpen(false);
+            if (id === activeConv?.sessionFileId) return;
+            // Already in this family (it is in memory) → switch directly; otherwise the family is rebuilt from it, the main session hangs back as well, only the landing spot is this one.
+            const existing = convs.find((c) => c.sessionFileId === id);
+            if (existing) activateConv(existing.key);
+            else void restoreFamily(id, savedSessions, "anchor");
+          }}
+        />
+      )}
+    </aside>
+  );
+}
+
+type ConversationBodyProps = {
+  c: AgentConversationController;
+  mode: AgentBinding["kind"];
+  creativeMode: boolean;
+  codeProject: CodeProjectRef | null;
+  materialContent: StudyContent | null;
+  agentCards: AgentCards;
+  onOpenConv: (key: string) => void;
+  stopAgent: (run: SubagentRun) => void;
+  startSession: AgentPanelViewProps["startSession"];
+  updateConv: (key: string, patch: (c: Conv) => Conv) => void;
+  planActive: boolean;
+  patchSettings: (patch: Partial<Settings>) => void;
+};
+
+/** One conversation's transcript, strips, approval dock and composer. */
+function ConversationBody({
+  c,
+  mode,
+  creativeMode,
+  codeProject,
+  materialContent,
+  agentCards,
+  onOpenConv,
+  stopAgent,
+  startSession,
+  updateConv,
+  planActive,
+  patchSettings,
+}: ConversationBodyProps) {
+  const {
+    conv: activeConv,
+    visible,
+    starting,
+    reading,
+    activeBusy,
+    activeCompacting,
+    activeSessionId,
+    activeInteraction,
+    resolveInteraction,
+    editTargetIndex,
+    editing,
+    input,
+    pendingImages,
+    suggestTrigger,
+    suggestItems,
+    suggestIndex,
+    setSuggestIndex,
+    pickSuggestion,
+    scrollRef,
+    atEndRef,
+    viewMemory,
+    hostMoves,
+    composerRef,
+    composingRef,
+    fileInputRef,
+    skillNames,
+    send,
+    abort,
+    addImages,
+    beginEdit,
+    cancelEdit,
+    forkFrom,
+    goalActions,
+    changeModel,
+    activeSelection,
+    contextLimit,
+    activeUsage,
+    queued,
+    removeQueued,
+    sendNowQueued,
+    activeJobs,
+    jobsNow,
+    stopJob,
+    onComposerChange,
+    onComposerBlur,
+    onComposerKeyDownCapture,
+    onComposerPasteCapture,
+    permissionMode,
+    agentConfig,
+    showToast,
+  } = c;
+
+  const goal = activeConv?.goal ?? null;
+  // The strip's buttons are the same actions as `/goal pause|resume|complete|clear`.
+  const { goalAction } = goalActions;
+
+  return (
+    <>
       {activeConv && activeConv.mcpErrors.length > 0 && (
         // The reason stays visible: a bare "connection failed" left the user
         // re-checking a URL that was right (the transport dropped the session
@@ -343,7 +382,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         busy={activeBusy}
         reading={reading}
         viewMemory={viewMemory}
-        visible={active}
+        visible={visible}
         hostMoves={hostMoves}
         atEndRef={atEndRef}
         allowFork={!activeConv?.agent}
@@ -352,7 +391,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         editingIndex={editing && editing.convKey === activeConv?.key ? editing.index : null}
         onEdit={beginEdit}
         agents={agentCards}
-        onOpenAgent={activateConv}
+        onOpenAgent={onOpenConv}
         onStopAgent={stopAgent}
         welcome={
           activeConv?.agent ? (
@@ -472,7 +511,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
               <button
                 className="agent-queue-send"
                 title="让当前轮让路并立即发送这条（运行中的代理继续运行）"
-                onClick={() => onSendNowQueued(item.id)}
+                onClick={() => sendNowQueued(item.id)}
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -493,7 +532,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
                 className="agent-queue-remove"
                 title="从队列移除"
                 aria-label="从队列移除"
-                onClick={() => onRemoveQueued(item.id)}
+                onClick={() => removeQueued(item.id)}
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -617,30 +656,6 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           />
         </div>
       </div>
-
-      {/* The history drawer: the conversations saved under this material, clicking one restores it and continues. */}
-      {historyOpen && (
-        <AgentHistoryDrawer
-          containerRef={historyRef}
-          scopeLabel={scopeLabel}
-          savedSessions={savedSessions}
-          activeSessionFileId={activeConv?.sessionFileId ?? null}
-          isCode={mode === "code"}
-          onClose={() => setHistoryOpen(false)}
-          onNew={() => {
-            setHistoryOpen(false);
-            setRestartNonce((n) => n + 1);
-          }}
-          onPick={(id) => {
-            setHistoryOpen(false);
-            if (id === activeConv?.sessionFileId) return;
-            // Already in this family (it is in memory) → switch directly; otherwise the family is rebuilt from it, the main session hangs back as well, only the landing spot is this one.
-            const existing = convs.find((c) => c.sessionFileId === id);
-            if (existing) activateConv(existing.key);
-            else void restoreFamily(id, savedSessions, "anchor");
-          }}
-        />
-      )}
-    </aside>
+    </>
   );
 }

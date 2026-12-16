@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
 export const panelSource = [
   "src/components/agent/AgentPanel.tsx",
   "src/components/agent/AgentPanelView.tsx",
+  "src/components/agent/AgentForkPopup.tsx",
+  "src/components/agent/useAgentConversation.ts",
   "src/components/agent/useSessionFlow.ts",
   "src/components/agent/useSessionBootstrap.ts",
   "src/components/agent/useSendPath.ts",

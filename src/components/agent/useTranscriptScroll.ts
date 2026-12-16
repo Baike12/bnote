@@ -19,14 +19,28 @@ import { transcriptViewKey, type TranscriptViewMemory } from "./transcriptView";
  */
 export function useTranscriptScroll(args: {
   scrollRef: RefObject<HTMLDivElement | null>;
+  /** Whether this view's scroller is rendered (an auxiliary popup mounts on open). */
+  mounted: boolean;
   active: boolean;
+  /** Whether this view registers the page-turn target (the main panel only). */
+  pageTurn: boolean;
   activeConv: Conv | null;
   followRef: RefObject<boolean>;
   lastFollowPosRef: RefObject<number | null>;
   atEndRef: RefObject<boolean>;
   viewMemory: TranscriptViewMemory;
 }) {
-  const { scrollRef, active, activeConv, followRef, lastFollowPosRef, atEndRef, viewMemory } = args;
+  const {
+    scrollRef,
+    mounted,
+    active,
+    pageTurn,
+    activeConv,
+    followRef,
+    lastFollowPosRef,
+    atEndRef,
+    viewMemory,
+  } = args;
   /** Read by the listeners below, whose identity must not follow the prop. */
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -38,6 +52,7 @@ export function useTranscriptScroll(args: {
   // The wheel listener additionally catches an upward wheel at scrollTop 0,
   // where no scroll event fires.
   useEffect(() => {
+    if (!mounted) return;
     const el = scrollRef.current;
     if (!el) return;
     const onScroll = () => {
@@ -73,7 +88,7 @@ export function useTranscriptScroll(args: {
       el.removeEventListener("wheel", onWheel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mounted]);
 
   /**
    * The page-turn command scrolls the column that sits in the middle; the
@@ -86,7 +101,7 @@ export function useTranscriptScroll(args: {
     // The page-turn key scrolls the column in the middle; only the visible
     // panel can be that column. A background panel must not clear the turn
     // registration of the one on screen.
-    if (!active) return;
+    if (!pageTurn || !mounted) return;
     const pageBy = (direction: 1 | -1) => {
       const scroller = scrollRef.current;
       if (!scroller) return;
@@ -104,7 +119,7 @@ export function useTranscriptScroll(args: {
     setAgentPageTurn({ canFlip: () => true, prev: () => pageBy(-1), next: () => pageBy(1) });
     return () => setAgentPageTurn(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+  }, [pageTurn, mounted]);
 
   // A conversation switch adopts that conversation's own place: a reader who
   // was at its tail follows a streaming reply again, one who had scrolled up

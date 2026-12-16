@@ -15,6 +15,17 @@ import type { StreamContext } from "./streamEvents";
 import { useAgentStream } from "./useAgentStream";
 
 /**
+ * The scroll state a mounted conversation view lends to the streaming path:
+ * the panel owns the sessions, each conversation view owns its own scroller.
+ */
+export interface ScrollOwner {
+  scrollRef: RefObject<HTMLDivElement | null>;
+  followRef: RefObject<boolean>;
+  lastFollowPosRef: RefObject<number | null>;
+  turnCapRef: RefObject<number | null>;
+}
+
+/**
  * The event handler wiring: what a backend event does to this panel's
  * conversations, plus the Tauri subscription that feeds it.
  */
@@ -36,12 +47,11 @@ export function usePanelStream(args: {
   setPlanActive: Dispatch<SetStateAction<boolean>>;
   titleSeedRef: RefObject<Map<string, string>>;
   generateTitle: (convKey: string, seed: string) => void;
-  activeKeyRef: RefObject<string | null>;
   discardingRef: RefObject<Set<string>>;
-  scrollRef: RefObject<HTMLDivElement | null>;
-  followRef: RefObject<boolean>;
-  lastFollowPosRef: RefObject<number | null>;
-  turnCapRef: RefObject<number | null>;
+  /** Whether the conversation is displayed right now (main panel or auxiliary popup). */
+  isVisibleConv: (convKey: string) => boolean;
+  /** The scroll state of the view showing this conversation, or null when no view mounts it. */
+  scrollOwnerFor: (convKey: string) => ScrollOwner | null;
 }) {
   const {
     convsRef,
@@ -61,12 +71,9 @@ export function usePanelStream(args: {
     setPlanActive,
     titleSeedRef,
     generateTitle,
-    activeKeyRef,
     discardingRef,
-    scrollRef,
-    followRef,
-    lastFollowPosRef,
-    turnCapRef,
+    isVisibleConv,
+    scrollOwnerFor,
   } = args;
 
   const handleAgentEvent = useAgentStream({
@@ -98,13 +105,15 @@ export function usePanelStream(args: {
         images: images && images.length > 0 ? images : undefined,
       }),
     afterUserMessage: (convKey) => {
-      if (activeKeyRef.current !== convKey) return;
+      if (!isVisibleConv(convKey)) return;
       requestAnimationFrame(() => {
-        const scroller = scrollRef.current;
-        if (!scroller) return;
-        followRef.current = true;
-        lastFollowPosRef.current = null;
-        turnCapRef.current = measureTurnCap(scroller);
+        if (!isVisibleConv(convKey)) return;
+        const owner = scrollOwnerFor(convKey);
+        const scroller = owner?.scrollRef.current;
+        if (!owner || !scroller) return;
+        owner.followRef.current = true;
+        owner.lastFollowPosRef.current = null;
+        owner.turnCapRef.current = measureTurnCap(scroller);
         setScrollTop(scroller, scroller.scrollHeight);
       });
     },
@@ -199,7 +208,7 @@ export function usePanelStream(args: {
       // the stopped turn's terminal event may arrive after the panel already
       // marked the replacement turn busy, and clearing it there would leave
       // the box showing Send while a reply streams.
-      if (activeKeyRef.current === convKey && turnsRef.current.has(convKey)) {
+      if (isVisibleConv(convKey) && turnsRef.current.has(convKey)) {
         const conv = convsRef.current.find((c) => c.key === convKey);
         const sessionId = conv && !conv.agent ? conv.sessionId : null;
         if (sessionId) markBusy(sessionId);
@@ -207,10 +216,12 @@ export function usePanelStream(args: {
       // Stream auto-scroll, only for the conversation that is on screen: a
       // background session's reply must never move the view the user reads.
       requestAnimationFrame(() => {
-        const scroller = scrollRef.current;
-        if (!scroller || !followRef.current || activeKeyRef.current !== convKey) return;
-        lastFollowPosRef.current =
-          followTranscript(scroller, turnCapRef.current) ?? lastFollowPosRef.current;
+        if (!isVisibleConv(convKey)) return;
+        const owner = scrollOwnerFor(convKey);
+        const scroller = owner?.scrollRef.current;
+        if (!owner || !scroller || !owner.followRef.current) return;
+        owner.lastFollowPosRef.current =
+          followTranscript(scroller, owner.turnCapRef.current) ?? owner.lastFollowPosRef.current;
       });
     },
     discarding: (convKey) => discardingRef.current.has(convKey),

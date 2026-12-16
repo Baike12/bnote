@@ -48,7 +48,10 @@ export function useBusySessions() {
  * updates its own entry. The hook owns the queue's mutations too, so the strip
  * and the composer's empty-Enter gesture take one path.
  */
-export function useInputQueue(activeSessionId: string | null, showToast: (msg: string) => void) {
+export function useInputQueue(
+  sessionIds: readonly (string | null)[],
+  showToast: (msg: string) => void,
+) {
   const [queues, setQueues] = useState<Record<string, AgentQueuedInput[]>>({});
   const setQueue = useCallback((sessionId: string, inputs: AgentQueuedInput[]) => {
     setQueues((prev) => {
@@ -58,40 +61,49 @@ export function useInputQueue(activeSessionId: string | null, showToast: (msg: s
       return next;
     });
   }, []);
+  // A panel shows the main session and, while its auxiliary popup is open, a
+  // second session: both tables are read once when they appear, the stream's
+  // `queue` event keeps them current afterwards.
+  const idsKey = sessionIds.filter((id): id is string => Boolean(id)).join("|");
   useEffect(() => {
-    if (!activeSessionId) return;
+    if (!idsKey) return;
     let alive = true;
-    void agentApi
-      .queuedInputs(activeSessionId)
-      .then((inputs) => {
-        if (alive) setQueue(activeSessionId, inputs);
-      })
-      .catch(() => {});
+    for (const sessionId of idsKey.split("|")) {
+      void agentApi
+        .queuedInputs(sessionId)
+        .then((inputs) => {
+          if (alive) setQueue(sessionId, inputs);
+        })
+        .catch(() => {});
+    }
     return () => {
       alive = false;
     };
-  }, [activeSessionId, setQueue]);
-  const activeQueue = activeSessionId ? (queues[activeSessionId] ?? EMPTY_QUEUE) : EMPTY_QUEUE;
+  }, [idsKey, setQueue]);
+  const queueFor = useCallback(
+    (sessionId: string | null) => (sessionId ? (queues[sessionId] ?? EMPTY_QUEUE) : EMPTY_QUEUE),
+    [queues],
+  );
   const fail = useCallback(
     (e: unknown) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")),
     [showToast],
   );
   const removeQueued = useCallback(
-    (id: number) => {
-      if (!activeSessionId) return;
-      void agentApi.removeQueuedInput(activeSessionId, id).catch(fail);
+    (sessionId: string | null, id: number) => {
+      if (!sessionId) return;
+      void agentApi.removeQueuedInput(sessionId, id).catch(fail);
     },
-    [activeSessionId, fail],
+    [fail],
   );
   const sendQueuedNow = useCallback(
-    (id: number) => {
-      if (!activeSessionId) return;
-      void agentApi.sendQueuedNow(activeSessionId, id).catch(fail);
+    (sessionId: string | null, id: number) => {
+      if (!sessionId) return;
+      void agentApi.sendQueuedNow(sessionId, id).catch(fail);
     },
-    [activeSessionId, fail],
+    [fail],
   );
   const queuedCount = Object.values(queues).reduce((n, list) => n + list.length, 0);
-  return { queuedCount, setQueue, activeQueue, removeQueued, sendQueuedNow };
+  return { queuedCount, setQueue, queueFor, removeQueued, sendQueuedNow };
 }
 
 /** Stable empty queue so a session without pending inputs keeps one identity per render. */

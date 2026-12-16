@@ -20,6 +20,7 @@ import { readFileSync } from "node:fs";
 const composer = readFileSync("src/components/agent/AgentComposer.tsx", "utf8");
 const handlers = readFileSync("src/components/agent/useComposerHandlers.ts", "utf8");
 const panel = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
+const conversation = readFileSync("src/components/agent/useAgentConversation.ts", "utf8");
 const view = readFileSync("src/components/agent/AgentPanelView.tsx", "utf8");
 
 describe("the composer routes its keys in the capture phase", () => {
@@ -35,9 +36,15 @@ describe("the composer routes its keys in the capture phase", () => {
   });
 
   it("the panel builds the handler from the rule module and mounts it on the view", () => {
-    expect(panel).toContain("useComposerHandlers({");
-    expect(panel).toContain("onComposerKeyDownCapture={onComposerKeyDownCapture}");
+    expect(conversation).toContain("useComposerHandlers({");
+    // The controller hands the handlers to the view through the conversation
+    // object; the panel passes the main/popup controllers to the one view.
+    expect(panel).toContain("main={mainConversation}");
+    expect(panel).toContain("popup={popupConv ? popupConversation : null}");
+    expect(conversation).toContain("onComposerKeyDownCapture,");
+    expect(conversation).toContain("onComposerPasteCapture,");
     expect(view).toContain("onKeyDownCapture={onComposerKeyDownCapture}");
+    expect(view).toContain("onPasteCapture={onComposerPasteCapture}");
     expect(view).toContain("<AgentComposer");
     // The view forwards the capture prop; it does not invent a second handler.
     expect(view).not.toMatch(/onKeyDown=\{/);

@@ -37,6 +37,7 @@ import { createTranscriptCache } from "./transcriptCache";
 const transcriptCache = createTranscriptCache();
 
 export type AgentModeName = "study" | "creative" | "coding" | "invest";
+export type SessionFlow = ReturnType<typeof useSessionFlow>;
 
 /** The refs and setters the session flow reads (the panel owns them). */
 export type SessionFlowArgs = {
@@ -59,9 +60,12 @@ export type SessionFlowArgs = {
   materialContent: StudyContent | null;
   setConvs: Dispatch<SetStateAction<Conv[]>>;
   setActiveKey: Dispatch<SetStateAction<string | null>>;
+  /** The auxiliary conversation shown in the floating side-question popup. */
+  setPopupKey: Dispatch<SetStateAction<string | null>>;
   setSavedSessions: Dispatch<SetStateAction<SavedSessionMeta[]>>;
   setReadingKey: Dispatch<SetStateAction<string | null>>;
-  setStarting: Dispatch<SetStateAction<boolean>>;
+  /** The conversation currently starting (shown as connecting in its own view only). */
+  setStarting: Dispatch<SetStateAction<string | null>>;
   updateConv: (key: string, patch: (c: Conv) => Conv) => void;
   showToast: (msg: string) => void;
 };
@@ -92,6 +96,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
     materialContent,
     setConvs,
     setActiveKey,
+    setPopupKey,
     setSavedSessions,
     setReadingKey,
     setStarting,
@@ -180,7 +185,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
       },
     ) => {
       const token = ++startTokenRef.current;
-      setStarting(true);
+      setStarting(convKey);
       updateConv(convKey, (c) => ({ ...c, error: undefined, errorKind: undefined }));
       try {
         const mode = agentModeRef.current;
@@ -281,7 +286,9 @@ export function useSessionFlow(args: SessionFlowArgs) {
         updateConv(convKey, (c) => ({ ...c, error: msg, errorKind: "start" }));
         showToast(msg);
       } finally {
-        if (startTokenRef.current === token) setStarting(false);
+        if (startTokenRef.current === token) {
+          setStarting((key) => (key === convKey ? null : key));
+        }
       }
     },
     [
@@ -449,7 +456,20 @@ export function useSessionFlow(args: SessionFlowArgs) {
       const focusId = activate === "anchor" && keyByFile.has(anchorId) ? anchorId : family.rootId;
       const focusKey = keyFor(focusId);
       if (!focusKey) return;
-      setActiveKey(focusKey);
+      // The main panel always shows the family root; an auxiliary session
+      // picked from the history opens in the floating popup instead of
+      // replacing the main conversation.
+      const focusIsAux = Boolean(
+        family.members.find((member) => member.id === focusId)?.parent &&
+        focusKey !== keyFor(family.rootId),
+      );
+      if (focusIsAux) {
+        setActiveKey(keyFor(family.rootId) ?? focusKey);
+        setPopupKey(focusKey);
+      } else {
+        setActiveKey(focusKey);
+        setPopupKey(null);
+      }
       // Only the landing one is started: a backend session is globally single
       // flight (the token of startSession), starting two at once voids the one
       // that arrives first. The others start lazily when they are switched to.
@@ -476,6 +496,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
       lazyStartingRef,
       setConvs,
       setActiveKey,
+      setPopupKey,
     ],
   );
 
@@ -553,8 +574,12 @@ export function useSessionFlow(args: SessionFlowArgs) {
    */
   const activateConv = useCallback(
     (key: string) => {
-      setActiveKey(key);
       const conv = convsRef.current.find((c) => c.key === key);
+      // Auxiliary (forked) conversations open in the floating popup; the main
+      // panel keeps its own conversation behind it. Subagent timelines remain
+      // a main-panel view.
+      if (conv && conv.parent && !conv.agent) setPopupKey(key);
+      else setActiveKey(key);
       if (!conv || conv.sessionId || !conv.transcriptPath) return;
       if (lazyStartingRef.current.has(key)) return;
       lazyStartingRef.current.add(key);
@@ -562,7 +587,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
         lazyStartingRef.current.delete(key),
       );
     },
-    [launchRestored, convsRef, setActiveKey, lazyStartingRef, restoreTokenRef],
+    [launchRestored, convsRef, setActiveKey, setPopupKey, lazyStartingRef, restoreTokenRef],
   );
 
   /**

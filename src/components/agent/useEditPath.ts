@@ -26,7 +26,8 @@ export function useEditPath(args: {
   showToast: (msg: string) => void;
   startSession: ReturnType<typeof useSessionFlow>["startSession"];
   setConvs: Dispatch<SetStateAction<Conv[]>>;
-  setActiveKey: Dispatch<SetStateAction<string | null>>;
+  /** Route the new auxiliary conversation into the floating side-question popup. */
+  openForked: (key: string) => void;
   materialContent: StudyContent | null;
 }) {
   const {
@@ -43,7 +44,7 @@ export function useEditPath(args: {
     showToast,
     startSession,
     setConvs,
-    setActiveKey,
+    openForked,
     materialContent,
   } = args;
 
@@ -170,7 +171,7 @@ export function useEditPath(args: {
         goal: null,
       };
       setConvs((prev) => [...prev, conv]);
-      setActiveKey(conv.key);
+      openForked(conv.key);
       void startSession(conv.key, materialContent, {
         history: historyFromTranscript(seedLines),
         seedLines,
@@ -185,7 +186,7 @@ export function useEditPath(args: {
         },
       });
     },
-    [activeConv, materialContent, showToast, startSession, setActiveKey, setConvs],
+    [activeConv, materialContent, openForked, showToast, startSession, setConvs],
   );
 
   return { beginEdit, cancelEdit, forkFrom };

@@ -35,6 +35,12 @@ export function usePanelCommands(args: {
   historyRef: RefObject<HTMLDivElement | null>;
   historyFocusPending: RefObject<boolean>;
   convsRef: RefObject<Conv[]>;
+  /** Whether the floating auxiliary-session popup is open. */
+  popupOpen: boolean;
+  /** Focus the popup's composer (pressing the fork shortcut again). */
+  focusPopup: () => void;
+  /** Close the floating auxiliary-session popup. */
+  closePopup: () => void;
 }) {
   const {
     command,
@@ -58,6 +64,9 @@ export function usePanelCommands(args: {
     historyRef,
     historyFocusPending,
     convsRef,
+    popupOpen,
+    focusPopup,
+    closePopup,
   } = args;
 
   /**
@@ -122,15 +131,26 @@ export function usePanelCommands(args: {
         focusInput();
         break;
       case "fork": {
+        // The shortcut is also the popup's "bring it forward": while a side
+        // question is open it only takes the focus instead of forking again.
+        if (popupOpen) {
+          focusPopup();
+          return;
+        }
         if (!activeConv || activeConv.entries.length === 0) {
           showToast("当前会话还没有消息可分叉");
           return;
         }
+        // The new auxiliary conversation opens in the bottom-right popup and
+        // the popup's own mount effect focuses its composer.
         forkFrom(activeConv.entries.length - 1);
-        focusInput();
         break;
       }
       case "back": {
+        if (popupOpen) {
+          closePopup();
+          return;
+        }
         if (!parentConv) {
           showToast("当前不是辅助会话");
           return;
@@ -183,6 +203,9 @@ export function usePanelCommands(args: {
     openSlashCommands,
     suggestTrigger,
     active,
+    popupOpen,
+    focusPopup,
+    closePopup,
   ]);
 
   // Once the history drawer is open the focus goes to the list, Tab / Enter work right away.

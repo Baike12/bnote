@@ -17,7 +17,7 @@ import { panelSource } from "@/test/panelSource";
  */
 
 const scrollHook = readFileSync("src/components/agent/useTranscriptScroll.ts", "utf8");
-const panel = readFileSync("src/components/agent/AgentPanel.tsx", "utf8");
+const conversation = readFileSync("src/components/agent/useAgentConversation.ts", "utf8");
 const view = readFileSync("src/components/agent/AgentPanelView.tsx", "utf8");
 
 describe("the transcript is the only writer of the reading position", () => {
@@ -100,7 +100,7 @@ describe("the transcript is the only writer of the reading position", () => {
   });
 
   it("the panel hands the same memory and refs to the hook and the transcript", () => {
-    const hookCall = panel.slice(panel.indexOf("useTranscriptScroll({"));
+    const hookCall = conversation.slice(conversation.indexOf("useTranscriptScroll({"));
     expect(hookCall).toContain("viewMemory,");
     expect(hookCall).toContain("scrollRef,");
     expect(hookCall).toContain("atEndRef,");

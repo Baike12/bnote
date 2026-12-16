@@ -149,8 +149,9 @@ describe("sending while a turn is still generating", () => {
     expect(empty).toMatch(/if \(head && !conv\.agent\) sendQueuedNow\(head\.id\);/);
     expect(empty).not.toMatch(/abort/);
     // One handler for the strip's button and the composer gesture.
-    expect(panel).toContain("onSendNowQueued={sendQueuedNow}");
-    expect(panel).toContain("queued: activeQueue,");
+    expect(panel).toContain("sendQueuedNow: sendNowQueued,");
+    expect(panel).toContain("queued: queueFor(");
+    expect(panel).toContain("onClick={() => sendNowQueued(item.id)}");
   });
 });
 

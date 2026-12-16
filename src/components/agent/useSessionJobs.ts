@@ -9,13 +9,17 @@ import { applyJobOutput } from "./jobs";
  * switched-away one keeps its strip). The backend's `jobs` event is the only
  * writer after the initial read, so nothing here polls.
  */
-export function useSessionJobs(sessionId: string | null, showToast: (msg: string) => void) {
+export function useSessionJobs(
+  sessionIds: readonly (string | null)[],
+  showToast: (msg: string) => void,
+) {
   const [jobsBySession, setJobsBySession] = useState<Record<string, AgentJobInfo[]>>({});
   /** One clock for the running rows (their elapsed labels re-render each second). */
   const [jobsNow, setJobsNow] = useState(() => Date.now());
 
-  const jobs = sessionId ? (jobsBySession[sessionId] ?? []) : [];
-  const anyRunning = jobs.some((job) => job.status.state === "running");
+  const anyRunning = Object.values(jobsBySession).some((list) =>
+    list.some((job) => job.status.state === "running"),
+  );
 
   useEffect(() => {
     if (!anyRunning) return;
@@ -23,25 +27,32 @@ export function useSessionJobs(sessionId: string | null, showToast: (msg: string
     return () => clearInterval(timer);
   }, [anyRunning]);
 
-  // The initial table when a session becomes visible; `jobs` events keep it
+  // The initial tables of the sessions on screen; `jobs` events keep them
   // current afterwards, so this never has to poll.
+  const idsKey = sessionIds.filter((id): id is string => Boolean(id)).join("|");
   useEffect(() => {
-    if (!sessionId) return;
-    let live = true;
-    void agentApi
-      .jobs(sessionId)
-      .then((list) => {
-        if (!live) return;
-        setJobsBySession((prev) => ({ ...prev, [sessionId]: list }));
-      })
-      .catch(() => {
-        // A session that is gone (the app restarted) has no table; the strip
-        // stays empty rather than showing a stale one.
-      });
+    if (!idsKey) return;
+    let alive = true;
+    for (const sessionId of idsKey.split("|")) {
+      void agentApi
+        .jobs(sessionId)
+        .then((list) => {
+          if (alive) setJobsBySession((prev) => ({ ...prev, [sessionId]: list }));
+        })
+        .catch(() => {
+          // A session that is gone (the app restarted) has no table; the strip
+          // stays empty rather than showing a stale one.
+        });
+    }
     return () => {
-      live = false;
+      alive = false;
     };
-  }, [sessionId]);
+  }, [idsKey]);
+
+  const jobsFor = useCallback(
+    (sessionId: string | null) => (sessionId ? (jobsBySession[sessionId] ?? []) : []),
+    [jobsBySession],
+  );
 
   const onJobs = useCallback((id: string, list: AgentJobInfo[]) => {
     setJobsBySession((prev) => ({ ...prev, [id]: list }));
@@ -63,5 +74,5 @@ export function useSessionJobs(sessionId: string | null, showToast: (msg: string
     [showToast],
   );
 
-  return { jobs, jobsNow, onJobs, onJobOutput, stopJob };
+  return { jobsFor, jobsNow, onJobs, onJobOutput, stopJob };
 }

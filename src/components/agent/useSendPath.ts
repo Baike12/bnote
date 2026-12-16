@@ -55,7 +55,8 @@ export type SendPathArgs = {
   markBusy: (sessionId: string) => void;
   markIdle: (sessionId: string) => void;
   showToast: (msg: string) => void;
-  setRestartNonce: Dispatch<SetStateAction<number>>;
+  /** `/clear`: open a fresh conversation in this view's scope. */
+  newSession: () => void;
   writeComposer: (text: string, caret?: number) => void;
   writer: TranscriptWriter;
   /** Drop a session's not-yet-revealed stream (the branch an edit rewinds). */
@@ -103,7 +104,7 @@ export function useSendPath(args: SendPathArgs) {
     markBusy,
     markIdle,
     showToast,
-    setRestartNonce,
+    newSession,
     writeComposer,
     writer,
     dropStream,
@@ -122,7 +123,7 @@ export function useSendPath(args: SendPathArgs) {
           showToast(String(e).replace(/^[A-Z_]+:\s*/, ""));
         }
       },
-      newSession: () => setRestartNonce((n) => n + 1),
+      newSession,
       notice: (convKey: string, text: string) =>
         updateConv(convKey, (c) => ({
           ...c,
@@ -172,7 +173,7 @@ export function useSendPath(args: SendPathArgs) {
       // command module stays platform-free; the panel owns the dialog.
       confirm: (message: string) => window.confirm(message),
     }),
-    [showToast, updateConv, markBusy, markIdle, setRestartNonce, busyRef, activeConv],
+    [showToast, updateConv, markBusy, markIdle, newSession, busyRef, activeConv],
   );
 
   /** Queue the attachments (pasting and the file picker share this path): over the limit it refuses and says so, a failure only toasts and does not interrupt. */
