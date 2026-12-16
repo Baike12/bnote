@@ -266,7 +266,15 @@ async fn the_harness_runs_recorded_thinking_tools_todo_and_a_subagent() {
     let history = session.history();
     assert_eq!(
         tool_uses(&history),
-        vec!["TodoWrite", "TodoRead", "Read", "Write", "Agent"]
+        vec![
+            "TodoWrite",
+            "TodoRead",
+            "Read",
+            "Write",
+            "Agent",
+            "TodoWrite"
+        ],
+        "the turn-end gate re-opened the turn so the stale list was marked complete"
     );
     let sigs = signatures(&history);
     assert!(sigs.contains(&"sig-todo-write".to_string()), "{sigs:?}");
@@ -294,6 +302,10 @@ async fn the_harness_runs_recorded_thinking_tools_todo_and_a_subagent() {
     let todos = session.todos.lock().expect("todos");
     assert_eq!(todos.len(), 3);
     assert!(todos.iter().all(|todo| todo.content.contains("the")));
+    assert!(
+        todos.iter().all(|todo| todo.status == "completed"),
+        "the gate's reminder made the model complete the list: {todos:?}"
+    );
     drop(todos);
 
     let written = std::fs::read_to_string(harness.vault.join("Created/FromCassette.md"))
@@ -311,12 +323,30 @@ async fn the_harness_runs_recorded_thinking_tools_todo_and_a_subagent() {
     assert!(!session.run.is_running());
 
     let requests = server.requests();
-    assert_eq!(requests.len(), 7, "one request per scripted model turn");
+    assert_eq!(
+        requests.len(),
+        9,
+        "one request per scripted model turn plus the gate's two turns"
+    );
     assert!(
         requests
             .iter()
             .all(|request| request.path == "/v1/messages"),
         "every turn spoke the Anthropic Messages protocol"
+    );
+    assert!(
+        requests[7]
+            .body
+            .to_string()
+            .contains("unfinished todos in the todo list"),
+        "the gate reminder reached the model after the turn ended"
+    );
+    assert!(
+        requests[8]
+            .body
+            .to_string()
+            .contains("- [x] Read the second note"),
+        "the TodoWrite result carried the full list into the next request"
     );
     assert!(
         requests[2]

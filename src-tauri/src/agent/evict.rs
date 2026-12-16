@@ -353,8 +353,6 @@ mod tests {
             "TaskOutput",
             "TodoRead",
             "TodoWrite",
-            "TaskList",
-            "TaskGet",
             "Agent",
             "AskUserQuestion",
             "mcp__search__query",

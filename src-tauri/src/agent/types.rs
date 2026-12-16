@@ -254,8 +254,6 @@ pub enum AgentEvent {
     /// The session's goal after any change (set, edit, status transition or
     /// turn accounting). `None` = the goal was cleared.
     Goal { goal: Option<super::goal::Goal> },
-    /// The v2 task list after any task tool call.
-    Tasks { tasks: Vec<super::tasks::TaskItem> },
     /// The whole background-job table after a start/finish/stop. The panel's
     /// job strip is a view of this: every running or recently finished shell,
     /// subagent and terminal.

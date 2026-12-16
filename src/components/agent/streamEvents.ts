@@ -474,11 +474,6 @@ export function createStreamHandler(
         }));
         break;
       }
-      case "tasks": {
-        // The v2 task list has no dedicated panel: the tool cards already show
-        // every change, and the list itself lives in the model's context.
-        break;
-      }
       case "turn_end": {
         // The reason is what the user needs to read: a turn they stopped must
         // not be labelled as one that finished.

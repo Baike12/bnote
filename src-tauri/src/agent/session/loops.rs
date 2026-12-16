@@ -45,6 +45,9 @@ impl Session {
         // Stop hooks may force another turn; capped so a broken hook cannot
         // loop forever.
         let mut stop_blocks = 0u32;
+        // The turn-end todo gate: re-open a turn that stopped with unfinished
+        // todos, capped so a model that ignores it cannot spin.
+        let mut todo_gates = 0u32;
         // How far the context-overflow ladder has advanced (0 = untouched).
         let mut overflow_stage = 0u8;
         loop {
@@ -286,6 +289,15 @@ impl Session {
                         reason
                     )));
                     continue;
+                }
+                if todo_gates < todo::MAX_GATE_FIRES {
+                    if let Some(reminder) = self.todo_gate_reminder() {
+                        todo_gates += 1;
+                        self.push_history(ChatItem::user_text(&format!(
+                            "<system-reminder>{reminder}</system-reminder>"
+                        )));
+                        continue;
+                    }
                 }
                 return Ok(TurnOutcome::new("end"));
             }
@@ -579,6 +591,28 @@ impl Session {
         self.emit(AgentEvent::Notice {
             text: format!("上下文仍超出窗口,本次请求临时丢弃最旧 {drops} 轮(仅本次请求,历史保留)"),
         });
+    }
+
+    /// Running background work of this session that can legitimately back an
+    /// `in_progress` todo: shell commands and subagents, never an open
+    /// terminal (a shell sitting at a prompt is not progress) and never a
+    /// foreground supervision job.
+    fn running_background_tasks(&self) -> usize {
+        self.ctx
+            .jobs
+            .background_infos(0)
+            .into_iter()
+            .filter(|job| {
+                job.status.is_running() && job.owner == self.id && job.kind != JobKind::Terminal
+            })
+            .count()
+    }
+
+    /// The reminder for a turn that ended with unfinished todos, or None when
+    /// there is nothing left to check off.
+    pub(super) fn todo_gate_reminder(&self) -> Option<String> {
+        let todos = self.todos.lock().map(|g| g.clone()).unwrap_or_default();
+        todo::gate_reminder(&todos, self.running_background_tasks())
     }
 
     /// Moves pending background-task notices into the history. Returns true

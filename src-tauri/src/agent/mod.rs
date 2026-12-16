@@ -29,7 +29,6 @@ pub mod settings;
 pub mod shell;
 pub mod skills;
 pub mod summary;
-pub mod tasks;
 pub mod todo;
 pub mod tools;
 pub mod trust;

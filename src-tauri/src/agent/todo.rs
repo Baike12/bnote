@@ -5,6 +5,10 @@
 use serde::{Deserialize, Serialize};
 
 pub const TODO_STATUSES: &[&str] = &["pending", "in_progress", "completed"];
+/// How often one turn may be re-opened to clean up unfinished todos. Two is
+/// enough for the model to mark or drop them, and bounds a model that ignores
+/// the reminder.
+pub const MAX_GATE_FIRES: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TodoItem {
@@ -73,7 +77,22 @@ pub fn replace_list(
     Ok(summary)
 }
 
-/// One-line status the tool returns to the model.
+/// The checklist lines shared by `TodoWrite`'s result and `TodoRead`.
+fn list_lines(todos: &[TodoItem]) -> String {
+    let mut out = String::new();
+    for item in todos {
+        let (mark, suffix) = match item.status.as_str() {
+            "completed" => ("[x]", ""),
+            "in_progress" => ("[>]", "  (进行中)"),
+            _ => ("[ ]", ""),
+        };
+        out.push_str(&format!("- {mark} {}{suffix}\n", item.content));
+    }
+    out.trim_end().to_string()
+}
+
+/// The status plus the complete list, so the model does not have to remember
+/// the items between calls (the list lives in the session, not its context).
 fn summarize(todos: &[TodoItem]) -> String {
     if todos.is_empty() {
         return "(清单已清空)".into();
@@ -85,11 +104,43 @@ fn summarize(todos: &[TodoItem]) -> String {
         .map(|t| t.active_form.clone())
         .unwrap_or_default();
     let head = format!("清单已更新:{}/{} 完成", done, todos.len());
-    if active.is_empty() {
+    let head = if active.is_empty() {
         head
     } else {
         format!("{};当前:{active}", head)
+    };
+    format!("{head}\n{}", list_lines(todos))
+}
+
+/// The turn-end todo gate: what to remind the model after it stopped with
+/// unfinished items. Pending items always count; an `in_progress` item with a
+/// running background task backing it does not (the task completion wakes the
+/// session, so ending the turn is honest there).
+pub fn gate_reminder(todos: &[TodoItem], backing_tasks: usize) -> Option<String> {
+    let pending: Vec<&TodoItem> = todos.iter().filter(|t| t.status == "pending").collect();
+    let active: Vec<&TodoItem> = todos.iter().filter(|t| t.status == "in_progress").collect();
+    let backed = backing_tasks.min(active.len());
+    let unbacked = &active[backed..];
+    if pending.is_empty() && unbacked.is_empty() {
+        return None;
     }
+    let mut out = String::from("You ended the turn with unfinished todos in the todo list.");
+    if !pending.is_empty() {
+        out.push_str("\nPending:");
+        for item in pending {
+            out.push_str(&format!("\n- {}", item.content));
+        }
+    }
+    if !unbacked.is_empty() {
+        out.push_str("\nIn progress with no running background task:");
+        for item in unbacked {
+            out.push_str(&format!("\n- {}", item.content));
+        }
+    }
+    out.push_str(
+        "\nCall TodoWrite now: mark finished items completed, remove items that no longer apply, or state the blocker. Do not end the turn with stale todos.",
+    );
+    Some(out)
 }
 
 /// Renders the list for the `todos` event (the panel's own state source).
@@ -108,16 +159,7 @@ pub fn text(todos: &[TodoItem]) -> String {
         return "(清单为空)".into();
     }
     let done = todos.iter().filter(|t| t.status == "completed").count();
-    let mut out = format!("清单:{done}/{} 完成\n", todos.len());
-    for item in todos {
-        let (mark, suffix) = match item.status.as_str() {
-            "completed" => ("[x]", ""),
-            "in_progress" => ("[>]", "  (进行中)"),
-            _ => ("[ ]", ""),
-        };
-        out.push_str(&format!("- {mark} {}{suffix}\n", item.content));
-    }
-    out.trim_end().to_string()
+    format!("清单:{done}/{} 完成\n{}", todos.len(), list_lines(todos))
 }
 
 /// The todo list of one session on disk: it survives a restart, so the panel
@@ -193,6 +235,8 @@ mod tests {
         );
         assert!(out.contains("1/3"), "{}", out);
         assert!(out.contains("当前:修 bug"), "{}", out);
+        assert!(out.contains("- [x] 读代码"), "{}", out);
+        assert!(out.contains("- [ ] 跑测试"), "{}", out);
         assert_eq!(render(&current).len(), 3);
     }
 
@@ -309,6 +353,24 @@ mod tests {
         assert!(out.contains("- [x] 读代码"), "{out}");
         assert!(out.contains("- [>] 修 bug  (进行中)"), "{out}");
         assert!(out.contains("- [ ] 跑测试"), "{out}");
+    }
+
+    #[test]
+    fn the_gate_nudges_pending_and_unbacked_active_items() {
+        assert!(gate_reminder(&[], 0).is_none());
+        let done = vec![item("完成", "completed")];
+        assert!(gate_reminder(&done, 0).is_none());
+        let pending = vec![item("下一步", "pending")];
+        let out = gate_reminder(&pending, 0).expect("pending triggers");
+        assert!(out.contains("下一步"), "{out}");
+        assert!(out.contains("TodoWrite"), "{out}");
+        let active = vec![item("修 bug", "in_progress")];
+        assert!(
+            gate_reminder(&active, 1).is_none(),
+            "a running background task backs the active item"
+        );
+        let out = gate_reminder(&active, 0).expect("unbacked active triggers");
+        assert!(out.contains("修 bug"), "{out}");
     }
 
     #[test]

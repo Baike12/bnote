@@ -415,26 +415,6 @@ describe("stream events: event kinds that never touch the transcript", () => {
     expect(h.convs()[0]?.goal).toBeNull();
   });
 
-  it("tasks is acknowledged but adds nothing (the tool cards are the record)", () => {
-    const h = makeHarness();
-    h.send({
-      type: "tasks",
-      tasks: [
-        {
-          id: "1",
-          subject: "a",
-          description: "",
-          active_form: "",
-          status: "pending",
-          blocks: [],
-          blocked_by: [],
-        },
-      ],
-    });
-    expect(h.convs()[0]?.entries).toHaveLength(0);
-    expect(h.scrolled).toEqual(["c1"]);
-  });
-
   it("a notice is a display-only entry and is never persisted", () => {
     const h = makeHarness();
     h.send({ type: "notice", text: "正在压缩上下文" });

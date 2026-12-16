@@ -208,30 +208,6 @@ impl Session {
             }
             _ => {}
         }
-        // The v2 task list: the same single-writer rule as the todo list.
-        if matches!(name, "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet") {
-            let mut list = self
-                .tasks
-                .lock()
-                .map(|mut g| std::mem::take(&mut *g))
-                .unwrap_or_default();
-            let outcome = match name {
-                "TaskCreate" => list.create(input),
-                "TaskUpdate" => list.update(input),
-                "TaskGet" => input["id"]
-                    .as_str()
-                    .map(|id| list.get(id))
-                    .unwrap_or_else(|| Err("id 不能为空".to_string())),
-                _ => Ok(list.list()),
-            };
-            *self.tasks.lock().unwrap_or_else(|e| e.into_inner()) = list.clone();
-            let tasks = list.render();
-            self.emit(AgentEvent::Tasks { tasks });
-            return match outcome {
-                Ok(text) => ToolOutput::text(true, text),
-                Err(e) => ToolOutput::text(false, tool_use_error(e)),
-            };
-        }
         // The live inventory, so a skill added after the session started is
         // loadable on the very next call.
         let (_, skills) = self.skills.snapshot();

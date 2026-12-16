@@ -12,6 +12,7 @@ use super::text::{
 mod admission;
 mod compaction;
 mod plan;
+mod todo;
 
 #[test]
 fn mcp_tools_are_declared_like_builtins_after_them() {

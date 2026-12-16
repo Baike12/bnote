@@ -419,7 +419,7 @@ mod tests {
                 Decision::Ask
             );
         }
-        for tool in ["Read", "Grep", "TodoWrite", "TaskList"] {
+        for tool in ["Read", "Grep", "TodoWrite"] {
             assert_eq!(
                 decide(Mode::Confirm, &def, tool, &no_input()),
                 Decision::Allow

@@ -391,8 +391,6 @@ export type AgentEvent =
   | { type: "todos"; todos: AgentTodoItem[] }
   /** The session goal after any change; null = it was cleared. */
   | { type: "goal"; goal: AgentGoal | null }
-  /** The v2 task list after any task tool call. */
-  | { type: "tasks"; tasks: AgentTaskItem[] }
   /** EnterPlanMode / ExitPlanMode switched plan mode (the panel shows a chip). */
   | { type: "plan_mode"; enabled: boolean }
   /** A tool marked `ask` needs the user's approval; answer with agentApi.permissionReply. */
@@ -439,18 +437,6 @@ export interface AgentJobInfo {
    * regression that re-lists foreground commands.
    */
   background: boolean;
-}
-
-/** One task of the v2 task list (CC's TaskCreate shape). */
-export interface AgentTaskItem {
-  id: string;
-  subject: string;
-  description: string;
-  active_form: string;
-  status: "pending" | "in_progress" | "completed";
-  owner?: string;
-  blocks: string[];
-  blocked_by: string[];
 }
 
 /** One item of the todo tool's list (Claude Code's TodoWrite schema). */

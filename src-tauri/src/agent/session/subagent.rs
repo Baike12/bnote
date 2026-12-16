@@ -318,9 +318,6 @@ impl Session {
             // child's to complete or block.
             goal: Mutex::new(None),
             goal_path: None,
-            tasks: Mutex::new(TaskList::load(crate::agent::home::tasks_dir(
-                &self.task_list_id,
-            ))),
             task_list_id: self.task_list_id.clone(),
             pending_permissions: Mutex::new(HashMap::new()),
             pending_questions: Mutex::new(HashMap::new()),

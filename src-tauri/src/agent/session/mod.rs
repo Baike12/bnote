@@ -43,7 +43,6 @@ use super::request_log::RequestLog;
 use super::results::ResultStore;
 use super::schema;
 use super::shell::{self, ShellCwd, DEFAULT_TIMEOUT_SECS};
-use super::tasks::TaskList;
 use super::todo::{self, TodoItem};
 use super::tools::{ToolContext, ToolOutput};
 use super::types::{AgentEvent, ChatItem, Content, InlineImage, ToolDef, UsageTotals};
@@ -320,8 +319,6 @@ pub struct Session {
     pub goal: Mutex<Option<crate::agent::goal::Goal>>,
     /// Where the goal is persisted; `None` on a subagent, which has no file.
     goal_path: Option<std::path::PathBuf>,
-    /// The v2 task list (task_create / task_update / …).
-    pub tasks: Mutex<TaskList>,
     /// The persisted task list this session owns (subagents share the parent's).
     pub task_list_id: String,
     /// Closeable tool approvals: request id → channel back to the loop.
@@ -651,7 +648,6 @@ pub fn create_session(seed: SessionSeed) -> Session {
         None => ResultStore::new(seed.ctx.data_dir.join("tool-results")),
     };
     let task_list_id = seed.task_list_id.clone().unwrap_or_else(|| seed.id.clone());
-    let tasks = TaskList::load(super::home::tasks_dir(&task_list_id));
     let todos_path = super::home::todo_file(&task_list_id);
     let todos: Vec<TodoItem> = todo::load(&todos_path);
     // A restored session finds the goal it was working toward; an interrupted
@@ -743,7 +739,6 @@ pub fn create_session(seed: SessionSeed) -> Session {
         todos_path,
         goal: Mutex::new(goal),
         goal_path: Some(goal_path),
-        tasks: Mutex::new(tasks),
         task_list_id,
         pending_permissions: Mutex::new(HashMap::new()),
         pending_questions: Mutex::new(HashMap::new()),

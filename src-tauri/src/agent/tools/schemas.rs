@@ -171,7 +171,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "TodoWrite",
-        "Replaces the session's todo list. Use it to plan multi-step work (3 or more distinct steps) and keep the user informed: one item = one step, at most ONE task in_progress at a time (one while work is actually underway), mark completed as soon as a step is done. content is imperative (what to do); activeForm is the present-progress form shown while running.",
+        "Replaces the session's todo list. Use it to plan multi-step work (3 or more distinct steps) and keep the user informed: one item = one step, at most ONE task in_progress at a time (one while work is actually underway), mark completed as soon as a step is done. Before ending the turn, update the list so no finished item stays pending or in_progress (remove items that no longer apply). content is imperative (what to do); activeForm is the present-progress form shown while running. The result returns the full updated list.",
         json!({
             "type": "object",
             "properties": {
@@ -251,26 +251,6 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
             },
             "required": ["prompt"]
         }),
-    ),
-    (
-        "TaskCreate",
-        "Create a task in the task list. Use it for work with 3+ steps: create the tasks first, then update them as you go. A task starts in status pending.",
-        crate::agent::tasks::create_schema(),
-    ),
-    (
-        "TaskUpdate",
-        "Update one task of the task list: set its status, subject, description, owner, or its dependency edges (add_blocks / add_blocked_by).",
-        crate::agent::tasks::update_schema(),
-    ),
-    (
-        "TaskList",
-        "List every task with its id, status and blocking edges.",
-        crate::agent::tasks::list_schema(),
-    ),
-    (
-        "TaskGet",
-        "Read one task by id.",
-        crate::agent::tasks::get_schema(),
     ),
     (
         "SendMessage",
@@ -404,8 +384,6 @@ pub fn is_concurrency_safe(name: &str) -> bool {
             | "read_study_content"
             | "read_skill"
             | "Skill"
-            | "TaskList"
-            | "TaskGet"
             | "TodoRead"
             | "Agent"
     )
@@ -462,22 +440,13 @@ mod tests {
             "read_study_content",
             "read_skill",
             "Skill",
-            "TaskList",
-            "TaskGet",
             "TodoRead",
             "Agent",
         ] {
             assert!(declared.contains(safe), "{safe} is not a declared tool");
             assert!(is_concurrency_safe(safe), "{safe} must run concurrently");
         }
-        for mutating in [
-            "Write",
-            "Edit",
-            "Bash",
-            "Terminal",
-            "TodoWrite",
-            "TaskCreate",
-        ] {
+        for mutating in ["Write", "Edit", "Bash", "Terminal", "TodoWrite"] {
             assert!(
                 !is_concurrency_safe(mutating),
                 "{mutating} mutates session state and must run alone"

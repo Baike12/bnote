@@ -208,7 +208,7 @@ fn tool_rules(tools: &[String]) -> String {
     }
     if has("TodoWrite") {
         r.push_str(
-            "- Maintain multi-step work with TodoWrite: plan before starting (one item = one step), keep exactly one item in_progress, mark items completed as soon as they are done. Skip the list for single-step tasks. TodoRead shows the current list again (after a compaction, or before you claim the work is done).\n",
+            "- Maintain multi-step work with TodoWrite: plan before starting (one item = one step), keep exactly one item in_progress, mark items completed as soon as they are done. Skip the list for single-step tasks. Before ending the turn, update the list so no finished item stays pending or in_progress (remove items that no longer apply); TodoRead shows the current list again.\n",
         );
     }
     if has("UpdateGoal") {
@@ -244,11 +244,6 @@ fn tool_rules(tools: &[String]) -> String {
     r.push_str(
         "- A message may quote code as `path:start-end` on its own line followed by a fenced block: that is the current content of those lines of that file (a selection sent from the editor, possibly including edits not yet saved to disk).\n",
     );
-    if has("TaskCreate") || has("TaskUpdate") {
-        r.push_str(
-            "- For work with 3+ steps create tasks with TaskCreate and keep them current with TaskUpdate; inspect with TaskList / TaskGet. Use either TodoWrite or the task list, never both for the same work.\n",
-        );
-    }
     if has("SendMessage") {
         r.push_str(
             "- SendMessage: continue an existing subagent with its agentId (including one stopped by an error or a rate limit); its history comes back. Never respawn a fresh subagent for the same question.\n",

@@ -8,7 +8,7 @@
 //! Two kinds of files under the home:
 //!
 //! - **Runtime and configuration state**: `projects/<sanitized project>/`,
-//!   `tasks/`, `plans/`, `history.jsonl`, `agent.json`, `keybindings.json`,
+//!   `plans/`, `history.jsonl`, `agent.json`, `keybindings.json`,
 //!   and the per-mode roots `<home>/agents/<mode>/` (`settings.json`,
 //!   `AGENTS.md`, `skills/`, `rules/`, `output-styles/`). `agent.json` may
 //!   override a mode root (`agent_roots`).
@@ -258,11 +258,6 @@ pub fn subagents_dir(root: &Path, session_id: &str) -> PathBuf {
 
 pub fn tool_results_dir(root: &Path, session_id: &str) -> PathBuf {
     session_dir(root, session_id).join("tool-results")
-}
-
-/// `<home>/tasks/<list id>` (Claude Code's `getTasksDir`).
-pub fn tasks_dir(list_id: &str) -> PathBuf {
-    home_dir().join("tasks").join(sanitize_path(list_id))
 }
 
 /// `<home>/jobs/<list id>` — background job records and their output logs.
