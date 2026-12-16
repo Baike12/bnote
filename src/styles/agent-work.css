@@ -221,7 +221,14 @@
 /* A compaction boundary (Claude Code's "Conversation compacted" line): a rule
    with the history counts, and the summary the model continued from behind a
    click. It is recorded, so it survives a restore. */
+/* The row's default right padding centres the assistant column off the
+   compact boundary: the divider and its expanded body span the full row. */
+.agent-msg-row.is-compact {
+  padding-right: 0;
+}
 .agent-compact {
+  flex: 1;
+  width: 100%;
   margin: 14px 0 8px;
 }
 .agent-compact-head {
@@ -298,7 +305,8 @@
   transform: rotate(180deg);
 }
 .agent-compact-body {
-  margin: 8px 0 0;
+  width: min(100%, 720px);
+  margin: 8px auto 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;

@@ -436,7 +436,9 @@ export const EntryRow = memo(function EntryRow({
   const processSteps = turn ? (answer >= 0 ? turn.steps.slice(0, answer) : turn.steps) : [];
   const answerText = !turn ? entry.text : finalText(turn);
   return (
-    <div className={`agent-msg-row${entry.role === "user" ? " is-user" : ""}`}>
+    <div
+      className={`agent-msg-row${entry.role === "user" ? " is-user" : ""}${entry.role === "compact" ? " is-compact" : ""}`}
+    >
       {entry.role === "compact" ? (
         <CompactRow entry={entry} />
       ) : entry.role === "notice" ? (
