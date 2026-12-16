@@ -520,8 +520,9 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
     >
       {svg ? (
         <div
-          className="agent-mermaid-canvas"
+          className={diagramSize ? "agent-mermaid-canvas" : "agent-mermaid-canvas is-fill"}
           data-testid="mermaid-canvas"
+          style={diagramSize ? { width: diagramSize.width, height: diagramSize.height } : undefined}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : (

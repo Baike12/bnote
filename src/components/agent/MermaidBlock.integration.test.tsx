@@ -88,4 +88,18 @@ describe("MermaidBlock across remounts", () => {
     );
     await second.unmount();
   });
+
+  it("sizes the inline canvas at the diagram's logical viewBox instead of shrinking it", async () => {
+    renderMock.mockImplementationOnce(async (id: string) => ({
+      svg: `<svg id="${id}" viewBox="0 0 1018 190"></svg>`,
+    }));
+    const mounted = await mountDiagram("graph LR; A-->B");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    const canvas = mounted.host.querySelector<HTMLElement>(".agent-mermaid-canvas");
+    expect(canvas?.style.width).toBe("1018px");
+    expect(canvas?.style.height).toBe("190px");
+    await mounted.unmount();
+  });
 });

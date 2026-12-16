@@ -472,12 +472,25 @@
 .agent-mermaid.is-zoomable * { cursor: zoom-in !important; }
 .agent-mermaid.is-zoomable:hover { border-color: var(--text-faint); }
 .agent-mermaid:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Like the fullscreen stage, the card renders the SVG at its logical size
+   (one viewBox unit = one CSS pixel, matching the font size Mermaid measured)
+   and scrolls horizontally when the diagram is wider than the column.
+   Shrinking it to fit with max-width scaled labels far below that size, so
+   wide diagrams became unreadable until opened in the viewer. */
+.agent-mermaid-canvas {
+  margin: 0 auto;
+}
 .agent-mermaid-canvas svg {
   display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 0 auto;
+  width: 100%;
+  height: 100%;
+  max-width: none !important;
   user-select: none;
+}
+.agent-mermaid-canvas.is-fill svg {
+  width: auto;
+  height: auto;
+  max-width: 100% !important;
 }
 .agent-mermaid-note {
   margin: 0;
