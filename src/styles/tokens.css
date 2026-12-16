@@ -197,9 +197,9 @@
 }
 
 /* Light: every variable of the same name must be given here (the
-   theme.test.ts gate catches omissions). The neutral surfaces are a
-   fluorescent blue family (the window backdrop, the rails, the hover and the
-   hairlines) with white content cards; the accent stays amber, every
+   theme.test.ts gate catches omissions). The neutral surfaces and the accent
+   are a fluorescent blue family (the window backdrop, the rails, the hover,
+   the hairlines and active controls) with white content cards; every
    syntax/heading color is darkened into the same hue family until it meets
    the contrast requirement on white. */
 [data-theme="light"] {
@@ -213,14 +213,14 @@
   --text: #23262b;
   --text-dim: #596069;
   --text-faint: #787f8a;
-  --accent: #a3670d;
+  --accent: #1f5fbf;
   --vim-cursor: #8fffa0;
   --vim-cursor-ink: #17110a;
   --selected-bg: #9ec0f9;
   --selected-ink: #1b2330;
   --caret: #4f86e8;
-  --accent-dim: #8a570b;
-  --accent-soft: #f3e7cd;
+  --accent-dim: #17499a;
+  --accent-soft: #dbe8fd;
   --danger: #c93636;
   --danger-soft: #f6e2e3;
   /* The bright pastel fills a light diff is read on (GitHub's light diff
@@ -284,7 +284,7 @@
      white page; the surface stays the editor background. */
   --term-bg: var(--bg0);
   --term-fg: #383a42;
-  --term-cursor: #c07d24;
+  --term-cursor: #1f5fbf;
   --term-cursor-accent: #ffffff;
   --term-selection: rgb(0 0 0 / 16%);
   --term-black: #383a42;
