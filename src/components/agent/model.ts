@@ -316,6 +316,13 @@ export interface Conv {
   /** Where the title comes from: llm = the model generated it (it is not generated again after a restart). */
   titleSource: "llm" | "first-message";
   /**
+   * Opened as a fresh session (no record on disk yet). Its composer draft
+   * lives in the scope's shared "new" slot until the first message creates
+   * the record, so switching away and pressing "+" again brings it back
+   * (see agentDrafts).
+   */
+  fresh?: boolean;
+  /**
    * A session level error (start failed / send failed). It is displayed
    * persistently at the top of the conversation (following ZCode's
    * ChatErrorBanner) until the user retries or closes it, instead of only a

@@ -311,6 +311,7 @@ function ConversationBody({
     onComposerBlur,
     onComposerKeyDownCapture,
     onComposerPasteCapture,
+    markComposerReady,
     permissionMode,
     agentConfig,
     showToast,
@@ -591,6 +592,7 @@ function ConversationBody({
           onBlur={onComposerBlur}
           onKeyDownCapture={onComposerKeyDownCapture}
           onPasteCapture={onComposerPasteCapture}
+          onReady={markComposerReady}
         />
         <div className="agent-composer-foot">
           <input

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { StudyContent } from "@/lib/tauri";
 import { forkLabel } from "@/study/agentFork";
 import type { AgentImage } from "@/study/agentImages";
@@ -14,9 +14,8 @@ import type { useSessionFlow } from "./useSessionFlow";
  */
 export function useEditPath(args: {
   activeConv: Conv | null;
-  activeKey: string | null;
   editing: PanelEditing | null;
-  setEditing: Dispatch<SetStateAction<PanelEditing | null>>;
+  setEditing: (editing: PanelEditing | null) => void;
   composerRef: RefObject<ComposerController | null>;
   pendingImagesRef: RefObject<AgentImage[]>;
   setInput: Dispatch<SetStateAction<string>>;
@@ -32,7 +31,6 @@ export function useEditPath(args: {
 }) {
   const {
     activeConv,
-    activeKey,
     editing,
     setEditing,
     composerRef,
@@ -117,19 +115,9 @@ export function useEditPath(args: {
     composerRef.current?.focus();
   }
 
-  // Leaving the conversation abandons the edit (the stash belongs to that
-  // conversation): the draft comes back instead of following the switch.
-  useEffect(() => {
-    if (!editing || editing.convKey === activeKey || editSubmittingRef.current) return;
-    setEditing(null);
-    const { text, images } = editing.stash;
-    if (composerRef.current) composerRef.current.setContent(text, images);
-    else {
-      setInput(text);
-      setPendingImages(images);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeKey, editing]);
+  // Leaving the conversation abandons the edit: the draft hook clears the
+  // edit state and loads the next conversation's own draft (the abandoned
+  // conversation keeps its stashed draft in the draft store).
 
   /**
    * Fork an auxiliary session from the message at index: the prefix of the

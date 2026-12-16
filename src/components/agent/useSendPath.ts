@@ -27,7 +27,7 @@ export type SendPathArgs = {
   setPendingImages: Dispatch<SetStateAction<AgentImage[]>>;
   activeConv: Conv | null;
   editing: PanelEditing | null;
-  setEditing: Dispatch<SetStateAction<PanelEditing | null>>;
+  setEditing: (editing: PanelEditing | null) => void;
   setSuggestTrigger: (trigger: null) => void;
   /** The mode's skills: a `/name` that matches one is expanded before sending. */
   skills: { name: string }[];
@@ -58,6 +58,8 @@ export type SendPathArgs = {
   /** `/clear`: open a fresh conversation in this view's scope. */
   newSession: () => void;
   writeComposer: (text: string, caret?: number) => void;
+  /** Drops the current conversation's stored draft (an edit replaces the draft it stashed). */
+  clearDraft: () => void;
   writer: TranscriptWriter;
   /** Drop a session's not-yet-revealed stream (the branch an edit rewinds). */
   dropStream: (sessionId: string) => void;
@@ -106,6 +108,7 @@ export function useSendPath(args: SendPathArgs) {
     showToast,
     newSession,
     writeComposer,
+    clearDraft,
     writer,
     dropStream,
   } = args;
@@ -257,6 +260,10 @@ export function useSendPath(args: SendPathArgs) {
       writeComposer("");
       setPendingImages([]);
       setEditing(null);
+      // The rewritten message replaces the draft that was stashed when the
+      // edit opened; the composer's clear above ran in edit mode and did not
+      // touch the store, so drop it explicitly.
+      clearDraft();
       setSuggestTrigger(null);
       // The stopped turn is dead even if its terminal event has not been
       // handled yet: without a live turn there is nothing left to commit, so a

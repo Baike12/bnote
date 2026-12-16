@@ -114,6 +114,8 @@ export interface AgentComposerProps {
   onKeyDownCapture: (event: KeyboardEvent<HTMLDivElement>) => void;
   /** Image pastes are taken over by the panel; text pastes stay the editor's. */
   onPasteCapture: (event: ClipboardEvent<HTMLDivElement>) => void;
+  /** The editor is created and the controller is live (the draft load waits for this). */
+  onReady?: () => void;
 }
 
 /** One pending image as it is drawn in the document. */
@@ -219,11 +221,14 @@ export function AgentComposer({
   onBlur,
   onKeyDownCapture,
   onPasteCapture,
+  onReady,
 }: AgentComposerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const vim = useAppStore((s) => s.settings.vim);
   const [mappings, setMappings] = useState<VimMapping[]>(vimMappings);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   // Latest props for the update listener, which is created once with the view.
   const handlers = useRef({ onChange });
@@ -444,6 +449,7 @@ export function AgentComposer({
       },
       view: () => view,
     };
+    onReadyRef.current?.();
     return () => {
       controller.current = null;
       unregister();

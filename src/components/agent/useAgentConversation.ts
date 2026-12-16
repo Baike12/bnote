@@ -32,6 +32,8 @@ import type { PanelInteraction } from "./useSessionPresence";
 import type { ScrollOwner } from "./usePanelStream";
 import type { TranscriptWriter } from "./transcriptWriter";
 import type { TranscriptViewMemory } from "./transcriptView";
+import { stripImageTokens } from "@/agent/attachments";
+import { useConversationDrafts } from "./useConversationDrafts";
 import { usePromptHistory } from "./usePromptHistory";
 import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useGoal } from "./useGoal";
@@ -69,6 +71,8 @@ export type AgentConversationArgs = {
   jobsNow: number;
   onStopJob: (sessionId: string, jobId: string) => void;
   // scope-level values shared by both views
+  /** The panel scope's identity (`AgentBinding.key`): drafts are keyed under it. */
+  scopeKey: string;
   mode: AgentBinding["kind"];
   creativeMode: boolean;
   codeProject: CodeProjectRef | null;
@@ -130,6 +134,7 @@ export function useAgentConversation(args: AgentConversationArgs) {
     jobs: activeJobs,
     jobsNow,
     onStopJob,
+    scopeKey,
     mode,
     codeProject,
     materialContent,
@@ -174,7 +179,9 @@ export function useAgentConversation(args: AgentConversationArgs) {
   } = args;
 
   const vim = useAppStore((s) => s.settings.vim);
-  const [input, setInput] = useState("");
+  const [input, setInputState] = useState("");
+  const inputRef = useRef(input);
+  inputRef.current = input;
   /** The images waiting to be sent (pasted screenshots / picked files), they enter the backend session history together with the message. */
   const [pendingImages, setPendingImages] = useState<AgentImage[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -189,7 +196,19 @@ export function useAgentConversation(args: AgentConversationArgs) {
    * composer edit mode): which conv, which row, and the draft it replaced —
    * cancel puts that draft back.
    */
-  const [editing, setEditing] = useState<PanelEditing | null>(null);
+  const [editing, setEditingState] = useState<PanelEditing | null>(null);
+  /**
+   * The same value synchronously: the composer's change listener fires inside
+   * a dispatch, before React commits, and must know an edit is open (its text
+   * is the message being rewritten, not the conversation's draft).
+   */
+  const editingRef = useRef<PanelEditing | null>(null);
+  const setEditing = useCallback((next: PanelEditing | null) => {
+    editingRef.current = next;
+    setEditingState(next);
+  }, []);
+  /** The open edit belongs to the conversation that opened it: leaving abandons it and restores that conversation's draft. */
+  const clearEditing = useCallback(() => setEditing(null), [setEditing]);
   /** An edit is being submitted: neither cancel nor another target may move under the backend's rewind. */
   const editSubmittingRef = useRef(false);
   /** The pending images, readable from callbacks whose identity must not follow every keystroke. */
@@ -197,6 +216,46 @@ export function useAgentConversation(args: AgentConversationArgs) {
   useEffect(() => {
     pendingImagesRef.current = pendingImages;
   }, [pendingImages]);
+  /** Assigned below with the prompt history refs the loading of another conversation's draft resets. */
+  const resetPromptListRef = useRef<() => void>(() => {});
+
+  // The composer's text is mirrored into per-conversation drafts: every change
+  // goes through this setter (typing, history recall, a send's clear), and the
+  // draft hook swaps the composer's document when the conversation changes.
+  const drafts = useConversationDrafts({
+    scopeKey,
+    conv: activeConv,
+    composerRef,
+    editingRef,
+    clearEditing,
+    fallback: () => ({
+      text: stripImageTokens(inputRef.current),
+      images: pendingImagesRef.current,
+    }),
+    onLoad: (draft) => {
+      const text = draft?.text ?? "";
+      inputRef.current = text;
+      setInputState(text);
+      setPendingImages(draft?.images ?? []);
+      setSuggestTrigger(null);
+      setSuggestIndex(0);
+      resetPromptListRef.current();
+    },
+  });
+  const syncDraft = drafts.sync;
+  const setInput: Dispatch<SetStateAction<string>> = useCallback(
+    (action) => {
+      const value = typeof action === "function" ? action(inputRef.current) : action;
+      inputRef.current = value;
+      setInputState(value);
+      if (composerRef.current) {
+        syncDraft();
+      } else {
+        syncDraft({ text: stripImageTokens(value), images: pendingImagesRef.current });
+      }
+    },
+    [composerRef, syncDraft],
+  );
 
   const scrollRef = useRef<HTMLDivElement>(null);
   /**
@@ -223,7 +282,6 @@ export function useAgentConversation(args: AgentConversationArgs) {
   const atEndRef = useRef(true);
 
   const convKey = activeConv?.key ?? null;
-  const activeKey = convKey;
   /**
    * convKey -> the last model-switch request issued. The thinking slider emits
    * one pick per level crossed, so switches overlap; only the newest request may
@@ -232,24 +290,6 @@ export function useAgentConversation(args: AgentConversationArgs) {
    */
   const activeKeyRef = useRef<string | null>(null);
   activeKeyRef.current = convKey;
-
-  // A new side-question conversation starts with an empty composer: the
-  // popup controller instance outlives an Esc collapse, so a draft left in the
-  // previous auxiliary session must not leak into the next fork. Reopening the
-  // same auxiliary session keeps its draft.
-  const prevAuxKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!convKey || !activeConv?.parent || activeConv.agent) return;
-    const prev = prevAuxKeyRef.current;
-    if (prev === convKey) return;
-    prevAuxKeyRef.current = convKey;
-    if (!prev) return;
-    setInput("");
-    setPendingImages([]);
-    setSuggestTrigger(null);
-    setSuggestIndex(0);
-    setEditing(null);
-  }, [convKey, activeConv?.parent, activeConv?.agent]);
 
   // The composer's own auto height follows the content (CM sizes itself); a
   // font-size change re-wraps every line at a new height, and the CSS var
@@ -347,6 +387,10 @@ export function useAgentConversation(args: AgentConversationArgs) {
     codeScopeRef,
     vaultPath,
   });
+  resetPromptListRef.current = () => {
+    prompt.historyIndexRef.current = -1;
+    prompt.historyItemsRef.current = null;
+  };
 
   const sendPath = useSendPath({
     composerRef,
@@ -379,6 +423,7 @@ export function useAgentConversation(args: AgentConversationArgs) {
       prompt.historyIndexRef.current = -1;
       prompt.historyItemsRef.current = null;
     },
+    clearDraft: drafts.clear,
     markBusy,
     markIdle,
     showToast,
@@ -390,7 +435,6 @@ export function useAgentConversation(args: AgentConversationArgs) {
 
   const editPath = useEditPath({
     activeConv,
-    activeKey,
     editing,
     setEditing,
     composerRef,
@@ -508,6 +552,7 @@ export function useAgentConversation(args: AgentConversationArgs) {
     onComposerBlur,
     onComposerKeyDownCapture,
     onComposerPasteCapture,
+    markComposerReady: drafts.markReady,
     insertIntoInput: prompt.insertIntoInput,
     openSlashCommands: prompt.openSlashCommands,
     pickSuggestion: prompt.pickSuggestion,

@@ -457,6 +457,7 @@ export function AgentPanel({
   }, [busySessions, startingKey, interactions, queuedCount]);
 
   const conversationBase = {
+    scopeKey: binding.key,
     mode,
     creativeMode,
     codeProject,

@@ -17,6 +17,12 @@ export interface PersistedConfig {
   settings?: Partial<Settings>;
   /** Last cursor position per absolute note path (remember-cursor-position). */
   cursorPositions?: Record<string, { pos: number; scroll: number }>;
+  /**
+   * Unsent composer drafts of the agent panel, keyed by scope and
+   * conversation (`src/components/agent/agentDrafts.ts`). Text only: pasted
+   * images stay in memory so a screenshot never bloats every config write.
+   */
+  agentDrafts?: Record<string, { text: string; at: number }>;
   /** The PDFs / web pages opened in study mode (two separate lists, see study/history.ts). */
   studyHistory?: StudyHistory;
   /**
