@@ -375,6 +375,16 @@
   margin: 6px 0;
 }
 .agent-md pre.agent-code code { background: transparent; padding: 0; }
+/* A streamed code block grows one line at a time while the transcript keeps
+   its bottom pinned with an integer scrollHeight. The inherited line-height
+   15px * 0.87 * 1.55 = 20.23px is fractional, so every new line changed the
+   fractional remainder and the pinned bottom edge re-rounded inside a ~1px
+   band — the border jitter. An integer line box (20px at --agent-fs 1; every
+   font step 0.85/1/1.1/1.25/1.4/1.6 maps to 17/20/22/25/28/32px) makes the
+   growth exact, so the bottom edge stays fixed. */
+.agent-panel .agent-md pre.agent-code {
+  line-height: calc(20px * var(--agent-fs, 1));
+}
 /* A fenced block and its copy button: the wrapper owns the outer margin so the
    button pins to the block's corner instead of scrolling with the code. */
 .agent-md .agent-code-wrap {

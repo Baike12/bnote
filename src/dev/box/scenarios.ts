@@ -459,6 +459,69 @@ function agentTranscript(): BoxScenario {
   };
 }
 
+function agentCodeLine(): BoxScenario {
+  return {
+    id: "agent-code-line",
+    title: "agent code blocks grow in whole-pixel lines at every font scale",
+    async run(ctx) {
+      const fence = (lines: number) =>
+        ["```js", ...Array.from({ length: lines }, (_, i) => `const row${i} = ${i};`), "```"].join(
+          "\n",
+        );
+      const unmount = window.__mountTranscript([
+        { type: "user", at: 1_000, text: "输出代码" },
+        {
+          type: "assistant",
+          at: 2_000,
+          text: `${fence(4)}\n\n间隔\n\n${fence(5)}`,
+        },
+      ]);
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, ["#transcript-host", ".agent-code"]);
+      const host = quiet(ctx, "#transcript-host");
+      ctx.check("transcript host exists", host !== null);
+      if (host) host.classList.add("agent-panel");
+      await waitMounted(ctx, [".agent-code-wrap", ".agent-code"]);
+
+      // Two code blocks whose line counts differ by one: their height delta is
+      // exactly one line box. A fractional line box re-rounds the pinned bottom
+      // edge on every streamed line, which is the border jitter.
+      const lineDelta = () => {
+        const blocks = ctx.measureAll(".agent-code");
+        if (blocks.length < 2) return NaN;
+        return blocks[1].height - blocks[0].height;
+      };
+      const base = lineDelta();
+      ctx.check(
+        "default-scale code line box is a whole number of pixels",
+        Math.abs(base - Math.round(base)) < 0.01,
+        `measured ${base}px`,
+      );
+      ctx.check(
+        "default-scale code line box matches the agent panel",
+        base >= 19 && base <= 21,
+        `measured ${base}px`,
+      );
+
+      if (host) host.style.setProperty("--agent-fs", "1.6");
+      const scaled = await ctx.waitFor("scaled code line box", () => {
+        const delta = lineDelta();
+        return delta > base + 1 ? delta : null;
+      });
+      ctx.check(
+        "scaled code line box is a whole number of pixels",
+        Math.abs(scaled - Math.round(scaled)) < 0.01,
+        `measured ${scaled}px at --agent-fs 1.6`,
+      );
+      ctx.check(
+        "scaled code line box scales with the font",
+        scaled >= 31 && scaled <= 33,
+        `measured ${scaled}px at --agent-fs 1.6`,
+      );
+    },
+  };
+}
+
 function settingsModal(): BoxScenario {
   return {
     id: "settings-modal",
@@ -573,6 +636,7 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
   agentComposer(),
   agentTodos(),
   agentTranscript(),
+  agentCodeLine(),
   settingsModal(),
   drawingWindow(),
 ];
