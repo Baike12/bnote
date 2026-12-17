@@ -2,6 +2,7 @@ import type {
   AgentChatItem,
   AgentContentBlock,
   AgentDiffRow,
+  AgentDiffStats,
   SessionModelConfig,
 } from "@/lib/tauri";
 import type { AgentImage } from "./agentImages";
@@ -36,6 +37,8 @@ export interface StoredTool {
   ok?: boolean;
   /** The applied diff of a Write/Edit (display only, never replayed to the model). */
   diff?: AgentDiffRow[];
+  /** Exact added/removed totals of the applied diff (the rows are capped). */
+  diffStats?: AgentDiffStats;
 }
 
 export interface TranscriptUserLine {
@@ -185,6 +188,17 @@ function isDiffRow(value: unknown): value is AgentDiffRow {
   );
 }
 
+function isDiffStats(value: unknown): value is AgentDiffStats {
+  if (!value || typeof value !== "object") return false;
+  const stats = value as Partial<AgentDiffStats>;
+  return (
+    Number.isInteger(stats.added) &&
+    (stats.added ?? 0) >= 0 &&
+    Number.isInteger(stats.removed) &&
+    (stats.removed ?? 0) >= 0
+  );
+}
+
 function tools(value: unknown): StoredTool[] {
   if (!Array.isArray(value)) return [];
   const out: StoredTool[] = [];
@@ -200,6 +214,7 @@ function tools(value: unknown): StoredTool[] {
       output: typeof t.output === "string" ? t.output : undefined,
       ok: typeof t.ok === "boolean" ? t.ok : undefined,
       ...(diff.length > 0 ? { diff } : {}),
+      ...(isDiffStats(t.diffStats) ? { diffStats: t.diffStats } : {}),
     });
   }
   return out;

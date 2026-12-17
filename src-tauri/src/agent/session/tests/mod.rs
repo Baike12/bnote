@@ -14,6 +14,17 @@ mod compaction;
 mod plan;
 mod todo;
 
+fn tool_result(id: &str, content: &str) -> Content {
+    Content::ToolResult {
+        tool_use_id: id.into(),
+        content: content.into(),
+        is_error: false,
+        images: Vec::new(),
+        diff: Vec::new(),
+        diff_stats: None,
+    }
+}
+
 #[test]
 fn mcp_tools_are_declared_like_builtins_after_them() {
     let coding = crate::agent::defs::definition("coding").expect("coding");
@@ -103,13 +114,7 @@ fn a_rewind_drops_the_prompt_and_everything_the_turn_produced() {
     };
     let tool_result = ChatItem::Message {
         role: "user".into(),
-        content: vec![Content::ToolResult {
-            tool_use_id: "t1".into(),
-            content: "ok".into(),
-            is_error: false,
-            images: Vec::new(),
-            diff: Vec::new(),
-        }],
+        content: vec![tool_result("t1", "ok")],
     };
     let mut items = vec![
         ChatItem::user_text("上一轮"),
@@ -144,13 +149,7 @@ fn a_seeded_history_finds_the_last_typed_message_as_the_anchor() {
         },
         ChatItem::Message {
             role: "user".into(),
-            content: vec![Content::ToolResult {
-                tool_use_id: "t1".into(),
-                content: "ok".into(),
-                is_error: false,
-                images: Vec::new(),
-                diff: Vec::new(),
-            }],
+            content: vec![tool_result("t1", "ok")],
         },
         ChatItem::user_message("second", &[]),
     ];
@@ -203,13 +202,7 @@ fn the_report_is_the_last_message_never_a_stale_opening_line() {
         assistant_tools(),
         ChatItem::Message {
             role: "user".into(),
-            content: vec![Content::ToolResult {
-                tool_use_id: "t1".into(),
-                content: "…".into(),
-                is_error: false,
-                images: Vec::new(),
-                diff: Vec::new(),
-            }],
+            content: vec![tool_result("t1", "…")],
         },
     ];
     assert_eq!(
@@ -726,13 +719,7 @@ fn the_context_breakdown_splits_prompt_tools_and_history() {
                 media_type: "image/png".into(),
                 data: String::new(),
             },
-            Content::ToolResult {
-                tool_use_id: "t1".into(),
-                content: "result body".into(),
-                is_error: false,
-                images: Vec::new(),
-                diff: Vec::new(),
-            },
+            tool_result("t1", "result body"),
         ],
     });
 

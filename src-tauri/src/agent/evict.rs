@@ -283,6 +283,7 @@ mod tests {
             is_error: false,
             images: Vec::new(),
             diff: Vec::new(),
+            diff_stats: None,
         }
     }
 
@@ -391,6 +392,7 @@ mod tests {
                     is_error: true,
                     images: Vec::new(),
                     diff: Vec::new(),
+                    diff_stats: None,
                 }],
             },
             assistant_tool("i", "Read"),
@@ -405,6 +407,7 @@ mod tests {
                         data: "AA".into(),
                     }],
                     diff: Vec::new(),
+                    diff_stats: None,
                 }],
             },
             assistant_tool("s", "Read"),

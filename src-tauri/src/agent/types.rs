@@ -61,6 +61,15 @@ pub enum Content {
         images: Vec<InlineImage>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         diff: Vec<DiffRow>,
+        /// Totals of the full applied diff; `diff` keeps only the display rows
+        /// (capped), so counts never derive from a truncated list.
+        #[serde(
+            rename = "diffStats",
+            alias = "diff_stats",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        diff_stats: Option<DiffStats>,
     },
 }
 
@@ -81,6 +90,14 @@ pub struct DiffRow {
     pub old_line: Option<u32>,
     pub new_line: Option<u32>,
     pub text: String,
+}
+
+/// The exact added/removed line totals of a Write/Edit, independent of how
+/// many display rows the diff card keeps.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiffStats {
+    pub added: u32,
+    pub removed: u32,
 }
 
 /// A conversation item.
@@ -188,6 +205,13 @@ pub enum AgentEvent {
         images: Vec<InlineImage>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         diff: Vec<DiffRow>,
+        #[serde(
+            rename = "diffStats",
+            alias = "diff_stats",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        diff_stats: Option<DiffStats>,
     },
     /// Token usage of one model request (context occupancy = input + output;
     /// input already includes cache reads). Anthropic reports it in
@@ -574,6 +598,7 @@ mod tests {
                 data: "AAAA".into(),
             }],
             diff: Vec::new(),
+            diff_stats: None,
         };
         let v = serde_json::to_value(&with_img).unwrap();
         assert_eq!(v["images"][0]["mediaType"], "image/png");
@@ -584,6 +609,7 @@ mod tests {
             is_error: false,
             images: vec![],
             diff: Vec::new(),
+            diff_stats: None,
         };
         let v = serde_json::to_value(&plain).unwrap();
         assert!(

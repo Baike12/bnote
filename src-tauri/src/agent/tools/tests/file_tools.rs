@@ -487,6 +487,154 @@ async fn write_and_edit_attach_the_applied_diff_for_the_transcript() {
     assert_eq!(added.new_line, Some(2));
 }
 
+#[tokio::test]
+async fn edit_and_write_stats_stay_exact_on_long_files() {
+    let vault = std::env::temp_dir().join("bnote-long-diff-stats-test");
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(&vault).unwrap();
+    let c = ctx(&vault, &vault);
+    let file = vault.join("long.txt");
+    let lines: Vec<String> = (0..800).map(|i| format!("line {i}")).collect();
+    std::fs::write(&file, format!("{}\n", lines.join("\n"))).unwrap();
+
+    let out = read(&c, "long.txt").await;
+    assert!(out.ok, "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "long.txt", "old_string": "line 400", "new_string": "line four hundred"}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    let stats = out.diff_stats.expect("edit stats");
+    assert_eq!((stats.added, stats.removed), (1, 1));
+    assert!(out.diff.len() < 12, "display rows stay local");
+
+    let mut replaced = lines.clone();
+    replaced[100] = "line one hundred".into();
+    replaced[400] = "line four hundred".into();
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Write",
+        json!({"file_path": "long.txt", "content": format!("{}\n", replaced.join("\n"))}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    let stats = out.diff_stats.expect("write stats");
+    assert_eq!((stats.added, stats.removed), (1, 1));
+    assert!(out.diff.len() < 12, "display rows stay local");
+
+    let big: Vec<String> = (0..600).map(|i| format!("new {i}")).collect();
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Write",
+        json!({"file_path": "big.txt", "content": format!("{}\n", big.join("\n"))}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    let stats = out.diff_stats.expect("new file stats");
+    assert_eq!((stats.added, stats.removed), (600, 0));
+    assert_eq!(out.diff.len(), 501, "500 rows plus the truncation note");
+}
+
+#[tokio::test]
+async fn edit_preserves_curly_quotes_and_deleting_a_line_removes_its_newline() {
+    let vault = std::env::temp_dir().join("bnote-edit-quote-delete-test");
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(&vault).unwrap();
+    let file = vault.join("note.md");
+    std::fs::write(&file, "say \u{201C}hi\u{201D}\nkeep\n").unwrap();
+    let c = ctx(&vault, &vault);
+    let out = read(&c, "note.md").await;
+    assert!(out.ok, "{}", out.text);
+
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "note.md", "old_string": "\"hi\"", "new_string": "\"bye\""}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "say \u{201C}bye\u{201D}\nkeep\n"
+    );
+
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "note.md", "old_string": "keep", "new_string": ""}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "say \u{201C}bye\u{201D}\n"
+    );
+}
+
+#[tokio::test]
+async fn edit_with_empty_old_string_creates_or_fills_only_an_empty_file() {
+    let vault = std::env::temp_dir().join("bnote-edit-create-test");
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(&vault).unwrap();
+    let c = ctx(&vault, &vault);
+
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "new.md", "old_string": "", "new_string": "hello\n"}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    assert_eq!(
+        std::fs::read_to_string(vault.join("new.md")).unwrap(),
+        "hello\n"
+    );
+    assert_eq!(out.diff_stats.map(|s| (s.added, s.removed)), Some((1, 0)));
+
+    std::fs::write(vault.join("empty.md"), "").unwrap();
+    let out = read(&c, "empty.md").await;
+    assert!(out.ok, "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "empty.md", "old_string": "", "new_string": "filled\n"}),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    assert_eq!(
+        std::fs::read_to_string(vault.join("empty.md")).unwrap(),
+        "filled\n"
+    );
+
+    let out = read(&c, "new.md").await;
+    assert!(out.ok, "{}", out.text);
+    let out = run(
+        &c,
+        Mode::Auto,
+        "Edit",
+        json!({"file_path": "new.md", "old_string": "", "new_string": "overwrite"}),
+    )
+    .await;
+    assert!(
+        !out.ok && out.text.contains("already exists"),
+        "{}",
+        out.text
+    );
+    assert_eq!(
+        std::fs::read_to_string(vault.join("new.md")).unwrap(),
+        "hello\n"
+    );
+}
+
 /// A one-page PDF with a real xref table so PDFKit opens it.
 #[cfg(target_os = "macos")]
 fn sample_pdf(text: &str) -> Vec<u8> {

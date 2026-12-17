@@ -342,6 +342,7 @@ export function createStreamHandler(
                 ok: event.ok,
                 images: event.images,
                 ...(event.diff ? { diff: event.diff } : {}),
+                ...(event.diffStats ? { diffStats: event.diffStats } : {}),
               }
             : t,
         );

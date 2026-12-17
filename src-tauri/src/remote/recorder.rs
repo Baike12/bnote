@@ -572,6 +572,7 @@ mod tests {
                     is_error: false,
                     images: Vec::new(),
                     diff: Vec::new(),
+                    diff_stats: None,
                 },
                 Content::ToolResult {
                     tool_use_id: "t2".into(),
@@ -579,6 +580,7 @@ mod tests {
                     is_error: true,
                     images: Vec::new(),
                     diff: Vec::new(),
+                    diff_stats: None,
                 },
             ],
         );

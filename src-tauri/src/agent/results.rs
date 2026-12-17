@@ -197,6 +197,7 @@ mod tests {
                 is_error: false,
                 images: Vec::new(),
                 diff: Vec::new(),
+                diff_stats: None,
             },
             Content::ToolResult {
                 tool_use_id: "b".into(),
@@ -204,6 +205,7 @@ mod tests {
                 is_error: false,
                 images: Vec::new(),
                 diff: Vec::new(),
+                diff_stats: None,
             },
             Content::ToolResult {
                 tool_use_id: "c".into(),
@@ -211,6 +213,7 @@ mod tests {
                 is_error: false,
                 images: Vec::new(),
                 diff: Vec::new(),
+                diff_stats: None,
             },
             Content::ToolResult {
                 tool_use_id: "d".into(),
@@ -218,6 +221,7 @@ mod tests {
                 is_error: false,
                 images: Vec::new(),
                 diff: Vec::new(),
+                diff_stats: None,
             },
             Content::ToolResult {
                 tool_use_id: "e".into(),
@@ -225,6 +229,7 @@ mod tests {
                 is_error: false,
                 images: Vec::new(),
                 diff: Vec::new(),
+                diff_stats: None,
             },
         ];
         store.apply_budget("sess", &mut results);
@@ -255,6 +260,7 @@ mod tests {
             is_error: true,
             images: Vec::new(),
             diff: Vec::new(),
+            diff_stats: None,
         }];
         store.apply_budget("sess", &mut results);
         match &results[0] {

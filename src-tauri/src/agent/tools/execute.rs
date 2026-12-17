@@ -109,11 +109,13 @@ async fn write_file(
             if let Some(backup) = backup {
                 msg.push_str(&format!("; previous version saved to {}", backup.display()));
             }
+            let applied = diff_change(&before, &normalize_lf(content), 3);
             ToolOutput {
                 ok: true,
                 text: msg,
                 images: Vec::new(),
-                diff: diff_rows(&before, &normalize_lf(content), 3),
+                diff: applied.rows,
+                diff_stats: Some(applied.stats),
             }
         }
         Ok(Err(e)) => fail(format!("write failed: {e}")),
@@ -136,9 +138,6 @@ async fn edit_file(
     let fail = |msg: String| ToolOutput::text(false, msg);
     let old = normalize_lf(old_raw);
     let new = normalize_lf(new_raw);
-    if old.is_empty() {
-        return fail("old_string must not be empty (use Write for a new file)".into());
-    }
     if old == new {
         return fail(
             "new_string must differ from old_string: this edit would change nothing".into(),
@@ -155,6 +154,9 @@ async fn edit_file(
         Ok(existing) => existing,
         Err(e) => return fail(e),
     };
+    if old.is_empty() {
+        return create_from_empty_edit(ctx, &p, &new, existing).await;
+    }
     let Some(file) = existing else {
         return fail(format!(
             "{} does not exist; use Write to create it",
@@ -187,9 +189,21 @@ async fn edit_file(
     let mut updated = String::with_capacity(content.len() + new.len() * found.len());
     let mut cursor = 0usize;
     for m in &found {
+        let actual_old = &content[m.start..m.end];
+        let replacement = if kind == MatchKind::QuoteStyle {
+            preserve_quote_style(&old, actual_old, &new)
+        } else {
+            new.clone()
+        };
+        // Deleting a line whose old_string has no trailing newline removes
+        // that newline too, so the file does not gain a blank line.
+        let mut end = m.end;
+        if replacement.is_empty() && !old.ends_with('\n') && content[end..].starts_with('\n') {
+            end += 1;
+        }
         updated.push_str(&content[cursor..m.start]);
-        updated.push_str(&new);
-        cursor = m.end;
+        updated.push_str(&replacement);
+        cursor = end;
     }
     updated.push_str(&content[cursor..]);
 
@@ -231,11 +245,85 @@ async fn edit_file(
             if let Some(backup) = backup {
                 msg.push_str(&format!("\nprevious version saved to {}", backup.display()));
             }
+            let applied = diff_change(&content, &updated, 3);
             ToolOutput {
                 ok: true,
                 text: msg,
                 images: Vec::new(),
-                diff: diff_rows(&content, &updated, 3),
+                diff: applied.rows,
+                diff_stats: Some(applied.stats),
+            }
+        }
+        Ok(Err(e)) => fail(format!("write failed: {e}")),
+        Err(e) => fail(format!("write failed: {e}")),
+    }
+}
+
+/// `old_string: ""` creates a new file or fills an existing empty file, the
+/// same contract CC, ZCode and grok-build expose. A non-empty existing file
+/// is never overwritten through this path.
+async fn create_from_empty_edit(
+    ctx: &ToolContext,
+    p: &std::path::Path,
+    new: &str,
+    existing: Option<DiskFile>,
+) -> ToolOutput {
+    let fail = |msg: String| ToolOutput::text(false, msg);
+    let (before, encoding, eol, backup, expected) = match existing {
+        None => (String::new(), TextEncoding::Utf8, Eol::Lf, None, None),
+        Some(file) => {
+            let decoded = match decode_text(&file.bytes) {
+                Ok(decoded) => decoded,
+                Err(e) => {
+                    return fail(format!("cannot edit {}: its contents are {e}", p.display()))
+                }
+            };
+            if !decoded.text.trim().is_empty() {
+                return fail("Cannot create new file - file already exists.".into());
+            }
+            let backup = backup_file(&ctx.data_dir, p, &file.bytes);
+            (
+                decoded.text,
+                decoded.encoding,
+                decoded.eol,
+                backup,
+                Some(file.mtime),
+            )
+        }
+    };
+    if let Some(parent) = p.parent() {
+        if let Err(e) = tokio::fs::create_dir_all(parent).await {
+            return fail(format!("cannot create {}: {e}", parent.display()));
+        }
+    }
+    let bytes = encode_text(new, encoding, eol);
+    let target = p.to_path_buf();
+    let payload = bytes.clone();
+    let written =
+        tokio::task::spawn_blocking(move || atomic_write(&target, &payload, expected)).await;
+    match written {
+        Ok(Ok(())) => {
+            ctx.note_written(p, sha256(&bytes)).await;
+            let lines = if new.is_empty() {
+                0
+            } else {
+                new.lines().count()
+            };
+            let mut msg = format!(
+                "created {} ({lines} lines, {} bytes)",
+                p.display(),
+                bytes.len()
+            );
+            if let Some(backup) = backup {
+                msg.push_str(&format!("; previous version saved to {}", backup.display()));
+            }
+            let applied = diff_change(&before, new, 3);
+            ToolOutput {
+                ok: true,
+                text: msg,
+                images: Vec::new(),
+                diff: applied.rows,
+                diff_stats: Some(applied.stats),
             }
         }
         Ok(Err(e)) => fail(format!("write failed: {e}")),

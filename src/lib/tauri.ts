@@ -321,6 +321,7 @@ export type AgentEvent =
       output: string;
       images?: AgentImage[];
       diff?: AgentDiffRow[];
+      diffStats?: AgentDiffStats;
     }
   /**
    * Token usage of one model request (the current context occupancy) plus the
@@ -594,6 +595,12 @@ export interface AgentDiffRow {
   text: string;
 }
 
+/** Exact totals of the full applied diff; rows are capped for display. */
+export interface AgentDiffStats {
+  added: number;
+  removed: number;
+}
+
 export type AgentContentBlock =
   | { type: "text"; text: string }
   /** `redacted` is an Anthropic redacted-thinking block replayed verbatim. */
@@ -609,6 +616,7 @@ export type AgentContentBlock =
       images?: AgentImage[];
       /** The applied diff of a Write/Edit (display only). */
       diff?: AgentDiffRow[];
+      diffStats?: AgentDiffStats;
     };
 
 /** The bblog blog service (the publishing target of creative mode). */

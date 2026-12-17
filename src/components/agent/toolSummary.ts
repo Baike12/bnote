@@ -7,7 +7,7 @@
  * snake_case names from restored transcripts resolve to the same labels.
  */
 
-import type { AgentDiffRow } from "@/lib/tauri";
+import type { AgentDiffRow, AgentDiffStats } from "@/lib/tauri";
 import { diffCounts } from "./fileDiff";
 
 export interface ToolSummary {
@@ -76,17 +76,37 @@ function diffOfChange(before: string, after: string): ToolSummary["diff"] {
   return counts;
 }
 
-/** The +N/−N of the applied diff the backend returned, when it carries one. */
-function diffOfRows(rows: AgentDiffRow[] | undefined): ToolSummary["diff"] | null {
-  if (!rows || rows.length === 0) return null;
+/**
+ * The +N/−N of the applied diff the backend returned. Exact totals win over
+ * counting the (capped) rows; `undefined` means no applied diff is available
+ * and the caller should fall back to the call's arguments.
+ */
+function appliedCounts(
+  rows: AgentDiffRow[] | undefined,
+  stats: AgentDiffStats | undefined,
+): ToolSummary["diff"] | undefined {
+  if (stats) {
+    return stats.added === 0 && stats.removed === 0 ? null : { ...stats };
+  }
+  if (!rows || rows.length === 0) return undefined;
   let added = 0;
   let removed = 0;
   for (const row of rows) {
     if (row.kind === "add") added += 1;
     else if (row.kind === "remove") removed += 1;
   }
-  if (added === 0 && removed === 0) return null;
+  if (added === 0 && removed === 0) return undefined;
   return { added, removed };
+}
+
+function changeDiff(
+  rows: AgentDiffRow[] | undefined,
+  stats: AgentDiffStats | undefined,
+  before: string,
+  after: string,
+): ToolSummary["diff"] {
+  const applied = appliedCounts(rows, stats);
+  return applied !== undefined ? applied : diffOfChange(before, after);
 }
 
 /** The tool's canonical name (Claude Code's vocabulary); legacy names resolve to it. */
@@ -135,6 +155,7 @@ export function toolSummary(
   input: unknown,
   running: boolean,
   appliedDiff?: AgentDiffRow[],
+  appliedStats?: AgentDiffStats,
 ): ToolSummary {
   const canonical = canonicalToolName(name);
   const inp = inputOf(input);
@@ -163,17 +184,17 @@ export function toolSummary(
     case "Write":
       return {
         ...fileRow("正在写入", "已写入", pathOf(inp)),
-        diff: diffOfRows(appliedDiff) ?? diffOfChange("", str(inp.content)),
+        diff: changeDiff(appliedDiff, appliedStats, "", str(inp.content)),
       };
     case "Edit":
       return {
         ...fileRow("正在编辑", "已编辑", pathOf(inp)),
-        diff: diffOfRows(appliedDiff) ?? diffOfChange(str(inp.old_string), str(inp.new_string)),
+        diff: changeDiff(appliedDiff, appliedStats, str(inp.old_string), str(inp.new_string)),
       };
     case "NotebookEdit":
       return {
         ...fileRow("正在编辑", "已编辑", pathOf(inp)),
-        diff: diffOfRows(appliedDiff) ?? diffOfChange(str(inp.old_source), str(inp.new_source)),
+        diff: changeDiff(appliedDiff, appliedStats, str(inp.old_source), str(inp.new_source)),
       };
     case "Bash": {
       const command = str(inp.command).replace(/\s+/g, " ").trim();

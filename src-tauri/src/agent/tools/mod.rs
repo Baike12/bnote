@@ -13,7 +13,7 @@ use std::time::SystemTime;
 
 use super::file_state::{FileState, FileStateCache};
 use super::shell::ShellCwd;
-use super::types::{DiffRow, InlineImage};
+use super::types::{DiffRow, DiffStats, InlineImage};
 
 /// The Read tool's output cap, in bytes of formatted text (~40k ASCII
 /// characters). Long files are Read in ranges.
@@ -23,6 +23,10 @@ const MAX_RESULT_BYTES: usize = 40_000;
 /// under it; a binary or an endless stream stops here instead of filling
 /// memory.
 const MAX_FETCH_BYTES: usize = 2 * 1024 * 1024;
+
+/// Edit/Write read the whole file to preserve its encoding and line endings;
+/// the cap keeps a multi-GB path from being buffered and edited by accident.
+const MAX_TEXT_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// One image attachment limit lives in `read` (input cap, send budget and
 /// downscale rules all sit together in the image path).
@@ -37,6 +41,8 @@ pub struct ToolOutput {
     pub text: String,
     pub images: Vec<InlineImage>,
     pub diff: Vec<DiffRow>,
+    /// Exact totals of the full applied diff; display rows are capped.
+    pub diff_stats: Option<DiffStats>,
 }
 
 impl ToolOutput {
@@ -46,6 +52,7 @@ impl ToolOutput {
             text: text.into(),
             images: Vec::new(),
             diff: Vec::new(),
+            diff_stats: None,
         }
     }
 }
@@ -146,6 +153,14 @@ impl ToolContext {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(format!("cannot stat {}: {e}", path.display())),
         };
+        if meta.len() > MAX_TEXT_FILE_BYTES {
+            return Err(format!(
+                "{} is too large to edit ({} bytes; the limit is {} GiB)",
+                path.display(),
+                meta.len(),
+                MAX_TEXT_FILE_BYTES / (1024 * 1024 * 1024)
+            ));
+        }
         let mtime = meta
             .modified()
             .map_err(|e| format!("cannot read the mtime of {}: {e}", path.display()))?;

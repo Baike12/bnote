@@ -532,7 +532,16 @@ describe("a compaction boundary line", () => {
         type: "assistant",
         at: 1,
         text: "",
-        tools: [{ id: "t1", name: "Edit", output: "edited", ok: true, diff }],
+        tools: [
+          {
+            id: "t1",
+            name: "Edit",
+            output: "edited",
+            ok: true,
+            diff,
+            diffStats: { added: 1, removed: 1 },
+          },
+        ],
       },
     ]);
     // A malformed row is dropped at the record edge, not kept as-is.
@@ -540,16 +549,19 @@ describe("a compaction boundary line", () => {
       '{"type":"assistant","at":2,"text":"","tools":[' +
       '{"id":"t2","name":"Edit","output":"edited","ok":true,"diff":[' +
       '{"kind":"bogus","oldLine":1,"newLine":1,"text":"x"},' +
-      '{"kind":"add","oldLine":null,"newLine":1,"text":"kept"}]}]}\n';
+      '{"kind":"add","oldLine":null,"newLine":1,"text":"kept"}' +
+      '],"diffStats":{"added":-1,"removed":0}}]}\n';
     const [line] = parseTranscript(raw);
     expect(line).toMatchObject({ type: "assistant" });
     if (line?.type !== "assistant") throw new Error("expected assistant line");
     expect(line.tools?.[0]?.diff).toEqual(diff);
+    expect(line.tools?.[0]?.diffStats).toEqual({ added: 1, removed: 1 });
     const [bad] = parseTranscript(badRaw);
     if (bad?.type !== "assistant") throw new Error("expected assistant line");
     expect(bad.tools?.[0]?.diff).toEqual([
       { kind: "add", oldLine: null, newLine: 1, text: "kept" },
     ]);
+    expect(bad.tools?.[0]?.diffStats).toBeUndefined();
     // The diff is display-only: rebuilding the model history omits it.
     const history = historyFromTranscript([line]);
     expect(JSON.stringify(history)).not.toContain('"diff"');

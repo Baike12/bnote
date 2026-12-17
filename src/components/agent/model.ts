@@ -9,6 +9,7 @@
 import type {
   AgentChatItem,
   AgentDiffRow,
+  AgentDiffStats,
   AgentGoal,
   AgentImage,
   AgentTodoItem,
@@ -38,6 +39,8 @@ export interface ToolRecord {
   images?: AgentImage[];
   /** The applied line diff a Write/Edit returned (display only; the transcript card draws it). */
   diff?: AgentDiffRow[];
+  /** Exact totals of the applied diff (the rows above are capped). */
+  diffStats?: AgentDiffStats;
 }
 
 /**
@@ -665,11 +668,12 @@ function cloneChatItem(item: AgentChatItem): AgentChatItem {
     type: "message",
     role: item.role,
     content: item.content.map((block) =>
-      block.type === "tool_result" && (block.images || block.diff)
+      block.type === "tool_result" && (block.images || block.diff || block.diffStats)
         ? {
             ...block,
             ...(block.images ? { images: block.images.map((img) => ({ ...img })) } : {}),
             ...(block.diff ? { diff: block.diff.map((row) => ({ ...row })) } : {}),
+            ...(block.diffStats ? { diffStats: { ...block.diffStats } } : {}),
           }
         : { ...block },
     ),
@@ -689,6 +693,7 @@ export function cloneEntry(e: ChatEntry): ChatEntry {
           tools: e.turn.tools.map((t) => ({
             ...t,
             ...(t.diff ? { diff: t.diff.map((row) => ({ ...row })) } : {}),
+            ...(t.diffStats ? { diffStats: { ...t.diffStats } } : {}),
           })),
           thinkingSeals: e.turn.thinkingSeals.map((s) => ({ ...s })),
           steps: e.turn.steps.map((s) => ({ ...s })),

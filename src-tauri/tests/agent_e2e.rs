@@ -182,6 +182,7 @@ async fn live_provider_turn_with_tool() {
                 is_error: false,
                 images: vec![],
                 diff: vec![],
+                diff_stats: None,
             }],
         },
     ];

@@ -234,6 +234,7 @@ pub(super) async fn read_image(ctx: &ToolContext, path: &Path, declared: &str) -
             data,
         }],
         diff: Vec::new(),
+        diff_stats: None,
     }
 }
 

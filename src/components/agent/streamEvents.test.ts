@@ -764,8 +764,16 @@ describe("stream events: the applied diff rides the tool row", () => {
     ];
     const h = makeHarness();
     h.send({ type: "tool_start", id: "t1", name: "Edit", input: { file_path: "a.ts" } });
-    h.send({ type: "tool_end", id: "t1", ok: true, output: "edited", diff });
+    h.send({
+      type: "tool_end",
+      id: "t1",
+      ok: true,
+      output: "edited",
+      diff,
+      diffStats: { added: 1, removed: 1 },
+    });
     const tool = h.entry()?.turn?.tools.find((t) => t.id === "t1");
     expect(tool?.diff).toEqual(diff);
+    expect(tool?.diffStats).toEqual({ added: 1, removed: 1 });
   });
 });

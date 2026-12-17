@@ -348,4 +348,27 @@ describe("MCP tool calls", () => {
     );
     expect(legacy.diff).toEqual({ added: 3, removed: 1 });
   });
+
+  it("uses the backend's exact stats even when the display rows are capped", () => {
+    const capped = Array.from({ length: 500 }, () => ({
+      kind: "remove" as const,
+      oldLine: 1,
+      newLine: null,
+      text: "old",
+    }));
+    const s = toolSummary(
+      "Edit",
+      { file_path: "a.rs", old_string: "a", new_string: "b" },
+      false,
+      capped,
+      { added: 1, removed: 1 },
+    );
+    expect(s.diff).toEqual({ added: 1, removed: 1 });
+    // An exact zero result must not fall back to the call's arguments.
+    const noop = toolSummary("Write", { file_path: "a.rs", content: "same" }, false, [], {
+      added: 0,
+      removed: 0,
+    });
+    expect(noop.diff).toBeNull();
+  });
 });

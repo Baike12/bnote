@@ -7,6 +7,7 @@
 //! on the real characters, not on a normalized copy.
 
 use crate::agent::types::{DiffKind, DiffRow};
+use std::collections::HashMap;
 
 /// Which strategy found the old text; reported back so the model knows its
 /// string was not byte-identical to the file.
@@ -222,11 +223,14 @@ fn similarity(needle: &[char], line: &str) -> usize {
     (prefix + suffix).min(needle.len().max(line_chars.len()))
 }
 
-/// Above this many cells the LCS matrix is skipped and the change reads as a
-/// whole-block rewrite (the same guard as the UI's `lineDiff`).
-const MAX_DIFF_MATRIX_CELLS: usize = 250_000;
+/// Above this many cells (on the changed middle only) the LCS matrix is
+/// skipped. Unique-line anchors split a large middle first, the same way
+/// ZCode falls back to patience-style anchors; prefix/suffix trimming happens
+/// at every level, so a one-line edit in a long file stays tiny.
+const MAX_DIFF_MATRIX_CELLS: usize = 1_000_000;
 /// A diff carried in an event and a session record stays bounded: a 10,000
-/// line rewrite would otherwise bloat every transcript line.
+/// line rewrite would otherwise bloat every transcript line. The exact totals
+/// live in `AppliedDiff::stats`, independent of this display cap.
 const MAX_DIFF_ROWS: usize = 500;
 
 fn split_diff_lines(text: &str) -> Vec<&str> {
@@ -241,27 +245,74 @@ fn split_diff_lines(text: &str) -> Vec<&str> {
 }
 
 fn diff_script<'a>(before: &[&'a str], after: &[&'a str]) -> Vec<(DiffKind, &'a str)> {
+    let mut ops = Vec::with_capacity(before.len() + after.len());
+    diff_lines(before, after, &mut ops);
+    ops
+}
+
+fn diff_lines<'a>(before: &[&'a str], after: &[&'a str], ops: &mut Vec<(DiffKind, &'a str)>) {
+    let mut prefix = 0usize;
+    while prefix < before.len() && prefix < after.len() && before[prefix] == after[prefix] {
+        prefix += 1;
+    }
+    let mut suffix = 0usize;
+    while suffix < before.len() - prefix
+        && suffix < after.len() - prefix
+        && before[before.len() - 1 - suffix] == after[after.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    ops.extend(
+        before[..prefix]
+            .iter()
+            .map(|line| (DiffKind::Context, *line)),
+    );
+    let before_mid = &before[prefix..before.len() - suffix];
+    let after_mid = &after[prefix..after.len() - suffix];
+    diff_middle(before_mid, after_mid, ops);
+    let suffix_start = before.len() - suffix;
+    ops.extend(
+        before[suffix_start..]
+            .iter()
+            .map(|line| (DiffKind::Context, *line)),
+    );
+}
+
+fn diff_middle<'a>(before: &[&'a str], after: &[&'a str], ops: &mut Vec<(DiffKind, &'a str)>) {
     let n = before.len();
     let m = after.len();
-    let rewrite = || -> Vec<(DiffKind, &'a str)> {
-        before
-            .iter()
-            .map(|line| (DiffKind::Remove, *line))
-            .chain(after.iter().map(|line| (DiffKind::Add, *line)))
-            .collect()
-    };
     if n == 0 {
-        return after.iter().map(|line| (DiffKind::Add, *line)).collect();
+        ops.extend(after.iter().map(|line| (DiffKind::Add, *line)));
+        return;
     }
     if m == 0 {
-        return before
-            .iter()
-            .map(|line| (DiffKind::Remove, *line))
-            .collect();
+        ops.extend(before.iter().map(|line| (DiffKind::Remove, *line)));
+        return;
     }
-    if (n + 1).saturating_mul(m + 1) > MAX_DIFF_MATRIX_CELLS {
-        return rewrite();
+    if (n + 1).saturating_mul(m + 1) <= MAX_DIFF_MATRIX_CELLS {
+        diff_lcs(before, after, ops);
+        return;
     }
+    let anchors = unique_anchors(before, after);
+    if anchors.is_empty() {
+        ops.extend(before.iter().map(|line| (DiffKind::Remove, *line)));
+        ops.extend(after.iter().map(|line| (DiffKind::Add, *line)));
+        return;
+    }
+    let mut bi = 0usize;
+    let mut ai = 0usize;
+    for (b_at, a_at) in anchors {
+        diff_lines(&before[bi..b_at], &after[ai..a_at], ops);
+        ops.push((DiffKind::Context, before[b_at]));
+        bi = b_at + 1;
+        ai = a_at + 1;
+    }
+    diff_lines(&before[bi..], &after[ai..], ops);
+}
+
+fn diff_lcs<'a>(before: &[&'a str], after: &[&'a str], ops: &mut Vec<(DiffKind, &'a str)>) {
+    let n = before.len();
+    let m = after.len();
     let width = m + 1;
     let mut lengths = vec![0u32; (n + 1) * width];
     for i in (0..n).rev() {
@@ -273,7 +324,6 @@ fn diff_script<'a>(before: &[&'a str], after: &[&'a str]) -> Vec<(DiffKind, &'a 
             };
         }
     }
-    let mut ops = Vec::with_capacity(n + m);
     let (mut i, mut j) = (0usize, 0usize);
     while i < n && j < m {
         if before[i] == after[j] {
@@ -296,28 +346,97 @@ fn diff_script<'a>(before: &[&'a str], after: &[&'a str]) -> Vec<(DiffKind, &'a 
         ops.push((DiffKind::Add, after[j]));
         j += 1;
     }
-    ops
+}
+
+/// Lines that occur exactly once on both sides, paired in order by a longest
+/// increasing subsequence of the after-side positions.
+fn unique_anchors<'a>(before: &[&'a str], after: &[&'a str]) -> Vec<(usize, usize)> {
+    let mut before_positions: HashMap<&str, (usize, usize)> = HashMap::new();
+    for (index, line) in before.iter().enumerate() {
+        before_positions
+            .entry(*line)
+            .and_modify(|(count, _)| *count += 1)
+            .or_insert((1, index));
+    }
+    let mut after_positions: HashMap<&str, (usize, usize)> = HashMap::new();
+    for (index, line) in after.iter().enumerate() {
+        after_positions
+            .entry(*line)
+            .and_modify(|(count, _)| *count += 1)
+            .or_insert((1, index));
+    }
+    let mut matches: Vec<(usize, usize)> = before_positions
+        .iter()
+        .filter_map(|(line, (count, before_at))| {
+            if *count != 1 {
+                return None;
+            }
+            let (after_count, after_at) = after_positions.get(*line)?;
+            (*after_count == 1).then_some((*before_at, *after_at))
+        })
+        .collect();
+    matches.sort_unstable_by_key(|(before_at, _)| *before_at);
+    if matches.is_empty() {
+        return matches;
+    }
+    let mut predecessors: Vec<Option<usize>> = vec![None; matches.len()];
+    let mut pile_tops: Vec<usize> = Vec::new();
+    for (index, (_, after_at)) in matches.iter().enumerate() {
+        let slot = pile_tops.partition_point(|&top| matches[top].1 < *after_at);
+        if slot > 0 {
+            predecessors[index] = Some(pile_tops[slot - 1]);
+        }
+        if slot == pile_tops.len() {
+            pile_tops.push(index);
+        } else {
+            pile_tops[slot] = index;
+        }
+    }
+    let mut anchors = Vec::with_capacity(pile_tops.len());
+    let mut current = pile_tops.last().copied();
+    while let Some(index) = current {
+        anchors.push(matches[index]);
+        current = predecessors[index];
+    }
+    anchors.reverse();
+    anchors
+}
+
+/// The bounded display rows plus the exact totals of a whole before/after
+/// change.
+pub struct AppliedDiff {
+    pub rows: Vec<DiffRow>,
+    pub stats: crate::agent::types::DiffStats,
 }
 
 /// The structured line diff a Write/Edit applied: unchanged context around
 /// each change (same rows the transcript's diff card draws), computed from the
 /// real before/after text so fuzzy matches and replace-all show what changed
-/// rather than what the tool arguments claimed. Empty when nothing changed or
-/// the file pair is too large to diff cheaply.
-pub fn diff_rows(before: &str, after: &str, context: usize) -> Vec<DiffRow> {
+/// rather than what the tool arguments claimed.
+pub fn diff_change(before: &str, after: &str, context: usize) -> AppliedDiff {
     let before_lines = split_diff_lines(before);
     let after_lines = split_diff_lines(after);
-    if before_lines.len() + after_lines.len() > 4_000 {
-        return Vec::new();
-    }
     let ops = diff_script(&before_lines, &after_lines);
+    let mut added = 0u32;
+    let mut removed = 0u32;
+    for (kind, _) in &ops {
+        match kind {
+            DiffKind::Add => added = added.saturating_add(1),
+            DiffKind::Remove => removed = removed.saturating_add(1),
+            DiffKind::Context => {}
+        }
+    }
+    let stats = crate::agent::types::DiffStats { added, removed };
+    if added == 0 && removed == 0 {
+        return AppliedDiff {
+            rows: Vec::new(),
+            stats,
+        };
+    }
     let changed: Vec<bool> = ops
         .iter()
         .map(|(kind, _)| *kind != DiffKind::Context)
         .collect();
-    if !changed.iter().any(|c| *c) {
-        return Vec::new();
-    }
     let mut keep = vec![false; ops.len()];
     for index in 0..ops.len() {
         if !changed[index] {
@@ -341,8 +460,8 @@ pub fn diff_rows(before: &str, after: &str, context: usize) -> Vec<DiffRow> {
                     new_line: Some(new_line),
                     text: (*text).to_string(),
                 };
-                old_line += 1;
-                new_line += 1;
+                old_line = old_line.saturating_add(1);
+                new_line = new_line.saturating_add(1);
                 row
             }
             DiffKind::Remove => {
@@ -352,7 +471,7 @@ pub fn diff_rows(before: &str, after: &str, context: usize) -> Vec<DiffRow> {
                     new_line: None,
                     text: (*text).to_string(),
                 };
-                old_line += 1;
+                old_line = old_line.saturating_add(1);
                 row
             }
             DiffKind::Add => {
@@ -362,7 +481,7 @@ pub fn diff_rows(before: &str, after: &str, context: usize) -> Vec<DiffRow> {
                     new_line: Some(new_line),
                     text: (*text).to_string(),
                 };
-                new_line += 1;
+                new_line = new_line.saturating_add(1);
                 row
             }
         };
@@ -379,7 +498,59 @@ pub fn diff_rows(before: &str, after: &str, context: usize) -> Vec<DiffRow> {
             text: "… (diff truncated; open the file to see the rest)".to_string(),
         });
     }
-    rows
+    AppliedDiff { rows, stats }
+}
+
+/// Display rows only; callers that need exact totals use `diff_change`.
+pub fn diff_rows(before: &str, after: &str, context: usize) -> Vec<DiffRow> {
+    diff_change(before, after, context).rows
+}
+
+/// Preserves the file's curly-quote style when the edit matched through quote
+/// normalization: straight quotes in the replacement become curly in the same
+/// style as the matched text (the same rule CC and ZCode apply).
+pub fn preserve_quote_style(old: &str, actual_old: &str, new: &str) -> String {
+    if old == actual_old {
+        return new.to_string();
+    }
+    let mut result = new.to_string();
+    if actual_old.contains('\u{201C}') || actual_old.contains('\u{201D}') {
+        result = apply_curly_quotes(&result, '"', '\u{201C}', '\u{201D}');
+    }
+    if actual_old.contains('\u{2018}') || actual_old.contains('\u{2019}') {
+        result = apply_curly_quotes(&result, '\'', '\u{2018}', '\u{2019}');
+    }
+    result
+}
+
+fn apply_curly_quotes(input: &str, straight: char, open: char, close: char) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    for (index, ch) in chars.iter().copied().enumerate() {
+        if ch != straight {
+            out.push(ch);
+            continue;
+        }
+        let previous = index.checked_sub(1).and_then(|i| chars.get(i)).copied();
+        let next = chars.get(index + 1).copied();
+        let in_word = straight == '\''
+            && previous.is_some_and(|c| c.is_alphabetic())
+            && next.is_some_and(|c| c.is_alphabetic());
+        let opening = previous.is_none_or(|c| {
+            matches!(
+                c,
+                ' ' | '\t' | '\n' | '\r' | '(' | '[' | '{' | '\u{2014}' | '\u{2013}'
+            )
+        });
+        if in_word {
+            out.push(close);
+        } else if opening {
+            out.push(open);
+        } else {
+            out.push(close);
+        }
+    }
+    out
 }
 
 /// A numbered window around a change in the updated file. The changed lines
@@ -548,8 +719,49 @@ mod tests {
         assert!(diff_rows("same\n", "same\n", 3).is_empty());
         let before: String = (0..1000).map(|i| format!("old {i}\n")).collect();
         let after: String = (0..1000).map(|i| format!("new {i}\n")).collect();
-        let rows = diff_rows(&before, &after, 3);
-        assert!(rows.len() <= MAX_DIFF_ROWS + 1);
-        assert_eq!(rows.last().unwrap().old_line, None);
+        let applied = diff_change(&before, &after, 3);
+        assert!(applied.rows.len() <= MAX_DIFF_ROWS + 1);
+        assert_eq!(applied.rows.last().unwrap().old_line, None);
+        assert_eq!(applied.stats.added, 1000);
+        assert_eq!(applied.stats.removed, 1000);
+    }
+
+    #[test]
+    fn a_small_edit_in_a_long_file_keeps_exact_stats() {
+        let before: String = (0..800).map(|i| format!("line {i}\n")).collect();
+        let after = before.replace("line 400\n", "line four hundred\n");
+        let applied = diff_change(&before, &after, 3);
+        assert_eq!(applied.stats.added, 1);
+        assert_eq!(applied.stats.removed, 1);
+        assert!(applied.rows.len() < 10, "rows: {}", applied.rows.len());
+    }
+
+    #[test]
+    fn edits_at_both_ends_of_a_long_file_use_anchors_and_stay_exact() {
+        let mut before: Vec<String> = (0..3000).map(|i| format!("line {i}")).collect();
+        let mut after = before.clone();
+        before[0] = "first old".into();
+        after[0] = "first new".into();
+        let last = after.len() - 1;
+        before[last] = "last old".into();
+        after[last] = "last new".into();
+        let before = format!("{}\n", before.join("\n"));
+        let after = format!("{}\n", after.join("\n"));
+        let applied = diff_change(&before, &after, 3);
+        assert_eq!(applied.stats.added, 2);
+        assert_eq!(applied.stats.removed, 2);
+        assert!(applied.rows.len() < 30, "rows: {}", applied.rows.len());
+    }
+
+    #[test]
+    fn preserve_quote_style_maps_straight_quotes_to_curly() {
+        assert_eq!(
+            preserve_quote_style("\"hi\"", "\u{201C}hi\u{201D}", "\"bye\""),
+            "\u{201C}bye\u{201D}"
+        );
+        assert_eq!(
+            preserve_quote_style("\"hi\"", "\"hi\"", "\"bye\""),
+            "\"bye\""
+        );
     }
 }

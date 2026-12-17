@@ -169,7 +169,7 @@ export const ToolCard = memo(function ToolCard({
 }) {
   const running = tool.ok === undefined;
   const failed = tool.ok === false;
-  const summary = toolSummary(tool.name, tool.input, running, tool.diff);
+  const summary = toolSummary(tool.name, tool.input, running, tool.diff, tool.diffStats);
   const canonical = canonicalToolName(tool.name);
   const { open, update } = useDisclosure(disclosureKey, false);
   const isChange = canonical === "Edit" || canonical === "Write" || canonical === "NotebookEdit";

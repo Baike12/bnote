@@ -385,6 +385,7 @@ fn anthropic_tool_result_stays_a_string_without_images_and_becomes_a_blocks_arra
         is_error: false,
         images: vec![],
         diff: vec![],
+        diff_stats: None,
     });
     assert_eq!(plain["type"], "tool_result");
     assert_eq!(plain["content"], "preview updated");
@@ -399,6 +400,7 @@ fn anthropic_tool_result_stays_a_string_without_images_and_becomes_a_blocks_arra
             data: "AAAA".into(),
         }],
         diff: vec![],
+        diff_stats: None,
     });
     assert_eq!(with_img["type"], "tool_result");
     let blocks = with_img["content"]
@@ -428,6 +430,7 @@ fn openai_tool_result_keeps_text_in_the_tool_message_and_sends_images_after_it()
                 data: "AAAA".into(),
             }],
             diff: vec![],
+            diff_stats: None,
         }],
     }];
     let messages = openai_messages("", &items);
@@ -453,6 +456,7 @@ fn a_tool_result_without_images_adds_no_user_message() {
             is_error: false,
             images: Vec::new(),
             diff: Vec::new(),
+            diff_stats: None,
         }],
     }];
     let messages = openai_messages("", &items);

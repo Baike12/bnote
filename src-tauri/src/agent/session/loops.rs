@@ -573,7 +573,10 @@ impl Session {
             // preview, so the model can read the rest itself.
             out.text = self.results.cap(&self.id, out.text);
             if out.ok && matches!(crate::agent::tools::canonical(&call.name), "Write" | "Edit") {
-                if let Some(path) = call.input["path"].as_str() {
+                if let Some(path) = call.input["path"]
+                    .as_str()
+                    .or_else(|| call.input["file_path"].as_str())
+                {
                     self.note_changed(path);
                 }
             }
@@ -583,6 +586,7 @@ impl Session {
                 output: out.text.clone(),
                 images: out.images.clone(),
                 diff: out.diff.clone(),
+                diff_stats: out.diff_stats,
             });
             results.push(Content::ToolResult {
                 tool_use_id: call.id.clone(),
@@ -590,6 +594,7 @@ impl Session {
                 is_error: !out.ok,
                 images: out.images,
                 diff: out.diff,
+                diff_stats: out.diff_stats,
             });
         }
         self.results.apply_budget(&self.id, &mut results);

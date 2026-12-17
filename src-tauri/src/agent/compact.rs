@@ -399,6 +399,7 @@ mod tests {
             is_error: false,
             images: Vec::new(),
             diff: Vec::new(),
+            diff_stats: None,
         }
     }
 

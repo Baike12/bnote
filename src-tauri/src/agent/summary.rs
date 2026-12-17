@@ -212,6 +212,7 @@ mod tests {
                 })
                 .collect(),
             diff: Vec::new(),
+            diff_stats: None,
         }
     }
 
