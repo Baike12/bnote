@@ -86,7 +86,6 @@ Active while the content region has focus: PDF, web page, WeRead, and the middle
 | `Cmd+Alt+A` | 内容区：切换到 Agent 输入框 — `region.focus-agent` |
 | `Cmd+Alt+N` | 内容区：切换到笔记区 — `region.focus-notes` |
 | `Cmd+Alt+R` | 内容区：切换到内容区 — `region.focus-reading` |
-| `Cmd+M` | 内容区：切换模型供应商 — `agent.switch-provider` |
 | `Cmd+S` | 内容区：切换学习资料 — `study.switch-material` |
 | `Cmd+Shift+E` | 内容区：截取内容区可见内容到 Agent(⌘⇧E) — `study.pdf-snap-to-agent` |
 
@@ -181,7 +180,6 @@ Active while the code editor has focus. A separate world: `Cmd+S` saves the code
 | `Cmd+Alt+R` | 代码区：切换到内容区 — `region.focus-reading` |
 | `Cmd+B` | 代码区：显示/隐藏文件树 — `code.toggle-tree` |
 | `Cmd+F12` | 代码区：跳转到类型定义 — `code.go-to-type-definition` |
-| `Cmd+M` | 代码区：切换模型供应商 — `agent.switch-provider` |
 | `Cmd+N` | 代码区：从当前会话分叉出一个新会话 — `agent.fork-session` |
 | `Cmd+S` | 代码区：保存文件 — `code.save-file` |
 | `Cmd+Shift+D` | 代码区：查看改动(每个文件展开看差异) — `code.git-diff` |
@@ -216,7 +214,6 @@ Active while the web pane (the browser next to the code) has focus: its address 
 | `Cmd+Alt+.` | 网页区：代码模式:切换普通 / 纯净模式(纯净:Agent 左、内容右两栏) — `view.toggle-code-pure-mode` |
 | `Cmd+Alt+/` | 网页区：切换代码区 / 网页区 — `code.toggle-web-pane` |
 | `Cmd+L` | 网页区：聚焦地址栏 — `code.focus-web-address` |
-| `Cmd+M` | 网页区：切换模型供应商 — `agent.switch-provider` |
 | `Cmd+T` | 网页区：新建标签页 — `code.new-web-tab` |
 | `Cmd+W` | 网页区：关闭当前标签页 — `code.close-web-tab` |
 
@@ -253,7 +250,6 @@ Active while the invest mode's list / chart / detail panes have focus: instrumen
 | `Cmd+Alt+P` | 投资区：全局知识检索(跨标的全文搜索) — `invest.search-knowledge` |
 | `Cmd+Alt+R` | 投资区：左栏切回标的列表(K 线 + 详情常驻中栏) — `invest.focus-market` |
 | `Cmd+Alt+S` | 投资区：标的视图 ↔ 板块视图(⌘⌥S) — `invest.toggle-sector-view` |
-| `Cmd+M` | 投资区：切换模型供应商 — `agent.switch-provider` |
 | `Enter` | 投资区：打开当前标的的文档(Enter) — `invest.open-doc` |
 
 ## Unbound on purpose

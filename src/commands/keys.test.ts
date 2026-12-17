@@ -141,13 +141,14 @@ describe("default bindings", () => {
     expect(others).toEqual([]);
   });
 
-  it("⌘M switches the model provider in the agent's regions while the notes region keeps math blocks", () => {
+  it("⌘M switches the model provider only in the Agent region", () => {
     expect(bindingsForCommand("agent.switch-provider")).toEqual(["Mod-m"]);
-    for (const region of ["agent", "code", "reading", "invest", "browser"] as const) {
-      expect(defaultBindingsFor("agent.switch-provider", region)).toEqual(["Mod-m"]);
+    expect(defaultRegionsOf("agent.switch-provider")).toEqual(["agent"]);
+    expect(defaultBindingsFor("agent.switch-provider", "agent")).toEqual(["Mod-m"]);
+    for (const region of ["code", "reading", "invest", "browser", "notes"] as const) {
+      expect(defaultBindingsFor("agent.switch-provider", region)).toEqual([]);
     }
     expect(defaultBindingsFor("edit.insert-math-block", "notes")).toEqual(["Mod-m"]);
-    expect(defaultRegionsOf("agent.switch-provider")).not.toContain("notes");
   });
 });
 

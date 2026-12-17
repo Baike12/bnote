@@ -261,9 +261,8 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   // fork"; it is not a global back-link (that one lives in the notes region).
   "agent.toggle-creative": "Mod-Shift-g",
   "agent.new-session": "Mod-Shift-n",
-  // Cycle this mode's model provider; the notes region keeps its own ⌘M
-  // (insert math block), so the provider switch is placed with the regions
-  // the assistant shares with the editor / reader / browser.
+  // Cycle this mode's model provider inside the Agent region only; other
+  // regions (notes keeps insert-math-block) are unaffected.
   "agent.switch-provider": "Mod-m",
   "agent.fork-session": "Mod-Shift-f",
   "agent.back-from-fork": "Mod-[",
@@ -448,9 +447,6 @@ const REGION_PLACEMENT: Record<string, KeyRegion[]> = {
   // region (capture while writing). It is not a cross-region chord any more —
   // each of those regions gets its own binding.
   "study.pdf-snap-to-agent": ["reading", "agent", "notes"],
-  // The provider switch is useful from every pane that shares a mode with
-  // the assistant. The notes region keeps its own ⌘M (insert math block).
-  "agent.switch-provider": ["agent", "code", "reading", "invest", "browser"],
   // "Focus the session list" starts from the Agent region (the assistant is
   // where the keyboard is when the user wants to switch sessions); its `when`
   // narrows it to code mode, whose leftmost column is that list.
