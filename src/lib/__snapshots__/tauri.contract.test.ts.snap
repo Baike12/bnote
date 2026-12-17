@@ -45,6 +45,7 @@ exports[`every exported IPC wrapper reaches exactly one Rust command > command n
   "agentApi.setCreativePreviewVisible": "set_creative_preview_visible",
   "agentApi.setCurrentNote": "agent_set_current_note",
   "agentApi.setGoal": "agent_set_goal",
+  "agentApi.setModeSelection": "agent_set_mode_selection",
   "agentApi.setPermissionMode": "agent_set_permission_mode",
   "agentApi.setSessionModel": "agent_set_session_model",
   "agentApi.setSessionTitle": "study_session_set_title",

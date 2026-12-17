@@ -65,7 +65,7 @@ mod tests;
 pub use config::{
     agent_default_levels, agent_generate_title, agent_get_config, agent_list_project_entries,
     agent_list_skills, agent_list_subagents, agent_mcp_status, agent_read_skill, agent_save_config,
-    agent_trust_mcp_server,
+    agent_set_mode_selection, agent_trust_mcp_server,
 };
 pub(crate) use creative::wait_preview_shot;
 pub use goal::{agent_edit_goal, agent_goal_action, agent_set_goal};

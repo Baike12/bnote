@@ -12,6 +12,7 @@ import {
 import {
   type AgentConfig,
   type AgentJobInfo,
+  type AgentMode,
   type AgentQueuedInput,
   type ModelSelection,
   type SessionModelConfig,
@@ -75,6 +76,8 @@ export type AgentConversationArgs = {
   /** The panel scope's identity (`AgentBinding.key`): drafts are keyed under it. */
   scopeKey: string;
   mode: AgentBinding["kind"];
+  /** The agent definition/mode this panel runs (`AgentModeName`): decides the fresh-session default. */
+  agentMode: AgentMode;
   creativeMode: boolean;
   codeProject: CodeProjectRef | null;
   materialContent: StudyContent | null;
@@ -137,6 +140,7 @@ export function useAgentConversation(args: AgentConversationArgs) {
     onStopJob,
     scopeKey,
     mode,
+    agentMode,
     codeProject,
     materialContent,
     vaultPath,
@@ -454,6 +458,7 @@ export function useAgentConversation(args: AgentConversationArgs) {
   const { changeModel, activeSelection, contextLimit, activeUsage } = useModelSwitch({
     activeConv,
     agentConfig,
+    mode: agentMode,
     activeKeyRef,
     convsRef,
     selectionByConvRef,

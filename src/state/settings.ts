@@ -381,6 +381,8 @@ export type AgentPanelCommand =
   | "focus-input"
   | "attach-images"
   | "toggle-creative"
+  /** Cycle the model provider of this mode (the new selection is remembered for new sessions). */
+  | "switch-provider"
   /** Type a "/" into the input box so the command / skill picker opens (the shortcut form of typing it). */
   | "slash-command";
 

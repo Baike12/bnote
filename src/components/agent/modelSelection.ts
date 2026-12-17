@@ -63,14 +63,17 @@ export function levelAt(model: ModelEntry, index: number): string {
   return model.thinking[clamped]?.id ?? "";
 }
 
-/** Resolves a selection: the selection itself when the catalog still has it, else the configured default, else the first model. */
+/** Resolves a selection: the selection itself when the catalog still has it, else the mode's remembered selection, else the configured default, else the first model. */
 export function resolveSelection(
   cfg: AgentConfig | null,
   selection: ModelSelection | null,
+  mode?: string,
 ): ResolvedSelection | null {
   if (!cfg) return null;
   const candidates: ModelSelection[] = [];
   if (selection) candidates.push(selection);
+  const modeSelection = mode ? cfg.mode_selections?.[mode] : undefined;
+  if (modeSelection) candidates.push(modeSelection);
   if (cfg.default_selection) candidates.push(cfg.default_selection);
   for (const candidate of candidates) {
     const provider = findProvider(cfg, candidate.provider_id);
@@ -107,6 +110,7 @@ export function sessionSelection(
   cfg: AgentConfig | null,
   own: ModelSelection | null | undefined,
   snapshot: SessionModelConfig | null | undefined,
+  mode?: string,
 ): ModelSelection | null {
   // Only a selection the catalog still has counts: a deleted provider must not
   // keep the chip claiming a model a fresh start could not resolve.
@@ -131,7 +135,7 @@ export function sessionSelection(
       };
     }
   }
-  return resolveSelection(cfg, null)?.selection ?? null;
+  return resolveSelection(cfg, null, mode)?.selection ?? null;
 }
 
 /** Choosing a model keeps the current level when the new model has it, else takes the model's default (ZCode's rule). */
@@ -181,6 +185,24 @@ export function formatPatch(patch: unknown): string {
   if (!patch || typeof patch !== "object") return "{}";
   if (Object.keys(patch as Record<string, unknown>).length === 0) return "{}";
   return JSON.stringify(patch, null, 2);
+}
+
+/** The next provider in catalog order, keeping the model id / level when the target provider has them. */
+export function nextProvider(
+  cfg: AgentConfig | null,
+  current: ModelSelection | null,
+  step: 1 | -1 = 1,
+): ModelSelection | null {
+  if (!cfg) return null;
+  const providers = cfg.providers.filter((p) => p.models.length > 0);
+  if (providers.length < 2) return null;
+  const index = providers.findIndex((p) => p.id === current?.provider_id);
+  const next =
+    index < 0 ? providers[0] : providers[(index + step + providers.length) % providers.length];
+  if (!next) return null;
+  const model = next.models.find((m) => m.id === current?.model_id) ?? next.models[0];
+  if (!model) return null;
+  return selectionForModel(next, model, current?.thinking ?? "");
 }
 
 /** The next model of the catalog in flat order (keyboard / "switch model" convenience). */

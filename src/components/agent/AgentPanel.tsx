@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   agentApi,
+  type AgentMode,
   type MaterialInfo,
   type ModelSelection,
   type SavedSessionMeta,
@@ -30,6 +31,12 @@ import { onPanelHostMoved } from "@/components/agent/agentPanelHost";
 import { usePanelStream, type ScrollOwner } from "@/components/agent/usePanelStream";
 import { useAgentConversation } from "@/components/agent/useAgentConversation";
 import { usePanelCommands } from "@/components/agent/usePanelCommands";
+import {
+  findModel,
+  findProvider,
+  nextProvider,
+  resolveSelection,
+} from "@/components/agent/modelSelection";
 
 /**
  * The assistant column of one scope: study content, a code project or an
@@ -238,7 +245,7 @@ export function AgentPanel({
     popupKeyRef.current = popupKey;
   }, [popupKey]);
 
-  const agentMode =
+  const agentMode: AgentMode =
     mode === "code" ? "coding" : mode === "invest" ? "invest" : creativeMode ? "creative" : "study";
   const agentWorkdir = agentMode === "coding" ? (codeProject?.path ?? null) : null;
   const { skills, agentConfig } = usePanelCatalog(agentConfigVersion, agentMode, agentWorkdir);
@@ -459,6 +466,7 @@ export function AgentPanel({
   const conversationBase = {
     scopeKey: binding.key,
     mode,
+    agentMode,
     creativeMode,
     codeProject,
     materialContent,
@@ -557,6 +565,40 @@ export function AgentPanel({
     agentCards.replace(collectAgentCards(convs));
   }, [convs, agentCards]);
 
+  const switchProvider = useCallback(() => {
+    if (!agentConfig) {
+      showToast("模型配置尚未加载");
+      return;
+    }
+    if (agentConfig.providers.filter((p) => p.models.length > 0).length < 2) {
+      showToast("只有一个可用供应商,无法切换");
+      return;
+    }
+    const current =
+      mainConversation.activeSelection ??
+      resolveSelection(agentConfig, null, agentMode)?.selection ??
+      null;
+    const next = nextProvider(agentConfig, current, 1);
+    if (!next) {
+      showToast("没有其他供应商可切换");
+      return;
+    }
+    const provider = findProvider(agentConfig, next.provider_id);
+    const model = findModel(provider, next.model_id);
+    void agentApi
+      .setModeSelection(agentMode, next)
+      .then((saved) => {
+        // Apply the new provider to the open conversation too; the persisted
+        // per-mode selection covers every session created after this.
+        mainConversation.changeModel(saved);
+        useAppStore.getState().bumpAgentConfigVersion();
+        showToast(
+          `已切换供应商: ${provider?.name ?? saved.provider_id}${model ? ` / ${model.name || model.id}` : ""}`,
+        );
+      })
+      .catch((e) => showToast(`切换供应商失败: ${String(e)}`));
+  }, [agentConfig, agentMode, mainConversation, showToast]);
+
   const { stopAgent } = usePanelCommands({
     command: agentPanelCommand,
     lastCommandSeq: lastAgentCommandSeq,
@@ -568,6 +610,7 @@ export function AgentPanel({
     parentConv,
     showToast,
     forkFrom: mainConversation.forkFrom,
+    switchProvider,
     activateConv: flow.activateConv,
     pendingImages: mainConversation.pendingImages,
     setRestartNonce,

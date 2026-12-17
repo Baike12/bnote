@@ -638,6 +638,13 @@ const defs: CommandDef[] = [
     run: () => useAppStore.getState().runAgentPanelCommand("new"),
   },
   {
+    id: "agent.switch-provider",
+    title: "切换模型供应商",
+    category: "Agent区",
+    when: agentPanelActive,
+    run: () => useAppStore.getState().runAgentPanelCommand("switch-provider"),
+  },
+  {
     id: "agent.fork-session",
     title: "从当前会话分叉出一个新会话",
     category: "Agent区",

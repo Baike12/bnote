@@ -324,6 +324,16 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
                 .map_err(|e| format!("BAD_ARGS: config: {}", e))?
         )
         .await),
+        "agent_set_mode_selection" => {
+            let selection: crate::agent::models::ModelSelection =
+                serde_json::from_value(arg_value(args, "selection")?)
+                    .map_err(|e| format!("BAD_ARGS: selection: {}", e))?;
+            json_ok!(agent::agent_set_mode_selection(
+                arg_str(args, "mode")?,
+                selection
+            )
+            .await)
+        }
         "agent_start_session" => {
             let study: Option<StudyContent> = serde_json::from_value(arg_value(args, "study")?)
                 .map_err(|e| format!("BAD_ARGS: study: {}", e))?;

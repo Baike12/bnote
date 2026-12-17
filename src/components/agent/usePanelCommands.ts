@@ -24,6 +24,8 @@ export function usePanelCommands(args: {
   parentConv: Conv | null;
   showToast: (msg: string) => void;
   forkFrom: (index: number) => void;
+  /** Cycle this mode's model provider and remember it for new sessions. */
+  switchProvider: () => void;
   activateConv: (key: string) => void;
   pendingImages: AgentImage[];
   setRestartNonce: Dispatch<SetStateAction<number>>;
@@ -53,6 +55,7 @@ export function usePanelCommands(args: {
     parentConv,
     showToast,
     forkFrom,
+    switchProvider,
     activateConv,
     pendingImages,
     setRestartNonce,
@@ -180,6 +183,9 @@ export function usePanelCommands(args: {
         setCreativeMode(!creativeModeRef.current);
         focusInput();
         break;
+      case "switch-provider":
+        switchProvider();
+        break;
       case "history":
         historyFocusPending.current = true;
         // Pressing it again while the drawer is already open hands the focus into it right away.
@@ -193,6 +199,7 @@ export function usePanelCommands(args: {
     activeConv,
     parentConv,
     forkFrom,
+    switchProvider,
     historyOpen,
     focusHistory,
     showToast,

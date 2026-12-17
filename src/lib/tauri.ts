@@ -167,8 +167,10 @@ export interface SubagentModels {
 export interface AgentConfig {
   /** The provider → model → thinking level catalog (the source of truth). */
   providers: ProviderEntry[];
-  /** The model a new session picks. */
+  /** The model a new session picks when its mode has no entry in `mode_selections`. */
   default_selection: ModelSelection | null;
+  /** Per-mode remembered selection (mode id → selection); each mode switches its own provider. */
+  mode_selections: Record<string, ModelSelection>;
   /** Which models subagents run on. */
   subagent_models: SubagentModels;
   /** How many subagents may run at once (1–10). Calls beyond it queue and start as slots free. */
@@ -683,6 +685,9 @@ export const agentApi = {
       sessionId,
       selection,
     }),
+  /** Remembers the active provider/model of one mode for its new sessions. */
+  setModeSelection: (mode: AgentMode, selection: ModelSelection) =>
+    invoke<ModelSelection>("agent_set_mode_selection", { mode, selection }),
   /** The subagent definitions the settings page configures a model for. */
   listSubagents: () =>
     invoke<{ id: string; name: string; description: string }[]>("agent_list_subagents"),

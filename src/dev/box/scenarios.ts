@@ -631,6 +631,106 @@ function settingsModal(): BoxScenario {
   };
 }
 
+function agentModelSettings(): BoxScenario {
+  return {
+    id: "agent-model-settings",
+    title: "model provider settings editor geometry and in-place model id editing",
+    async run(ctx) {
+      const unmount = window.__mountAgentModelTab("coding");
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#agent-model-tab-host",
+        "#agent-model-tab-host .agent-provider-card",
+      ]);
+      const root = ctx.element("#agent-model-tab-host");
+      if (!root) throw new Error("mount host missing");
+      await ctx.waitFor("agent model rows", () => ctx.element(".agent-model-row-toggle", root));
+
+      const section = ctx.measure(".settings-section", root);
+      const cards = ctx.elements(".settings-card", root);
+      const providerCard = ctx.measure(".agent-provider-card", root);
+      ctx.visible("provider settings section visible", section, 300, 200);
+      ctx.inside("provider card inside section", providerCard, section, 1);
+      if (cards.length < 2) throw new Error("expected provider and default model cards");
+      const defaultCard = cards[1]!;
+      const defaultCardBox = ctx.measureAll(".settings-card", root)[1]!;
+      ctx.inside("default model card inside section", defaultCardBox, section, 1);
+
+      const head = ctx.measure(".agent-provider-card-head", root);
+      const nameInput = ctx.measure(".agent-provider-name", root);
+      const protocolSelect = ctx.measure(".agent-provider-card-head .settings-select", root);
+      const deleteButton = ctx.measure(".agent-provider-card-head .btn", root);
+      ctx.inside("provider name input inside card head", nameInput, head, 1);
+      ctx.inside("provider protocol select inside card head", protocolSelect, head, 1);
+      ctx.inside("provider delete button inside card head", deleteButton, head, 1);
+      ctx.leftOf("name input left of protocol select", nameInput, protocolSelect, 1);
+      ctx.leftOf("protocol select left of delete", protocolSelect, deleteButton, 1);
+      ctx.disjoint("provider head controls do not overlap", nameInput, protocolSelect);
+      ctx.disjoint("protocol select and delete do not overlap", protocolSelect, deleteButton);
+      ctx.visible("provider delete button is a hit target", deleteButton, 20, 16);
+      ctx.above("provider card above default model card", providerCard, defaultCardBox, 1);
+
+      const toggle = ctx.element(".agent-model-row-toggle", root) as HTMLButtonElement | null;
+      if (!toggle) throw new Error("model row toggle missing");
+      toggle.click();
+      const body = await ctx.waitFor("model editor body", () =>
+        ctx.element(".agent-model-row-body", root),
+      );
+      const bodyBox = ctx.measure(".agent-model-row-body", root);
+      const expandedCard = ctx.measure(".agent-provider-card", root);
+      ctx.inside("expanded model body inside provider card", bodyBox, expandedCard, 1);
+      ctx.visible("expanded model body visible", bodyBox, 200, 100);
+      const idInput = body.querySelector<HTMLInputElement>(".settings-input.mono");
+      if (!idInput) throw new Error("model id input missing");
+      const idBox = ctx.measure(".agent-model-row-body .settings-input.mono", root);
+      ctx.visible("model id input visible", idBox, 100, 18);
+      ctx.inside("model id input inside model body", idBox, bodyBox, 1);
+      ctx.hitTest(
+        "model id input is hit-testable",
+        ".agent-model-row-body .settings-input.mono",
+        root,
+      );
+
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(idInput, "m1-renamed");
+      idInput.dispatchEvent(new Event("input", { bubbles: true }));
+      await ctx.waitFor(
+        "edited model id painted",
+        () =>
+          (
+            ctx.element(
+              ".agent-model-row-body .settings-input.mono",
+              root,
+            ) as HTMLInputElement | null
+          )?.value === "m1-renamed",
+      );
+      const afterEdit = ctx.measure(".agent-model-row-body", root);
+      const afterEditCard = ctx.measure(".agent-provider-card", root);
+      ctx.inside(
+        "model body stays mounted inside provider card after editing the id",
+        afterEdit,
+        afterEditCard,
+        1,
+      );
+      const selects = ctx.elements(".agent-selection select", defaultCard);
+      if (selects.length !== 3)
+        throw new Error(`expected 3 selection selects, got ${selects.length}`);
+      ctx.check(
+        "default model picker follows the edited model id",
+        selects[1] instanceof HTMLSelectElement && selects[1].value === "m1-renamed",
+      );
+      const selectionBox = ctx.measure(".agent-selection", defaultCard);
+      const afterEditDefaultCard = ctx.measureAll(".settings-card", root)[1]!;
+      ctx.inside("default model picker inside its card", selectionBox, afterEditDefaultCard, 1);
+      ctx.visible("default model picker visible", selectionBox, 150, 18);
+      ctx.check(
+        "model body height grew without clipping",
+        afterEdit.height > 0 && afterEdit.top >= bodyBox.top - 1,
+      );
+    },
+  };
+}
+
 function drawingWindow(): BoxScenario {
   return {
     id: "drawing-window",
@@ -685,5 +785,6 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
   agentCodeLine(),
   agentCodeWrap(),
   settingsModal(),
+  agentModelSettings(),
   drawingWindow(),
 ];

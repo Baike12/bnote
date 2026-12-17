@@ -51,6 +51,11 @@ pub struct AgentConfig {
     /// What a new session picks when the caller gave no selection.
     #[serde(default)]
     pub default_selection: Option<models::ModelSelection>,
+    /// Per-mode default selection (mode id → selection). A mode without an
+    /// entry falls back to [`Self::default_selection`], so switching the
+    /// provider in one mode never moves another mode's sessions.
+    #[serde(default)]
+    pub mode_selections: std::collections::BTreeMap<String, models::ModelSelection>,
     /// Which models subagents run on (absent = inherit the parent session).
     #[serde(default)]
     pub subagent_models: models::SubagentModels,
@@ -290,6 +295,20 @@ impl AgentConfig {
             });
         }
         models::normalize(&mut self.providers, &mut self.default_selection);
+        // Per-mode defaults name catalog entries too: keep only valid mode ids
+        // and selections that still resolve (removed providers/models drop out,
+        // and a missing level normalizes to the model's default).
+        let mut modes = std::collections::BTreeMap::new();
+        for (mode, selection) in std::mem::take(&mut self.mode_selections) {
+            let mode = mode.trim();
+            if home::AgentMode::parse(mode).is_none() {
+                continue;
+            }
+            if let Ok(resolved) = models::resolve(&self.providers, &selection) {
+                modes.insert(mode.to_string(), resolved.selection());
+            }
+        }
+        self.mode_selections = modes;
         // Mirror the resolved default into the legacy fields: an older build
         // (or a script) that only knows one model still finds a working one.
         if let Some(selection) = self.default_selection.clone() {
@@ -418,6 +437,31 @@ impl AgentConfig {
             });
         }
         self.resolve(None)
+    }
+
+    /// The default selection of one agent mode: its own remembered selection
+    /// when set, else the shared default.
+    pub fn mode_selection(&self, mode: &str) -> Option<&models::ModelSelection> {
+        self.mode_selections
+            .get(mode)
+            .or(self.default_selection.as_ref())
+    }
+
+    /// The model a new session of `mode` runs on. An explicit selection and a
+    /// restore snapshot keep their existing precedence; only a fresh session
+    /// (neither given) consults the mode's remembered default.
+    pub fn resolve_session_for_mode(
+        &self,
+        mode: &str,
+        selection: Option<&models::ModelSelection>,
+        snapshot: Option<&models::SessionModelConfig>,
+    ) -> Result<models::ResolvedModel, String> {
+        let effective = if selection.is_none() && snapshot.is_none() {
+            self.mode_selection(mode)
+        } else {
+            selection
+        };
+        self.resolve_session(effective, snapshot)
     }
 
     /// The configured root of `mode`, when the user overrode the default.
@@ -594,5 +638,84 @@ mod tests {
         cfg.max_tokens = 0;
         cfg.normalize();
         assert_eq!(cfg.max_tokens, default_max_tokens());
+    }
+
+    #[test]
+    fn mode_selections_keep_each_modes_provider_and_drop_stale_entries() {
+        let mut cfg: AgentConfig = serde_json::from_str(
+            r#"{
+                "providers": [
+                    {"id":"a","name":"A","protocol":"openai","base_url":"","api_key":"ka",
+                     "models":[{"id":"a1","name":"a1"}]},
+                    {"id":"b","name":"B","protocol":"openai","base_url":"","api_key":"kb",
+                     "models":[{"id":"b1","name":"b1"}]}
+                ],
+                "provider": "openai",
+                "model": "a1",
+                "base_url": "",
+                "api_key": "ka",
+                "default_selection": {"provider_id":"a","model_id":"a1","thinking":""},
+                "mode_selections": {
+                    "coding": {"provider_id":"b","model_id":"b1","thinking":""},
+                    "study": {"provider_id":"a","model_id":"a1","thinking":""},
+                    "gone": {"provider_id":"missing","model_id":"x","thinking":""},
+                    "unknown-mode": {"provider_id":"b","model_id":"b1","thinking":""}
+                }
+            }"#,
+        )
+        .unwrap();
+        cfg.normalize();
+        assert_eq!(
+            cfg.mode_selections.keys().cloned().collect::<Vec<_>>(),
+            vec!["coding", "study"]
+        );
+
+        let coding = cfg.resolve_session_for_mode("coding", None, None).unwrap();
+        assert_eq!(
+            (coding.provider_id.as_str(), coding.model_id.as_str()),
+            ("b", "b1")
+        );
+        let study = cfg.resolve_session_for_mode("study", None, None).unwrap();
+        assert_eq!(
+            (study.provider_id.as_str(), study.model_id.as_str()),
+            ("a", "a1")
+        );
+        // The shared default stays untouched, so modes without an entry keep it.
+        assert_eq!(cfg.default_selection.as_ref().unwrap().provider_id, "a");
+
+        // Explicit selections (restore/fork) and model snapshots keep precedence.
+        let explicit = models::ModelSelection {
+            provider_id: "a".into(),
+            model_id: "a1".into(),
+            thinking: "".into(),
+        };
+        assert_eq!(
+            cfg.resolve_session_for_mode("coding", Some(&explicit), None)
+                .unwrap()
+                .provider_id,
+            "a"
+        );
+        let snapshot = models::SessionModelConfig {
+            provider: "openai".into(),
+            model: "a1".into(),
+            provider_id: "a".into(),
+            model_id: "a1".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            cfg.resolve_session_for_mode("coding", None, Some(&snapshot))
+                .unwrap()
+                .provider_id,
+            "a"
+        );
+
+        // A mode without its own entry falls back to the shared default.
+        cfg.mode_selections.remove("study");
+        assert_eq!(
+            cfg.resolve_session_for_mode("study", None, None)
+                .unwrap()
+                .provider_id,
+            "a"
+        );
     }
 }

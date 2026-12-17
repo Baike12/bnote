@@ -40,12 +40,13 @@ export interface ProviderDraft {
 export interface CatalogDraft {
   providers: ProviderDraft[];
   default_selection: ModelSelection | null;
+  mode_selections: Record<string, ModelSelection>;
   subagent_models: SubagentModels;
 }
 
 export type CatalogDraftParts = Pick<
   AgentConfig,
-  "providers" | "default_selection" | "subagent_models"
+  "providers" | "default_selection" | "mode_selections" | "subagent_models"
 >;
 
 export function toDraft(cfg: AgentConfig): CatalogDraft {
@@ -70,6 +71,7 @@ export function toDraft(cfg: AgentConfig): CatalogDraft {
       })),
     })),
     default_selection: cfg.default_selection,
+    mode_selections: { ...(cfg.mode_selections ?? {}) },
     subagent_models: {
       default: cfg.subagent_models.default,
       by_definition: { ...cfg.subagent_models.by_definition },
@@ -121,7 +123,69 @@ export function fromDraft(draft: CatalogDraft): DraftResult {
     parts: {
       providers,
       default_selection: draft.default_selection,
+      mode_selections: { ...draft.mode_selections },
       subagent_models: draft.subagent_models,
+    },
+  };
+}
+
+/** Keeps every saved selection pointing at the edited model id, so editing an id never leaves the pickers stale. */
+export function renameModelInDraft(
+  draft: CatalogDraft,
+  providerId: string,
+  oldModelId: string,
+  newModelId: string,
+): CatalogDraft {
+  if (oldModelId === newModelId) return draft;
+  const remap = (selection: ModelSelection | null): ModelSelection | null =>
+    selection && selection.provider_id === providerId && selection.model_id === oldModelId
+      ? { ...selection, model_id: newModelId }
+      : selection;
+  const by_definition: Record<string, ModelSelection> = {};
+  for (const [id, selection] of Object.entries(draft.subagent_models.by_definition)) {
+    const next = remap(selection);
+    if (next) by_definition[id] = next;
+  }
+  const mode_selections: Record<string, ModelSelection> = {};
+  for (const [mode, selection] of Object.entries(draft.mode_selections)) {
+    const next = remap(selection);
+    if (next) mode_selections[mode] = next;
+  }
+  return {
+    ...draft,
+    default_selection: remap(draft.default_selection),
+    mode_selections,
+    subagent_models: {
+      default: remap(draft.subagent_models.default),
+      by_definition,
+    },
+  };
+}
+
+/** Drops selections whose provider or model was deleted, so the pickers never show a dangling name. */
+export function pruneDraftSelections(draft: CatalogDraft): CatalogDraft {
+  const valid = (selection: ModelSelection | null): ModelSelection | null => {
+    if (!selection) return null;
+    const provider = draft.providers.find((p) => p.id === selection.provider_id);
+    return provider?.models.some((m) => m.id === selection.model_id) ? selection : null;
+  };
+  const mode_selections: Record<string, ModelSelection> = {};
+  for (const [mode, selection] of Object.entries(draft.mode_selections)) {
+    const next = valid(selection);
+    if (next) mode_selections[mode] = next;
+  }
+  const by_definition: Record<string, ModelSelection> = {};
+  for (const [id, selection] of Object.entries(draft.subagent_models.by_definition)) {
+    const next = valid(selection);
+    if (next) by_definition[id] = next;
+  }
+  return {
+    ...draft,
+    default_selection: valid(draft.default_selection),
+    mode_selections,
+    subagent_models: {
+      default: valid(draft.subagent_models.default),
+      by_definition,
     },
   };
 }

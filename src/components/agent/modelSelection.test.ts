@@ -9,6 +9,7 @@ import {
   levelIndexOf,
   levelLabel,
   nextModel,
+  nextProvider,
   parsePatch,
   resolveSelection,
   selectionForModel,
@@ -38,12 +39,17 @@ function provider(id: string, models: ModelEntry[]): ProviderEntry {
   return { id, name: id, protocol: "openai", base_url: "", api_key: "k", models };
 }
 
-function config(providers: ProviderEntry[], preselected?: [string, string, string]): AgentConfig {
+function config(
+  providers: ProviderEntry[],
+  preselected?: [string, string, string],
+  modeSelections: Record<string, { provider_id: string; model_id: string; thinking: string }> = {},
+): AgentConfig {
   return {
     providers,
     default_selection: preselected
       ? { provider_id: preselected[0], model_id: preselected[1], thinking: preselected[2] }
       : null,
+    mode_selections: modeSelections,
     subagent_models: { default: null, by_definition: {} },
     subagent_concurrency: 4,
     provider: "openai",
@@ -116,6 +122,55 @@ describe("resolving a selection", () => {
     const resolved = resolveSelection(cfg, { provider_id: "a", model_id: "a1", thinking: "off" });
     expect(resolved?.levelIndex).toBe(0);
   });
+
+  it("uses the mode's remembered selection before the shared default", () => {
+    const withModes = config(cfg.providers, ["a", "a1", "high"], {
+      coding: { provider_id: "b", model_id: "b1", thinking: "low" },
+    });
+    expect(resolveSelection(withModes, null, "coding")?.provider.id).toBe("b");
+    expect(resolveSelection(withModes, null, "study")?.provider.id).toBe("a");
+    // A recorded selection still wins over the mode default.
+    expect(
+      resolveSelection(withModes, { provider_id: "a", model_id: "a1", thinking: "off" }, "coding")
+        ?.provider.id,
+    ).toBe("a");
+  });
+});
+
+describe("switching providers", () => {
+  const cfg = config([
+    provider("a", [model("a1", ["off", "high"], "high"), model("shared", ["off"], "off")]),
+    provider("b", [model("b1", ["low"], "low")]),
+  ]);
+
+  it("cycles through providers and wraps around", () => {
+    const first = { provider_id: "a", model_id: "a1", thinking: "high" };
+    const second = nextProvider(cfg, first, 1);
+    expect(second?.provider_id).toBe("b");
+    expect(second?.model_id).toBe("b1");
+    expect(second?.thinking).toBe("low");
+    expect(nextProvider(cfg, second, 1)?.provider_id).toBe("a");
+    expect(nextProvider(cfg, first, -1)?.provider_id).toBe("b");
+  });
+
+  it("keeps the model id when the target provider lists it", () => {
+    const target = nextProvider(
+      config([
+        provider("a", [model("shared", ["off"])]),
+        provider("b", [model("shared", ["off", "low"], "low")]),
+      ]),
+      { provider_id: "a", model_id: "shared", thinking: "off" },
+      1,
+    );
+    expect(target).toEqual({ provider_id: "b", model_id: "shared", thinking: "off" });
+  });
+
+  it("does nothing with fewer than two usable providers", () => {
+    expect(nextProvider(cfg, null, 1)?.provider_id).toBe("a");
+    expect(nextProvider(config([]), null, 1)).toBeNull();
+    expect(nextProvider(null, null, 1)).toBeNull();
+    expect(nextProvider(config([provider("a", [model("a1", ["off"])])]), null, 1)).toBeNull();
+  });
 });
 
 describe("a session's selection", () => {
@@ -149,6 +204,14 @@ describe("a session's selection", () => {
       model_id: "a1",
       thinking: "high",
     });
+  });
+
+  it("uses the mode's remembered selection for a fresh session", () => {
+    const withModes = config(cfg.providers, ["a", "a1", "high"], {
+      coding: { provider_id: "a", model_id: "a1", thinking: "off" },
+    });
+    expect(sessionSelection(withModes, null, null, "coding")?.thinking).toBe("off");
+    expect(sessionSelection(withModes, null, null, "study")?.thinking).toBe("high");
   });
 
   it("keeps the current level when the next model has it", () => {

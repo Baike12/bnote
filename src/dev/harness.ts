@@ -26,6 +26,7 @@ import { dailyPathFor, isDailyPath } from "@/daily/model";
 import { todayStamp } from "@/lib/todoStamp";
 import "./harnessCore";
 import "./harnessMounts";
+import "./harnessAgentModel";
 import "./harnessTranscript";
 import { TreeRow, LinkPanelState } from "./harnessTypes";
 
@@ -178,6 +179,8 @@ declare global {
     }) => () => void;
     /** Mount the real skill settings tab with stub rows (exact frontmatter flags), to verify the visibility badges. */
     __mountAgentSkillsTab: (skills: SkillInfo[]) => () => void;
+    /** Mount the real model settings tab with an in-memory two-provider catalog. */
+    __mountAgentModelTab: (mode?: "coding" | "creative" | "study" | "invest") => () => void;
     /** Mount the real project management view (project list / card lane / daily notes), returns the unmount function.
      *  contents preloads the file contents of the fake vault (vault-relative path -> text). */
     __mountProjects: (entries: string[], contents?: Record<string, string>) => Promise<() => void>;

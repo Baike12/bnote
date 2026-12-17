@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentConfig } from "@/lib/tauri";
-import { fromDraft, newModel, newProvider, toDraft } from "./agentCatalogDraft";
+import {
+  fromDraft,
+  newModel,
+  newProvider,
+  pruneDraftSelections,
+  renameModelInDraft,
+  toDraft,
+} from "./agentCatalogDraft";
 
 /**
  * The settings draft: the page edits patch text, the config holds objects. A
@@ -34,6 +41,9 @@ function config(): AgentConfig {
       },
     ],
     default_selection: { provider_id: "annto", model_id: "deepseek-flash", thinking: "high" },
+    mode_selections: {
+      coding: { provider_id: "annto", model_id: "deepseek-flash", thinking: "high" },
+    },
     subagent_models: {
       default: null,
       by_definition: {
@@ -60,6 +70,7 @@ describe("catalog draft round trip", () => {
     if (!result.ok) return;
     expect(result.parts.providers).toEqual(config().providers);
     expect(result.parts.default_selection).toEqual(config().default_selection);
+    expect(result.parts.mode_selections.coding?.thinking).toBe("high");
     expect(result.parts.subagent_models.by_definition.explore.thinking).toBe("off");
     expect(result.parts.default_selection?.thinking).toBe("high");
   });
@@ -289,6 +300,33 @@ describe("the draft does not write through to the loaded config", () => {
   });
 });
 
+describe("selection references stay aligned with edited models", () => {
+  it("renames a model id everywhere it is referenced", () => {
+    const draft = {
+      ...toDraft(config()),
+      mode_selections: {
+        coding: { provider_id: "annto", model_id: "deepseek-flash", thinking: "high" },
+        study: { provider_id: "other", model_id: "deepseek-flash", thinking: "off" },
+      },
+    };
+    const renamed = renameModelInDraft(draft, "annto", "deepseek-flash", "deepseek-v3");
+    expect(renamed.default_selection?.model_id).toBe("deepseek-v3");
+    expect(renamed.mode_selections.coding?.model_id).toBe("deepseek-v3");
+    expect(renamed.mode_selections.study?.model_id).toBe("deepseek-flash");
+    expect(renamed.subagent_models.by_definition.explore?.model_id).toBe("deepseek-v3");
+  });
+
+  it("drops selections whose provider or model was deleted", () => {
+    const draft = toDraft(config());
+    draft.providers = [];
+    const pruned = pruneDraftSelections(draft);
+    expect(pruned.default_selection).toBeNull();
+    expect(pruned.mode_selections).toEqual({});
+    expect(pruned.subagent_models.default).toBeNull();
+    expect(pruned.subagent_models.by_definition).toEqual({});
+  });
+});
+
 describe("new entries", () => {
   it("start with a placeholder identity the backend replaces on save", () => {
     const provider = newProvider(0);
@@ -301,6 +339,7 @@ describe("new entries", () => {
       fromDraft({
         providers: [provider],
         default_selection: null,
+        mode_selections: {},
         subagent_models: { default: null, by_definition: {} },
       }).ok,
     ).toBe(true);

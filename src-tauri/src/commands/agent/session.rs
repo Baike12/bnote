@@ -84,7 +84,11 @@ pub(crate) async fn start_session(
     } = req;
     let session_mode = SessionMode::parse(mode.as_deref())?;
     let cfg = crate::agent::AgentConfig::load();
-    let resolved = cfg.resolve_session(selection.as_ref(), model.as_ref())?;
+    let resolved = cfg.resolve_session_for_mode(
+        session_mode.definition_id(),
+        selection.as_ref(),
+        model.as_ref(),
+    )?;
     if resolved.api_key.is_empty() {
         return Err("NO_API_KEY: 在设置的 Agent 部分填写 API Key".into());
     }

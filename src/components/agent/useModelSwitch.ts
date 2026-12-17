@@ -2,6 +2,7 @@ import { useCallback, useMemo, type RefObject } from "react";
 import {
   agentApi,
   type AgentConfig,
+  type AgentMode,
   type ModelSelection,
   type SessionModelConfig,
 } from "@/lib/tauri";
@@ -16,6 +17,8 @@ import type { TranscriptWriter } from "./transcriptWriter";
 export function useModelSwitch(args: {
   activeConv: Conv | null;
   agentConfig: AgentConfig | null;
+  /** The panel's agent mode: fresh sessions resolve their own mode's default. */
+  mode: AgentMode;
   activeKeyRef: RefObject<string | null>;
   convsRef: RefObject<Conv[]>;
   selectionByConvRef: RefObject<Map<string, ModelSelection>>;
@@ -29,6 +32,7 @@ export function useModelSwitch(args: {
   const {
     activeConv,
     agentConfig,
+    mode,
     activeKeyRef,
     convsRef,
     selectionByConvRef,
@@ -105,11 +109,18 @@ export function useModelSwitch(args: {
     // The ref is the immediate writer (a swap is reflected before the backend
     // answers); the conv's field is the state that survives a rollback.
     const own = key ? (selectionByConvRef.current.get(key) ?? activeConv?.selection) : undefined;
-    return sessionSelection(agentConfig, own, activeConv?.model);
-  }, [agentConfig, activeConv?.key, activeConv?.selection, activeConv?.model, selectionByConvRef]);
+    return sessionSelection(agentConfig, own, activeConv?.model, mode);
+  }, [
+    agentConfig,
+    activeConv?.key,
+    activeConv?.selection,
+    activeConv?.model,
+    selectionByConvRef,
+    mode,
+  ]);
   const contextLimit =
     activeConv?.model?.contextWindow ??
-    resolveSelection(agentConfig, activeSelection)?.model.context_window ??
+    resolveSelection(agentConfig, activeSelection, mode)?.model.context_window ??
     0;
   const activeUsage = activeConv?.usage ?? null;
 

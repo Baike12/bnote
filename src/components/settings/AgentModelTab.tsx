@@ -6,6 +6,8 @@ import {
   fromDraft,
   newModel,
   newProvider,
+  pruneDraftSelections,
+  renameModelInDraft,
   toDraft,
   type CatalogDraft,
   type LevelDraft,
@@ -14,91 +16,7 @@ import {
 } from "./agentCatalogDraft";
 import { SettingsCard, Row, SettingsSelect, Toggle } from "./primitives";
 import { AgentLoading, displayPath, MODE_LABEL } from "./agentTabsShared";
-
-/** A provider/model/level picker (three selects): the default model row and the expanded subagent rows. */
-function SelectionControl({
-  draft,
-  value,
-  onChange,
-  inheritLabel,
-  className,
-}: {
-  draft: CatalogDraft;
-  value: ModelSelection | null;
-  onChange: (value: ModelSelection | null) => void;
-  /** When set, the empty provider option means it (inherits the parent session). */
-  inheritLabel?: string;
-  /** Extra class on the picker (the subagent wrapper widens its selects). */
-  className?: string;
-}) {
-  const provider = draft.providers.find((p) => p.id === value?.provider_id) ?? null;
-  const model = provider?.models.find((m) => m.id === value?.model_id) ?? null;
-  const levels = model?.thinking ?? [];
-  const lastLevel = levels.length > 0 ? (levels[levels.length - 1]?.id ?? "") : "";
-  const level = levels.some((l) => l.id === value?.thinking)
-    ? (value?.thinking ?? "")
-    : model?.default_thinking || lastLevel;
-  const pickModel = (providerId: string, modelId: string) => {
-    const nextProvider = draft.providers.find((p) => p.id === providerId);
-    const nextModel = nextProvider?.models.find((m) => m.id === modelId);
-    if (!nextProvider || !nextModel) {
-      onChange(null);
-      return;
-    }
-    const thinking = nextModel.thinking.some((l) => l.id === value?.thinking)
-      ? (value?.thinking ?? "")
-      : nextModel.default_thinking || nextModel.thinking[nextModel.thinking.length - 1]?.id || "";
-    onChange({ provider_id: providerId, model_id: modelId, thinking });
-  };
-  return (
-    <span className={className ? `agent-selection ${className}` : "agent-selection"}>
-      <SettingsSelect<string>
-        value={value?.provider_id ?? ""}
-        onChange={(id) => {
-          if (!id) {
-            onChange(null);
-            return;
-          }
-          const next = draft.providers.find((p) => p.id === id)?.models[0];
-          if (next) pickModel(id, next.id);
-        }}
-      >
-        {inheritLabel && <option value="">{inheritLabel}</option>}
-        {draft.providers.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name || p.id || "未命名供应商"}
-          </option>
-        ))}
-      </SettingsSelect>
-      <SettingsSelect<string>
-        value={value?.model_id ?? ""}
-        onChange={(id) => {
-          if (value && id) pickModel(value.provider_id, id);
-        }}
-      >
-        {!provider && <option value="">—</option>}
-        {provider?.models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.name || m.id || "未命名模型"}
-          </option>
-        ))}
-      </SettingsSelect>
-      <SettingsSelect<string>
-        value={level}
-        onChange={(id) => {
-          if (value) onChange({ ...value, thinking: id });
-        }}
-      >
-        {levels.length === 0 && <option value="">—</option>}
-        {levels.map((l) => (
-          <option key={l.id} value={l.id}>
-            {levelLabel(l.id)}
-          </option>
-        ))}
-      </SettingsSelect>
-    </span>
-  );
-}
+import { SelectionControl } from "./AgentSelectionControl";
 
 /**
  * One picker row of the subagent card. Most rows never leave the default
@@ -328,7 +246,7 @@ function ModelEditor({
               </div>
             )}
             {model.thinking.map((level, index) => (
-              <div className="agent-level-row" key={`${level.id}-${index}`}>
+              <div className="agent-level-row" key={index}>
                 <input
                   className="settings-input agent-level-id"
                   value={level.id}
@@ -447,7 +365,7 @@ function ProviderEditor({
         </div>
         {provider.models.map((model, index) => (
           <ModelEditor
-            key={`${model.id}-${index}`}
+            key={index}
             provider={provider}
             model={model}
             onPatch={(patch) => patchModel(index, patch)}
@@ -518,11 +436,35 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
 
   const edit = (patch: Partial<CatalogDraft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const editProvider = (index: number, patch: Partial<ProviderDraft>) =>
-    edit({
-      providers: draft.providers.map((p, i) => (i === index ? { ...p, ...patch } : p)),
+    setDraft((d) => {
+      if (!d) return d;
+      const prev = d.providers[index];
+      if (!prev) return d;
+      const next = { ...prev, ...patch };
+      let result: CatalogDraft = {
+        ...d,
+        providers: d.providers.map((p, i) => (i === index ? next : p)),
+      };
+      // An id edit (same number of models) must carry every saved selection
+      // along, otherwise the default/subagent pickers point at the old id.
+      if (prev.models.length === next.models.length) {
+        next.models.forEach((model, i) => {
+          const old = prev.models[i];
+          if (old && old.id !== model.id) {
+            result = renameModelInDraft(result, next.id, old.id, model.id);
+          }
+        });
+      }
+      return pruneDraftSelections(result);
     });
   const removeProvider = (index: number) =>
-    edit({ providers: draft.providers.filter((_, i) => i !== index) });
+    setDraft((d) => {
+      if (!d) return d;
+      return pruneDraftSelections({
+        ...d,
+        providers: d.providers.filter((_, i) => i !== index),
+      });
+    });
   const editSubagent = (id: string | null, value: ModelSelection | null) => {
     if (id === null) {
       edit({ subagent_models: { ...draft.subagent_models, default: value } });
@@ -544,6 +486,20 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
     setErrors([]);
     try {
       await agentApi.saveConfig({ ...cfg, ...result.parts });
+      // The backend normalizes the catalog (ids, defaults, seeded levels) and
+      // live options like log_requests/concurrency read this cfg on their next
+      // save: reload it so a later toggle cannot overwrite the saved catalog
+      // with a stale copy.
+      const saved = await agentApi.getConfig().catch((e) => {
+        console.warn("[settings] reload agent config", e);
+        return null;
+      });
+      if (saved) {
+        setCfg(saved);
+        setDraft(toDraft(saved));
+      } else {
+        setCfg({ ...cfg, ...result.parts });
+      }
       bump();
       showToast("模型配置已保存;已开的会话不受影响,可在输入框底部切换");
     } catch (e) {
@@ -612,7 +568,7 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
         )}
         {draft.providers.map((provider, index) => (
           <ProviderEditor
-            key={`${provider.id}-${index}`}
+            key={index}
             provider={provider}
             onPatch={(patch) => editProvider(index, patch)}
             onRemove={() => removeProvider(index)}
@@ -622,16 +578,24 @@ export function AgentModelTab({ mode }: { mode: AgentMode }) {
 
       <SettingsCard
         title="默认模型"
-        desc="新会话使用这个模型与思考强度;已开的会话用自己的,可在输入框底部的模型切换里改。"
+        desc={`各模式分别记住自己的供应商与模型:这里是${MODE_LABEL[mode]}模式新会话使用的模型与思考强度,已开的会话用自己的,可在输入框底部的模型切换里改。`}
       >
         <Row
-          label="默认模型"
+          label={`${MODE_LABEL[mode]}模式默认模型`}
           desc="供应商 / 模型 / 思考强度"
           control={
             <SelectionControl
               draft={draft}
-              value={draft.default_selection}
-              onChange={(value) => edit({ default_selection: value })}
+              value={draft.mode_selections[mode] ?? draft.default_selection}
+              onChange={(value) =>
+                setDraft((d) => {
+                  if (!d) return d;
+                  const mode_selections = { ...d.mode_selections };
+                  if (value) mode_selections[mode] = value;
+                  else delete mode_selections[mode];
+                  return { ...d, mode_selections };
+                })
+              }
             />
           }
         />

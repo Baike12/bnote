@@ -38,6 +38,37 @@ pub async fn agent_save_config(
     Ok(())
 }
 
+/// Remembers the active model selection of one agent mode (the ⌘M provider
+/// switch). Only that mode's new sessions follow it; other modes keep their
+/// own selection and open sessions keep the one they started with.
+#[tauri::command]
+pub async fn agent_set_mode_selection(
+    mode: String,
+    selection: crate::agent::models::ModelSelection,
+) -> CmdResult<crate::agent::models::ModelSelection> {
+    let agent_mode = crate::agent::home::AgentMode::parse(&mode)
+        .ok_or_else(|| format!("INVALID_MODE: 未知的会话模式 {mode:?}"))?;
+    tauri::async_runtime::spawn_blocking(
+        move || -> Result<crate::agent::models::ModelSelection, String> {
+            let mut cfg = crate::agent::AgentConfig::load();
+            let resolved = cfg.resolve(Some(&selection))?;
+            if resolved.api_key.is_empty() {
+                return Err(format!(
+                    "NO_API_KEY: 供应商 {} 没有填写 API Key",
+                    resolved.provider_name
+                ));
+            }
+            let normalized = resolved.selection();
+            cfg.mode_selections
+                .insert(agent_mode.id().to_string(), normalized.clone());
+            cfg.save()?;
+            Ok(normalized)
+        },
+    )
+    .await
+    .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
 /// The subagent definitions the settings page configures a model for (CC's
 /// `--agents` list: id, display name, description).
 #[derive(serde::Serialize)]
