@@ -51,8 +51,6 @@ import { perfEnd, perfFields, perfStart } from "@/perf/trace";
 
 /** What bnote currently wants active — editor vim mode or an open modal. */
 let desired: string | null = null;
-/** Editor-side dedup: only real vim-mode transitions call imeApply. */
-let lastEditorTarget: string | null = null;
 /** Source active before bnote's first forced switch of this focus session. */
 let baseline: string | null = null;
 /** True while bnote is unfocused and baseline has been handed back. */
@@ -159,7 +157,9 @@ function launchSwitch(target: string, handback = false): void {
     })
     .catch((e) => {
       console.warn("[bnote] set input source failed", e);
-      lastEditorTarget = null; // allow retry on the next transition
+      // Clear the intent when it is still the current one so the next editor
+      // update or focus reconcile retries it; a newer intent stays untouched.
+      if (desired === target) desired = null;
       perfEnd(t, "ime.switch", IME_FAILED_FIELDS, target);
     });
 }
@@ -257,7 +257,12 @@ export function imeOnComposerFocus(force = false): void {
   if (skillSearch) {
     const { settings } = useAppStore.getState();
     if (!settings.ime.enabled) return;
-    requestTarget(settings.ime.normalSource, force);
+    // The picker's begin call already forced the English intent when it
+    // opened. A focus event arriving after that (the shortcut focuses the
+    // box, then the DOM focus event lands) must not force a second identical
+    // command: `force` is for re-asserting a source after the user changed it
+    // by hand, not for echoing the picker's own intent.
+    requestTarget(settings.ime.normalSource, false);
     return;
   }
   if (useAppStore.getState().settings.vim) {
@@ -452,6 +457,11 @@ export function imeSyncToEditor(force = false): void {
 
 /** The input source the current UI context wants, or null for "leave it". */
 function imeDesiredSource(settings: Settings, modal: ModalKind): string | null {
+  // The picker owns the box while it is open: ASCII search, regardless of the
+  // vim mode or the Chinese-field marker. Keeping this in the same resolver as
+  // the update listener means a document edit while the picker is open (typing
+  // the skill name) cannot request the writing source underneath it.
+  if (skillSearch) return settings.ime.normalSource;
   if (modal === "switcher") return settings.ime.normalSource;
   if (modal) return null; // e.g. quick-add naming wants the user's own source
   if (!settings.vim) return null;
@@ -561,18 +571,13 @@ export function imeOnWindowFocus(): void {
 export function imeSwitchExtension(): Extension {
   return EditorView.updateListener.of(() => {
     const { settings, modal } = useAppStore.getState();
-    if (!settings.vim || !settings.ime.enabled) {
-      // Reset so re-enabling fires a fresh switch instead of a stale no-op.
-      lastEditorTarget = null;
-      return;
-    }
+    if (!settings.vim || !settings.ime.enabled) return;
     const target = imeDesiredSource(settings, modal);
-    if (!target) {
-      lastEditorTarget = null;
-      return;
-    }
-    if (target === lastEditorTarget) return;
-    lastEditorTarget = target;
+    if (!target) return;
+    // `requestTarget`'s `desired` is the single authority for dedup: a mode
+    // change, a picker close and a focus reconcile all write the same intent
+    // slot, so a second listener-side target cache can disagree with it after
+    // those paths and silently skip the next real mode transition.
     imeApply(target);
   });
 }

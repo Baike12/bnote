@@ -298,6 +298,12 @@ pub(crate) struct ImeIntent {
     pub(crate) target: String,
 }
 
+impl ImeIntent {
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
 impl ImeCoordinator {
     fn begin(&mut self, target: String) -> ImeIntent {
         self.next_generation = self.next_generation.wrapping_add(1).max(1);

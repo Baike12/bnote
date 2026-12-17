@@ -474,10 +474,17 @@ export function useAgentConversation(args: AgentConversationArgs) {
   // land here, so one rule covers both entry points. A layout effect: the
   // cleanup runs in the same task as the key/click that closed the picker, so
   // the return switch is issued before the next typed character can race it.
+  // Key the effect on the boolean open state: a kind change while closed (or
+  // the mount from undefined to skill) must not run a cleanup that briefly
+  // ends the scope and requests the writing source underneath the picker. The
+  // shortcut opens the scope directly in the same task as the key; the effect
+  // call is idempotent and covers typing the slash.
+  const skillPickerOpen = suggestTrigger?.kind === "skill";
   useLayoutEffect(() => {
-    if (suggestTrigger?.kind === "skill") imeBeginSkillSearch();
+    if (!skillPickerOpen) return;
+    imeBeginSkillSearch();
     return () => imeEndSkillSearch();
-  }, [suggestTrigger?.kind]);
+  }, [skillPickerOpen]);
 
   const { onComposerChange, onComposerKeyDownCapture, onComposerPasteCapture, onComposerBlur } =
     useComposerHandlers({

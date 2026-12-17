@@ -115,9 +115,62 @@ describe("the typing context follows a real switch", () => {
     const layout = conversation.lastIndexOf("useLayoutEffect", begin);
     const passive = conversation.lastIndexOf("useEffect", begin);
     expect(layout).toBeGreaterThan(passive);
-    const effect = conversation.slice(layout, begin + 120);
-    expect(effect).toContain('suggestTrigger?.kind === "skill"');
+    const effect = conversation.slice(Math.max(0, layout - 160), begin + 220);
+    expect(effect).toContain('const skillPickerOpen = suggestTrigger?.kind === "skill"');
+    // Closed state returns early: an effect cleanup must exist only while the
+    // picker is open, otherwise a kind transition invokes imeEndSkillSearch
+    // underneath the picker and fires a second, opposite intent in the same
+    // commit (the duplicate switch on opening the shortcut).
+    expect(effect.indexOf("if (!skillPickerOpen) return;")).toBeGreaterThan(-1);
+    expect(effect.indexOf("if (!skillPickerOpen) return;")).toBeLessThan(
+      effect.indexOf("imeEndSkillSearch"),
+    );
     expect(effect).toContain("imeEndSkillSearch");
+  });
+
+  it("plain keys are held at the native event pump until the context is confirmed", () => {
+    // The switch crosses IPC and the AppKit context transition; a key pressed
+    // in that window would otherwise enter AppKit on the old input method
+    // (normal-mode motions compose with Sogou, insert typing stays Latin). The
+    // monitor arms before the hand-off, flushes on the main-thread confirmation
+    // before the helper leg, and releases on every give-up path.
+    const keys = read("src-tauri/src/ime_keys.rs");
+    expect(keys).toContain("addLocalMonitorForEventsMatchingMask_handler");
+    expect(keys).toContain("NSEventMask::KeyDown | NSEventMask::KeyUp");
+    expect(keys).toContain("NSEventModifierFlags::Command");
+    expect(keys).toContain("sendEvent");
+    expect(read("src-tauri/src/lib.rs")).toContain("ime_keys::install()");
+    const commands = read("src-tauri/src/commands/ime.rs");
+    const body = commands.slice(
+      commands.indexOf("pub async fn set_input_source"),
+      commands.indexOf("async fn hand_off_context"),
+    );
+    const arm = body.indexOf("ime_keys::arm");
+    expect(arm).toBeGreaterThan(-1);
+    expect(arm).toBeLessThan(body.indexOf("hand_off_context"));
+    expect(body).toContain("release_keys(");
+    expect(commands).toContain("ime_keys::release_for");
+    // The flush lives in the main-thread hand-off, after the context write and
+    // before the reply wakes the helper.
+    const handoff = commands.slice(commands.indexOf("async fn hand_off_context"));
+    const apply = handoff.indexOf("apply_context_source");
+    const flush = handoff.indexOf("ime_keys::flush_for");
+    const reply = handoff.indexOf("tx.send(", flush);
+    expect(apply).toBeGreaterThan(-1);
+    expect(flush).toBeGreaterThan(apply);
+    expect(reply).toBeGreaterThan(flush);
+  });
+
+  it("a document edit while the skill picker is open stays on the English source", () => {
+    // The update listener and the explicit sync share one target resolver:
+    // without the picker in it, typing the skill name in insert mode asks for
+    // the writing source underneath the open picker.
+    const source = read("src/editor/imeSwitch.ts");
+    const resolver = source.slice(
+      source.indexOf("function imeDesiredSource"),
+      source.indexOf("export function insertRegionWantsEnglishAt"),
+    );
+    expect(resolver).toContain("if (skillSearch) return settings.ime.normalSource");
   });
 
   it("the source goes to the app's own context, not through a focus re-mount", () => {

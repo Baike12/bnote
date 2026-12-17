@@ -189,3 +189,42 @@ fn the_helper_is_long_lived_self_healing_and_invisible() {
         "the helper is long-lived: it serves the line protocol until stdin EOF"
     );
 }
+
+#[test]
+fn the_key_gate_holds_input_until_the_hand_off_confirms_the_context() {
+    let lib = read("src/lib.rs");
+    assert!(
+        lib.contains("pub mod ime_keys;") && lib.contains("ime_keys::install()"),
+        "the app must declare and install the native key-event gate"
+    );
+    let keys = read("src/ime_keys.rs");
+    assert!(
+        keys.contains("addLocalMonitorForEventsMatchingMask_handler")
+            && keys.contains("NSEventMask::KeyDown | NSEventMask::KeyUp")
+            && keys.contains("NSEventModifierFlags::Command")
+            && keys.contains("sendEvent"),
+        "the gate must hold plain key events and replay them through AppKit; \
+         Command chords stay live for menu equivalents and clipboard"
+    );
+    let commands = read("src/commands/ime.rs");
+    let start = index_of(&commands, "pub async fn set_input_source");
+    let end = index_of(&commands, "async fn hand_off_context");
+    let body = &commands[start..end];
+    let arm = index_of(body, "ime_keys::arm");
+    assert!(
+        arm < index_of(body, "hand_off_context"),
+        "the gate must be armed before the asynchronous hand-off is dispatched"
+    );
+    assert!(
+        body.contains("release_keys(") && commands.contains("ime_keys::release_for"),
+        "every give-up path of set_input_source must release the held keys"
+    );
+    let handoff = &commands[index_of(&commands, "async fn hand_off_context")..];
+    let apply = index_of(handoff, "apply_context_source");
+    let flush = index_of(handoff, "ime_keys::flush_for");
+    assert!(
+        apply < flush && handoff[flush..].contains("tx.send("),
+        "held keys must replay on the main thread right after the context write, \
+         before the reply starts the helper leg"
+    );
+}

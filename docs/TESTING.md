@@ -361,13 +361,15 @@ registration, or a browser-bridge arm whose name no longer exists. The two
 
 ## Structural gate: IME switching
 
-A mode switch works only as one composed chain, and two of its legs are
+A mode switch works only as one composed chain, and several of its legs are
 invisible to the compiler and to every functional test: the TIS select must
 run in the helper process (in-process, it freezes the UI thread for the whole
-call), and a confirmed switch must hand the new source to the app's own text
-input context (otherwise the menu bar moves while WebKit keeps typing latin).
-Both legs have already been reverted by "simplification" edits that shipped a
-broken build.
+call), a confirmed switch must hand the new source to the app's own text
+input context (otherwise the menu bar moves while WebKit keeps typing latin),
+and plain key events must be held at the native event pump until that context
+is confirmed (otherwise the next key after Esc / `i` / a skill pick enters
+AppKit on the old input method). Legs like these have already been reverted by
+"simplification" edits that shipped a broken build.
 
 - `src/editor/imeArchitecture.gate.test.ts` (unit) reads the front-end and
   backend sources and locks the chain: the editor composition, the app-shell

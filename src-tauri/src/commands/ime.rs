@@ -147,9 +147,22 @@ fn system_select_allowed(applied: Option<bool>) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+fn release_keys(app: &tauri::AppHandle, generation: u64) {
+    if let Err(error) = app.run_on_main_thread(move || crate::ime_keys::release_for(generation)) {
+        eprintln!("[bnote] ime key release dispatch failed: {error}");
+    }
+}
+
+#[cfg(target_os = "macos")]
 #[tauri::command]
 pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<SetImeOutcome> {
     let intent = crate::ime_tis::begin_intent(id.clone())?;
+    let generation = intent.generation();
+    // From here until the context is confirmed (or this intent gives up),
+    // plain key events are held at the event pump: a key pressed right after
+    // the mode change must not enter AppKit while the WebView still carries
+    // the old input method.
+    crate::ime_keys::arm(generation);
 
     // Context first: the property is still different while the system source
     // has not moved, so AppKit performs one real context transition. A pass
@@ -157,7 +170,16 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
     // watcher, or the app simply had no context yet) writes the same way; the
     // destructive rebuild is only the retry for a present context whose
     // property transition did not stick.
-    let mut handoff = hand_off_context(app.clone(), id.clone(), intent.clone(), false).await?;
+    let mut handoff = match hand_off_context(app.clone(), id.clone(), intent.clone(), false).await {
+        Ok(handoff) => handoff,
+        Err(error) => {
+            if let Err(coordinator) = crate::ime_tis::abandon_intent(&intent) {
+                eprintln!("[bnote] ime intent abandon failed: {coordinator}");
+            }
+            release_keys(&app, generation);
+            return Err(error);
+        }
+    };
     if handoff.superseded {
         return Ok(superseded_outcome(handoff.ms));
     }
@@ -165,7 +187,16 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
         // The property did not stick. Retry once before exposing the system
         // source; it is a destructive rebuild only when the property already
         // reads the target (the stale-session case).
-        handoff = hand_off_context(app.clone(), id.clone(), intent.clone(), true).await?;
+        handoff = match hand_off_context(app.clone(), id.clone(), intent.clone(), true).await {
+            Ok(handoff) => handoff,
+            Err(error) => {
+                if let Err(coordinator) = crate::ime_tis::abandon_intent(&intent) {
+                    eprintln!("[bnote] ime intent abandon failed: {coordinator}");
+                }
+                release_keys(&app, generation);
+                return Err(error);
+            }
+        };
         if handoff.superseded {
             return Ok(superseded_outcome(handoff.ms));
         }
@@ -176,7 +207,14 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
     // thing while the WebView types another. Keep the intent pending and wait
     // for AppKit's next window update to expose a real input context.
     if !system_select_allowed(handoff.applied) {
-        crate::ime_tis::mark_intent_missed(&intent)?;
+        if let Err(coordinator) = crate::ime_tis::mark_intent_missed(&intent) {
+            release_keys(&app, generation);
+            return Err(coordinator);
+        }
+        // No context accepted the target: nothing moved in the WebView, so the
+        // held keys must not wait for a retry that belongs to a later window
+        // update. Release them to the input machinery that is actually active.
+        release_keys(&app, generation);
         arm_context_ready_retry(app);
         eprintln!(
             "[bnote] set_input_source({id}) deferred: context={:?} {} {:.2}ms; system source unchanged",
@@ -228,17 +266,26 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
                 }
             }
             if let Err(coordinator) = crate::ime_tis::abandon_intent(&intent) {
+                release_keys(&app, generation);
                 return Err(format!("{error}; {coordinator}"));
             }
+            release_keys(&app, generation);
             return Err(error);
         }
     };
 
     if handoff.applied == Some(true) {
-        crate::ime_tis::settle_intent(&intent)?;
-    } else {
-        crate::ime_tis::mark_intent_missed(&intent)?;
+        if let Err(coordinator) = crate::ime_tis::settle_intent(&intent) {
+            release_keys(&app, generation);
+            return Err(coordinator);
+        }
+    } else if let Err(coordinator) = crate::ime_tis::mark_intent_missed(&intent) {
+        release_keys(&app, generation);
+        return Err(coordinator);
     }
+    // The hand-off already flushed on success; this disarms a generation whose
+    // queue was empty and is a no-op once a newer intent owns the gate.
+    release_keys(&app, generation);
 
     eprintln!(
         "[bnote] set_input_source({id}) -> switched={switched} tis={tis_ms:.1}ms ctx={:?} {} {:.2}ms",
@@ -304,6 +351,13 @@ async fn hand_off_context(
         // different failures with different owners (retry vs the switch).
         let source = crate::ime_tis::context_source_id();
         let ms = started.elapsed().as_secs_f64() * 1000.0;
+        // The context is ready: replay the keys held during the transition
+        // before the reply wakes the helper leg (the helper updates the menu
+        // bar, which typing does not depend on). Only the current intent owns
+        // the gate; a superseded generation leaves the queue to its successor.
+        if applied == Some(true) && crate::ime_tis::intent_is_current(&intent) {
+            crate::ime_keys::flush_for(intent.generation());
+        }
         if let Err(e) = tx.send(ContextHandoff {
             applied,
             previous,

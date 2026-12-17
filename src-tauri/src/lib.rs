@@ -9,6 +9,8 @@ pub mod dict;
 #[cfg(target_os = "macos")]
 pub mod ime_daemon;
 #[cfg(target_os = "macos")]
+pub mod ime_keys;
+#[cfg(target_os = "macos")]
 pub mod ime_tis;
 pub mod invest;
 pub mod lsp;
@@ -316,6 +318,12 @@ pub fn run() {
             // owns the appearance. See commands/cursor/.
             #[cfg(target_os = "macos")]
             commands::cursor::install();
+
+            // Input-source gate: plain keys are held for the few milliseconds
+            // between a vim/skill mode change and the WebView's input context
+            // taking the new source, so they can never enter the old IME.
+            #[cfg(target_os = "macos")]
+            ime_keys::install();
 
             // Debug builds also answer on a loopback port so the same UI can be
             // driven from a browser tab (see `devbridge`).

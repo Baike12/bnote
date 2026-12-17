@@ -497,11 +497,16 @@ describe("the slash skill picker's English scope", () => {
     expect(setInputSource).toHaveBeenLastCalledWith(EN);
   });
 
-  it("the composer's focus handler does not take English back while the picker is open", async () => {
+  it("the composer's focus handler does not take English back while the picker is open, nor re-send it", async () => {
     imeBeginSkillSearch();
     await drain();
+    expect(setInputSource).toHaveBeenCalledTimes(1);
+    // The shortcut focuses the box; the DOM focus event can land after the
+    // picker's own intent went out. A forced focus reconcile must not echo a
+    // second identical command (the duplicate that doubled the round trip).
     imeOnComposerFocus(true);
     await drain();
+    expect(setInputSource).toHaveBeenCalledTimes(1);
     expect(setInputSource).toHaveBeenLastCalledWith(EN);
     expect(setInputSource.mock.calls.map(([source]) => source)).not.toContain(ZH);
   });

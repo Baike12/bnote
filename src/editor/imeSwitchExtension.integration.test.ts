@@ -31,7 +31,14 @@ vi.mock("@/lib/tauri", () => ({ api: tauri }));
 const vimMode = vi.hoisted(() => ({ current: null as "insert" | "normal" | "visual" | null }));
 vi.mock("./vim/vim", () => ({ currentVimMode: () => vimMode.current }));
 
-import { imeOnContextReady, imeOnEditorFocus, imeSwitchExtension, imeYield } from "./imeSwitch";
+import {
+  imeBeginSkillSearch,
+  imeEndSkillSearch,
+  imeOnContextReady,
+  imeOnEditorFocus,
+  imeSwitchExtension,
+  imeYield,
+} from "./imeSwitch";
 import { registerEditorView, unregisterEditorView } from "./api";
 import { useAppStore } from "@/state/appStore";
 
@@ -199,6 +206,40 @@ describe("the editor-level switch chain", () => {
     view.dispatch({ selection: { anchor: 4 } });
     await tick();
 
+    expect(tauri.setInputSource).toHaveBeenCalledTimes(1);
+    expect(tauri.setInputSource).toHaveBeenCalledWith(ABC);
+  });
+
+  it("a picker-closed insert mode still switches to normal after typing under the English scope", async () => {
+    const view = mount();
+    resetListener(view);
+    vimMode.current = "insert";
+    view.dispatch({});
+    await tick();
+    tauri.setInputSource.mockClear();
+
+    imeBeginSkillSearch();
+    await tick();
+    expect(tauri.setInputSource).toHaveBeenLastCalledWith(ABC);
+    tauri.setInputSource.mockClear();
+
+    // Typing the skill name under the open picker must stay English: one
+    // resolver owns the target, and no duplicate switch goes out.
+    view.dispatch({ changes: { from: 5, insert: "c" } });
+    await tick();
+    expect(tauri.setInputSource).not.toHaveBeenCalled();
+
+    imeEndSkillSearch();
+    await tick();
+    expect(tauri.setInputSource).toHaveBeenLastCalledWith(SOGOU);
+    tauri.setInputSource.mockClear();
+
+    // Returning to normal mode after the picker path moved the intent to
+    // Chinese must still send the English source: the listener has no second
+    // target cache that could have gone stale against the shared intent.
+    vimMode.current = "normal";
+    view.dispatch({});
+    await tick();
     expect(tauri.setInputSource).toHaveBeenCalledTimes(1);
     expect(tauri.setInputSource).toHaveBeenCalledWith(ABC);
   });

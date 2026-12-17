@@ -224,16 +224,19 @@ UI thread directly:
 | idle > 2 min | p50 52.6 ms, max 166 ms | a third-party IME being activated (`Sogou`) |
 | 2026-11-12 real session (14 switches) | 3.5–103.9 ms, median ~30 ms | mix of the rows above |
 
-**Since the helper daemon (`src-tauri/src/ime_daemon.rs`), this cost no longer
-touches the app's main thread.** TIS runs in a helper process — this binary
-re-executed with `--ime-helper` (no Tauri, no windows, steals no focus), long
-lived, one JSON line per request over stdin/stdout:
+**Since the helper daemon (`src-tauri/src/ime_daemon.rs`), the TIS select
+itself runs off the app's main thread.** TIS runs in a helper process — this
+binary re-executed with `--ime-helper` (no Tauri, no windows, steals no focus),
+long lived, one JSON line per request over stdin/stdout:
 
 - `set_input_source` / `get_current_input_source` / `list_input_sources` write
-  one pipe line and read the answer; the UI thread never runs TIS. A real
-  switch is **one command**: the app's input context gets the target source
-  first, then the helper selects the same source for the system. Two commands
-  left a window in which the context and the menu bar could disagree.
+  one pipe line and read the answer. A real switch is **one command**: the
+  app's input context gets the target source first, then the helper selects the
+  same source for the system. Two commands left a window in which the context
+  and the menu bar could disagree. The AppKit context hand-off still runs on
+  the main thread and its property transition can cost 5–25 ms in real traces
+  (`contextMs`; when the context already reads the target the write is skipped
+  and costs microseconds).
 - The helper keeps the TIS reference cache and the one-time initialization warm
   across switches (`imeWarmUp` still triggers them at startup, now inside the
   helper).
@@ -322,6 +325,20 @@ Two things this leg deliberately does **not** do:
   immediately and a late old command cannot overwrite it. The picker's
   return-to-Chinese scope runs from a layout effect so the key/click that
   closes the picker issues the new intent in the same task.
+- **Plain keys wait for the transition instead of entering the old IME
+  (`src-tauri/src/ime_keys.rs`).** The switch crosses IPC and the main-thread
+  context hand-off, so a key pressed immediately after Esc / `i` / a skill pick
+  could reach AppKit before the WebView's input context had changed and be
+  consumed by the old input method (Sogou composing a normal-mode motion, or
+  insert typing staying Latin). A local `NSEvent` monitor holds plain key
+  events (Command chords pass through so menu equivalents and clipboard stay
+  live) while an intent generation is armed. The main-thread hand-off flushes
+  the held keys in order as soon as the context reports the target — before the
+  helper leg updates the menu bar, because typing readiness is the context.
+  A missed or failed intent releases its held keys, and a newer generation
+  keeps the queue armed for its own hand-off. The front-end target resolver
+  also owns `skillSearch`, and the focus event that follows the shortcut no
+  longer forces a duplicate English command.
 
 ## 7. Where the hot path lives (map)
 
