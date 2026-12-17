@@ -522,6 +522,52 @@ function agentCodeLine(): BoxScenario {
   };
 }
 
+function agentCodeWrap(): BoxScenario {
+  return {
+    id: "agent-code-wrap",
+    title: "agent code blocks wrap long lines inside their bounds",
+    async run(ctx) {
+      const longLine = `const value = "${"word ".repeat(80).trim()}";`;
+      const longToken = `"${"a".repeat(400)}"`;
+      const unmount = window.__mountTranscript([
+        { type: "user", at: 1_000, text: "输出长代码" },
+        {
+          type: "assistant",
+          at: 2_000,
+          text: ["```js", "const x = 1;", "```", "", "```", longLine, longToken, "```"].join("\n"),
+        },
+      ]);
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, ["#transcript-host", ".agent-code"]);
+      const host = ctx.element("#transcript-host");
+      ctx.check("transcript host exists", host !== null);
+      if (host) host.classList.add("agent-panel");
+      await ctx.waitFor("two code blocks", () => ctx.elements(".agent-code").length === 2);
+
+      const blocks = ctx.elements(".agent-code");
+      const short = ctx.measureAll(".agent-code")[0];
+      const long = ctx.measureAll(".agent-code")[1];
+      const reply = ctx.measure(".agent-md");
+      ctx.inside("long code block inside assistant reply", long, reply, 1);
+      ctx.check(
+        "short code block has no horizontal overflow",
+        blocks[0].scrollWidth <= blocks[0].clientWidth + 1,
+        `scrollWidth ${blocks[0].scrollWidth} > clientWidth ${blocks[0].clientWidth}`,
+      );
+      ctx.check(
+        "long code block has no horizontal overflow",
+        blocks[1].scrollWidth <= blocks[1].clientWidth + 1,
+        `scrollWidth ${blocks[1].scrollWidth} > clientWidth ${blocks[1].clientWidth}`,
+      );
+      ctx.check(
+        "wrapped code lines grow the block height",
+        long.height >= short.height * 4,
+        `short ${short.height}px, long ${long.height}px`,
+      );
+    },
+  };
+}
+
 function settingsModal(): BoxScenario {
   return {
     id: "settings-modal",
@@ -637,6 +683,7 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
   agentTodos(),
   agentTranscript(),
   agentCodeLine(),
+  agentCodeWrap(),
   settingsModal(),
   drawingWindow(),
 ];

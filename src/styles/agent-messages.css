@@ -366,11 +366,14 @@
   padding: 1px 4px;
   font-size: calc(var(--agent-text) * 0.87);
 }
+/* Long lines wrap inside the block instead of scrolling sideways: pre-wrap
+   keeps the source indentation and newlines, anywhere breaks unbroken tokens. */
 .agent-md pre.agent-code {
   background: var(--bg3);
   padding: 8px;
   border-radius: 8px;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: calc(var(--agent-text) * 0.87);
   margin: 6px 0;
 }
