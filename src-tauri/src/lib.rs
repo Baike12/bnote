@@ -323,7 +323,7 @@ pub fn run() {
             // between a vim/skill mode change and the WebView's input context
             // taking the new source, so they can never enter the old IME.
             #[cfg(target_os = "macos")]
-            ime_keys::install();
+            ime_keys::install(app.handle().clone());
 
             // Debug builds also answer on a loopback port so the same UI can be
             // driven from a browser tab (see `devbridge`).
@@ -370,6 +370,7 @@ pub fn run() {
             commands::ime::list_input_sources,
             commands::ime::get_current_input_source,
             commands::ime::set_input_source,
+            commands::ime::set_ime_key_capture,
             commands::agent::config::agent_get_config,
             commands::agent::config::agent_save_config,
             commands::agent::session::agent_start_session,

@@ -194,7 +194,8 @@ fn the_helper_is_long_lived_self_healing_and_invisible() {
 fn the_key_gate_holds_input_until_the_hand_off_confirms_the_context() {
     let lib = read("src/lib.rs");
     assert!(
-        lib.contains("pub mod ime_keys;") && lib.contains("ime_keys::install()"),
+        lib.contains("pub mod ime_keys;")
+            && lib.contains("ime_keys::install(app.handle().clone())"),
         "the app must declare and install the native key-event gate"
     );
     let keys = read("src/ime_keys.rs");
@@ -226,5 +227,28 @@ fn the_key_gate_holds_input_until_the_hand_off_confirms_the_context() {
         apply < flush && handoff[flush..].contains("tx.send("),
         "held keys must replay on the main thread right after the context write, \
          before the reply starts the helper leg"
+    );
+}
+
+#[test]
+fn raw_capture_forwards_plain_keys_to_the_page_without_switching_the_source() {
+    let keys = read("src/ime_keys.rs");
+    assert!(
+        keys.contains("pub fn set_raw_capture") && keys.contains("KeyRoute::Forward"),
+        "the native monitor must expose a raw-capture state and route captured keys to the page"
+    );
+    assert!(
+        keys.contains("window.__bnoteNativeKey") && keys.contains("webview.eval("),
+        "captured keys must be delivered as synthetic DOM events on the main webview"
+    );
+    let commands = read("src/commands/ime.rs");
+    assert!(
+        commands.contains("pub fn set_ime_key_capture") && commands.contains("set_raw_capture"),
+        "capture toggling must be a synchronous command that updates the monitor flag at once"
+    );
+    let lib = read("src/lib.rs");
+    assert!(
+        lib.contains("commands::ime::set_ime_key_capture"),
+        "the capture command must be registered in the Tauri invoke handler"
     );
 }

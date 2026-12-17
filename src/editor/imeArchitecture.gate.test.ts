@@ -139,7 +139,7 @@ describe("the typing context follows a real switch", () => {
     expect(keys).toContain("NSEventMask::KeyDown | NSEventMask::KeyUp");
     expect(keys).toContain("NSEventModifierFlags::Command");
     expect(keys).toContain("sendEvent");
-    expect(read("src-tauri/src/lib.rs")).toContain("ime_keys::install()");
+    expect(read("src-tauri/src/lib.rs")).toContain("ime_keys::install(app.handle().clone())");
     const commands = read("src-tauri/src/commands/ime.rs");
     const body = commands.slice(
       commands.indexOf("pub async fn set_input_source"),
@@ -161,16 +161,50 @@ describe("the typing context follows a real switch", () => {
     expect(reply).toBeGreaterThan(flush);
   });
 
-  it("a document edit while the skill picker is open stays on the English source", () => {
-    // The update listener and the explicit sync share one target resolver:
-    // without the picker in it, typing the skill name in insert mode asks for
-    // the writing source underneath the open picker.
+  it("the skill picker and vim normal mode keep the writing source and capture keys natively", () => {
+    // Switching to English for normal mode or the picker used to pay a 20–35 ms
+    // CJK activation transition on every insert entry / pick. The resolver now
+    // keeps the writing source active in those states and turns raw native key
+    // capture on instead, so no source command is issued.
     const source = read("src/editor/imeSwitch.ts");
     const resolver = source.slice(
-      source.indexOf("function imeDesiredSource"),
+      source.indexOf("function imePolicy"),
       source.indexOf("export function insertRegionWantsEnglishAt"),
     );
-    expect(resolver).toContain("if (skillSearch) return settings.ime.normalSource");
+    expect(resolver).toContain("if (skillSearch)");
+    expect(resolver).toContain("target: settings.ime.insertSource");
+    expect(resolver).toContain("capture: ownsEditorTextFocus");
+    const normal = resolver.slice(resolver.indexOf("// Normal/visual:"));
+    expect(normal).toContain("target: settings.ime.insertSource");
+    expect(normal).toContain("capture: focused !== null && ownsEditorTextFocus");
+    expect(resolver).not.toContain("normalSource;\n  }");
+  });
+
+  it("capture is toggled through one command, the global bridge, and focus reconciliation", () => {
+    const source = read("src/editor/imeSwitch.ts");
+    expect(source).toContain(".setImeKeyCapture(enabled)");
+    expect(source).toContain("__bnoteNativeKey");
+    expect(source).toContain('document.addEventListener("focusin"');
+    expect(source).toContain('document.addEventListener("focusout"');
+    expect(source).toContain('document.execCommand("insertText"');
+    expect(source).toContain("setNativeCapture(false)");
+    expect(read("src/lib/tauri.ts")).toContain('invoke<void>("set_ime_key_capture"');
+    expect(read("src-tauri/src/lib.rs")).toContain("commands::ime::set_ime_key_capture");
+    const native = read("src-tauri/src/ime_keys.rs");
+    expect(native).toContain("pub fn set_raw_capture");
+    expect(native).toContain("window.__bnoteNativeKey");
+    expect(native).toContain("NSEventType::KeyDown");
+    expect(native).toContain("KeyRoute::Forward");
+    // Raw capture must be checked before the armed gate so background source
+    // transitions cannot turn captured normal-mode keys into held latency.
+    const route = native.slice(
+      native.indexOf("fn route_key"),
+      native.indexOf("fn generation_matches"),
+    );
+    expect(route.indexOf("if capturing")).toBeGreaterThan(-1);
+    expect(route.indexOf("if capturing")).toBeLessThan(route.indexOf("if armed"));
+    expect(read("src-tauri/src/commands/ime.rs")).toContain("pub fn set_ime_key_capture");
+    expect(read("src-tauri/src/devbridge.rs")).toContain('"set_ime_key_capture"');
   });
 
   it("the source goes to the app's own context, not through a focus re-mount", () => {

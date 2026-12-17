@@ -87,6 +87,7 @@ exports[`every exported IPC wrapper reaches exactly one Rust command > command n
   "api.saveAppConfig": "save_app_config",
   "api.saveKeybindings": "save_keybindings",
   "api.saveVimrc": "save_vimrc",
+  "api.setImeKeyCapture": "set_ime_key_capture",
   "api.setInputSource": "set_input_source",
   "api.setPointerCursor": "set_pointer_cursor",
   "api.setVault": "set_vault",

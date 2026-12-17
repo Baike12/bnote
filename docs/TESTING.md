@@ -367,9 +367,13 @@ run in the helper process (in-process, it freezes the UI thread for the whole
 call), a confirmed switch must hand the new source to the app's own text
 input context (otherwise the menu bar moves while WebKit keeps typing latin),
 and plain key events must be held at the native event pump until that context
-is confirmed (otherwise the next key after Esc / `i` / a skill pick enters
-AppKit on the old input method). Legs like these have already been reverted by
-"simplification" edits that shipped a broken build.
+is confirmed (otherwise the next key after a source-changing event enters
+AppKit on the old input method). Normal/visual vim mode and the skill picker
+instead keep the writing source active and capture their plain keys natively
+(`set_ime_key_capture` → `KeyRoute::Forward` → `window.__bnoteNativeKey`);
+capture must stay ahead of the armed gate, and focus changes must turn it off.
+Legs like these have already been reverted by "simplification" edits that
+shipped a broken build.
 
 - `src/editor/imeArchitecture.gate.test.ts` (unit) reads the front-end and
   backend sources and locks the chain: the editor composition, the app-shell
@@ -379,9 +383,12 @@ AppKit on the old input method). Legs like these have already been reverted by
 - `src-tauri/tests/ime_architecture.rs` (Rust) locks the same backend
   contract for `cargo test`.
 - Behaviour underneath: `src/editor/imeSwitch.test.ts` (intent state machine),
-  `src/editor/imeSwitchExtension.integration.test.ts` (mode change → IPC →
-  re-mount through a real editor), and `src-tauri/tests/ime_daemon.rs` (the
-  real helper process over its line protocol).
+  `src/editor/imeSwitchExtension.integration.test.ts` (mode change → capture/
+  source IPC through a real editor), `src/editor/imeNativeKeys.integration.test.ts`
+  (synthetic DOM forwarding, prevented keys, line-input insertion), and
+  `src-tauri/tests/ime_daemon.rs` (the real helper process over its line
+  protocol). Native capture itself is verified in the deployed app (AppKit
+  event pump).
 
 ## Performance gates
 

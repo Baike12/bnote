@@ -574,6 +574,7 @@ export class FakeVault {
       contextMs: 0,
       contextSource: null,
     }),
+    setImeKeyCapture: async (): Promise<void> => {},
     // The browser tab has no native cursor to re-hit-test.
     setPointerCursor: async (): Promise<void> => {},
   };

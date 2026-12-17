@@ -23,6 +23,7 @@ vi.mock("@/lib/tauri", () => ({
     setInputSource,
     getCurrentInputSource,
     listInputSources: vi.fn().mockResolvedValue([]),
+    setImeKeyCapture: vi.fn(async () => {}),
   },
 }));
 

@@ -20,12 +20,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const setInputSource = vi.hoisted(() => vi.fn());
 const getCurrentInputSource = vi.hoisted(() => vi.fn());
 const listInputSources = vi.hoisted(() => vi.fn());
+const setImeKeyCapture = vi.hoisted(() => vi.fn(async (_enabled: boolean) => {}));
 
 vi.mock("@/lib/tauri", () => ({
   api: {
     setInputSource,
     getCurrentInputSource,
     listInputSources,
+    setImeKeyCapture,
   },
 }));
 
@@ -476,50 +478,50 @@ describe("annotation input focus", () => {
 });
 
 /**
- * The `/` skill picker: skill names are ASCII, so the composer switches to
- * English while the picker is open and back to its writing source (Chinese)
- * once a name is picked or the picker closes.
+ * The `/` skill picker: skill names are ASCII, but the picker keeps the
+ * writing source active and routes its keys through native raw capture. The
+ * source therefore never moves when the picker opens or closes — picking a
+ * skill leaves the composer already on Chinese for the next typed character.
  */
-describe("the slash skill picker's English scope", () => {
+describe("the slash skill picker keeps the writing source", () => {
   const ZH = "com.apple.inputmethod.SCIM";
-  const EN = "com.apple.keylayout.ABC";
   const stubChineseField = () =>
     vi.stubGlobal("document", {
       activeElement: { hasAttribute: (n: string) => n === "data-ime-chinese" },
     });
 
-  it("opening the picker switches an already-Chinese composer to English", async () => {
+  it("opening the picker on an already-Chinese composer switches nothing", async () => {
     imeOnChineseFocus(true);
     await drain();
     expect(setInputSource).toHaveBeenLastCalledWith(ZH);
+    setInputSource.mockClear();
     imeBeginSkillSearch();
     await drain();
-    expect(setInputSource).toHaveBeenLastCalledWith(EN);
+    expect(setInputSource).not.toHaveBeenCalled();
   });
 
-  it("the composer's focus handler does not take English back while the picker is open, nor re-send it", async () => {
+  it("the composer's focus handler does not echo a switch while the picker is open", async () => {
     imeBeginSkillSearch();
     await drain();
+    expect(setInputSource).toHaveBeenLastCalledWith(ZH);
     expect(setInputSource).toHaveBeenCalledTimes(1);
-    // The shortcut focuses the box; the DOM focus event can land after the
-    // picker's own intent went out. A forced focus reconcile must not echo a
-    // second identical command (the duplicate that doubled the round trip).
     imeOnComposerFocus(true);
     await drain();
     expect(setInputSource).toHaveBeenCalledTimes(1);
-    expect(setInputSource).toHaveBeenLastCalledWith(EN);
-    expect(setInputSource.mock.calls.map(([source]) => source)).not.toContain(ZH);
+    expect(setInputSource).toHaveBeenLastCalledWith(ZH);
   });
 
-  it("closing the picker hands the field back to Chinese", async () => {
+  it("closing the picker hands nothing to the input source and ends the scope", async () => {
     stubChineseField();
     try {
+      imeOnChineseFocus(true);
+      await drain();
+      setInputSource.mockClear();
       imeBeginSkillSearch();
       await drain();
-      expect(setInputSource).toHaveBeenLastCalledWith(EN);
       imeEndSkillSearch();
       await drain();
-      expect(setInputSource).toHaveBeenLastCalledWith(ZH);
+      expect(setInputSource).not.toHaveBeenCalled();
       expect(skillSearchActive()).toBe(false);
     } finally {
       vi.unstubAllGlobals();
@@ -530,11 +532,14 @@ describe("the slash skill picker's English scope", () => {
     stubChineseField();
     try {
       imeOnComposerFocus(true); // Chinese intent plus its 120 ms settle check
+      await drain();
       imeBeginSkillSearch();
       await drain();
+      const count = setInputSource.mock.calls.length;
       await new Promise((r) => setTimeout(r, 160));
       await drain();
-      expect(setInputSource).toHaveBeenLastCalledWith(EN);
+      expect(setInputSource).toHaveBeenCalledTimes(count);
+      expect(setInputSource).toHaveBeenLastCalledWith(ZH);
     } finally {
       vi.unstubAllGlobals();
     }

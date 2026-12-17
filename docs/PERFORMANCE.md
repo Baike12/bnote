@@ -210,8 +210,11 @@ Run this against every diff that touches `src/editor`, `src/daily`,
 
 ## 6. Known native leg: IME switching
 
-`imeSwitch` keeps ASCII in normal mode / formulas (ABC) and switches to the
-insert source (Sogou) on entering insert. The select is a Carbon TIS call that
+`imeSwitch` keeps the writing source (Sogou) active across vim normal/visual
+mode and the `/` skill picker; those states route their plain keys through
+native raw capture as synthetic DOM events (see the end of this section). The
+input source only switches for genuinely different scopes (modal ASCII fields,
+insert inside formulas/code, Chinese writing fields). The select is a Carbon TIS call that
 HIToolbox only allows on a main queue — and the app's own main thread is the
 UI thread, so running it there froze the whole app per switch. Real `~/.bnote/perf`
 traces (2026-11-12, one writing session) show the cost that used to land on the
@@ -327,18 +330,37 @@ Two things this leg deliberately does **not** do:
   closes the picker issues the new intent in the same task.
 - **Plain keys wait for the transition instead of entering the old IME
   (`src-tauri/src/ime_keys.rs`).** The switch crosses IPC and the main-thread
-  context hand-off, so a key pressed immediately after Esc / `i` / a skill pick
+  context hand-off, so a key pressed immediately after a source-changing event
   could reach AppKit before the WebView's input context had changed and be
-  consumed by the old input method (Sogou composing a normal-mode motion, or
-  insert typing staying Latin). A local `NSEvent` monitor holds plain key
+  consumed by the old input method. A local `NSEvent` monitor holds plain key
   events (Command chords pass through so menu equivalents and clipboard stay
   live) while an intent generation is armed. The main-thread hand-off flushes
   the held keys in order as soon as the context reports the target — before the
   helper leg updates the menu bar, because typing readiness is the context.
   A missed or failed intent releases its held keys, and a newer generation
-  keeps the queue armed for its own hand-off. The front-end target resolver
-  also owns `skillSearch`, and the focus event that follows the shortcut no
-  longer forces a duplicate English command.
+  keeps the queue armed for its own hand-off.
+- **Normal/visual vim mode and the skill picker never switch the source at all
+  (`src-tauri/src/ime_keys.rs`, `src/editor/imeSwitch.ts`).** Real traces after
+  the key gate (2026-12-17, 11:39–11:45) still showed 26–34 ms on every
+  normal → insert and skill-pick → typing transition: `contextMs` 1.6–21 ms plus
+  the AppKit/Sogou activation gap, while the helper `tisMs` itself was only
+  0.35–0.74 ms. Activating a CJK source is inherently slow on the main thread,
+  so hiding it behind a key gate still turns into held first-key latency.
+  The front-end resolver now keeps `insertSource` (Chinese) active in normal,
+  visual and picker states and turns on native **raw key capture** instead:
+  the same local monitor consumes plain key-downs for the main window before
+  AppKit/IME dispatch and forwards `{key, modifiers, repeat}` to
+  `window.__bnoteNativeKey` on the main webview. The page dispatches a
+  synthetic DOM `KeyboardEvent` on the focused element, so the real vim engine
+  and composer routing run unchanged; printable characters no handler took go
+  through `execCommand("insertText")` (or `setRangeText` for line inputs).
+  Focus changes (vim prompt input, modal, another surface) turn capture off via
+  `set_ime_key_capture`. Capture routes ahead of the armed gate (`KeyRoute::
+  Forward`), so even a background focus switch cannot add latency to a captured
+  normal-mode key. Entering insert or picking a skill only toggles capture off;
+  the writing source is already active and the first typed character reaches
+  Sogou with no AppKit transition. Ctrl+Space (manual source switch) and Command
+  chords stay native.
 
 ## 7. Where the hot path lives (map)
 
@@ -350,7 +372,7 @@ Two things this leg deliberately does **not** do:
 | Callout pairing (incremental field) | `src/editor/callout.ts` |
 | Bracket colors / cursor brackets | `src/editor/snippets/brackets.ts` |
 | KaTeX widgets | `src/editor/widgets.ts` |
-| IME follow | `src/editor/imeSwitch.ts`, `src-tauri/src/commands/ime.rs` |
+| IME follow | `src/editor/imeSwitch.ts`, `src-tauri/src/commands/ime.rs`, `src-tauri/src/ime_keys.rs` |
 | Typewriter measure | `src/editor/typewriter.ts` |
 | Vim cursor flush | `src/editor/vim/cursorFlush.ts` (`vimCursorFlushExtension`, shared by the notes editor and the agent composer) |
 | Heading renumbering | `src/editor/numbering.ts` |

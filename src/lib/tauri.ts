@@ -1275,6 +1275,7 @@ export const api = {
   listInputSources: () => invoke<InputSourceInfo[]>("list_input_sources"),
   getCurrentInputSource: () => invoke<string>("get_current_input_source"),
   setInputSource: (id: string) => invoke<SetImeOutcome>("set_input_source", { id }),
+  setImeKeyCapture: (enabled: boolean) => invoke<void>("set_ime_key_capture", { enabled }),
 
   /**
    * Tells the native layer which shape the pointer shows at its resting point

@@ -28,6 +28,15 @@ import { perfEnd, perfFields, perfStart } from "@/perf/trace";
  * first AppKit window update that exposes a real context asks the focused
  * editor to settle it, without a timer that can race the first typed character.
  *
+ * Since activating a CJK source costs 20–35 ms on this machine, the source is
+ * kept on the writing source across the two transitions the user types through:
+ * normal/visual vim mode and the `/` skill picker. In those states native raw
+ * key capture (src-tauri/src/ime_keys.rs) consumes plain keys before AppKit/IME
+ * dispatch and forwards them to the page as synthetic DOM keyboard events; the
+ * page handles them with the real vim engine / composer key routing. Entering
+ * insert or picking a skill therefore changes capture, never the input source,
+ * so the first typed character is not held behind an AppKit transition.
+ *
  * "The system source did not change" does not mean "the context is right":
  * after one hand-off that ran with no context (the window was still
  * activating), WebKit keeps the old IME while the menu bar already shows the
@@ -71,6 +80,19 @@ let launchScheduled = false;
 let launchHandback = false;
 /** Focus session whose baseline capture is already in flight (one helper read per session). */
 let baselineCapture = -1;
+/** Last capture state handed to the native key monitor; null = unknown/retry. */
+let nativeCapture: boolean | null = null;
+
+/** Updates the native raw-key capture flag. The command is a cheap atomic
+ *  toggle; the monitor reads it before the next key event. */
+function setNativeCapture(enabled: boolean): void {
+  if (nativeCapture === enabled) return;
+  nativeCapture = enabled;
+  void api.setImeKeyCapture(enabled).catch((error) => {
+    console.warn("[bnote] set IME key capture failed", error);
+    if (nativeCapture === enabled) nativeCapture = null;
+  });
+}
 
 /** One-shot timer that re-checks the input source after the focus settles (see scheduleFocusVerify). */
 let focusVerifyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -199,6 +221,7 @@ export function imeApply(target: string): void {
 export function imeOnChineseFocus(force = false): void {
   const { settings } = useAppStore.getState();
   if (!settings.ime.enabled || !settings.ime.chineseFields) return;
+  setNativeCapture(false);
   if (!force) {
     imeApply(settings.ime.insertSource);
     return;
@@ -209,31 +232,33 @@ export function imeOnChineseFocus(force = false): void {
 }
 
 /**
- * The `/` picker types ASCII skill names. While it is open the composer wants
- * the English source even though it is a Chinese writing field; closing it
- * (a Tab pick, Esc, deleting the slash) hands the box back to whichever
- * source its context wants — Chinese for the writing field, the vim mode or
- * the editor context otherwise.
- *
- * The picker is opened by a shortcut or by typing `/`, both of which also
- * focus the box: the begin call runs after the focus handler, so the forced
- * English intent is the one that goes out.
+ * The `/` picker types ASCII skill names while the composer is a Chinese
+ * writing field. Instead of switching the system source to English and back
+ * (two slow AppKit transitions around a single pick), native raw capture routes
+ * the picker's keys to the page as ASCII DOM events while the writing source
+ * stays active. Closing the picker only turns capture off.
  */
 let skillSearch = false;
 
 export function imeBeginSkillSearch(): void {
   if (skillSearch) return;
   skillSearch = true;
-  const { settings } = useAppStore.getState();
+  const { settings, modal } = useAppStore.getState();
   if (!settings.ime.enabled) return;
-  // Forced: the user may have switched to Chinese by hand inside the box.
-  requestTarget(settings.ime.normalSource, true);
+  // Keep the writing source active: the picker's ASCII keys go through native
+  // raw capture, so opening it needs no switch and picking a skill leaves the
+  // box already on the source the next Chinese character needs.
+  const policy = imePolicy(settings, modal);
+  setNativeCapture(policy.capture);
+  if (policy.target) requestTarget(policy.target, false);
 }
 
 export function imeEndSkillSearch(): void {
   if (!skillSearch) return;
   skillSearch = false;
-  imeSyncToEditor(true);
+  // The writing source never left; syncing (without forcing) turns capture
+  // off and only re-requests a source if the context genuinely needs another.
+  imeSyncToEditor(false);
 }
 
 /** The picker owns the input source right now (the composer's focus handler
@@ -255,14 +280,10 @@ export function skillSearchActive(): boolean {
  */
 export function imeOnComposerFocus(force = false): void {
   if (skillSearch) {
-    const { settings } = useAppStore.getState();
-    if (!settings.ime.enabled) return;
-    // The picker's begin call already forced the English intent when it
-    // opened. A focus event arriving after that (the shortcut focuses the
-    // box, then the DOM focus event lands) must not force a second identical
-    // command: `force` is for re-asserting a source after the user changed it
-    // by hand, not for echoing the picker's own intent.
-    requestTarget(settings.ime.normalSource, false);
+    // The picker owns the box and capture; a focus event arriving after the
+    // shortcut opened it must neither echo a source command nor override the
+    // picker's capture state.
+    imeSyncToEditor(false);
     return;
   }
   if (useAppStore.getState().settings.vim) {
@@ -339,6 +360,7 @@ export function imeBeginTransientChinese(): void {
   if (transient) return; // re-entering the same scope (a re-render) must not overwrite the original source
   const scope: TransientScope = { source: null, closed: false, applied: false };
   transient = scope;
+  setNativeCapture(false);
   const start = () => {
     scope.applied = true;
     imeApply(settings.ime.insertSource);
@@ -400,6 +422,7 @@ export function imeWarmUp(): void {
 export function imeYield(): void {
   const restore = baseline;
   cancelFocusVerify();
+  setNativeCapture(false);
   desired = null;
   suspended = false;
   launchHandback = false;
@@ -420,63 +443,137 @@ export function imeYield(): void {
  */
 const CHINESE_FIELD_ATTR = "data-ime-chinese";
 
-function focusInChineseField(): boolean {
-  if (typeof document === "undefined") return false;
-  const active = document.activeElement as Element | null;
+/** The DOM shape of the inputs that own their own text editing. */
+interface LineInput extends Element {
+  readOnly: boolean;
+  disabled: boolean;
+  value: string;
+  selectionStart: number | null;
+  selectionEnd: number | null;
+  setRangeText(
+    replacement: string,
+    start?: number,
+    end?: number,
+    selectionMode?: SelectionMode,
+  ): void;
+}
+
+function activeElement(): Element | null {
+  if (typeof document === "undefined") return null;
+  return document.activeElement as Element | null;
+}
+
+function isLineInput(active: Element | null): active is LineInput {
+  const tag = active?.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA";
+}
+
+function focusInChineseField(active: Element | null = activeElement()): boolean {
   return typeof active?.hasAttribute === "function" && active.hasAttribute(CHINESE_FIELD_ATTR);
+}
+
+/** The editor owns text focus when the active element is inside its editable
+ *  content — not the vim dialog input that lives under the same view root. */
+function ownsEditorTextFocus(view: EditorView | null, active: Element | null): boolean {
+  if (!view || !active || isLineInput(active)) return false;
+  return typeof view.contentDOM?.contains === "function" && view.contentDOM.contains(active);
+}
+
+/** One resolver for both halves of the input policy: the source the context
+ *  wants and whether raw keys must be captured natively. Every caller (update
+ *  listener, focus events, modal changes, picker begin/end) reads this same
+ *  value, so the source and capture flag cannot disagree. */
+export interface ImePolicy {
+  target: string | null;
+  capture: boolean;
+  chineseField: boolean;
+}
+
+function imePolicy(settings: Settings, modal: ModalKind): ImePolicy {
+  if (!settings.ime.enabled) {
+    return { target: null, capture: false, chineseField: false };
+  }
+  if (modal === "switcher") {
+    return { target: settings.ime.normalSource, capture: false, chineseField: false };
+  }
+  if (modal) {
+    // e.g. quick-add naming wants the user's own source
+    return { target: null, capture: false, chineseField: false };
+  }
+  const active = activeElement();
+  const focused = focusedVimSurface();
+  if (skillSearch) {
+    // The picker owns the box: ASCII keys are captured natively and never
+    // reach the IME, while the writing source stays active for the next pick.
+    return {
+      target: settings.ime.insertSource,
+      capture: ownsEditorTextFocus(focused, active),
+      chineseField: false,
+    };
+  }
+  if (focusInChineseField(active)) {
+    // A Chinese writing field owns the source and types through the IME.
+    return { target: settings.ime.insertSource, capture: false, chineseField: true };
+  }
+  if (!settings.vim) {
+    return { target: null, capture: false, chineseField: false };
+  }
+  if (isLineInput(active)) {
+    // Vim dialogs / prompt inputs and ordinary text inputs are ASCII surfaces;
+    // they never take raw capture, so the IME and the input element work as
+    // usual.
+    return { target: settings.ime.normalSource, capture: false, chineseField: false };
+  }
+  // The vim mode that counts is the one of the editor holding the text focus
+  // (notes editor or agent composer). `getView()` is the command target, which
+  // stays the notes editor even while the composer is being typed in.
+  const view = focused ?? getView();
+  if (!view) return { target: null, capture: false, chineseField: false };
+  const mode = currentVimMode(view);
+  if (!mode) return { target: null, capture: false, chineseField: false };
+  if (mode === "insert") {
+    const target = insertRegionWantsEnglish(settings, view)
+      ? settings.ime.normalSource
+      : settings.ime.insertSource;
+    return { target, capture: false, chineseField: false };
+  }
+  // Normal/visual: keep the writing source warm for the next insert entry and
+  // route vim commands around the IME. Capture only when this editor really
+  // owns text focus; a focused button or another surface must not steal keys.
+  return {
+    target: settings.ime.insertSource,
+    capture: focused !== null && ownsEditorTextFocus(focused, active),
+    chineseField: false,
+  };
 }
 
 /** Switch to whatever the current UI context wants (modal or editor vim mode). */
 export function imeSyncToEditor(force = false): void {
   const { settings, modal } = useAppStore.getState();
   if (!settings.ime.enabled) {
+    setNativeCapture(false);
     if (desired) imeYield();
     return;
   }
+  const policy = imePolicy(settings, modal);
+  setNativeCapture(policy.capture);
   if (skillSearch) {
-    // The picker owns the box: an ASCII search, even though the box carries
-    // the Chinese-field marker (and regardless of vim mode).
-    requestTarget(settings.ime.normalSource, force);
+    if (policy.target) requestTarget(policy.target, force);
     return;
   }
-  if (focusInChineseField()) {
+  if (policy.chineseField) {
     // The intent belongs to a Chinese writing field: imeOnChineseFocus already
     // switched; in the suspended state (after a blur hand-back) imeApply's
     // dedup lets it through, so the Chinese source is sent once more. Window
     // re-activation goes through here too and needs the same check (the
     // context restore may overwrite the source after activation).
-    const target = settings.ime.insertSource;
+    const target = policy.target ?? settings.ime.insertSource;
     requestTarget(target, force);
     scheduleFocusVerify(target);
     return;
   }
-  const target = imeDesiredSource(settings, modal);
-  if (target) requestTarget(target, force);
+  if (policy.target) requestTarget(policy.target, force);
   else if (desired) imeYield();
-}
-
-/** The input source the current UI context wants, or null for "leave it". */
-function imeDesiredSource(settings: Settings, modal: ModalKind): string | null {
-  // The picker owns the box while it is open: ASCII search, regardless of the
-  // vim mode or the Chinese-field marker. Keeping this in the same resolver as
-  // the update listener means a document edit while the picker is open (typing
-  // the skill name) cannot request the writing source underneath it.
-  if (skillSearch) return settings.ime.normalSource;
-  if (modal === "switcher") return settings.ime.normalSource;
-  if (modal) return null; // e.g. quick-add naming wants the user's own source
-  if (!settings.vim) return null;
-  // The vim mode that counts is the one of the editor holding the text focus
-  // (notes editor or agent composer). `getView()` is the command target, which
-  // stays the notes editor even while the composer is being typed in.
-  const view = focusedVimSurface() ?? getView();
-  if (!view) return null;
-  const mode = currentVimMode(view);
-  if (!mode) return null;
-  if (mode === "insert") {
-    if (insertRegionWantsEnglish(settings, view)) return settings.ime.normalSource;
-    return settings.ime.insertSource;
-  }
-  return settings.ime.normalSource;
 }
 
 /**
@@ -513,6 +610,7 @@ export function imeOnWindowBlur(): void {
   const restore = forcedThisSession && desired !== null && baseline !== null ? baseline : null;
   focusSeq++;
   cancelFocusVerify();
+  setNativeCapture(false);
   forcedThisSession = false;
   baseline = null;
   suspended = true;
@@ -571,13 +669,86 @@ export function imeOnWindowFocus(): void {
 export function imeSwitchExtension(): Extension {
   return EditorView.updateListener.of(() => {
     const { settings, modal } = useAppStore.getState();
-    if (!settings.vim || !settings.ime.enabled) return;
-    const target = imeDesiredSource(settings, modal);
-    if (!target) return;
-    // `requestTarget`'s `desired` is the single authority for dedup: a mode
-    // change, a picker close and a focus reconcile all write the same intent
-    // slot, so a second listener-side target cache can disagree with it after
-    // those paths and silently skip the next real mode transition.
-    imeApply(target);
+    if (!settings.ime.enabled) {
+      setNativeCapture(false);
+      return;
+    }
+    if (!settings.vim && !skillSearch) {
+      setNativeCapture(false);
+      return;
+    }
+    const policy = imePolicy(settings, modal);
+    setNativeCapture(policy.capture);
+    if (policy.target) imeApply(policy.target);
   });
 }
+
+/** A native key forwarded by the capture monitor: dispatch it on the focused
+ *  element as a real DOM KeyboardEvent, and let the browser's editing pipeline
+ *  have printable characters no handler took (synthetic events have no default
+ *  action of their own). */
+export interface NativeKeyPayload {
+  key: string;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
+  repeat?: boolean;
+}
+
+export function dispatchNativeKey(payload: NativeKeyPayload): void {
+  const target = activeElement();
+  if (!target || typeof target.dispatchEvent !== "function") return;
+  const event = new KeyboardEvent("keydown", {
+    key: payload.key,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    shiftKey: payload.shiftKey === true,
+    ctrlKey: payload.ctrlKey === true,
+    altKey: payload.altKey === true,
+    metaKey: payload.metaKey === true,
+    repeat: payload.repeat === true,
+  });
+  target.dispatchEvent(event);
+  if (!event.defaultPrevented && !payload.ctrlKey && !payload.altKey && !payload.metaKey) {
+    if (payload.key.length === 1) insertPrintable(target, payload.key);
+  }
+  // A vim command can move focus into its prompt input during the dispatch;
+  // reconcile capture/source immediately instead of waiting for a DOM focus
+  // event round trip through the next task.
+  if (activeElement() !== target) imeSyncToEditor();
+}
+
+function insertPrintable(target: Element, text: string): void {
+  if (isLineInput(target)) {
+    if (target.readOnly || target.disabled) return;
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? start;
+    target.setRangeText(text, start, end, "end");
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  if (typeof document.execCommand === "function") {
+    document.execCommand("insertText", false, text);
+  }
+}
+
+/** The native monitor calls this global by name (see ime_keys.rs). It is a
+ *  plain window function because the native side evaluates JS directly on the
+ *  page without going through an event emitter. */
+function installNativeKeyBridge(): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  (window as Window & { __bnoteNativeKey?: typeof dispatchNativeKey }).__bnoteNativeKey =
+    dispatchNativeKey;
+  // A freshly loaded page starts with capture off: the native flag belongs to
+  // the previous page and would otherwise keep consuming keys after a reload.
+  setNativeCapture(false);
+  if (typeof document.addEventListener !== "function") return;
+  // Focus leaving the editor content (a vim dialog input, a modal input, a
+  // button or the window body) must turn capture off before the next key.
+  document.addEventListener("focusin", () => imeSyncToEditor());
+  document.addEventListener("focusout", () => imeSyncToEditor());
+}
+
+installNativeKeyBridge();

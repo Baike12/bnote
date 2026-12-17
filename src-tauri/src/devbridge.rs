@@ -314,6 +314,7 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             "contextMs": 0,
             "contextSource": null
         }),
+        "set_ime_key_capture" => Value::Null,
 
         // ---- agent ----
         "agent_get_config" => json_ok!(agent::agent_get_config(app.state()).await),

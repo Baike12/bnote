@@ -141,6 +141,21 @@ pub async fn get_current_input_source() -> CmdResult<String> {
 /// leaves the system source (and the menu bar) on the previous source: the
 /// half-switched state — menu bar changed, notes did not — must not be
 /// produced in the first place rather than repaired after the fact.
+/// Turns native raw key capture on/off. While on, plain keys that belong to
+/// the main window are forwarded to the page as synthetic DOM events and never
+/// reach the system input method, so vim normal/visual mode and the skill
+/// picker keep the writing source active without switching it (see ime_keys.rs).
+/// The command is synchronous: the JS side toggles it on focus/mode changes
+/// and the monitor must observe the new value before the next key event.
+#[tauri::command]
+pub fn set_ime_key_capture(enabled: bool) -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    crate::ime_keys::set_raw_capture(enabled);
+    #[cfg(not(target_os = "macos"))]
+    let _ = enabled;
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 fn system_select_allowed(applied: Option<bool>) -> bool {
     applied == Some(true)

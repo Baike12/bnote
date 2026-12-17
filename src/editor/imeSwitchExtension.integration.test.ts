@@ -24,6 +24,7 @@ const tauri = vi.hoisted(() => ({
   setInputSource: vi.fn(),
   getCurrentInputSource: vi.fn(),
   listInputSources: vi.fn(),
+  setImeKeyCapture: vi.fn(async () => {}),
 }));
 
 vi.mock("@/lib/tauri", () => ({ api: tauri }));
@@ -110,51 +111,62 @@ afterEach(async () => {
 });
 
 describe("the editor-level switch chain", () => {
-  it("normal -> insert sends the insert source in one round trip", async () => {
+  it("normal -> insert performs no input-source switch and only toggles capture", async () => {
     const view = mount();
     resetListener(view);
+    view.contentDOM.focus();
     vimMode.current = "normal";
     view.dispatch({});
     await tick();
-    tauri.setInputSource.mockClear();
-
-    vimMode.current = "insert";
-    view.dispatch({});
-    await tick();
-
     expect(tauri.setInputSource).toHaveBeenCalledTimes(1);
     expect(tauri.setInputSource).toHaveBeenCalledWith(SOGOU);
+    expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(true);
+
+    tauri.setInputSource.mockClear();
+    tauri.setImeKeyCapture.mockClear();
+
+    vimMode.current = "insert";
+    view.dispatch({});
+    await tick();
+
+    expect(tauri.setInputSource).not.toHaveBeenCalled();
+    expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(false);
   });
 
-  it("insert -> normal sends the normal source back", async () => {
+  it("insert -> normal keeps the writing source and turns raw key capture on", async () => {
     const view = mount();
     resetListener(view);
+    view.contentDOM.focus();
     vimMode.current = "insert";
     view.dispatch({});
     await tick();
     tauri.setInputSource.mockClear();
+    tauri.setImeKeyCapture.mockClear();
 
     vimMode.current = "normal";
     view.dispatch({});
     await tick();
 
-    expect(tauri.setInputSource).toHaveBeenCalledTimes(1);
-    expect(tauri.setInputSource).toHaveBeenCalledWith(ABC);
+    expect(tauri.setInputSource).not.toHaveBeenCalled();
+    expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(true);
   });
 
   it("a repeated transaction in the same mode sends nothing (the listener dedups)", async () => {
     const view = mount();
     resetListener(view);
+    view.contentDOM.focus();
     vimMode.current = "insert";
     view.dispatch({});
     await tick();
     tauri.setInputSource.mockClear();
+    tauri.setImeKeyCapture.mockClear();
 
     view.dispatch({});
     view.dispatch({});
     await tick();
 
     expect(tauri.setInputSource).not.toHaveBeenCalled();
+    expect(tauri.setImeKeyCapture).not.toHaveBeenCalled();
   });
 
   it("editor focus reconciles a context miss even when the target did not change", async () => {
@@ -210,38 +222,43 @@ describe("the editor-level switch chain", () => {
     expect(tauri.setInputSource).toHaveBeenCalledWith(ABC);
   });
 
-  it("a picker-closed insert mode still switches to normal after typing under the English scope", async () => {
+  it("the skill picker switches no source, captures its keys, and returns to insert with capture off", async () => {
     const view = mount();
     resetListener(view);
+    view.contentDOM.focus();
     vimMode.current = "insert";
     view.dispatch({});
     await tick();
+    expect(tauri.setInputSource).toHaveBeenLastCalledWith(SOGOU);
     tauri.setInputSource.mockClear();
+    tauri.setImeKeyCapture.mockClear();
 
     imeBeginSkillSearch();
     await tick();
-    expect(tauri.setInputSource).toHaveBeenLastCalledWith(ABC);
-    tauri.setInputSource.mockClear();
+    expect(tauri.setInputSource).not.toHaveBeenCalled();
+    expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(true);
 
-    // Typing the skill name under the open picker must stay English: one
-    // resolver owns the target, and no duplicate switch goes out.
+    // Typing the skill name under the open picker stays captured and sends no
+    // source change: one resolver owns both halves.
+    tauri.setImeKeyCapture.mockClear();
     view.dispatch({ changes: { from: 5, insert: "c" } });
     await tick();
     expect(tauri.setInputSource).not.toHaveBeenCalled();
+    expect(tauri.setImeKeyCapture).not.toHaveBeenCalled();
 
     imeEndSkillSearch();
     await tick();
-    expect(tauri.setInputSource).toHaveBeenLastCalledWith(SOGOU);
-    tauri.setInputSource.mockClear();
+    expect(tauri.setInputSource).not.toHaveBeenCalled();
+    expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(false);
 
-    // Returning to normal mode after the picker path moved the intent to
-    // Chinese must still send the English source: the listener has no second
-    // target cache that could have gone stale against the shared intent.
+    // Returning to normal mode still turns capture on without moving the
+    // writing source (the shared intent has no stale second target cache).
+    tauri.setImeKeyCapture.mockClear();
     vimMode.current = "normal";
     view.dispatch({});
     await tick();
-    expect(tauri.setInputSource).toHaveBeenCalledTimes(1);
-    expect(tauri.setInputSource).toHaveBeenCalledWith(ABC);
+    expect(tauri.setInputSource).not.toHaveBeenCalled();
+    expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(true);
   });
 
   it("with vim off the listener never touches the system IME", async () => {
