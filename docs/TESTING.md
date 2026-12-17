@@ -56,6 +56,7 @@ the date the class was admitted.
 | **Performance regression** — an O(document) scan or per-keystroke measure creeping into a hot path. | perf gate (measured, load-gated) | `src/**/perf.gate.test.ts` locks order-of-magnitude budgets per docs/PERFORMANCE.md; budgets move only from measured medians. |
 | **Parser robustness** — a hand-edited config/vendor body the examples never imagined. | unit — **deterministic property tests** | `quotes.rs`: a fixed-seed LCG generates 200 valid configs (`every_generated_valid_config_parses_and_routes`) and 120 single-byte corruptions (`corrupted_yaml_never_panics_and_reports_a_line`; every error is either line-numbered or `QUOTES_*`-coded). Example-based tests cover the cases we thought of; properties cover the ones we did not. |
 | **Date boundary / timezone** — a date computed off-by-one or in the wrong zone, shipping inside a directory name or a "today" stamp (ingest feeds landed on *tomorrow*). | unit — a pure civil-date function | `ingest.rs` `feed_day_for(unix_secs, utc_offset_minutes)` is the only converter; `a_day_boundary_rolls_over_exactly_once` locks the epoch anchor, the exact one-flip midnight boundary for east/west zones, and monotonicity across leap years. Zone offsets are a collector-level argument (the current collector is UTC-explicit); a "today"-stamp consumer must go through it, not hand-roll `now / 86400`. |
+| **Style / layout drift** — a CSS rule change moves, shrinks, clips, overlaps, misaligns or hides an element; all unit, integration and type gates stay green because jsdom has no layout engine (2026-12-16: the queue strip kept showing a delivered message and a queued message split the paced reply — both invisible to every existing layer). | **real-browser box suite** (`pnpm test:ui`) | `scripts/ui-box-check.mjs` runs `boxes.html` in headless Chrome with the real styles and asserts `getBoundingClientRect()` relations through `src/dev/box` (`visible`, `inside`, `disjoint`, ordered, aligned, centered, gaps, hit-test, viewport fit). `geometry.ts` holds the pure box math with unit tests; `scenarios.ts` mounts real components through harness hooks and is part of `pnpm gate`. Rule: **a UI change adds or extends a box scenario for every element whose geometry it can affect, and the scenario must fail when that style is reverted.** Native-only behavior still goes to the deployed-check protocol. |
 | **Flake** — a test that passes alone and fails on a loaded/parallel run. | flake policy + structural alarm | No sleeps; wait on DOM state; fake timers for scheduling; a flaky test is a defect (find the race), never retried away. The policy has an alarm: the registry gate fails on any `browser.pause(` inside an E2E spec, so a timer-based wait cannot land silently. |
 | **Unlayered path** — a module, or a whole family, with no alarming layer: the coverage config excluded every `.tsx` and every component `use*.ts` "because E2E covers them" while `e2e/specs/` held two specs, so 129 views and hooks had no layer and nothing failed (2026-12-01). | structural gate | `src/test/testLayerMap.gate.test.ts` builds the real import graph from every test file and fails on a module it cannot reach unless `src/test/layerMap.ts` names the owning layer; the family's evidence is verified (the spec file exists, or the row exists in docs/DEPLOYED-CHECKS.md). A logic module (`.ts`, not a `use*.ts` hook) may only be declared `types` or `worker` — it can never hide behind a view family. |
 
@@ -97,8 +98,9 @@ measurement survives the person who ran it:
 3. Record the measured numbers in the PR; a fix without its before/after
    measurement is not done.
 4. When a measurement becomes load-bearing (the overlay-must-match-pane
-   invariant), promote it: either a DOM-geometry unit test if it can be
-   reached from jsdom, or an E2E spec if it needs the real app.
+   invariant), promote it into the UI box suite (`src/dev/box/scenarios.ts`,
+   `pnpm test:ui`) when real CSS/layout is enough, or into an E2E spec if it
+   needs the real native app.
    - Gesture E2E lives with the other specs and runs in the nightly E2E job:
      `e2e/specs/investLayout.e2e.ts` drives the layout dividers through W3C
      pointer actions and asserts the widths follow the pointer (the divider
@@ -150,10 +152,11 @@ gate is the compiler-side half of that loop; the reviewer is the oracle half.
 | Agent cassette | `cargo test --test agent_cassette` | Rust | A recorded Anthropic stream is replayed over HTTP and driven through the real agent loop and tools. |
 | Coverage | `pnpm test:coverage` | node + jsdom | Unit + integration coverage against ratcheted thresholds. |
 | Performance | `pnpm test:perf` | node | Per-keystroke and tree/editor order-of-magnitude budgets. |
+| UI boxes | `pnpm test:ui` | headless Chrome + real styles | Rendered position/size/order/containment/alignment/overlap/hit-test of real components (`src/dev/box`, `boxes.html`, `scripts/ui-box-check.mjs`). |
 | E2E | `pnpm test:e2e` | macOS, real binary | Disk IO, vault watcher, native window, global keybindings, autosave. |
 | Full gate | `pnpm gate:full` | static + coverage + perf + Rust | Everything the CI frontend/rust/perf jobs run. **E2E is not part of `gate:full`** — it is the nightly/label job (`pnpm test:e2e:build && pnpm test:e2e`), because it builds its own binary. |
 
-`pnpm gate` is the fast PR gate: lint + typecheck + format + unit/integration.
+`pnpm gate` is the fast PR gate: lint + typecheck + format + unit/integration + UI box checks.
 `pnpm gate:full` adds E2E typecheck, coverage, perf and Rust tests.
 
 ### Vitest projects

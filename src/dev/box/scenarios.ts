@@ -1,0 +1,578 @@
+import type { ScenarioContext } from "./context";
+import type { BoxScenario } from "./runner";
+import type { Box } from "./geometry";
+
+/**
+ * The UI box scenarios: each mounts a real component in the harness and
+ * asserts the geometry the user sees (position, size, order, containment,
+ * alignment, overlap, hit-testing). The checks describe the layout contract,
+ * so a style change that moves, shrinks, clips, overlaps or hides a box fails
+ * with the measured boxes in the report.
+ */
+
+function quiet(ctx: ScenarioContext, selector: string): HTMLDivElement | null {
+  return ctx.element(selector) as HTMLDivElement | null;
+}
+
+async function waitMounted(ctx: ScenarioContext, selectors: string[]): Promise<void> {
+  for (const selector of selectors) {
+    await ctx.waitFor(`mount ${selector}`, () => ctx.element(selector));
+  }
+}
+
+function pairwiseDisjoint(ctx: ScenarioContext, label: string, boxes: Array<[string, Box]>): void {
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      ctx.disjoint(`${label}: ${boxes[i][0]} vs ${boxes[j][0]}`, boxes[i][1], boxes[j][1]);
+    }
+  }
+}
+
+async function studyLayout(ctx: ScenarioContext): Promise<void> {
+  const unmount = window.__mountStudyLayout();
+  ctx.cleanup(unmount);
+  await waitMounted(ctx, [
+    ".study-layout",
+    ".study-left .agent-panel",
+    ".content-pane",
+    ".study-right .editor-pane",
+  ]);
+  await ctx.waitFor("agent header", () => ctx.element(".study-left .agent-header"));
+
+  const layout = ctx.measure(".study-layout");
+  const left = ctx.measure(".study-left");
+  const resizerA = ctx.measure(".resizer-agent");
+  const content = ctx.measure(".study-layout > .content-pane");
+  const resizerC = ctx.measure(".resizer-content");
+  const right = ctx.measure(".study-right");
+
+  ctx.fills("study layout fills the viewport", layout, ctx.viewport, 1);
+  const columns: Array<[string, Box]> = [
+    ["left", left],
+    ["content", content],
+    ["right", right],
+  ];
+  for (const [name, box] of columns) {
+    ctx.visible(`${name} column visible`, box, 100, 200);
+    ctx.inside(`${name} column inside layout`, box, layout, 1);
+    ctx.widthBetween(`${name} column respects the 10% minimum`, box, layout.width * 0.1 - 1);
+    ctx.inViewport(`${name} column in viewport`, box, 1);
+  }
+  pairwiseDisjoint(ctx, "study columns", columns);
+  ctx.disjoint("left column vs resizer", left, resizerA);
+  ctx.disjoint("resizer vs content", resizerA, content);
+  ctx.disjoint("content vs resizer", content, resizerC);
+  ctx.disjoint("resizer vs right", resizerC, right);
+  ctx.leftOf("left column is left of its resizer", left, resizerA);
+  ctx.leftOf("resizer sits before content", resizerA, content);
+  ctx.leftOf("content is left of its resizer", content, resizerC);
+  ctx.leftOf("right column follows the resizer", resizerC, right);
+  ctx.visible("agent resizer is a real hit target", resizerA, 1, 100);
+  ctx.visible("content resizer is a real hit target", resizerC, 1, 100);
+  ctx.aligned("all columns share the top", left, content, "top", 1);
+  ctx.aligned("all columns share the bottom", content, right, "bottom", 1);
+  ctx.heightBetween("columns span nearly the viewport height", left, ctx.viewport.height - 20);
+
+  const agentHeader = ctx.measure(".study-left .agent-header");
+  const contentToolbar = ctx.measure(".content-pane .content-toolbar");
+  const notesHead = ctx.measure(".study-right .study-notes-head");
+  ctx.inside("agent header inside left column", agentHeader, left, 1);
+  ctx.inside("content toolbar inside content column", contentToolbar, content, 1);
+  ctx.inside("notes head inside notes column", notesHead, right, 1);
+  ctx.aligned("column headers share the top edge", agentHeader, contentToolbar, "top", 1.5);
+  ctx.aligned("all column headers share the top edge", notesHead, agentHeader, "top", 1.5);
+  ctx.heightBetween("column header height matches the shared head token", agentHeader, 30, 40);
+
+  const editorHost = ctx.measure(".study-right .editor-host");
+  const statusBar = ctx.measure(".study-right .status-bar");
+  ctx.inside("editor host inside notes column", editorHost, right, 1);
+  ctx.inside("status bar inside notes column", statusBar, right, 1);
+  ctx.above("editor host sits above its status bar", editorHost, statusBar, 1);
+  ctx.aligned("status bar sits on the notes column bottom", statusBar, right, "bottom", 2);
+  ctx.widthBetween("status bar spans the notes column", statusBar, right.width - 4, right.width);
+}
+
+async function codeLayout(ctx: ScenarioContext): Promise<void> {
+  const store = window.__store.getState();
+  const previous = {
+    codeProjectsOpen: store.settings.codeProjectsOpen,
+    codePureMode: store.settings.codePureMode,
+  };
+  store.patchSettings({ codeProjectsOpen: true, codePureMode: false });
+  ctx.cleanup(() => {
+    window.__store.getState().patchSettings(previous);
+  });
+  const unmount = window.__mountCodeLayout();
+  ctx.cleanup(unmount);
+  await waitMounted(ctx, [
+    ".code-layout",
+    ".code-projects",
+    ".study-left .agent-panel",
+    ".content-pane .code-pane",
+    ".study-right .editor-pane",
+  ]);
+  await ctx.waitFor("code agent header", () => ctx.element(".study-left .agent-header"));
+
+  const layout = ctx.measure(".code-layout");
+  const projects = ctx.measure(".code-projects");
+  const projectsResizer = ctx.measure(".resizer-projects");
+  const left = ctx.measure(".study-left");
+  const resizerA = ctx.measure(".resizer-agent");
+  const content = ctx.measure(".content-pane");
+  const resizerC = ctx.measure(".resizer-content");
+  const right = ctx.measure(".study-right");
+
+  ctx.fills("code layout fills the viewport", layout, ctx.viewport, 1);
+  const columns: Array<[string, Box]> = [
+    ["projects", projects],
+    ["left", left],
+    ["content", content],
+    ["right", right],
+  ];
+  for (const [name, box] of columns) {
+    ctx.visible(`${name} column visible`, box, 100, 200);
+    ctx.inside(`${name} column inside layout`, box, layout, 1);
+    ctx.inViewport(`${name} column in viewport`, box, 1);
+  }
+  ctx.widthBetween("projects rail keeps its minimum width", projects, 179);
+  ctx.widthBetween("agent column respects the 10% minimum", left, layout.width * 0.1 - 1);
+  ctx.widthBetween("content column respects the 10% minimum", content, layout.width * 0.1 - 1);
+  ctx.widthBetween("notes column keeps at least 10%", right, layout.width * 0.1 - 1);
+  pairwiseDisjoint(ctx, "code columns", columns);
+  ctx.widthBetween("projects divider is the zero-width seam", projectsResizer, 0, 0.5);
+  ctx.leftOf("projects rail sits left of agent", projects, left, 1);
+  ctx.leftOf("agent is left of its resizer", left, resizerA);
+  ctx.leftOf("resizer sits before content", resizerA, content);
+  ctx.leftOf("content is left of its resizer", content, resizerC);
+  ctx.leftOf("notes column follows the resizer", resizerC, right);
+  ctx.visible("agent resizer visible", resizerA, 1, 100);
+  ctx.visible("content resizer visible", resizerC, 1, 100);
+  ctx.aligned("card columns share the top", left, right, "top", 1);
+  ctx.aligned("card columns share the bottom", content, right, "bottom", 1);
+
+  const projectsHead = ctx.measure(".code-projects-top");
+  const agentHeader = ctx.measure(".study-left .agent-header");
+  const notesHead = ctx.measure(".study-right .study-notes-head");
+  const codePane = ctx.measure(".content-pane .code-pane");
+  ctx.aligned("projects header sits at the layout top", projectsHead, layout, "top", 1);
+  ctx.aligned("card headers share the top", agentHeader, notesHead, "top", 1.5);
+  ctx.inside("projects header inside rail", projectsHead, projects, 1);
+  ctx.inside("code pane inside content column", codePane, content, 1);
+  ctx.visible("code pane visible", codePane, 100, 100);
+  ctx.heightBetween("code header height matches the shared head token", agentHeader, 30, 40);
+
+  const statusBar = ctx.measure(".study-right .status-bar");
+  ctx.inside("code notes status bar inside notes column", statusBar, right, 1);
+  ctx.widthBetween(
+    "code status bar spans the notes column",
+    statusBar,
+    right.width - 4,
+    right.width,
+  );
+}
+
+function projectsLayout(): BoxScenario {
+  return {
+    id: "projects-layout",
+    title: "projects view three-region geometry",
+    async run(ctx) {
+      const unmount = await window.__mountProjects([]);
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        ".projects-layout",
+        ".projects-side",
+        ".projects-deck",
+        ".projects-daily",
+      ]);
+
+      const layout = ctx.measure(".projects-layout");
+      const side = ctx.measure(".projects-side");
+      const dividers = ctx.measureAll(".projects-resizer");
+      const deck = ctx.measure(".projects-deck");
+      const daily = ctx.measure(".projects-daily");
+      const sideSeam = dividers[0];
+      const dailyDivider = dividers[1];
+      if (!sideSeam || !dailyDivider) throw new Error("expected two projects dividers");
+
+      ctx.fills("projects layout fills the viewport", layout, ctx.viewport, 1);
+      const regions: Array<[string, Box]> = [
+        ["side", side],
+        ["deck", deck],
+        ["daily", daily],
+      ];
+      for (const [name, box] of regions) {
+        ctx.visible(`${name} region visible`, box, 100, 200);
+        ctx.inside(`${name} region inside layout`, box, layout, 1);
+        ctx.widthBetween(`${name} region respects the 10% minimum`, box, layout.width * 0.1 - 1);
+      }
+      pairwiseDisjoint(ctx, "projects regions", regions);
+      ctx.widthBetween("projects side divider is the zero-width seam", sideSeam, 0, 0.5);
+      ctx.leftOf("projects rail sits left of the deck", side, deck, 1);
+      ctx.leftOf("deck is left of the daily divider", deck, dailyDivider);
+      ctx.leftOf("daily note follows its divider", dailyDivider, daily);
+      ctx.visible("daily divider visible", dailyDivider, 1, 100);
+      ctx.aligned("deck and daily cards share the top", deck, daily, "top", 1);
+      ctx.aligned("deck and daily cards share the bottom", deck, daily, "bottom", 1);
+
+      const sideHead = ctx.measure(".projects-side-head");
+      const deckHead = ctx.measure(".projects-deck-head");
+      const dailyHead = ctx.measure(".projects-daily-head");
+      ctx.aligned("daily head shares top", dailyHead, deckHead, "top", 1.5);
+      ctx.inside("side head inside rail", sideHead, side, 1);
+      ctx.heightBetween("projects header height matches the shared head token", sideHead, 30, 40);
+      ctx.inside("daily editor fits inside daily column", daily, layout, 1);
+    },
+  };
+}
+
+function agentHeader(): BoxScenario {
+  return {
+    id: "agent-header",
+    title: "agent header controls and session popover geometry",
+    async run(ctx) {
+      const unmount = window.__mountAgentHeader({
+        convs: [
+          { key: "main", label: "主会话", parent: null, basedOn: "" },
+          { key: "fork", label: "辅助会话标题很长很长很长", parent: "main", basedOn: "这条消息" },
+        ],
+        activeKey: "fork",
+        width: 360,
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, ["#agent-header-host", ".agent-header", ".agent-aux-bar"]);
+
+      const host = ctx.measure("#agent-header-host");
+      const header = ctx.measure(".agent-header");
+      const aux = ctx.measure(".agent-aux-bar");
+      ctx.widthBetween("agent header host has the requested width", host, 359, 361);
+      ctx.inside("agent header inside host", header, host, 1);
+      ctx.insetX("agent header respects the layout inset", header, host, 3, 1);
+      ctx.heightBetween("agent header matches the shared head height", header, 30, 40);
+      ctx.above("aux bar sits below the header", header, aux, 1);
+      ctx.inside("aux bar inside host", aux, host, 1);
+      ctx.aligned("aux bar shares the header width", aux, header, "left", 1);
+      ctx.aligned("aux bar shares the header right edge", aux, header, "right", 1);
+
+      const conv = ctx.measure(".agent-conv-btn");
+      const icons = ctx.measureAll(".agent-header .icon-btn");
+      if (icons.length < 3) throw new Error(`expected 3 header icon buttons, got ${icons.length}`);
+      ctx.inside("conversation button inside header", conv, header, 1);
+      ctx.heightBetween("conversation button has its 26px row height", conv, 24, 28);
+      for (const [index, icon] of icons.entries()) {
+        ctx.inside(`header icon ${index} inside header`, icon, header, 1);
+        ctx.widthBetween(`header icon ${index} width`, icon, 24, 28);
+        ctx.heightBetween(`header icon ${index} height`, icon, 24, 28);
+      }
+      ctx.leftOf("conversation title stays left of the icons", conv, icons[0], 1);
+      for (let i = 0; i < icons.length - 1; i += 1) {
+        ctx.leftOf(`header icon ${i} left of icon ${i + 1}`, icons[i], icons[i + 1], 0.5);
+        ctx.disjoint(`header icons ${i}/${i + 1} disjoint`, icons[i], icons[i + 1]);
+      }
+      ctx.aligned(
+        "header icons share the vertical center",
+        icons[0],
+        icons[icons.length - 1],
+        "centerY",
+        1.5,
+      );
+      ctx.aligned("conversation button centers with icons", conv, icons[0], "centerY", 1.5);
+
+      const convButton = quiet(ctx, ".agent-conv-btn");
+      if (!convButton) throw new Error("conversation button not found");
+      convButton.click();
+      await ctx.waitFor("conversation popover", () => ctx.element(".agent-conv-pop"));
+      const popover = ctx.measure(".agent-conv-pop");
+      const items = ctx.measureAll(".agent-conv-item");
+      ctx.visible("conversation popover visible", popover, 200, 60);
+      ctx.inside("conversation popover inside viewport", popover, ctx.viewport, 1);
+      ctx.widthBetween("conversation popover keeps its 292px width", popover, 280, 300);
+      ctx.heightBetween("conversation popover fits the header host width", popover, 60, 200);
+      ctx.above("popover opens below the header", header, popover, 0.5);
+      ctx.heightBetween("two session rows", popover, 50);
+      for (let i = 0; i < items.length; i += 1) {
+        ctx.inside(`session row ${i} inside popover`, items[i], popover, 1);
+        ctx.visible(`session row ${i} visible`, items[i], 50, 20);
+        if (i > 0) {
+          ctx.above(`session row ${i - 1} above row ${i}`, items[i - 1], items[i], 0.5);
+          ctx.disjoint(`session rows ${i - 1}/${i} disjoint`, items[i - 1], items[i]);
+        }
+      }
+    },
+  };
+}
+
+function agentComposer(): BoxScenario {
+  return {
+    id: "agent-composer",
+    title: "agent composer card, input, skill pill and footer geometry",
+    async run(ctx) {
+      const unmount = window.__mountAgentComposer({
+        text: "/structured-explainer 解释这个项目",
+        skills: ["structured-explainer"],
+        width: 560,
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#agent-composer-host",
+        ".agent-composer",
+        ".agent-input .cm-editor",
+      ]);
+      await ctx.waitFor(
+        "composer prompt ready",
+        () => quiet(ctx, "#agent-composer-host")?.dataset.ready === "1",
+      );
+      await ctx.waitFor("skill chip rendered", () => ctx.element(".agent-skill-chip"));
+
+      const host = ctx.measure("#agent-composer-host");
+      const card = ctx.measure(".agent-composer");
+      const input = ctx.measure(".agent-input");
+      const editor = ctx.measure(".agent-input .cm-editor");
+      const content = ctx.measure(".agent-input .cm-content");
+      const chip = ctx.measure(".agent-skill-chip");
+
+      ctx.insetX("composer card respects host and card margins", card, host, 26, 1.5);
+      ctx.widthBetween("composer card fills the requested width", card, 506, 510);
+      ctx.inside("composer input inside card", input, card, 1);
+      ctx.inside("composer editor inside card", editor, card, 1);
+      ctx.inside("composer content inside card", content, card, 2);
+      ctx.widthBetween("editor spans card content width", editor, card.width - 4, card.width);
+      ctx.heightBetween("two-line editor minimum height", content, 45, 120);
+      ctx.visible("skill chip visible", chip, 10, 10);
+      ctx.inside("skill chip inside composer content", chip, content, 2);
+    },
+  };
+}
+
+function agentTodos(): BoxScenario {
+  return {
+    id: "agent-todos",
+    title: "todo strip collapsed/expanded geometry above the composer",
+    async run(ctx) {
+      const unmount = window.__mountAgentTodos({
+        width: 360,
+        todos: [
+          { content: "完成布局", status: "completed" },
+          { content: "检查验收", status: "in_progress", active_form: "检查验收中" },
+          { content: "补充测试", status: "pending" },
+        ],
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, ["#agent-todos-host", ".agent-todos", ".agent-todos-head"]);
+
+      const host = ctx.measure("#agent-todos-host");
+      const todos = ctx.measure(".agent-todos");
+      const head = ctx.measure(".agent-todos-head");
+      ctx.inside("todo panel inside host", todos, host, 1);
+      ctx.widthBetween("todo panel spans the panel padding", todos, 310, 320);
+      ctx.widthBetween("todo head fills the panel width", head, todos.width - 4, todos.width);
+      ctx.heightBetween("todo head has a compact row height", head, 20, 32);
+      const bar = ctx.measure(".agent-todos-bar");
+      const count = ctx.measure(".agent-todos-count");
+      const now = ctx.measure(".agent-todos-now");
+      ctx.inside("todo progress bar inside head", bar, head, 1);
+      ctx.widthBetween("todo progress bar width", bar, 42, 46);
+      ctx.heightBetween("todo progress bar height", bar, 2, 5);
+      ctx.inside("todo count inside head", count, head, 1);
+      ctx.inside("todo current item inside head", now, head, 1);
+      ctx.leftOf("todo progress bar stays right of title", count, bar, 1);
+      ctx.leftOf("todo current item left of progress bar", now, bar, 1);
+      ctx.disjoint("todo current item and count disjoint", count, now);
+
+      const headButton = quiet(ctx, ".agent-todos-head");
+      if (!headButton) throw new Error("todo head not found");
+      headButton.click();
+      await ctx.waitFor("expanded todo body", () => ctx.element(".agent-todos-body"));
+      const expanded = ctx.measure(".agent-todos");
+      const body = ctx.measure(".agent-todos-body");
+      const rows = ctx.measureAll(".agent-todo");
+      ctx.check("expanding adds height to the todo panel", expanded.height > todos.height);
+      ctx.inside("expanded todo body inside panel", body, expanded, 1);
+      ctx.above("todo body sits below the head", head, body, 0.5);
+      ctx.heightBetween("todo body stays within its scroll bound", body, 20, 202);
+      ctx.visible("three todo rows rendered", rows.length === 3 ? rows[0] : body, 10, 10);
+      ctx.check("three todo rows rendered", rows.length === 3, `got ${rows.length}`);
+      for (let i = 0; i < rows.length; i += 1) {
+        ctx.inside(`todo row ${i} inside body`, rows[i], body, 1);
+        if (i > 0) {
+          ctx.above(`todo row ${i - 1} above row ${i}`, rows[i - 1], rows[i], 0.5);
+          ctx.disjoint(`todo rows ${i - 1}/${i} disjoint`, rows[i - 1], rows[i]);
+        }
+      }
+    },
+  };
+}
+
+function agentTranscript(): BoxScenario {
+  return {
+    id: "agent-transcript",
+    title: "agent transcript scrolling area and rendered blocks geometry",
+    async run(ctx) {
+      const unmount = window.__mountTranscript([
+        { type: "user", at: 1_000, text: "问题：请解释这个项目" },
+        {
+          type: "assistant",
+          at: 2_000,
+          text: "第一段回答，用来验证文字块宽度被限制在滚动区域内。\n\n第二段回答。",
+        },
+      ]);
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#transcript-host",
+        ".agent-transcript-wrap",
+        ".agent-scroll",
+        ".agent-unit",
+        ".agent-msg-user",
+        ".agent-md",
+      ]);
+
+      const host = ctx.measure("#transcript-host");
+      const wrap = ctx.measure(".agent-transcript-wrap");
+      const scroll = ctx.measure(".agent-scroll");
+      const unit = ctx.measure(".agent-unit");
+      const userBubble = ctx.measure(".agent-msg-user");
+      const reply = ctx.measure(".agent-md");
+      ctx.widthBetween("transcript host has the requested width", host, 519, 521);
+      ctx.inside("transcript wrap inside host", wrap, host, 1);
+      ctx.inside("transcript scroller inside host", scroll, host, 1);
+      ctx.widthBetween("scroller fills the wrap width", scroll, host.width - 1, host.width + 1);
+      ctx.inside("transcript unit inside scroller", unit, scroll, 2);
+      ctx.widthBetween("unit stays within the scroller content width", unit, 100, scroll.width);
+      ctx.inside("user bubble inside unit", userBubble, unit, 1);
+      ctx.visible("user bubble visible", userBubble, 40, 20);
+      ctx.inside("assistant reply inside unit", reply, unit, 1);
+      ctx.inside("assistant reply inside scroller", reply, scroll, 2);
+      ctx.visible("assistant reply visible", reply, 100, 20);
+      ctx.above("user bubble sits above the assistant reply", userBubble, reply, 1);
+      ctx.disjoint("user bubble and reply disjoint", userBubble, reply);
+      const blocks = ctx.measureAll(".agent-md");
+      ctx.check(
+        "transcript renders the assistant reply",
+        blocks.length >= 1,
+        `got ${blocks.length}`,
+      );
+      for (let i = 0; i < blocks.length; i += 1) {
+        ctx.inside(`transcript block ${i} inside unit`, blocks[i], unit, 1);
+        ctx.visible(`transcript block ${i} visible`, blocks[i], 10, 10);
+        if (i > 0) ctx.above(`transcript block ${i - 1} above ${i}`, blocks[i - 1], blocks[i], 0.5);
+      }
+    },
+  };
+}
+
+function settingsModal(): BoxScenario {
+  return {
+    id: "settings-modal",
+    title: "settings modal frame, navigation and content column geometry",
+    async run(ctx) {
+      await window.__mountSettings();
+      ctx.cleanup(() => window.__unmountSettings());
+      await waitMounted(ctx, [
+        ".modal-overlay",
+        ".modal",
+        ".settings",
+        ".settings-nav",
+        ".settings-content",
+        ".settings-section",
+      ]);
+
+      const overlay = ctx.measure(".modal-overlay");
+      const modal = ctx.measure(".modal");
+      const settings = ctx.measure(".settings");
+      const nav = ctx.measure(".settings-nav");
+      const content = ctx.measure(".settings-content");
+      const section = ctx.measure(".settings-section");
+      const firstCard = ctx.measure(".settings-card");
+
+      ctx.fills("settings overlay fills the viewport", overlay, ctx.viewport, 1);
+      ctx.inside("settings modal inside overlay", modal, overlay, 1);
+      ctx.inViewport("settings modal in viewport", modal, 1);
+      ctx.widthBetween("settings modal keeps its 940px width on a wide window", modal, 938, 942);
+      ctx.centeredIn("settings modal centered horizontally", modal, ctx.viewport, "x", 2);
+      ctx.heightBetween(
+        "settings modal bounded by viewport height",
+        modal,
+        200,
+        ctx.viewport.height,
+      );
+      ctx.inside("settings body inside modal", settings, modal, 2);
+      ctx.heightBetween(
+        "settings body keeps its 72vh height",
+        settings,
+        ctx.viewport.height * 0.72 - 4,
+      );
+      ctx.inside("settings nav inside body", nav, settings, 1);
+      ctx.inside("settings content inside body", content, settings, 1);
+      ctx.widthBetween("settings nav keeps its 196px width", nav, 195, 197);
+      ctx.leftOf("settings content right of nav", nav, content, 1);
+      ctx.disjoint("settings nav and content disjoint", nav, content);
+      ctx.aligned("settings nav and content share top", nav, content, "top", 1);
+      ctx.aligned("settings nav and content share bottom", nav, content, "bottom", 1);
+      ctx.widthBetween(
+        "settings content fills remaining width",
+        content,
+        modal.width - 200,
+        modal.width - 195,
+      );
+      ctx.inside("settings section inside content", section, content, 1);
+      ctx.widthBetween("settings section capped at reading width", section, 100, 660);
+      ctx.centeredIn("settings section centered in content", section, content, "x", 26);
+      ctx.inside("first settings card inside section", firstCard, section, 1);
+      ctx.visible("first settings card visible", firstCard, 100, 30);
+    },
+  };
+}
+
+function drawingWindow(): BoxScenario {
+  return {
+    id: "drawing-window",
+    title: "floating drawing window size, centering and chrome geometry",
+    async run(ctx) {
+      const unmount = await window.__mountDrawing({ width: 640, height: 480 });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [".drawing-overlay", ".drawing-window"]);
+
+      const overlay = ctx.measure(".drawing-overlay");
+      const win = ctx.measure(".drawing-window");
+      const bar = ctx.measure(".drawing-topbar");
+      const close = ctx.measure(".drawing-close");
+      const body = ctx.measure(".drawing-body");
+
+      ctx.fills("drawing overlay fills the viewport", overlay, ctx.viewport, 1);
+      ctx.inside("drawing window inside viewport", win, ctx.viewport, 1);
+      ctx.widthBetween("drawing window keeps requested width", win, 639, 641);
+      ctx.heightBetween("drawing window keeps requested height", win, 479, 481);
+      ctx.centeredIn("drawing window centered horizontally", win, ctx.viewport, "x", 1.5);
+      ctx.centeredIn("drawing window centered vertically", win, ctx.viewport, "y", 1.5);
+      ctx.inside("drawing top bar inside window", bar, win, 1);
+      ctx.widthBetween("drawing top bar spans the window", bar, win.width - 4, win.width + 1);
+      ctx.heightBetween("drawing top bar has its 30px height", bar, 29, 31);
+      ctx.inside("drawing close button inside top bar", close, bar, 1);
+      ctx.widthBetween("drawing close button size", close, 19, 21);
+      ctx.heightBetween("drawing close button height", close, 19, 21);
+      ctx.inside("drawing body inside window", body, win, 1);
+      ctx.above("drawing body below the top bar", bar, body, 1);
+      ctx.widthBetween("drawing body spans the window width", body, win.width - 4, win.width + 1);
+      ctx.gapAtLeast("drawing chrome stacks without overlap", bar, body, "y", 0);
+    },
+  };
+}
+
+export const BOX_SCENARIOS: readonly BoxScenario[] = [
+  {
+    id: "study-layout",
+    title: "study mode three-column shell geometry",
+    run: studyLayout,
+  },
+  {
+    id: "code-layout",
+    title: "code mode four-column shell geometry",
+    run: codeLayout,
+  },
+  projectsLayout(),
+  agentHeader(),
+  agentComposer(),
+  agentTodos(),
+  agentTranscript(),
+  settingsModal(),
+  drawingWindow(),
+];
