@@ -163,7 +163,6 @@ fn coding_prompts() -> Vec<&'static str> {
         include_str!("../../resources/agents/coding/SYSTEM.md"),
         include_str!("../../resources/agents/coding/DOING_TASKS.md"),
         include_str!("../../resources/agents/coding/EXECUTING_ACTIONS_WITH_CARE.md"),
-        include_str!("../../resources/agents/coding/USING_YOUR_TOOLS.md"),
         include_str!("../../resources/agents/coding/TONE_AND_STYLE.md"),
         include_str!("../../resources/agents/coding/OUTPUT_EFFICIENCY.md"),
         include_str!("../../resources/agents/coding/SESSION_GUIDANCE.md"),
@@ -431,7 +430,7 @@ mod tests {
         for name in ["Read", "Edit", "Bash", "Agent", "mcp"] {
             assert!(tools.iter().any(|t| t == name), "missing {name}");
         }
-        assert_eq!(coding.prompts.len(), 8);
+        assert_eq!(coding.prompts.len(), 7);
         assert!(coding.prompts[0].contains("coding agent"));
         assert!(coding
             .prompts

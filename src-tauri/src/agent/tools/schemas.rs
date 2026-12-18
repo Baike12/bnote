@@ -325,7 +325,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "preview_html",
-        "Show a vault HTML file in the middle column live preview (creation mode). Call it after write_file/edit_file so the user sees the current version; call again after every change. The result includes a screenshot of the rendered page — look at it and fix layout problems before delivering. Do NOT pass HTML content here — write the file first, then preview it.",
+        "Show a vault HTML file in the middle column live preview (creation mode). Call it after Write/Edit so the user sees the current version; call again after every change. The result includes a screenshot of the rendered page — look at it and fix layout problems before delivering. Do NOT pass HTML content here — write the file first, then preview it.",
         json!({
             "type": "object",
             "properties": {
@@ -351,11 +351,11 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Skill",
-        "Load a skill's full instructions by name. Available skills are listed in the system-reminder. When users reference a \"slash command\" or \"/<something>\", they mean a skill — load it with this tool before acting on their request, passing any text they typed after the name in `args`. If the current message already contains a `<command-name>` tag, the skill has ALREADY been expanded into the conversation — follow those instructions directly instead of calling this tool again.",
+        "Load a skill's full instructions by name. Available skills are listed in the system-reminder; `args` holds any text the user typed after the skill name.",
         json!({
             "type": "object",
             "properties": {
-                "skill": {"type": "string", "description": "Skill name from the system prompt"},
+                "skill": {"type": "string", "description": "Skill name from the listed skills"},
                 "args": {"type": "string", "description": "Optional arguments the user passed after the slash command"}
             },
             "required": ["skill"]

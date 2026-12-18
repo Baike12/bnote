@@ -116,8 +116,11 @@ pub fn segments(input: &AssembleInput) -> Vec<PromptSegment> {
         &input.def.prompts[..]
     };
     for (index, content) in layers.iter().enumerate() {
+        // Slot 14 is reserved for the generated tool-rules section, which follows
+        // "Executing actions with care" and precedes "Tone and style" (CC order).
+        let order = 10 + index as i32 + i32::from(index >= 4);
         segs.push(PromptSegment::new(
-            10 + index as i32,
+            order,
             &format!("prompt:{}", index + 1),
             *content,
             false,
@@ -127,7 +130,7 @@ pub fn segments(input: &AssembleInput) -> Vec<PromptSegment> {
     let tools = input.def.effective_tools();
     if !tools.is_empty() {
         segs.push(PromptSegment::new(
-            20,
+            14,
             "tool-rules",
             tool_rules(&tools),
             false,
@@ -172,96 +175,62 @@ fn tool_rules(tools: &[String]) -> String {
             .iter()
             .any(|t| super::tools::canonical(t) == super::tools::canonical(n))
     };
+    // Cross-tool conventions only: per-tool mechanics belong in the tool's own
+    // schema description, so a rule has one owner and cannot drift.
     let mut r = String::from("## Tools\n\n");
+    r.push_str(
+        "- Make all of the independent calls in the same block; calls that depend on each other run sequentially.\n",
+    );
     if has("Read") && (has("Write") || has("Edit")) {
-        r.push_str(
-            "- Prefer the dedicated tools over Bash: Read a file, Write it whole, Edit it in place; Bash is for what genuinely needs a shell. Read any file before editing it.\n",
-        );
-        r.push_str("- Make all of the independent calls in the same block, otherwise wait for previous calls to finish.\n");
+        if has("Bash") {
+            let mut dedicated: Vec<&str> = vec!["Read a file"];
+            if has("Write") {
+                dedicated.push("Write it whole");
+            }
+            if has("Edit") {
+                dedicated.push("Edit in place");
+            }
+            if has("Glob") || has("Grep") {
+                dedicated.push("Glob/Grep to locate");
+            }
+            if has("WebFetch") {
+                dedicated.push("WebFetch for pages");
+            }
+            r.push_str(&format!(
+                "- Prefer the dedicated tool over Bash: {}; Bash is for what genuinely needs a shell.\n",
+                dedicated.join(", ")
+            ));
+        }
     } else if has("Read") {
         // A read-only agent must not be told to write or edit files it cannot
         // touch (the study agent's surface).
-        r.push_str(
-            "- Read the file first instead of guessing at its contents; Read returns text, or an image as a picture.\n",
-        );
+        r.push_str("- Read the file first instead of guessing at its contents.\n");
     }
     if has("Glob") || has("Grep") {
         r.push_str(
-            "- Locate code with Glob (file-name patterns) and Grep (content regex); never run find/grep/rg as a Bash command — the dedicated tools are faster and respect .gitignore.\n",
-        );
-        r.push_str(
-            "- Grep is ripgrep syntax: use `|` for alternation (`\\|` is a literal pipe), `path` takes a file or a directory, and `offset` + `head_limit` page a large result. `type` filters by rg file type.\n",
-        );
-    }
-    if has("Bash") {
-        r.push_str(
-            "- Bash's working directory persists across calls (cd is remembered); shell state does not. Default timeout 120s, max 600s; a command that outlives its timeout keeps running as a background task instead of being killed.\n",
-        );
-        r.push_str(
-            "- Background work: run_in_background returns a task id (b<n> shell, a<n> subagent, t<n> terminal). You are woken automatically when a task finishes; read the result with TaskOutput (no id lists every task, block=true waits, `since` returns only new output), stop one with TaskStop. Do not poll a running task in a loop — keep working, the completion wakes you.\n",
-        );
-    }
-    if has("Terminal") {
-        r.push_str(
-            "- Terminal drives the visible integrated terminal: open a shell for interactive work (a REPL, a dev server you want to watch, ssh), read its output with an ANSI-free cursor, write input, close it. Prefer Bash for one-shot commands.\n",
-        );
-    }
-    if has("TodoWrite") {
-        r.push_str(
-            "- Maintain multi-step work with TodoWrite: plan before starting (one item = one step), keep exactly one item in_progress, mark items completed as soon as they are done. Skip the list for single-step tasks. Before ending the turn, update the list so no finished item stays pending or in_progress (remove items that no longer apply); TodoRead shows the current list again.\n",
-        );
-    }
-    if has("UpdateGoal") {
-        r.push_str(
-            "- A session goal may be active (the <session-goal> block in the request): pursue it across turns; ending one turn does not end the goal and the session continues automatically. Before claiming completion, audit every requirement in the objective against current evidence (files, command output, test results, artifacts), then call UpdateGoal with status \"complete\" and that evidence — an independent verification request checks the claim. Use status \"blocked\" only when the same blocker has persisted for three goal turns. Only the user can pause, resume or clear a goal.\n",
+            "- Locate code with Glob (file-name patterns) and Grep (content regex); never run find/grep/rg as a Bash command.\n",
         );
     }
     if has("ScheduleTask") {
         r.push_str(
-            "- ScheduleTask schedules future or repeated work. Create a task only when the user asks for something to happen later or periodically (\"every Monday\", \"in 30 minutes remind me\", \"check this hourly\"); never schedule work they asked you to do now. Prefer delayMinutes for one-shots (the server anchors it to the real clock) and cron for recurrence (local time). A scheduled run starts a session in this same mode/project without this conversation's context, so make the prompt self-contained. Manage existing tasks with list / cancel / pause / resume / run_now.\n",
-        );
-    }
-    if has("mcp") {
-        r.push_str(
-            "- An MCP server's tools are declared with the built-in tools; call one by its full name `mcp__<server>__<tool>` with that tool's own arguments.\n",
-        );
-    }
-    if has("Agent") {
-        r.push_str(
-            "- Agent: hand broad exploration and independent sub-problems to subagents — they have their own context windows and return a final report. Launch independent agents in the same message; do not duplicate a subagent's work yourself.\n",
-        );
-    }
-    if has("preview_html") {
-        r.push_str(
-            "- preview_html previews a vault HTML file in the middle column: Write the file first, then preview it. The preview is part of the delivery — refresh it after every change.\n",
+            "- Create a scheduled task only when the user asks for something to happen later or periodically; never schedule work they asked you to do now.\n",
         );
     }
     if has("Skill") {
         r.push_str(
-            "- Two conventions in user messages:\n  - `/skill-name args`: the user picked a skill. It is expanded into the message before it reaches you (a `<command-name>` tag marks that) — follow the expanded instructions directly, and call the Skill tool only for a skill you choose yourself; never guess names outside the listed skills.\n  - `@path/to/file`: the user referenced a file — its contents are attached to their message automatically. `@path/to/dir/` (trailing slash) references a directory: a one-level listing of its entries is attached, and the files you need are read with Read or Glob.\n",
+            "- `/skill-name args`: the user picked a skill. It is expanded into the message before it reaches you (a `<command-name>` tag marks that) — follow the expanded instructions directly; call the Skill tool only for a skill you choose yourself, and never guess names outside the listed skills.\n",
         );
     }
+    let read_or_glob = if has("Glob") { "Read or Glob" } else { "Read" };
+    r.push_str(&format!(
+        "- `@path/to/file`: the user referenced a file — its contents are attached to their message. `@path/to/dir/` (trailing slash) references a directory: a one-level listing of its entries is attached, and the files you need are {read_or_glob}.\n"
+    ));
     r.push_str(
         "- A message may quote code as `path:start-end` on its own line followed by a fenced block: that is the current content of those lines of that file (a selection sent from the editor, possibly including edits not yet saved to disk).\n",
     );
-    if has("SendMessage") {
-        r.push_str(
-            "- SendMessage: continue an existing subagent with its agentId (including one stopped by an error or a rate limit); its history comes back. Never respawn a fresh subagent for the same question.\n",
-        );
-    }
     if has("EnterPlanMode") {
         r.push_str(
-            "- EnterPlanMode / ExitPlanMode: when a change spans several files or the approach needs the user's sign-off, research read-only in plan mode first and submit the plan with ExitPlanMode. Write nothing before approval.\n",
-        );
-    }
-    if has("AskUserQuestion") {
-        r.push_str(
-            "- AskUserQuestion: ask only when a decision is genuinely the user's (approach trade-offs, missing requirements, implementation-changing ambiguity); give 2-4 concrete options per question. Don't ask about things you can look up yourself.\n",
-        );
-    }
-    if has("mcp") {
-        r.push_str(
-            "- Tools named `mcp__<server>__<tool>` come from MCP servers; call them like the built-in tools.\n",
+            "- EnterPlanMode: when a change spans several files or the approach needs the user's sign-off, research read-only in plan mode first; write nothing before the plan is approved.\n",
         );
     }
     r
@@ -511,7 +480,7 @@ mod tests {
             segs.iter()
                 .filter(|s| s.name.starts_with("prompt:"))
                 .count(),
-            8
+            7
         );
         assert!(
             !segs.iter().any(|s| s.name == "user-instructions"),
@@ -541,8 +510,32 @@ mod tests {
         let p = assemble(&inp);
         assert!(p.contains("- Working directory: /tmp/proj"), "{}", p);
         assert!(p.contains("Glob"));
-        assert!(p.contains("Agent"));
-        assert!(p.contains("TodoWrite"));
+        assert!(p.contains("Prefer the dedicated tool over Bash"));
+        assert!(p.contains("EnterPlanMode"));
+    }
+
+    #[test]
+    fn each_tool_rule_has_a_single_owner() {
+        // Per-tool mechanics live in the tool schemas; the system prompt carries
+        // cross-tool conventions only, each stated once.
+        let coding = find("coding");
+        let p = assemble(&input(&coding, &[]));
+        for phrase in [
+            "Prefer the dedicated tool over Bash",
+            "independent calls in the same block",
+            "/skill-name args",
+            "@path/to/file",
+        ] {
+            assert_eq!(p.matches(phrase).count(), 1, "{phrase} must appear once");
+        }
+        for schema_owned in ["run_in_background", "TodoWrite", "SendMessage"] {
+            assert!(
+                !p.contains(schema_owned),
+                "{schema_owned} is documented by its tool schema, not the prompt"
+            );
+        }
+        assert!(!p.contains("ask_user_question"));
+        assert!(!p.contains("listed in the system prompt"));
     }
 
     #[test]
@@ -552,7 +545,7 @@ mod tests {
         let system = p.find("# System").unwrap();
         let doing = p.find("# Doing tasks").unwrap();
         let care = p.find("# Executing actions with care").unwrap();
-        let tools = p.find("# Using your tools").unwrap();
+        let tools = p.find("## Tools").unwrap();
         let tone = p.find("# Tone and style").unwrap();
         let output = p.find("# Output efficiency").unwrap();
         let session = p.find("# Session-specific guidance").unwrap();
