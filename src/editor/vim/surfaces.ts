@@ -39,15 +39,38 @@ export function pickFocusedSurface<T extends Surface>(
   return null;
 }
 
-/** Views registered besides the notes editors (the agent composer). */
-const extra = new Set<EditorView>();
+/**
+ * Views registered besides the notes editors (the agent composer and the code
+ * editor), with an optional own vim switch. Notes follow the global
+ * `settings.vim`; the code editor has `settings.codeVim` and answers through
+ * its own predicate.
+ */
+export interface VimSurfaceRegistration {
+  /** Whether this surface runs vim right now; absent = follow the notes switch. */
+  vimEnabled?: () => boolean;
+}
+
+/** Views registered besides the notes editors. */
+const extra = new Map<EditorView, VimSurfaceRegistration>();
 
 /** Registers a vim surface and returns its unregistration. */
-export function registerVimSurface(view: EditorView): () => void {
-  extra.add(view);
+export function registerVimSurface(
+  view: EditorView,
+  registration: VimSurfaceRegistration = {},
+): () => void {
+  extra.set(view, registration);
   return () => {
     extra.delete(view);
   };
+}
+
+/**
+ * The surface's own vim switch, or null when it follows the global one.
+ * Pure lookup over the registration map, no DOM access.
+ */
+export function surfaceVimEnabled(view: EditorView): boolean | null {
+  const registration = extra.get(view);
+  return registration?.vimEnabled ? registration.vimEnabled() : null;
 }
 
 /**
@@ -57,5 +80,5 @@ export function registerVimSurface(view: EditorView): () => void {
  */
 export function focusedVimSurface(): EditorView | null {
   if (typeof document === "undefined") return null;
-  return pickFocusedSurface(document.activeElement, [...activeEditors(), ...extra]);
+  return pickFocusedSurface(document.activeElement, [...activeEditors(), ...extra.keys()]);
 }

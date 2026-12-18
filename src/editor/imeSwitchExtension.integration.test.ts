@@ -41,6 +41,7 @@ import {
   imeYield,
 } from "./imeSwitch";
 import { registerEditorView, unregisterEditorView } from "./api";
+import { registerVimSurface } from "./vim/surfaces";
 import { useAppStore } from "@/state/appStore";
 
 const SOGOU = "com.sogou.inputmethod.sogou.pinyin";
@@ -269,5 +270,55 @@ describe("the editor-level switch chain", () => {
     await tick();
 
     expect(tauri.setInputSource).not.toHaveBeenCalled();
+  });
+
+  it("a surface with its own vim switch (the code editor) follows it even when the notes switch is off", async () => {
+    const view = mount();
+    const unregisterSurface = registerVimSurface(view, { vimEnabled: () => true });
+    try {
+      useAppStore.getState().patchSettings({ vim: false });
+      view.contentDOM.focus();
+      // Normal mode keeps the writing source warm and turns raw capture on so
+      // vim commands never reach the Chinese IME.
+      vimMode.current = "normal";
+      view.dispatch({});
+      await tick();
+      expect(tauri.setInputSource).toHaveBeenLastCalledWith(SOGOU);
+      expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(true);
+
+      tauri.setInputSource.mockClear();
+      tauri.setImeKeyCapture.mockClear();
+      vimMode.current = "insert";
+      view.dispatch({});
+      await tick();
+      expect(tauri.setInputSource).not.toHaveBeenCalled();
+      expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(false);
+    } finally {
+      unregisterSurface();
+    }
+  });
+
+  it("a surface whose own vim switch is off touches nothing even when the notes switch is on", async () => {
+    const view = mount();
+    let on = true;
+    const unregisterSurface = registerVimSurface(view, { vimEnabled: () => on });
+    try {
+      view.contentDOM.focus();
+      vimMode.current = "normal";
+      view.dispatch({});
+      await tick();
+      expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(true);
+
+      tauri.setInputSource.mockClear();
+      tauri.setImeKeyCapture.mockClear();
+      on = false;
+      vimMode.current = "insert";
+      view.dispatch({});
+      await tick();
+      expect(tauri.setInputSource).not.toHaveBeenCalled();
+      expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(false);
+    } finally {
+      unregisterSurface();
+    }
   });
 });

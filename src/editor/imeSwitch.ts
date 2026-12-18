@@ -1,7 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import type { Extension, EditorState } from "@codemirror/state";
 import { currentVimMode } from "./vim/vim";
-import { focusedVimSurface } from "./vim/surfaces";
+import { focusedVimSurface, surfaceVimEnabled } from "./vim/surfaces";
 import { caretInMathBody, insideFencedCode, mathRegions } from "./context";
 import { getView } from "./api";
 import { api } from "@/lib/tauri";
@@ -515,7 +515,9 @@ function imePolicy(settings: Settings, modal: ModalKind): ImePolicy {
     // A Chinese writing field owns the source and types through the IME.
     return { target: settings.ime.insertSource, capture: false, chineseField: true };
   }
-  if (!settings.vim) {
+  // Vim is per surface: the code editor has its own switch (`settings.codeVim`)
+  // and may run vim while the notes switch is off (or vice versa).
+  if (!vimEnabledFor(settings, focused)) {
     return { target: null, capture: false, chineseField: false };
   }
   if (isLineInput(active)) {
@@ -545,6 +547,12 @@ function imePolicy(settings: Settings, modal: ModalKind): ImePolicy {
     capture: focused !== null && ownsEditorTextFocus(focused, active),
     chineseField: false,
   };
+}
+
+/** Whether vim runs on the focused surface: code editor answers through its
+ *  own switch, every other surface follows the notes switch. */
+function vimEnabledFor(settings: Settings, focused: EditorView | null): boolean {
+  return focused ? (surfaceVimEnabled(focused) ?? settings.vim) : settings.vim;
 }
 
 /** Switch to whatever the current UI context wants (modal or editor vim mode). */
@@ -673,7 +681,7 @@ export function imeSwitchExtension(): Extension {
       setNativeCapture(false);
       return;
     }
-    if (!settings.vim && !skillSearch) {
+    if (!vimEnabledFor(settings, focusedVimSurface()) && !skillSearch) {
       setNativeCapture(false);
       return;
     }

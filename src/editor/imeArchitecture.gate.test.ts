@@ -222,6 +222,14 @@ describe("the switch is composed into the editor and the app shell", () => {
     expect(read("src/editor/setup.ts")).toContain("imeSwitchExtension()");
   });
 
+  it("the code editor joins the same vim surface and IME follow chain", () => {
+    const editor = read("src/code/editor/CodeEditor.tsx");
+    expect(editor).toContain("imeSwitchExtension()");
+    expect(editor).toContain("registerVimSurface(view");
+    expect(editor).toContain("codeVimEnabled(useAppStore.getState().settings)");
+    expect(editor).toContain("imeOnEditorFocus()");
+  });
+
   it("the app shell warms the pipeline up and re-syncs on window blur/focus", () => {
     const app = read("src/App.tsx");
     expect(app).toContain("imeWarmUp()");

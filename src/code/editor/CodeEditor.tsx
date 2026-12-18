@@ -30,6 +30,8 @@ import {
 import { getCM } from "@replit/codemirror-vim";
 import { useAppStore } from "@/state/appStore";
 import { codeVimEnabled } from "@/state/codeVim";
+import { imeOnEditorFocus, imeSwitchExtension } from "@/editor/imeSwitch";
+import { registerVimSurface } from "@/editor/vim/surfaces";
 import { typewriterExtension } from "@/editor/typewriter";
 import {
   flushCursorSave,
@@ -145,10 +147,18 @@ export function CodeEditor({ file, onCursor, onMode }: CodeEditorProps) {
       }),
     });
     viewRef.current = view;
+    // The IME follow reads the vim mode of the surface holding focus: the code
+    // editor has its own vim switch, so it answers with it instead of the notes
+    // switch. Without this registration the policy falls back to the notes
+    // editor and normal mode here never turns raw key capture on.
+    const unregisterSurface = registerVimSurface(view, {
+      vimEnabled: () => codeVimEnabled(useAppStore.getState().settings),
+    });
     // Scrolling without moving the caret is reading progress too: the scroll
     // position shares the caret's debounced save.
     const disposeScrollSave = observeScrollSave(view, () => handleRef.current?.path ?? null);
     return () => {
+      unregisterSurface();
       // The caret of the file on screen has to reach the config before the
       // view goes away (leaving code mode unmounts it).
       flushCursorSave();
@@ -248,6 +258,10 @@ export function CodeEditor({ file, onCursor, onMode }: CodeEditorProps) {
         autocapitalize: "off",
         autocomplete: "off",
       }),
+      // The code editor follows the vim mode the same way the notes editor and
+      // the agent composer do: insert takes the writing source, normal/visual
+      // keeps it and routes keys through native raw capture.
+      imeSwitchExtension(),
       EditorView.updateListener.of((u) => {
         const handle = handleRef.current;
         if (u.docChanged) {
@@ -513,6 +527,8 @@ export function CodeEditor({ file, onCursor, onMode }: CodeEditorProps) {
     if (!view) return;
     const onFocus = () => {
       if (handleRef.current) setActiveCodeEditor(handleRef.current);
+      // Reconcile a switch that landed before this view had an input context.
+      imeOnEditorFocus();
     };
     view.dom.addEventListener("focusin", onFocus);
     return () => view.dom.removeEventListener("focusin", onFocus);
