@@ -539,10 +539,15 @@ export function AgentPanel({
   });
 
   // Opening (or replacing) the side-question popup hands the keyboard to its
-  // composer; the panel behind keeps its own draft and focus target.
+  // composer and leaves it insert-ready: an auxiliary session exists to type a
+  // question right away, not to land in vim's normal mode. The panel behind
+  // keeps its own draft and focus target.
   useEffect(() => {
     if (!popupKey) return;
-    const frame = requestAnimationFrame(() => popupConversation.focusInput());
+    const frame = requestAnimationFrame(() => {
+      popupConversation.focusInput();
+      popupConversation.composerRef.current?.enterInsert();
+    });
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [popupKey]);

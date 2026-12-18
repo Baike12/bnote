@@ -63,8 +63,9 @@ describe("the popup collapses on Esc and is refocused by the fork shortcut", () 
     expect(forkAt).toBeGreaterThan(focusAt);
   });
 
-  it("opening a popup hands it the keyboard", () => {
-    expect(panel).toContain("requestAnimationFrame(() => popupConversation.focusInput())");
+  it("opening a popup hands it the keyboard in insert mode", () => {
+    expect(panel).toContain("popupConversation.focusInput();");
+    expect(panel).toContain("popupConversation.composerRef.current?.enterInsert();");
     expect(panel).toContain("focusPopup: popupConversation.focusInput");
   });
 });
