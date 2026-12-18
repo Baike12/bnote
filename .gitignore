@@ -48,3 +48,6 @@ src-tauri/tests/fixtures/cassettes/*.retired/
 
 # 本地学习资料(E2E / 性能测试阅读材料),不入库
 learning/
+
+# 本地投资行情导入数据,不入库
+invests/
