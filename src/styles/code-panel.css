@@ -1668,7 +1668,6 @@
 .code-diff-line {
   display: flex;
   gap: 0;
-  white-space: pre;
 }
 .code-diff-line.is-add {
   background: var(--diff-add-bg);
@@ -1698,7 +1697,12 @@
 }
 .code-diff-text {
   flex: 1 1 auto;
+  /* Long lines wrap instead of scrolling sideways: the row fill covers every
+     wrapped line, and no text can outrun its background at the scroll edge. */
+  min-width: 0;
   padding-right: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .code-diff-row {
@@ -1708,8 +1712,6 @@
   flex: 1 1 50%;
   min-width: 0;
   display: flex;
-  white-space: pre;
-  overflow: hidden;
 }
 .code-diff-cell.is-add {
   background: var(--diff-add-bg);

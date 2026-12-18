@@ -18,6 +18,9 @@ import { setClipboardOverrides } from "@/lib/clipboard";
 import { StudyLayout } from "@/components/study/StudyLayout";
 import { StudyMaterialsSwitcher } from "@/components/study/StudyMaterialsSwitcher";
 import { CodeLayout } from "@/components/code/CodeLayout";
+import { DiffView } from "@/code/components/DiffView";
+import { codeApi } from "@/code/api";
+import { useCodeStore } from "@/code/store";
 import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
 import { AgentHeader } from "@/components/agent/AgentHeader";
 import { AgentComposer, type ComposerController } from "@/components/agent/AgentComposer";
@@ -490,6 +493,74 @@ window.__mountCodeLayout = () => {
   return () => {
     root.unmount();
     host.remove();
+  };
+};
+
+/**
+ * The diff pane over one injected patch: the backend's git diff is replaced
+ * for the duration of the mount, and the code store carries the one changed
+ * file the pane renders. Returns the unmount function.
+ */
+window.__mountDiffView = (patchText) => {
+  for (const stale of document.querySelectorAll("#diff-view-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "diff-view-host";
+  host.style.cssText =
+    "position:fixed;left:0;top:0;width:520px;height:600px;z-index:9999;display:flex;background:var(--bg0)";
+  document.body.appendChild(host);
+  const previous = useCodeStore.getState();
+  const originalDiff = codeApi.gitDiff;
+  codeApi.gitDiff = async () => patchText;
+  useCodeStore.setState({
+    project: {
+      root: "/fake/project",
+      name: "project",
+      isGit: true,
+      gitRoot: "/fake/project",
+      branch: "main",
+      tree: { entries: [], truncated: false },
+    },
+    git: {
+      isRepo: true,
+      root: "/fake/project",
+      branch: "main",
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      files: [
+        {
+          path: "long.ts",
+          origPath: null,
+          index: "M",
+          worktree: "M",
+          added: 2,
+          removed: 1,
+          stagedAdded: 0,
+          stagedRemoved: 0,
+        },
+      ],
+    },
+    gitRev: previous.gitRev + 1,
+    diffStaged: false,
+    diffCollapsed: new Set(),
+    diffTarget: null,
+    diffOpen: true,
+  });
+  const root = createRoot(host);
+  root.render(createElement(DiffView));
+  return () => {
+    root.unmount();
+    host.remove();
+    codeApi.gitDiff = originalDiff;
+    useCodeStore.setState({
+      project: previous.project,
+      git: previous.git,
+      gitRev: previous.gitRev,
+      diffStaged: previous.diffStaged,
+      diffCollapsed: previous.diffCollapsed,
+      diffTarget: previous.diffTarget,
+      diffOpen: previous.diffOpen,
+    });
   };
 };
 
