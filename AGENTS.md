@@ -13,6 +13,21 @@ bnote is a local-first Markdown notebook for macOS: a vault is a folder of plain
 - **Entry points:** `src/main.tsx` → `src/App.tsx` (startup order: config → settings → focus/remote restore → vault); `src-tauri/src/main.rs` → `src-tauri/src/lib.rs`.
 - **Platform:** macOS-first. Window levels, event taps, IME, and the pen cursor are native; they cannot be exercised in a browser.
 
+## Commands
+
+Use these exact commands after every change; never call a change done until the matching row passes:
+
+| When | Command |
+|------|---------|
+| Front-end changes | `pnpm gate` (= `pnpm lint` + `pnpm typecheck` + `pnpm format:check` + `pnpm test` + `pnpm test:ui`) |
+| Release-grade check | `pnpm gate:full` (the gate plus E2E typecheck, coverage, perf and Rust tests) |
+| Rust changes (in `src-tauri`) | `cargo fmt && cargo check`; behavior changes also `cargo test --lib` |
+| Iteration | `pnpm test:related <files...>`, `pnpm test:ui <filter>` |
+| Dev server | `pnpm dev` (app on `localhost:1430`; browser-mode bridge on `127.0.0.1:1439`) |
+| Real-binary E2E (macOS) | `pnpm test:e2e:build` then `pnpm test:e2e` |
+
+A change touching both front-end and Rust runs both rows. Rust is not part of `pnpm gate`.
+
 ## Project Structure
 
 ```
@@ -171,27 +186,16 @@ Read **[DEBUG.md](./DEBUG.md)** before changing behavior; it defines the two loo
 
 ## Test Gate
 
-Run **`pnpm gate`** (= `pnpm lint` + `pnpm typecheck` + `pnpm format:check` + `pnpm test` + `pnpm test:ui`) and make it pass before calling any change done. **`pnpm gate:full`** adds the E2E typecheck, coverage thresholds, perf gates and Rust tests. The full contract, layer boundaries and commands are in **[docs/TESTING.md](./docs/TESTING.md)**.
+Run the matching commands from [Commands](#commands) and make them pass before calling any change done. The full contract, layer boundaries and layer table are in **[docs/TESTING.md](./docs/TESTING.md)**.
 
 - **Test root causes, not symptoms.** Put regression tests next to the module as `*.test.ts` (vitest, node environment). Cross-module flows go through the fake IPC boundary as `*.integration.test.ts` (jsdom); see docs/TESTING.md. Lock behavior and invariants: normal flow, boundaries, idempotence, bidirectional rules.
 - **A feature is not done without tests and gates.** Hot paths also get an order-of-magnitude perf gate (`pnpm test:perf`).
 - **Coverage is a ratchet.** `pnpm test:coverage` fails below the global and per-domain thresholds; a new module lands with tests or an explicit threshold update in the same change.
-- **Geometry and feel need browser measurement** in addition to unit tests: pure tests lock control flow, not pixels. Every UI change also updates the box scenarios below and passes `pnpm test:ui`; the harness protocol in DEBUG.md covers interactive gestures and native behavior.
+- **UI box tests are a test layer like unit and integration.** jsdom has no layout engine, so every UI change adds or extends a box scenario that mounts the real component with the real styles (through a harness hook; fake IPC only at the process boundary) and asserts box relations through the shared context helpers (visible, inside, ordered, disjoint, aligned, centered, gaps, hit-test, viewport). Assert invariants, not class names or pixel guesses; a scenario must fail when the protected style is reverted. Keep scenarios deterministic (`ctx.waitFor`, `ctx.cleanup`) in `src/dev/box/`; `pnpm test:ui <filter>` runs one. The geometry math lives in `src/dev/box/geometry.ts` with unit tests.
 - **Lint errors block; warnings need a reason.** New warnings (engine `any` assertions, dev-bridge `console.log`) must be justified.
-- **Rust changes** run `cargo check` in `src-tauri` (and `cargo test --lib` for behavior changes), plus `cargo fmt` (the repo is rustfmt-clean; `rustfmt.toml` at the repo root sets the width). `src-tauri` is a single package: one lockfile and one target directory. Rust is not part of `pnpm gate`.
-- **E2E covers the real binary only.** `pnpm test:e2e:build` builds the app with the Cargo `e2e` feature (embedded WebDriver, isolated `--bnote-data-dir`); `pnpm test:e2e` runs it. Never point E2E at the user's real vault.
+- **E2E covers the real binary only.** Never point E2E at the user's real vault.
 - **Perf gates refuse to run on a busy machine.** `pnpm test:perf` skips its suites when the 1-minute load average reaches 0.75× the CPU count (`src/perf/loadGate.ts`) and prints the measured load; rerun on an idle machine rather than trusting a red measured under load. If a non-perf test fails under heavy load, rerun that test alone and report the real result.
-
-### UI box tests (`pnpm test:ui`)
-
-Every rendered element is a box: its left/top/right/bottom edges and width/height define what the user sees. Layout and style correctness is therefore a set of **geometric relations between boxes**, not class names or CSS text. jsdom has no layout engine, so the unit/integration layers cannot detect moved, resized, clipped, overlapping, misaligned or hidden elements; the box suite fills that layer.
-
-- **How it runs.** `pnpm test:ui` (`scripts/ui-box-check.mjs`) starts Vite, opens `boxes.html` in headless Chrome at 1440×900, executes every scenario and prints every failed relation with the measured boxes. `pnpm test:ui <filter>` runs one scenario. Chrome must be installed (set `CHROME_PATH` if it is not in a standard location). The suite is part of `pnpm gate`.
-- **Where things live.** Pure box math and relation helpers live in `src/dev/box/geometry.ts` (unit-tested in `geometry.test.ts`). `context.ts` is the assertion vocabulary (`visible`, `inside`, `inset`, `disjoint`, `leftOf`, `above`, `aligned`, `centeredIn`, `widthBetween`, `heightBetween`, `gapAtLeast`, `hitTest`, `inViewport`, `clippedVisible`, `styleNumber`, ...). Scenarios live in `src/dev/box/scenarios.ts` and are registered in `BOX_SCENARIOS`; `runner.ts` isolates failures and cleans up after each scenario. `src/dev/harnessBoxes.ts` exposes `__runBoxChecks` in `boxes.html`, whose module entry imports the real app styles.
-- **Any UI change adds or extends a scenario.** Changing a component, a stylesheet, a layout variable, a modal, a popover, a card or a sidebar is not done until a box scenario mounts the real component (through an existing or new harness mount hook using the real styles and fake IPC only at the process boundary) and asserts the boxes the change can affect. Cover the element's own size/visibility and its relations to neighbors/container: ordered and disjoint columns, containment inside the pane/card/modal, alignment of headers and footers, horizontal/vertical centering, gaps across dividers, footer/header heights, viewport fit, no clipping, and hit-testing for interactive targets. State changes that alter layout (expanded/collapsed, popover open, wide/narrow content, long title) get their own box assertions in both states.
-- **Assert invariants, not approximations.** Use the shared geometry helpers and context methods; do not duplicate box math or assert class names, raw CSS strings or pixel guesses. Tolerances exist for subpixel edges (0.5–1.5px), not to hide wrong layout. A scenario must fail when the protected style is changed — verify that when adding one. If a new relation class is needed, add the pure helper and its unit test in `geometry.ts` first.
-- **Keep scenarios deterministic and clean.** Wait on mounted elements/state via `ctx.waitFor`; never rely on a sleep; restore any store settings changed by the scenario; register every unmount with `ctx.cleanup`; leave no fixture host behind (the runner also clears leftover body hosts). Keep a scenario file under the 800-line cap by splitting by domain if needed.
-- **Native-only behavior** (window levels, event taps, IME, native webviews, pointer gestures on Tauri chrome) still cannot be proven here or in jsdom; verify it with the deployed check or the E2E path, and record the measurement. The box suite is the automated counterpart of the browser-measured protocol in DEBUG.md.
+- **Rust is a single package:** one lockfile, one target directory, and the repo is rustfmt-clean (`rustfmt.toml` at the repo root sets the width).
 
 ## Language
 
