@@ -197,7 +197,7 @@ fn tool_rules(tools: &[String]) -> String {
                 dedicated.push("WebFetch for pages");
             }
             r.push_str(&format!(
-                "- Prefer the dedicated tool over Bash: {}; Bash is for what genuinely needs a shell.\n",
+                "- Use the dedicated tool for file, search and web work: {}. Bash handles what the dedicated tools cannot express — complex search filters, pipelines, builds and system commands.\n",
                 dedicated.join(", ")
             ));
         }
@@ -207,9 +207,14 @@ fn tool_rules(tools: &[String]) -> String {
         r.push_str("- Read the file first instead of guessing at its contents.\n");
     }
     if has("Glob") || has("Grep") {
-        r.push_str(
-            "- Locate code with Glob (file-name patterns) and Grep (content regex); never run find/grep/rg as a Bash command.\n",
-        );
+        let shell_note = if has("Bash") {
+            " Shell find/grep is available for complex filters the tools cannot express."
+        } else {
+            ""
+        };
+        r.push_str(&format!(
+            "- Locate code with Glob (file-name patterns) and Grep (content regex).{shell_note}\n"
+        ));
     }
     if has("ScheduleTask") {
         r.push_str(
@@ -510,7 +515,7 @@ mod tests {
         let p = assemble(&inp);
         assert!(p.contains("- Working directory: /tmp/proj"), "{}", p);
         assert!(p.contains("Glob"));
-        assert!(p.contains("Prefer the dedicated tool over Bash"));
+        assert!(p.contains("Use the dedicated tool for"));
         assert!(p.contains("EnterPlanMode"));
     }
 
@@ -521,7 +526,7 @@ mod tests {
         let coding = find("coding");
         let p = assemble(&input(&coding, &[]));
         for phrase in [
-            "Prefer the dedicated tool over Bash",
+            "Use the dedicated tool for file",
             "independent calls in the same block",
             "/skill-name args",
             "@path/to/file",

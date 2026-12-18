@@ -142,7 +142,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Grep",
-        "Content search built on ripgrep. Use it for every content search — never run grep or rg as a Bash command: the call and its result stay in the transcript for review. Rust/ripgrep regex syntax, matched per line unless `multiline` is set; escape literal braces and parentheses. `path` takes a file or a directory; `glob` and `type` filter files. `content` returns `path:line: text`; files_with_matches (the default) returns one path per matching file; count returns matches per file. Scope instead of raising limits; `offset` + `head_limit` page a large result.",
+        "Content search built on ripgrep. Use it for content search — the call and its result stay in the transcript for review. Rust/ripgrep regex syntax, matched per line unless `multiline` is set; escape literal braces and parentheses. `path` takes a file or a directory; `glob` and `type` filter files. `content` returns `path:line: text`; files_with_matches (the default) returns one path per matching file; count returns matches per file. Scope instead of raising limits; `offset` + `head_limit` page a large result.",
         json!({
             "type": "object",
             "properties": {
