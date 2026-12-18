@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import type { ProjectGroup, ProjectSessionItem } from "./projectGroups";
 import { sessionRecencyKey } from "./sessionRecency";
 import { buildSessionSwitcher } from "./sessionSwitcher";
@@ -12,6 +13,7 @@ function session(
   return {
     id,
     title: id,
+    lastInput: id,
     updatedAt,
     workdir,
     sourceName: "主仓库",
@@ -139,5 +141,46 @@ describe("buildSessionSwitcher", () => {
       ]),
     ];
     expect(ids(buildSessionSwitcher(groups, {}, null, "alpha-x"))).toEqual(["wt"]);
+  });
+
+  it("carries the last input as the row's label and falls back to the title", () => {
+    const groups = [
+      group("alpha", [
+        session("answered", 300, "/repo/alpha", { title: "生成的标题", lastInput: "最后一次输入" }),
+        session("legacy", 200, "/repo/alpha", { title: "旧记录标题", lastInput: "" }),
+      ]),
+    ];
+    const out = buildSessionSwitcher(groups, {}, null, "");
+    expect(out.map((s) => [s.id, s.lastInput])).toEqual([
+      ["answered", "最后一次输入"],
+      ["legacy", "旧记录标题"],
+    ]);
+  });
+
+  it("the switcher row renders the last input instead of the title", () => {
+    const source = readFileSync("src/components/agent/SessionSwitcher.tsx", "utf8");
+    expect(source).toContain('<span className="switcher-name" title={session.lastInput}>');
+    expect(source).toContain("{session.lastInput}");
+  });
+
+  it("searches the last input as well as the title and ranks an input hit above a project hit", () => {
+    const groups = [
+      group("gamma", [
+        session("input-hit", 100, "/repo/gamma", {
+          title: "生成的标题",
+          lastInput: "修复登录 alpha",
+        }),
+      ]),
+      group("alpha", [
+        session("project-hit", 400, "/repo/alpha", { title: "别的", lastInput: "别的" }),
+      ]),
+    ];
+    expect(ids(buildSessionSwitcher(groups, {}, null, "登录"))).toEqual(["input-hit"]);
+    // Both match "alpha": one in its last input, one only in its project; the
+    // older input hit still leads.
+    expect(ids(buildSessionSwitcher(groups, {}, null, "alpha"))).toEqual([
+      "input-hit",
+      "project-hit",
+    ]);
   });
 });

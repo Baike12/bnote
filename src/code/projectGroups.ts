@@ -100,6 +100,8 @@ export interface ProjectGroup {
 export interface ProjectSessionItem {
   id: string;
   title: string;
+  /** The user's newest message in the session, clipped; what the switcher row shows. */
+  lastInput: string;
   updatedAt: number;
   /** The checkout this session ran in. */
   workdir: string;
@@ -445,6 +447,7 @@ export function mergeGroupSessions(
       items.push({
         id: session.id,
         title: session.title,
+        lastInput: session.lastInput ?? "",
         updatedAt: session.updatedAt,
         workdir: checkout.path,
         sourceName: checkout.isMain ? "主仓库" : checkout.name,

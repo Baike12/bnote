@@ -345,6 +345,77 @@ fn retitling_only_touches_the_first_metadata_line() {
     assert_eq!(lines.next().unwrap(), legacy.trim_end());
 }
 
+/// The switcher shows what the user last asked, not the generated title: the
+/// newest user line wins, collapsed to one line.
+#[test]
+fn the_last_input_is_the_newest_user_message() {
+    let body = concat!(
+        r#"{"type":"meta","at":1,"title":"生成的标题"}"#,
+        "\n",
+        r#"{"type":"user","at":2,"text":"第一问"}"#,
+        "\n",
+        r#"{"type":"assistant","at":3,"text":"回答"}"#,
+        "\n",
+        r#"{"type":"user","at":4,"text":"  第二问\n  续行  "}"#,
+        "\n",
+        r#"{"type":"assistant","at":5,"text":"又回答"}"#,
+        "\n"
+    );
+    let path = tmp_session("last-input", body);
+    let meta = summarize_session(&path).unwrap();
+    assert_eq!(meta.last_input.as_deref(), Some("第二问 续行"));
+    assert_eq!(meta.title, "生成的标题");
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
+}
+
+/// Walking backwards crosses whole blocks: a huge assistant round (or several)
+/// after the user message must not hide it, and the scan stops at the newest.
+#[test]
+fn the_last_input_is_found_across_large_blocks() {
+    let big = "A".repeat(180 * 1024);
+    let body = format!(
+        "{}\n{}\n{}\n{}\n",
+        r#"{"type":"user","at":1,"text":"旧问题"}"#,
+        format_args!(r#"{{"type":"assistant","at":2,"text":"{}"}}"#, big),
+        r#"{"type":"user","at":3,"text":"新问题"}"#,
+        format_args!(r#"{{"type":"assistant","at":4,"text":"{}"}}"#, big),
+    );
+    let path = tmp_session("block-span", &body);
+    let meta = summarize_session(&path).unwrap();
+    assert_eq!(meta.last_input.as_deref(), Some("新问题"));
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
+}
+
+/// A huge user line is cut before its closing brace: the text at the head is
+/// still read, and an image-only message has a placeholder.
+#[test]
+fn a_huge_user_line_or_image_only_message_still_yields_an_input() {
+    let image = "B".repeat(180 * 1024);
+    let body = format!(
+        "{}\n{}\n",
+        format_args!(
+            r#"{{"type":"user","at":1,"text":"看这张图","images":[{{"mediaType":"image/png","data":"{}"}}]}}"#,
+            image
+        ),
+        r#"{"type":"assistant","at":2,"text":"看到了"}"#,
+    );
+    let path = tmp_session("big-user", &body);
+    assert_eq!(
+        summarize_session(&path).unwrap().last_input.as_deref(),
+        Some("看这张图")
+    );
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
+
+    let image_only =
+        r#"{"type":"user","at":1,"text":"","images":[{"mediaType":"image/png","data":"AAAA"}]}"#;
+    let path = tmp_session("image-only", &format!("{image_only}\n"));
+    assert_eq!(
+        summarize_session(&path).unwrap().last_input.as_deref(),
+        Some("[图片]")
+    );
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
+}
+
 #[test]
 fn deleting_a_material_trashes_its_directory_and_forgets_the_identity() {
     let stamp = std::time::SystemTime::now()

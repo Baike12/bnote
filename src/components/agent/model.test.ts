@@ -538,6 +538,7 @@ describe("identity helpers", () => {
       toSessionNode({
         id: "s1",
         title: "问",
+        lastInput: "问",
         parent: null,
         basedOn: null,
         forkAt: null,
@@ -561,6 +562,7 @@ describe("identity helpers", () => {
       toSessionNode({
         id: "s2",
         title: "问 · 分支",
+        lastInput: "第一个问题",
         parent: "s1",
         basedOn: "第一个问题",
         forkAt: 4,

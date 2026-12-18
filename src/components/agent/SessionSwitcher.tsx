@@ -19,9 +19,10 @@ import { buildSessionSwitcher } from "@/code/sessionSwitcher";
  * notes and code regions use for files. Session-first: a project's name is a
  * tag on the row, not a header that its sessions hide behind, so two sessions
  * of the same project sit wherever their recency puts them. Search reads a
- * session's title and its project name (`buildSessionSwitcher`). Picking a
- * session in another checkout opens that project first and lands the panel on
- * the record (or attaches to the phone's live session).
+ * session's last user input, title and project name (`buildSessionSwitcher`),
+ * and each row shows that last input. Picking a session in another checkout
+ * opens that project first and lands the panel on the record (or attaches to
+ * the phone's live session).
  */
 export function SessionSwitcher() {
   const open = useAppStore((s) => s.modal === "session-switcher");
@@ -137,7 +138,9 @@ export function SessionSwitcher() {
               <span className="switcher-project" title={session.project}>
                 {session.project}
               </span>
-              <span className="switcher-name">{session.title}</span>
+              <span className="switcher-name" title={session.lastInput}>
+                {session.lastInput}
+              </span>
               <span className="switcher-path">
                 {session.isWorktree ? `${session.sourceName} · ` : ""}
                 {relativeTime(session.at)}

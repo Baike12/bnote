@@ -91,6 +91,7 @@ beforeEach(() => {
 const meta = (id: string, updatedAt: number): SavedSessionMeta => ({
   id,
   title: id,
+  lastInput: id,
   parent: null,
   basedOn: null,
   forkAt: null,
@@ -102,6 +103,7 @@ const meta = (id: string, updatedAt: number): SavedSessionMeta => ({
 const item = (id: string, updatedAt: number): ProjectSessionItem => ({
   id,
   title: id,
+  lastInput: id,
   updatedAt,
   workdir: "/a",
   sourceName: "主仓库",

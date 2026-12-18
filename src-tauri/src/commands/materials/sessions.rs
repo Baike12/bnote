@@ -17,6 +17,9 @@ pub struct SessionMeta {
     pub parent: Option<String>,
     /// Summary of the message an auxiliary session was forked from.
     pub based_on: Option<String>,
+    /// The newest user message (single line, clipped): the session switcher
+    /// shows what the user asked instead of the generated title.
+    pub last_input: Option<String>,
     /// Number of prefix messages copied at fork time (the session's own
     /// messages count from that one on).
     pub fork_at: Option<u32>,
@@ -144,12 +147,127 @@ fn read_head_tail(path: &Path, head_len: usize, tail_len: usize) -> Option<(Stri
     ))
 }
 
+/// One transcript line already cut to its head window: the user's input text
+/// (single line, clipped) or the image placeholder for an image-only message.
+fn user_input_line(line: &[u8]) -> Option<String> {
+    let raw = String::from_utf8_lossy(line);
+    let line = raw.trim();
+    if line.is_empty() {
+        return None;
+    }
+    let (ty, _, text) = line_type_title(line)?;
+    if ty != "user" {
+        return None;
+    }
+    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !compact.is_empty() {
+        let mut out = String::new();
+        let mut chars = compact.chars();
+        for _ in 0..200 {
+            let Some(c) = chars.next() else {
+                return Some(out);
+            };
+            out.push(c);
+        }
+        if chars.next().is_some() {
+            out.push('…');
+        }
+        return Some(out);
+    }
+    let images = match serde_json::from_str::<serde_json::Value>(line) {
+        Ok(v) => v
+            .get("images")
+            .and_then(|x| x.as_array())
+            .is_some_and(|a| !a.is_empty()),
+        // A record with a huge screenshot is cut before the JSON closes; the
+        // serialized field still shows an image object right after `text`.
+        Err(_) => prefix_field(line, "images").is_some_and(|rest| rest.starts_with("[{")),
+    };
+    images.then(|| "[图片]".to_string())
+}
+
+/// The newest user message's text in a session record.
+///
+/// The list reads every record of a project, so the file is walked backwards
+/// from the end in blocks and the first `type: "user"` line wins. A line that
+/// crosses a block boundary is stitched only from its head side: `type`,
+/// `text` and `images` sit at the very front of a record line, so a long
+/// assistant round or a base64 screenshot after them never has to be held
+/// whole.
+fn last_user_input(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const BLOCK: usize = 64 * 1024;
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; BLOCK];
+    let mut pos = len;
+    // The head so far of a line whose start is in an earlier block. Only the
+    // first BLOCK bytes matter: this is the line's prefix.
+    let mut pending: Vec<u8> = Vec::new();
+    while pos > 0 {
+        let start = pos.saturating_sub(BLOCK as u64);
+        let n = (pos - start) as usize;
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_exact(&mut buf[..n]).ok()?;
+        let block = &buf[..n];
+        let newlines: Vec<usize> = block
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b == b'\n')
+            .map(|(i, _)| i)
+            .collect();
+        if newlines.is_empty() {
+            let mut joined = Vec::with_capacity(n + pending.len());
+            joined.extend_from_slice(block);
+            joined.extend_from_slice(&pending);
+            joined.truncate(BLOCK);
+            pending = joined;
+            pos = start;
+            continue;
+        }
+        // Newest first: the line after the last newline joins the pending
+        // tail from the blocks already read.
+        let last = newlines[newlines.len() - 1];
+        let mut line = Vec::with_capacity(block.len() - last - 1 + pending.len());
+        line.extend_from_slice(&block[last + 1..]);
+        line.extend_from_slice(&pending);
+        line.truncate(BLOCK);
+        if let Some(text) = user_input_line(&line) {
+            return Some(text);
+        }
+        for pair in newlines.windows(2).rev() {
+            if let Some(text) = user_input_line(&block[pair[0] + 1..pair[1]]) {
+                return Some(text);
+            }
+        }
+        let first = &block[..newlines[0]];
+        if start == 0 {
+            return user_input_line(first);
+        }
+        // The bytes before the first newline are this block's tail of a line
+        // whose head lies further back; keep the earliest BLOCK bytes we have.
+        pending.clear();
+        pending.extend_from_slice(first);
+        pending.truncate(BLOCK);
+        pos = start;
+    }
+    if pending.is_empty() {
+        None
+    } else {
+        user_input_line(&pending)
+    }
+}
+
 pub(crate) fn summarize_session(path: &Path) -> Option<SessionMeta> {
     let bytes = std::fs::metadata(path).ok()?.len();
     if bytes == 0 {
         return None;
     }
     let (head, tail) = read_head_tail(path, 16 * 1024, 8 * 1024)?;
+    let last_input = last_user_input(path);
     let mut first_at = 0u64;
     let mut meta = MetaLine::default();
     let mut title = String::new();
@@ -228,6 +346,7 @@ pub(crate) fn summarize_session(path: &Path) -> Option<SessionMeta> {
         },
         parent: meta.parent,
         based_on: meta.based_on,
+        last_input,
         fork_at: meta.fork_at,
         origin: meta.origin,
         created_at: first_at,

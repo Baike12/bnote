@@ -593,6 +593,8 @@ export interface SavedSessionMeta {
   parent: string | null;
   /** The summary of the source message of an auxiliary session. */
   basedOn: string | null;
+  /** The user's newest message (single line, clipped); null when the record has none. */
+  lastInput: string | null;
   /** The number of prefix entries copied over when forking; the session's own messages count from this one on. */
   forkAt: number | null;
   createdAt: number;

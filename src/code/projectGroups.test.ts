@@ -27,10 +27,16 @@ import {
 import type { SavedSessionMeta } from "@/lib/tauri";
 import type { WorktreeInfo } from "./types";
 
-function session(id: string, updatedAt: number, title = id): SavedSessionMeta {
+function session(
+  id: string,
+  updatedAt: number,
+  title = id,
+  lastInput: string | null = title,
+): SavedSessionMeta {
   return {
     id,
     title,
+    lastInput,
     parent: null,
     basedOn: null,
     forkAt: null,
@@ -107,6 +113,20 @@ describe("mergeGroupSessions", () => {
       workdir: "/repos/worktrees/demo/fix",
     });
     expect(items[1]).toMatchObject({ sourceName: "主仓库", isWorktree: false });
+  });
+
+  it("carries the last user input per row and leaves it empty when the record has none", () => {
+    const items = mergeGroupSessions(checkouts, [
+      {
+        workdir: "/repos/demo",
+        sessions: [
+          session("with-input", 200, "标题", "最后一次输入"),
+          session("no-input", 100, "旧记录", null),
+        ],
+      },
+    ]);
+    expect(items[0].lastInput).toBe("最后一次输入");
+    expect(items[1].lastInput).toBe("");
   });
 
   it("ignores batches of checkouts outside the group", () => {
@@ -403,6 +423,7 @@ describe("groupHasActivity", () => {
   const item = (patch: Partial<ProjectSessionItem>): ProjectSessionItem => ({
     id: "s",
     title: "s",
+    lastInput: "s",
     updatedAt: 1,
     workdir: "/a",
     sourceName: "主仓库",
@@ -463,6 +484,7 @@ describe("previousSessionAfter", () => {
   const item = (id: string, updatedAt: number, workdir = "/repos/demo"): ProjectSessionItem => ({
     id,
     title: id,
+    lastInput: id,
     updatedAt,
     workdir,
     sourceName: "主仓库",

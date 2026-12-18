@@ -13,11 +13,11 @@
  * later of the two, because a conversation that just received a reply is the
  * one the user is likely to return to.
  *
- * Search reads the session title, its project name and a worktree's own name;
- * terms may split across them ("alpha notes" finds a title mentioning notes in
- * project alpha). Matching a session's own title ranks first, a split
- * title/project match next, a project-only match last — the list is
- * session-first.
+ * Search reads the session's last user input, its title, its project name and
+ * a worktree's own name; terms may split across them ("alpha notes" finds a
+ * title mentioning notes in project alpha). Matching a session's own text
+ * ranks first, a split session/project match next, a project-only match last —
+ * the list is session-first.
  */
 import { fuzzyMatchTerms } from "@/lib/fuzzy";
 import type { ProjectGroup, ProjectSessionItem } from "./projectGroups";
@@ -28,6 +28,8 @@ export interface SessionSwitchItem {
   id: string;
   workdir: string;
   title: string;
+  /** What the user last asked (falls back to the title when the record has none); the row shows this. */
+  lastInput: string;
   origin: "local" | "remote";
   /** `主仓库` for the main checkout, the worktree directory name otherwise. */
   sourceName: string;
@@ -70,6 +72,7 @@ function toItem(
     id: session.id,
     workdir: session.workdir,
     title: session.title,
+    lastInput: session.lastInput || session.title,
     origin: session.origin,
     sourceName: session.sourceName,
     isWorktree: session.isWorktree,
@@ -78,9 +81,14 @@ function toItem(
   };
 }
 
-/** What the row can be found by as a whole: its own title and where it lives. */
+/** The session's own text: what the user last asked and the generated title. */
+function sessionText(item: SessionSwitchItem): string {
+  return `${item.lastInput} ${item.title}`;
+}
+
+/** What the row can be found by as a whole: its own text and where it lives. */
 function searchText(item: SessionSwitchItem): string {
-  return `${item.title} ${projectText(item)}`;
+  return `${sessionText(item)} ${projectText(item)}`;
 }
 
 /**
@@ -110,7 +118,7 @@ export function buildSessionSwitcher(
       const hit = fuzzyMatchTerms(q, searchText(item));
       if (!hit) continue;
       const tier: MatchTier =
-        fuzzyMatchTerms(q, item.title) !== null
+        fuzzyMatchTerms(q, sessionText(item)) !== null
           ? 2
           : fuzzyMatchTerms(q, projectText(item)) !== null
             ? 0
