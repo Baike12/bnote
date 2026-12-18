@@ -136,7 +136,7 @@ describe("AgentMeta's speed reading", () => {
       "agent-send",
     ]);
     const badge = host.querySelector(".agent-meta-quota");
-    expect(badge?.textContent).toBe("额度 62.5%");
+    expect(badge?.textContent).toBe("62.5%");
     expect(badge?.getAttribute("title")).toBe(
       "MiniMax 剩余额度 62.5% · 5 小时额度 80% · 本周额度 62.5%",
     );

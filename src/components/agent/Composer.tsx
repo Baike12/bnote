@@ -108,7 +108,7 @@ function ProviderQuotaBadge({ quota }: { quota: ProviderQuota }) {
   ].join(" · ");
   return (
     <span className="agent-meta-quota" title={title}>
-      额度 {formatPercent(quota.remainingPercent)}
+      {formatPercent(quota.remainingPercent)}
     </span>
   );
 }
