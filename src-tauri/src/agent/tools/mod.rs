@@ -167,7 +167,7 @@ impl ToolContext {
         let key = Self::cache_key(path);
         let Some(state) = self.files.get(&key).filter(|s| !s.partial_view) else {
             return Err(format!(
-                "{} has not been read in this session: Read it before writing",
+                "{} has not been read with the Read tool in this session: Read it before writing (viewing it through Bash — cat, sed, grep — does not count)",
                 path.display()
             ));
         };
