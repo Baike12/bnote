@@ -56,6 +56,7 @@ impl Session {
                 }
             }
         }));
+        self.spawn_stall_watchdog();
     }
 
     /// The panel's initial job table (the `jobs` event keeps it current). Only
@@ -149,6 +150,9 @@ impl Session {
                     // would only repeat it.
                     job.claim_notification();
                 }
+                // Any read supersedes parked notices for this job: the tool
+                // result already carries the state they reported.
+                self.run.drop_notice_for_job(&job.id);
                 if !out.is_empty() {
                     out.push('\n');
                 }
@@ -532,7 +536,7 @@ impl Session {
             job.label,
             status,
         );
-        self.start_or_queue(notice);
+        self.start_or_queue(notice, Some(job.id.clone()));
     }
 
     /// A terminal the agent opened exited: same wake path as a job.
@@ -552,13 +556,13 @@ impl Session {
         let notice = format!(
             "<system-reminder>终端 {id} 已退出(exit code {exit_code})。以下是最后的输出:\n{tail}\n</system-reminder>"
         );
-        self.start_or_queue(notice);
+        self.start_or_queue(notice, None);
     }
 
     /// One writer for "a notice arrived": the state machine decides whether it
     /// joins the running turn or starts one.
-    fn start_or_queue(&self, notice: String) {
-        let Some(notice) = self.run.push_or_claim(notice) else {
+    pub(super) fn start_or_queue(&self, notice: String, job: Option<String>) {
+        let Some(notice) = self.run.push_or_claim_job(notice, job) else {
             return;
         };
         // Take the claim as a guard before upgrading: when the session has no
@@ -759,7 +763,7 @@ fn truncate_text(text: &str, n: usize) -> String {
 }
 
 /// The last `n` characters (the panel's live tail).
-fn tail_chars(text: &str, n: usize) -> String {
+pub(super) fn tail_chars(text: &str, n: usize) -> String {
     let count = text.chars().count();
     if count <= n {
         return text.to_string();

@@ -416,3 +416,28 @@ fn queue_mutations_broadcast_their_snapshot() {
     );
     assert!(session.run.pending_inputs().is_empty());
 }
+
+/// The terminal state a `TaskOutput` read just delivered must not repeat as a
+/// parked completion notice at the next request boundary.
+#[test]
+fn a_terminal_read_drops_only_that_jobs_parked_notice() {
+    let run = RunState::new();
+    assert!(run.try_claim());
+    assert_eq!(
+        run.push_or_claim_job("job b1 finished".into(), Some("b1".into())),
+        None
+    );
+    assert_eq!(
+        run.push_or_claim_job("job b2 finished".into(), Some("b2".into())),
+        None
+    );
+    assert_eq!(run.push_or_claim("plain notice".into()), None);
+
+    run.drop_notice_for_job("b1");
+
+    assert_eq!(
+        run.drain(),
+        vec!["job b2 finished".to_string(), "plain notice".to_string()],
+        "only the delivered job's notice is removed"
+    );
+}

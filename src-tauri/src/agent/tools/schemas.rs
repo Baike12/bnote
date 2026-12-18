@@ -83,7 +83,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "TaskOutput",
-        "Reads background task output. Ids carry a kind prefix: b<n> a detached shell command (Bash run_in_background, or a foreground Bash that hit its timeout), a<n> a subagent, t<n> an integrated terminal. With no id it lists every background task of this session. block=true waits until the task finishes (or the timeout expires, or wait_for appears in new output, or since has new output) before returning; the session is also woken automatically when a task finishes, so you rarely need block. since is the cursor printed by the previous read: pass it back to get only the new output.",
+        "Reads background task output. Ids carry a kind prefix: b<n> a detached shell command (Bash run_in_background, or a foreground Bash that hit its timeout), a<n> a subagent, t<n> an integrated terminal. With no id it lists every background task of this session. block=true waits until the task finishes (or the timeout expires, or wait_for appears in new output, or since has new output) before returning; the session is also woken automatically when a task finishes, so you rarely need block. A running background command whose output stops growing on an interactive prompt also wakes the session once. since is the cursor printed by the previous read: pass it back to get only the new output.",
         json!({
             "type": "object",
             "properties": {

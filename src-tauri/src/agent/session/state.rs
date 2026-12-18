@@ -79,7 +79,7 @@ pub struct RunState {
 #[derive(Default)]
 struct RunInner {
     running: bool,
-    pending: Vec<String>,
+    pending: Vec<PendingNotice>,
     /// User messages waiting for the next turn, FIFO.
     inputs: VecDeque<PendingInput>,
     /// Messages waiting for the next safe boundary of the running turn.
@@ -89,6 +89,15 @@ struct RunInner {
     /// A finished subagent ignores its leftover job completions instead of
     /// starting a wake turn nobody reads; `try_claim` (SendMessage) unmutes it.
     muted: bool,
+}
+
+/// A parked wake notice. `job` names the job whose state it reports: a
+/// `TaskOutput` read that delivers that job's terminal state drops the parked
+/// duplicate before the next request sees it.
+#[derive(Debug, Clone)]
+struct PendingNotice {
+    text: String,
+    job: Option<String>,
 }
 
 impl RunState {
@@ -119,6 +128,12 @@ impl RunState {
     /// Queues a notice for a running turn. When idle, claims the turn and
     /// returns the notice to run now.
     pub fn push_or_claim(&self, notice: String) -> Option<String> {
+        self.push_or_claim_job(notice, None)
+    }
+
+    /// Queues a job-scoped notice (completion or stall reminder). The tag lets
+    /// a terminal `TaskOutput` read drop the parked duplicate.
+    pub fn push_or_claim_job(&self, notice: String, job: Option<String>) -> Option<String> {
         let Ok(mut g) = self.inner.lock() else {
             return None;
         };
@@ -126,7 +141,7 @@ impl RunState {
             return None;
         }
         if g.running {
-            g.pending.push(notice);
+            g.pending.push(PendingNotice { text: notice, job });
             None
         } else {
             g.running = true;
@@ -255,7 +270,10 @@ impl RunState {
     pub fn push(&self, notice: String) {
         if let Ok(mut g) = self.inner.lock() {
             if !g.muted {
-                g.pending.push(notice);
+                g.pending.push(PendingNotice {
+                    text: notice,
+                    job: None,
+                });
             }
         }
     }
@@ -264,7 +282,16 @@ impl RunState {
     /// a late completion of the cut branch must not reach the next request.
     pub fn drop_notices_containing(&self, needle: &str) {
         if let Ok(mut g) = self.inner.lock() {
-            g.pending.retain(|notice| !notice.contains(needle));
+            g.pending.retain(|notice| !notice.text.contains(needle));
+        }
+    }
+
+    /// Removes the parked notice of exactly one job: the tool result already
+    /// carries that job's state, so delivering the notice too would repeat it.
+    pub fn drop_notice_for_job(&self, job_id: &str) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.pending
+                .retain(|notice| notice.job.as_deref() != Some(job_id));
         }
     }
 
@@ -272,7 +299,12 @@ impl RunState {
     pub(super) fn drain(&self) -> Vec<String> {
         self.inner
             .lock()
-            .map(|mut g| std::mem::take(&mut g.pending))
+            .map(|mut g| {
+                std::mem::take(&mut g.pending)
+                    .into_iter()
+                    .map(|notice| notice.text)
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -299,7 +331,7 @@ impl RunState {
         if !g.pending.is_empty() {
             let notice = g.pending.remove(0);
             g.running = true;
-            return Some(QueuedTurn::Notice(notice));
+            return Some(QueuedTurn::Notice(notice.text));
         }
         g.running = false;
         None
@@ -311,7 +343,7 @@ impl RunState {
         if let Ok(mut g) = self.inner.lock() {
             g.running = false;
             match item {
-                QueuedTurn::Notice(notice) => g.pending.insert(0, notice),
+                QueuedTurn::Notice(text) => g.pending.insert(0, PendingNotice { text, job: None }),
                 QueuedTurn::Input(input) => g.inputs.push_front(input),
             }
         }

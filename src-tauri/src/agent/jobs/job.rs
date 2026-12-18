@@ -23,7 +23,9 @@ impl Job {
             inner: Mutex::new(JobInner {
                 status: JobStatus::Running,
                 tail: String::new(),
+                pending: Vec::new(),
                 total_bytes: 0,
+                waiters: 0,
                 wake,
                 stop_requested: false,
                 cancel: None,
@@ -168,22 +170,20 @@ impl Job {
     }
 
     /// Appends one chunk. Safe to call from any thread; the observer runs
-    /// outside the lock.
+    /// outside the lock. Complete UTF-8 sequences decode immediately; an
+    /// incomplete trailing sequence waits for the next chunk, so a multibyte
+    /// character split across two reads survives intact.
     pub fn push(&self, bytes: &[u8]) {
-        let chunk = String::from_utf8_lossy(bytes);
         let total = {
             let Ok(mut inner) = self.inner.lock() else {
                 return;
             };
-            inner.total_bytes += bytes.len() as u64;
-            inner.tail.push_str(&chunk);
-            if inner.tail.len() > TAIL_CAP {
-                let mut cut = inner.tail.len() - TAIL_CAP;
-                while cut < inner.tail.len() && !inner.tail.is_char_boundary(cut) {
-                    cut += 1;
-                }
-                inner.tail.drain(..cut);
+            inner.pending.extend_from_slice(bytes);
+            let text = drain_decodable(&mut inner.pending);
+            if text.is_empty() {
+                return;
             }
+            append_tail(&mut inner, &text);
             inner.total_bytes
         };
         self.notify.notify_waiters();
@@ -252,7 +252,8 @@ impl Job {
             *slot = Some(callback);
         }
         let finished = !self.is_running();
-        if finished && self.notification_pending.load(Ordering::SeqCst) {
+        let idle_reader = self.inner.lock().map(|g| g.waiters == 0).unwrap_or(true);
+        if finished && idle_reader && self.notification_pending.load(Ordering::SeqCst) {
             self.fire_wake();
         }
     }
@@ -319,6 +320,11 @@ impl Job {
     /// The state transition. Returns whether the owner wake must fire. Waiters
     /// (`wait_done` / `wait_until`) are woken here — a completion that only set
     /// the status left them waiting for their full timeout.
+    ///
+    /// A live blocking reader owns the terminal state: the wake is suppressed
+    /// so the model does not receive both the TaskOutput result and a
+    /// completion notice. The reader consumes the notification when it claims
+    /// the terminal read; a cancelled reader re-arms it in `WaitGuard::drop`.
     pub(super) fn settle(&self, status: JobStatus) -> bool {
         let wake = {
             let Ok(mut inner) = self.inner.lock() else {
@@ -327,12 +333,30 @@ impl Job {
             if !inner.status.is_running() {
                 return false;
             }
+            // No more bytes can arrive: flush an incomplete trailing sequence
+            // as one replacement character so it still reaches the reader.
+            let leftover = std::mem::take(&mut inner.pending);
+            if !leftover.is_empty() {
+                let text = String::from_utf8_lossy(&leftover);
+                append_tail(&mut inner, &text);
+            }
             inner.status = status;
             inner.cancel = None;
-            inner.wake
+            inner.wake && inner.waiters == 0
         };
         self.notify.notify_waiters();
         wake
+    }
+
+    /// Registers a blocking reader for the completion-wake decision.
+    fn wait_guard(&self) -> WaitGuard<'_> {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.waiters += 1;
+        }
+        WaitGuard {
+            job: self,
+            armed: true,
+        }
     }
 
     /// Waits until the job stops being running (or the timeout elapses).
@@ -352,17 +376,26 @@ impl Job {
         }
     }
 
-    /// Waits until the job ends, the needle shows up in output after `mark`, or
-    /// the timeout elapses. A `None` needle waits for the end only.
+    /// Waits until the job ends, new output arrives after `mark` (or, when
+    /// `needle` is given, that text shows up in it), or the timeout elapses.
+    /// Same contract as the terminal's `wait_until`.
     pub async fn wait_until(&self, mark: u64, needle: Option<&str>, timeout: Duration) {
+        let guard = self.wait_guard();
         let deadline = Instant::now() + timeout;
         loop {
             let notified = self.notify.notified();
             if !self.is_running() {
+                guard.delivered();
                 return;
             }
-            if let Some(needle) = needle {
-                if !needle.is_empty() && self.read_since(mark).contains(needle) {
+            if self.total_bytes() > mark {
+                let delta = self.read_since(mark);
+                let hit = match needle {
+                    Some(needle) if !needle.is_empty() => delta.contains(needle),
+                    _ => true,
+                };
+                if hit {
+                    guard.delivered();
                     return;
                 }
             }
@@ -370,6 +403,7 @@ impl Job {
                 .await
                 .is_err()
             {
+                guard.delivered();
                 return;
             }
         }
@@ -433,5 +467,88 @@ impl Job {
                 .map(|p| p.to_string_lossy().to_string()),
             background: self.background(),
         }
+    }
+}
+
+/// A blocking reader's registration for the completion-wake decision.
+///
+/// `delivered` marks the normal exit (the tool result carries the terminal
+/// state and the caller claims the notification). Dropping while still armed
+/// means the read was cancelled mid-wait: if the job became terminal in the
+/// meantime, the wake fires here so the completion is never lost.
+struct WaitGuard<'a> {
+    job: &'a Job,
+    armed: bool,
+}
+
+impl WaitGuard<'_> {
+    fn delivered(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for WaitGuard<'_> {
+    fn drop(&mut self) {
+        let terminal = match self.job.inner.lock() {
+            Ok(mut inner) => {
+                inner.waiters = inner.waiters.saturating_sub(1);
+                !inner.status.is_running()
+            }
+            Err(_) => false,
+        };
+        if self.armed && terminal && self.job.notification_pending.load(Ordering::SeqCst) {
+            self.job.fire_wake();
+        }
+    }
+}
+
+/// Decodes every complete UTF-8 sequence in `pending`, leaving an incomplete
+/// trailing sequence for the next chunk. Invalid bytes become one replacement
+/// character per sequence, exactly like `from_utf8_lossy`, but without
+/// corrupting a character that happens to straddle a read boundary.
+fn drain_decodable(pending: &mut Vec<u8>) -> String {
+    let mut out = String::new();
+    loop {
+        if pending.is_empty() {
+            break;
+        }
+        match std::str::from_utf8(pending) {
+            Ok(text) => {
+                out.push_str(text);
+                pending.clear();
+            }
+            Err(e) => {
+                let valid = e.valid_up_to();
+                if valid > 0 {
+                    out.push_str(&String::from_utf8_lossy(&pending[..valid]));
+                    pending.drain(..valid);
+                }
+                match e.error_len() {
+                    Some(len) => {
+                        out.push('\u{FFFD}');
+                        pending.drain(..len);
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Appends decoded text to the retained tail, charging `total_bytes` in the
+/// same decoded unit the cursor arithmetic slices in.
+fn append_tail(inner: &mut JobInner, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    inner.total_bytes += text.len() as u64;
+    inner.tail.push_str(text);
+    if inner.tail.len() > TAIL_CAP {
+        let mut cut = inner.tail.len() - TAIL_CAP;
+        while cut < inner.tail.len() && !inner.tail.is_char_boundary(cut) {
+            cut += 1;
+        }
+        inner.tail.drain(..cut);
     }
 }

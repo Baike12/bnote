@@ -30,6 +30,7 @@ mod subagent;
 #[cfg(test)]
 mod tests;
 mod text;
+mod watch;
 
 pub use breakdown::{ContextBreakdown, ToolTokenCost};
 pub use state::{InputAdmission, InputMode, PendingInput, QueuedTurn, RunState, RunningGuard};

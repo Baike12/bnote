@@ -114,7 +114,17 @@ pub struct Job {
 struct JobInner {
     status: JobStatus,
     tail: String,
+    /// Incomplete trailing UTF-8 sequence held for the next chunk: a multibyte
+    /// character split across two pipe reads is reassembled, not replaced per
+    /// chunk.
+    pending: Vec<u8>,
+    /// Decoded bytes ever appended to `tail` (trimmed bytes included). The
+    /// cursor coordinates of `read_since_page` live in this space.
     total_bytes: u64,
+    /// Live blocking readers (`wait_until`). While one waits, `settle` does
+    /// not fire the owner wake: the waiter delivers the terminal state in its
+    /// tool result instead.
+    waiters: usize,
     /// Fire the owner wakeup when the job ends (background / detached jobs).
     wake: bool,
     /// `kill` arrived before the cancel handle was installed.
