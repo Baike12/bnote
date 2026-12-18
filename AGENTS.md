@@ -28,6 +28,14 @@ Use these exact commands after every change; never call a change done until the 
 
 A change touching both front-end and Rust runs both rows. Rust is not part of `pnpm gate`.
 
+The agent shell is a non-login shell with a bare PATH (`/usr/bin:/bin:/usr/sbin:/sbin`), so `pnpm`, `node` and `cargo` are "command not found" until the Homebrew and rustup directories are prepended:
+
+```sh
+export PATH="/opt/homebrew/bin:/opt/homebrew/opt/rustup/bin:$PATH"
+```
+
+Run Rust commands from `src-tauri` (there is no `Cargo.toml` at the repo root).
+
 ## Project Structure
 
 ```
