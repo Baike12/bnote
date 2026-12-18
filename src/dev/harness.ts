@@ -10,6 +10,7 @@ import { autoFraction } from "@/editor/snippets/autofraction";
 import { tryAutoExpand } from "@/editor/snippets/extension";
 import { useAppStore } from "@/state/appStore";
 import { api, agentApi, type SkillInfo } from "@/lib/tauri";
+import type { SkillHint } from "@/agent/skillChip";
 import * as actions from "@/app/actions";
 import { useCodeStore } from "@/code/store";
 import { TranscriptLine } from "@/study/transcript";
@@ -173,10 +174,10 @@ declare global {
       /** Conversation font scale (--agent-fs, 1 by default). */
       fontScale?: number;
     }) => () => void;
-    /** Mount the real agent composer over a fake panel (no backend), to measure the skill pill. The host turns data-ready="1" once the prompt is set. */
+    /** Mount the real agent composer over a fake panel (no backend), to measure the skill pill and hint. The host turns data-ready="1" once the prompt is set. */
     __mountAgentComposer: (spec?: {
       text?: string;
-      skills?: string[];
+      skills?: (string | SkillHint)[];
       width?: number;
     }) => () => void;
     /** Mount the real composer footnote (provider quota + context ring + model + send), to measure the footer row. */

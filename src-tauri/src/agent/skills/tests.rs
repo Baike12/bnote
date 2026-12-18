@@ -183,7 +183,7 @@ fn a_loaded_skill_names_its_directory_and_takes_the_arguments() {
         &home::mode_skills_dir(&root),
         "translate",
         "description: translate\n",
-        "Target: $1\nText: $ARGUMENTS\n",
+        "Target: $0\nText: $ARGUMENTS\n",
     );
     let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
     let body = registry.load("translate", "en hello world").unwrap();
@@ -222,6 +222,101 @@ fn arguments_without_a_placeholder_are_appended() {
     assert!(body.contains("Summarize the repository.\n\nARGUMENTS: --all"));
     let bare = registry.load("summarize", "").unwrap();
     assert!(!bare.contains("ARGUMENTS:"), "no arguments, no trailer");
+}
+
+#[test]
+fn substitution_matches_cc_named_indexed_and_shorthand() {
+    let root = temp("cc-args");
+    let skills = home::mode_skills_dir(&root);
+    skill_with(
+        &skills,
+        "doc",
+        "description: doc\narguments: target format\nargument-hint: \"<target> [format]\"\n",
+        "zero: $0\nnamed: $target/$format\nindexed: $ARGUMENTS[1]\nshorthand: $1\nedge: $targetX\nfull: $ARGUMENTS\n",
+    );
+    let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
+    let info = registry.skills.iter().find(|s| s.name == "doc").unwrap();
+    assert_eq!(info.argument_names, vec!["target", "format"]);
+    assert_eq!(info.argument_hint, "<target> [format]");
+
+    let body = registry.load("doc", "posts/a.md \"my blog\"").unwrap();
+    assert!(body.contains("zero: posts/a.md"), "{}", body);
+    assert!(body.contains("named: posts/a.md/my blog"), "{}", body);
+    assert!(body.contains("indexed: my blog"), "{}", body);
+    assert!(body.contains("shorthand: my blog"), "{}", body);
+    assert!(
+        body.contains("edge: $targetX"),
+        "a longer word is not the named argument: {}",
+        body
+    );
+    assert!(
+        body.contains("full: posts/a.md \"my blog\""),
+        "the full placeholder keeps the raw arguments: {}",
+        body
+    );
+    assert!(
+        !body.contains("ARGUMENTS: posts/a.md"),
+        "a used placeholder suppresses the trailer"
+    );
+}
+
+#[test]
+fn a_named_argument_does_not_eat_the_longer_placeholder() {
+    let root = temp("named-prefix");
+    skill_with(
+        &home::mode_skills_dir(&root),
+        "p",
+        "description: p\narguments: ARG\n",
+        "short: $ARG\nindexed: $ARGUMENTS[0]\n",
+    );
+    let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
+    let body = registry.load("p", "one two").unwrap();
+    assert!(body.contains("short: one"), "{}", body);
+    assert!(
+        body.contains("indexed: one"),
+        "the named argument must not match inside $ARGUMENTS: {}",
+        body
+    );
+}
+
+#[test]
+fn argument_names_accept_flow_and_block_lists() {
+    let root = temp("arg-lists");
+    let skills = home::mode_skills_dir(&root);
+    skill_with(
+        &skills,
+        "flow",
+        "description: flow\narguments: [a, b]\n",
+        "body\n",
+    );
+    skill_with(
+        &skills,
+        "block",
+        "description: block\narguments:\n  - one\n  - two\n",
+        "body\n",
+    );
+    let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
+    let by_name = |name: &str| registry.skills.iter().find(|s| s.name == name).unwrap();
+    assert_eq!(by_name("flow").argument_names, vec!["a", "b"]);
+    assert_eq!(by_name("block").argument_names, vec!["one", "two"]);
+    assert!(by_name("flow").argument_hint.is_empty());
+}
+
+#[test]
+fn quoted_arguments_stay_one_token_and_an_unclosed_quote_falls_back() {
+    let root = temp("quotes");
+    skill_with(
+        &home::mode_skills_dir(&root),
+        "q",
+        "description: q\n",
+        "a=$0 b=$1\n",
+    );
+    let registry = SkillRegistry::discover(AgentMode::Coding, &root, None, &[], &[]);
+    let quoted = registry.load("q", "\"hello world\" second").unwrap();
+    assert!(quoted.contains("a=hello world b=second"), "{}", quoted);
+    // shell-quote fails on the unbalanced quote, so CC falls back to whitespace.
+    let broken = registry.load("q", "\"hello world").unwrap();
+    assert!(broken.contains("a=\"hello b=world"), "{}", broken);
 }
 
 #[test]

@@ -249,12 +249,6 @@ export function AgentPanel({
     mode === "code" ? "coding" : mode === "invest" ? "invest" : creativeMode ? "creative" : "study";
   const agentWorkdir = agentMode === "coding" ? (codeProject?.path ?? null) : null;
   const { skills, agentConfig } = usePanelCatalog(agentConfigVersion, agentMode, agentWorkdir);
-  // The `/name` pill marks a skill the user can pick (a model-only skill is
-  // not the user's to invoke).
-  const skillNames = useMemo(
-    () => skills.filter((s) => s.userInvocable).map((s) => s.name),
-    [skills],
-  );
 
   const updateConv = useCallback((key: string, patch: (c: Conv) => Conv) => {
     setConvs((prev) => prev.map((c) => (c.key === key ? patch(c) : c)));
@@ -477,7 +471,6 @@ export function AgentPanel({
     currentFile,
     agentFontScale,
     skills,
-    skillNames,
     agentConfig,
     permissionMode,
     sendWhileBusy,

@@ -24,6 +24,7 @@ import { useAppStore } from "@/state/appStore";
 import { imeBeginSkillSearch, imeEndSkillSearch, imeOnComposerFocus } from "@/editor/imeSwitch";
 import type { CodeSessionScope } from "@/code/sessionScope";
 import type { SuggestTrigger } from "@/agent/suggest";
+import type { SkillHint } from "@/agent/skillChip";
 import type { AgentImage } from "@/study/agentImages";
 import type { AgentBinding } from "./agentBinding";
 import type { ComposerController } from "./AgentComposer";
@@ -88,7 +89,6 @@ export type AgentConversationArgs = {
   currentFile: string | null;
   agentFontScale: number;
   skills: SkillInfo[];
-  skillNames: readonly string[];
   agentConfig: AgentConfig | null;
   permissionMode: Settings["agentPermissionMode"];
   sendWhileBusy: Settings["agentSendWhileBusy"];
@@ -150,7 +150,6 @@ export function useAgentConversation(args: AgentConversationArgs) {
     currentFile,
     agentFontScale,
     skills,
-    skillNames,
     agentConfig,
     permissionMode,
     sendWhileBusy,
@@ -302,6 +301,20 @@ export function useAgentConversation(args: AgentConversationArgs) {
   useEffect(() => {
     composerRef.current?.view()?.requestMeasure();
   }, [agentFontScale]);
+
+  // The composer's skill pills: user-invocable skills with their argument
+  // hints (a model-only skill is not the user's to invoke).
+  const skillHints = useMemo<SkillHint[]>(
+    () =>
+      skills
+        .filter((s) => s.userInvocable)
+        .map((s) => ({
+          name: s.name,
+          argumentHint: s.argumentHint,
+          argumentNames: s.argumentNames,
+        })),
+    [skills],
+  );
 
   const suggestItems = useMemo(
     () =>
@@ -545,7 +558,7 @@ export function useAgentConversation(args: AgentConversationArgs) {
     composerRef,
     composingRef,
     fileInputRef,
-    skillNames,
+    skillHints,
     send: sendPath.send,
     abort: sendPath.abort,
     addImages: sendPath.addImages,

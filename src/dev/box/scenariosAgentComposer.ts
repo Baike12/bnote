@@ -1,0 +1,201 @@
+import type { BoxScenario } from "./runner";
+import { quiet, waitMounted } from "./scenariosHelpers";
+
+export function agentComposer(): BoxScenario {
+  return {
+    id: "agent-composer",
+    title: "agent composer card, input, skill pill and footer geometry",
+    async run(ctx) {
+      const unmount = window.__mountAgentComposer({
+        text: "/structured-explainer 解释这个项目",
+        skills: ["structured-explainer"],
+        width: 560,
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#agent-composer-host",
+        ".agent-composer",
+        ".agent-input .cm-editor",
+      ]);
+      await ctx.waitFor(
+        "composer prompt ready",
+        () => quiet(ctx, "#agent-composer-host")?.dataset.ready === "1",
+      );
+      await ctx.waitFor("skill chip rendered", () => ctx.element(".agent-skill-chip"));
+
+      const host = ctx.measure("#agent-composer-host");
+      const card = ctx.measure(".agent-composer");
+      const input = ctx.measure(".agent-input");
+      const editor = ctx.measure(".agent-input .cm-editor");
+      const content = ctx.measure(".agent-input .cm-content");
+      const chip = ctx.measure(".agent-skill-chip");
+
+      ctx.insetX("composer card respects host and card margins", card, host, 26, 1.5);
+      ctx.widthBetween("composer card fills the requested width", card, 506, 510);
+      ctx.inside("composer input inside card", input, card, 1);
+      ctx.inside("composer editor inside card", editor, card, 1);
+      ctx.inside("composer content inside card", content, card, 2);
+      ctx.widthBetween("editor spans card content width", editor, card.width - 4, card.width);
+      ctx.heightBetween("two-line editor minimum height", content, 45, 120);
+      ctx.visible("skill chip visible", chip, 10, 10);
+      ctx.inside("skill chip inside composer content", chip, content, 2);
+    },
+  };
+}
+
+export function agentSkillHint(): BoxScenario {
+  return {
+    id: "agent-skill-hint",
+    title: "skill argument hint ghost text sits after the pill inside the composer",
+    async run(ctx) {
+      const unmount = window.__mountAgentComposer({
+        text: "/structured-explainer ",
+        skills: [
+          {
+            name: "structured-explainer",
+            argumentHint: "",
+            argumentNames: ["目标", "格式"],
+          },
+        ],
+        width: 560,
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#agent-composer-host",
+        ".agent-composer",
+        ".agent-input .cm-editor",
+      ]);
+      await ctx.waitFor(
+        "composer prompt ready",
+        () => quiet(ctx, "#agent-composer-host")?.dataset.ready === "1",
+      );
+      await ctx.waitFor("skill hint rendered", () => ctx.element(".agent-skill-hint"));
+
+      const content = ctx.measure(".agent-input .cm-content");
+      const chip = ctx.measure(".agent-skill-chip");
+      const hint = ctx.measure(".agent-skill-hint");
+
+      ctx.visible("skill hint visible", hint, 20, 10);
+      ctx.inside("skill hint inside composer content", hint, content, 2);
+      ctx.leftOf("skill hint follows the chip", chip, hint);
+      ctx.gapAtLeast("space between chip and hint", chip, hint, "x", 2);
+      ctx.heightBetween("hint stays on the input line", hint, 8, 30);
+    },
+  };
+}
+
+export function agentTodos(): BoxScenario {
+  return {
+    id: "agent-todos",
+    title: "todo strip collapsed/expanded geometry above the composer",
+    async run(ctx) {
+      const unmount = window.__mountAgentTodos({
+        width: 360,
+        todos: [
+          { content: "完成布局", status: "completed" },
+          { content: "检查验收", status: "in_progress", active_form: "检查验收中" },
+          { content: "补充测试", status: "pending" },
+        ],
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, ["#agent-todos-host", ".agent-todos", ".agent-todos-head"]);
+
+      const host = ctx.measure("#agent-todos-host");
+      const todos = ctx.measure(".agent-todos");
+      const head = ctx.measure(".agent-todos-head");
+      ctx.inside("todo panel inside host", todos, host, 1);
+      ctx.widthBetween("todo panel spans the panel padding", todos, 310, 320);
+      ctx.widthBetween("todo head fills the panel width", head, todos.width - 4, todos.width);
+      ctx.heightBetween("todo head has a compact row height", head, 20, 32);
+      const bar = ctx.measure(".agent-todos-bar");
+      const count = ctx.measure(".agent-todos-count");
+      const now = ctx.measure(".agent-todos-now");
+      ctx.inside("todo progress bar inside head", bar, head, 1);
+      ctx.widthBetween("todo progress bar width", bar, 42, 46);
+      ctx.heightBetween("todo progress bar height", bar, 2, 5);
+      ctx.inside("todo count inside head", count, head, 1);
+      ctx.inside("todo current item inside head", now, head, 1);
+      ctx.leftOf("todo progress bar stays right of title", count, bar, 1);
+      ctx.leftOf("todo current item left of progress bar", now, bar, 1);
+      ctx.disjoint("todo current item and count disjoint", count, now);
+
+      const headButton = quiet(ctx, ".agent-todos-head");
+      if (!headButton) throw new Error("todo head not found");
+      headButton.click();
+      await ctx.waitFor("expanded todo body", () => ctx.element(".agent-todos-body"));
+      const expanded = ctx.measure(".agent-todos");
+      const body = ctx.measure(".agent-todos-body");
+      const rows = ctx.measureAll(".agent-todo");
+      ctx.check("expanding adds height to the todo panel", expanded.height > todos.height);
+      ctx.inside("expanded todo body inside panel", body, expanded, 1);
+      ctx.above("todo body sits below the head", head, body, 0.5);
+      ctx.heightBetween("todo body stays within its scroll bound", body, 20, 202);
+      ctx.visible("three todo rows rendered", rows.length === 3 ? rows[0] : body, 10, 10);
+      ctx.check("three todo rows rendered", rows.length === 3, `got ${rows.length}`);
+      for (let i = 0; i < rows.length; i += 1) {
+        ctx.inside(`todo row ${i} inside body`, rows[i], body, 1);
+        if (i > 0) {
+          ctx.above(`todo row ${i - 1} above row ${i}`, rows[i - 1], rows[i], 0.5);
+          ctx.disjoint(`todo rows ${i - 1}/${i} disjoint`, rows[i - 1], rows[i]);
+        }
+      }
+    },
+  };
+}
+
+export function agentTranscript(): BoxScenario {
+  return {
+    id: "agent-transcript",
+    title: "agent transcript scrolling area and rendered blocks geometry",
+    async run(ctx) {
+      const unmount = window.__mountTranscript([
+        { type: "user", at: 1_000, text: "问题：请解释这个项目" },
+        {
+          type: "assistant",
+          at: 2_000,
+          text: "第一段回答，用来验证文字块宽度被限制在滚动区域内。\n\n第二段回答。",
+        },
+      ]);
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#transcript-host",
+        ".agent-transcript-wrap",
+        ".agent-scroll",
+        ".agent-unit",
+        ".agent-msg-user",
+        ".agent-md",
+      ]);
+
+      const host = ctx.measure("#transcript-host");
+      const wrap = ctx.measure(".agent-transcript-wrap");
+      const scroll = ctx.measure(".agent-scroll");
+      const unit = ctx.measure(".agent-unit");
+      const userBubble = ctx.measure(".agent-msg-user");
+      const reply = ctx.measure(".agent-md");
+      ctx.widthBetween("transcript host has the requested width", host, 519, 521);
+      ctx.inside("transcript wrap inside host", wrap, host, 1);
+      ctx.inside("transcript scroller inside host", scroll, host, 1);
+      ctx.widthBetween("scroller fills the wrap width", scroll, host.width - 1, host.width + 1);
+      ctx.inside("transcript unit inside scroller", unit, scroll, 2);
+      ctx.widthBetween("unit stays within the scroller content width", unit, 100, scroll.width);
+      ctx.inside("user bubble inside unit", userBubble, unit, 1);
+      ctx.visible("user bubble visible", userBubble, 40, 20);
+      ctx.inside("assistant reply inside unit", reply, unit, 1);
+      ctx.inside("assistant reply inside scroller", reply, scroll, 2);
+      ctx.visible("assistant reply visible", reply, 100, 20);
+      ctx.above("user bubble sits above the assistant reply", userBubble, reply, 1);
+      ctx.disjoint("user bubble and reply disjoint", userBubble, reply);
+      const blocks = ctx.measureAll(".agent-md");
+      ctx.check(
+        "transcript renders the assistant reply",
+        blocks.length >= 1,
+        `got ${blocks.length}`,
+      );
+      for (let i = 0; i < blocks.length; i += 1) {
+        ctx.inside(`transcript block ${i} inside unit`, blocks[i], unit, 1);
+        ctx.visible(`transcript block ${i} visible`, blocks[i], 10, 10);
+        if (i > 0) ctx.above(`transcript block ${i - 1} above ${i}`, blocks[i - 1], blocks[i], 0.5);
+      }
+    },
+  };
+}

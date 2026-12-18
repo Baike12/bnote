@@ -291,7 +291,7 @@ function ConversationBody({
     composerRef,
     composingRef,
     fileInputRef,
-    skillNames,
+    skillHints,
     send,
     abort,
     addImages,
@@ -583,7 +583,7 @@ function ConversationBody({
         <AgentComposer
           controller={composerRef}
           composing={composingRef}
-          skillNames={skillNames}
+          skills={skillHints}
           placeholder={
             activeConv?.agent
               ? "子代理会话只读:选中文字可复制,返回主会话继续对话"

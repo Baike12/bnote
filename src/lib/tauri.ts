@@ -267,6 +267,10 @@ export interface SkillInfo {
    * switch off, and nothing (model, `/` menu, `/name`) can load it.
    */
   disabled: boolean;
+  /** Frontmatter `argument-hint`: the dim hint shown after `/name `. */
+  argumentHint: string;
+  /** Frontmatter `arguments`: progressive `[name]` placeholders and `$name`. */
+  argumentNames: string[];
 }
 
 export interface SessionInfo {

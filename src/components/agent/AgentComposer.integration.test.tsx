@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentComposer, type ComposerController } from "./AgentComposer";
 import { imageToken } from "@/agent/attachments";
+import type { SkillHint } from "@/agent/skillChip";
 import type { AgentImage } from "@/study/agentImages";
 
 /**
@@ -23,11 +24,14 @@ if (typeof Range.prototype.getClientRects !== "function") {
 
 const image = (data: string): AgentImage => ({ mediaType: "image/png", data });
 
-async function mount(skillNames: readonly string[] = []): Promise<{
+async function mount(skillInput: readonly (string | SkillHint)[] = []): Promise<{
   controller: ComposerController;
   host: HTMLDivElement;
   unmount: () => Promise<void>;
 }> {
+  const skills: SkillHint[] = skillInput.map((s) =>
+    typeof s === "string" ? { name: s, argumentHint: "", argumentNames: [] } : s,
+  );
   const host = document.createElement("div");
   document.body.append(host);
   hosts.push(host);
@@ -41,7 +45,7 @@ async function mount(skillNames: readonly string[] = []): Promise<{
         composing,
         placeholder: "询问当前内容…",
         readOnly: false,
-        skillNames,
+        skills,
         onChange: () => {},
         onBlur: () => {},
         onKeyDownCapture: () => {},
@@ -205,6 +209,47 @@ describe("a prompt that opens with a skill name", () => {
     const { controller, host, unmount } = await mount(["structured-explainer"]);
     act(() => controller.setContent("/structured-explainer 解释", [image("AAAA")]));
     expect(host.querySelector(".agent-skill-chip")?.textContent).toBe("structured-explainer");
+    await unmount();
+  });
+});
+
+describe("the skill argument hint is ghost text in the prompt box", () => {
+  it("shows the static argument-hint on the first trailing space and never enters the document", async () => {
+    const { controller, host, unmount } = await mount([
+      { name: "html-blog", argumentHint: "<路径> [格式]", argumentNames: [] },
+    ]);
+    act(() => controller.setText("/html-blog "));
+    expect(host.querySelector(".agent-skill-hint")?.textContent).toBe("<路径> [格式]");
+    expect(controller.rawText()).toBe("/html-blog ");
+    // Without the trailing space no hint is shown, as in CC.
+    act(() => controller.setText("/html-blog"));
+    expect(host.querySelector(".agent-skill-hint")).toBeNull();
+    act(() => controller.setText("/html-blog a.md"));
+    expect(host.querySelector(".agent-skill-hint")).toBeNull();
+    await unmount();
+  });
+
+  it("walks the remaining placeholders as arguments are typed", async () => {
+    const { controller, host, unmount } = await mount([
+      { name: "html-blog", argumentHint: "", argumentNames: ["目标", "格式"] },
+    ]);
+    act(() => controller.setText("/html-blog "));
+    expect(host.querySelector(".agent-skill-hint")?.textContent).toBe("[目标] [格式]");
+    act(() => controller.setText("/html-blog a.md "));
+    expect(host.querySelector(".agent-skill-hint")?.textContent).toBe("[格式]");
+    act(() => controller.setText("/html-blog a.md md "));
+    expect(host.querySelector(".agent-skill-hint")).toBeNull();
+    await unmount();
+  });
+
+  it("clears the hint when the prompt is not the skill command", async () => {
+    const { controller, host, unmount } = await mount([
+      { name: "html-blog", argumentHint: "<路径>", argumentNames: [] },
+    ]);
+    act(() => controller.setText("看看 /html-blog "));
+    expect(host.querySelector(".agent-skill-hint")).toBeNull();
+    act(() => controller.setText("/unknown "));
+    expect(host.querySelector(".agent-skill-hint")).toBeNull();
     await unmount();
   });
 });

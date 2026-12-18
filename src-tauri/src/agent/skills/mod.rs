@@ -43,6 +43,12 @@ pub struct SkillInfo {
     /// Listed in the mode's `disabledSkills`: the settings page still shows it
     /// (so the switch can turn it back on), but nothing can load it.
     pub disabled: bool,
+    /// Frontmatter `argument-hint`: the dim hint shown after `/name ` in the
+    /// composer, as in CC.
+    pub argument_hint: String,
+    /// Frontmatter `arguments` (positional names): drive the progressive
+    /// `[name]` hint in the composer and the named `$name` substitution.
+    pub argument_names: Vec<String>,
 }
 
 impl SkillInfo {
@@ -55,14 +61,16 @@ impl SkillInfo {
     /// must count as "updated" for the live catalog.
     pub fn fingerprint(&self) -> String {
         format!(
-            "{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.name,
             self.description,
             self.path,
             self.root,
             self.user_invocable,
             self.disable_model_invocation,
-            self.disabled
+            self.disabled,
+            self.argument_hint,
+            self.argument_names.join("\u{1f}")
         )
     }
 }
@@ -200,6 +208,8 @@ impl SkillRegistry {
                     user_invocable: front.user_invocable.unwrap_or(true),
                     disable_model_invocation: front.disable_model_invocation.unwrap_or(false),
                     disabled: is_disabled,
+                    argument_hint: front.argument_hint.unwrap_or_default(),
+                    argument_names: front.arguments,
                 });
             }
         }
@@ -233,7 +243,7 @@ impl SkillRegistry {
             "# Skill: {}\n\nBase directory for this skill: {}\nRelative paths in this skill resolve against that directory.\n\n{}",
             info.name,
             dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default(),
-            substitute_args(body.trim(), args)
+            substitute_args(body.trim(), args, &info.argument_names)
         );
         // mention sibling files so the model can read_file them
         if let Some(dir) = dir {
@@ -280,37 +290,178 @@ impl SkillRegistry {
     }
 }
 
-/// The skill body's `$ARGUMENTS` / `$1`–`$9` substitution (CC's
-/// `argumentSubstitution`): with no placeholder at all the arguments are
-/// appended, so an author opts in by writing one.
-fn substitute_args(body: &str, args: &str) -> String {
-    let positional: Vec<&str> = args.split_whitespace().collect();
-    let mut used = false;
-    let mut out = String::with_capacity(body.len());
-    let mut rest = body;
-    while let Some(at) = rest.find('$') {
+/// The skill body's argument substitution, aligned with CC's
+/// `argumentSubstitution`: named `$name` (frontmatter `arguments`, mapped to
+/// positions), indexed `$ARGUMENTS[n]`, shorthand `$n` (0-based, so `$0` is the
+/// first argument), and the full `$ARGUMENTS`. When the body has no placeholder
+/// at all and arguments were given, `ARGUMENTS: <args>` is appended, so an
+/// author opts in by writing one.
+fn substitute_args(body: &str, args: &str, names: &[String]) -> String {
+    let positional = parse_skill_arguments(args);
+    let mut content = body.to_string();
+    // Named arguments first, then the indexed form before `$n` and the bare
+    // `$ARGUMENTS`, so `$ARGUMENTS[0]` never degenerates to `<all args>[0]`.
+    for (index, name) in names.iter().enumerate() {
+        let value = positional.get(index).map(String::as_str).unwrap_or("");
+        content = replace_named(&content, name, value);
+    }
+    content = replace_indexed(&content, &positional);
+    content = replace_shorthand(&content, &positional);
+    content = content.replace("$ARGUMENTS", args);
+    if content == body && !args.is_empty() {
+        content.push_str("\n\nARGUMENTS: ");
+        content.push_str(args);
+    }
+    content
+}
+
+/// JS `\w`: an ASCII letter, digit or underscore.
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// `$name` substituted when not followed by `[` or a word character (CC's
+/// `\$name(?![\[\w])`).
+fn replace_named(content: &str, name: &str, value: &str) -> String {
+    if name.is_empty() {
+        return content.to_string();
+    }
+    let token = format!("${name}");
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(at) = rest.find(&token) {
         out.push_str(&rest[..at]);
-        let tail = &rest[at + 1..];
-        if let Some(after) = tail.strip_prefix("ARGUMENTS") {
-            used = true;
-            out.push_str(args);
-            rest = after;
-            continue;
+        let tail = &rest[at + token.len()..];
+        let blocked = tail.starts_with('[') || tail.chars().next().is_some_and(|c| is_word_char(c));
+        if blocked {
+            out.push_str(&token);
+        } else {
+            out.push_str(value);
         }
-        if let Some(digit) = tail.chars().next().filter(|c| ('1'..='9').contains(c)) {
-            used = true;
-            let index = digit as usize - '1' as usize;
-            out.push_str(positional.get(index).copied().unwrap_or(""));
-            rest = &tail[digit.len_utf8()..];
-            continue;
-        }
-        out.push('$');
         rest = tail;
     }
     out.push_str(rest);
-    if !used && !args.trim().is_empty() {
-        out.push_str("\n\nARGUMENTS: ");
-        out.push_str(args);
+    out
+}
+
+/// `$ARGUMENTS[n]` substituted from the parsed arguments.
+fn replace_indexed(content: &str, positional: &[String]) -> String {
+    const PREFIX: &str = "$ARGUMENTS[";
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(at) = rest.find(PREFIX) {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + PREFIX.len()..];
+        let digits = tail.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits > 0 && tail[digits..].starts_with(']') {
+            let index: usize = tail[..digits].parse().unwrap_or(usize::MAX);
+            out.push_str(positional.get(index).map(String::as_str).unwrap_or(""));
+            rest = &tail[digits + 1..];
+        } else {
+            out.push_str(PREFIX);
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Shorthand `$0`, `$1`, ... substituted from the parsed arguments (CC's
+/// `\$(\d+)(?!\w)`).
+fn replace_shorthand(content: &str, positional: &[String]) -> String {
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 1..];
+        let digits = tail.chars().take_while(|c| c.is_ascii_digit()).count();
+        let blocked = digits > 0 && tail[digits..].chars().next().is_some_and(is_word_char);
+        if digits > 0 && !blocked {
+            let index: usize = tail[..digits].parse().unwrap_or(usize::MAX);
+            out.push_str(positional.get(index).map(String::as_str).unwrap_or(""));
+            rest = &tail[digits..];
+        } else {
+            out.push('$');
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The positional arguments of a skill invocation, parsed the way CC's
+/// `parseArguments` (shell-quote) does: quoted runs stay one argument, a
+/// backslash escapes the next character, unquoted shell operators separate
+/// arguments, and an unbalanced quote falls back to the whitespace split.
+fn parse_skill_arguments(args: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut started = false;
+    let mut quote: Option<char> = None;
+    let mut chars = args.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some('"') => {
+                if ch == '"' {
+                    quote = None;
+                } else if ch == '\\' {
+                    match chars.peek().copied() {
+                        Some(next @ ('$' | '`' | '"' | '\\' | '\n')) => {
+                            current.push(next);
+                            chars.next();
+                        }
+                        _ => current.push('\\'),
+                    }
+                    started = true;
+                } else {
+                    current.push(ch);
+                    started = true;
+                }
+            }
+            Some(_) => {
+                if ch == '\'' {
+                    quote = None;
+                } else {
+                    current.push(ch);
+                    started = true;
+                }
+            }
+            None => match ch {
+                '\'' | '"' => {
+                    quote = Some(ch);
+                    started = true;
+                }
+                '\\' => {
+                    let Some(next) = chars.next() else {
+                        return args.split_whitespace().map(str::to_string).collect();
+                    };
+                    current.push(next);
+                    started = true;
+                }
+                c if c.is_whitespace() => {
+                    if started {
+                        out.push(std::mem::take(&mut current));
+                        started = false;
+                    }
+                }
+                '|' | '&' | ';' | '<' | '>' => {
+                    if started {
+                        out.push(std::mem::take(&mut current));
+                        started = false;
+                    }
+                }
+                c => {
+                    current.push(c);
+                    started = true;
+                }
+            },
+        }
+    }
+    if quote.is_some() {
+        return args.split_whitespace().map(str::to_string).collect();
+    }
+    if started {
+        out.push(current);
     }
     out
 }
@@ -344,28 +495,74 @@ struct Frontmatter {
     description: Option<String>,
     user_invocable: Option<bool>,
     disable_model_invocation: Option<bool>,
+    argument_hint: Option<String>,
+    arguments: Vec<String>,
 }
 
 fn parse_frontmatter(block: &str) -> Frontmatter {
     let mut front = Frontmatter::default();
+    // A `arguments:` with no inline value opens a YAML block list.
+    let mut block_list = false;
     for line in block.lines() {
         let line = line.trim_end_matches('\r');
         if line.trim() == "---" {
             continue;
         }
+        if block_list {
+            if let Some(item) = line.trim().strip_prefix("- ") {
+                if let Some(name) = argument_name(item) {
+                    front.arguments.push(name);
+                }
+                continue;
+            }
+            block_list = false;
+        }
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
-        let value = value.trim().trim_matches('"').trim_matches('\'');
+        let raw = value.trim();
+        let value = raw.trim_matches('"').trim_matches('\'');
         match key.trim() {
             "name" => front.name = Some(value.to_string()),
             "description" => front.description = Some(value.to_string()),
             "user-invocable" => front.user_invocable = parse_bool(value),
             "disable-model-invocation" => front.disable_model_invocation = parse_bool(value),
+            "argument-hint" => {
+                if !value.is_empty() {
+                    front.argument_hint = Some(value.to_string());
+                }
+            }
+            "arguments" => {
+                if raw.is_empty() {
+                    block_list = true;
+                } else {
+                    front.arguments = parse_argument_names(raw);
+                }
+            }
             _ => {}
         }
     }
     front
+}
+
+/// `arguments` frontmatter: a space-separated string, a `[a, b]` flow list, or
+/// block list items (collected by the caller). Empty and all-digit names are
+/// dropped — digits conflict with the `$n` shorthand, as in CC.
+fn parse_argument_names(value: &str) -> Vec<String> {
+    let trimmed = value.trim();
+    let raw: Vec<&str> = match trimmed.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+        Some(inner) => inner.split(',').collect(),
+        None => trimmed.split_whitespace().collect(),
+    };
+    raw.into_iter().filter_map(argument_name).collect()
+}
+
+fn argument_name(raw: &str) -> Option<String> {
+    let name = raw.trim().trim_matches('"').trim_matches('\'');
+    if name.is_empty() || name.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 fn parse_bool(value: &str) -> Option<bool> {

@@ -3,6 +3,7 @@ import {
   Decoration,
   EditorView,
   ViewPlugin,
+  WidgetType,
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
@@ -28,6 +29,115 @@ export interface SkillToken {
   to: number;
 }
 
+/** What the composer needs from a skill: its name pill and its argument hints. */
+export interface SkillHint {
+  name: string;
+  /** Frontmatter `argument-hint`: the static hint shown after `/name `. */
+  argumentHint?: string;
+  /** Frontmatter `arguments`: progressive `[name]` placeholders. */
+  argumentNames?: readonly string[];
+}
+
+/**
+ * The positional arguments of a skill invocation, parsed the way CC's
+ * `parseArguments` (shell-quote) does: quoted runs stay one argument, a
+ * backslash escapes the next character, unquoted shell operators separate
+ * arguments, and an unbalanced quote falls back to the whitespace split.
+ */
+export function parseSkillArguments(args: string): string[] {
+  if (!args.trim()) return [];
+  const fallback = () => args.split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  let current = "";
+  let started = false;
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < args.length; i++) {
+    const ch = args[i];
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      else if (ch === "\\" && i + 1 < args.length && '$`"\\\n'.includes(args[i + 1])) {
+        current += args[++i];
+        started = true;
+      } else {
+        current += ch;
+        started = true;
+      }
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else {
+        current += ch;
+        started = true;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      started = true;
+      continue;
+    }
+    if (ch === "\\") {
+      if (i + 1 >= args.length) return fallback();
+      current += args[++i];
+      started = true;
+      continue;
+    }
+    if (/\s/.test(ch) || "|&;<>".includes(ch)) {
+      if (started) {
+        out.push(current);
+        current = "";
+        started = false;
+      }
+      continue;
+    }
+    current += ch;
+    started = true;
+  }
+  if (quote) return fallback();
+  if (started) out.push(current);
+  return out;
+}
+
+/**
+ * The dim argument hint CC draws after a complete `/name ` command:
+ * - `/name ` (one trailing space): the static `argument-hint`, else the
+ *   progressive `[argName]` placeholders;
+ * - `/name a b ` (arguments plus a trailing space): the remaining `[argName]`
+ *   placeholders, based on the already typed argument count.
+ * Anything without the trailing space shows nothing, as in CC.
+ */
+export function skillArgumentHint(prompt: string, skill: SkillHint): string | null {
+  if (!prompt.startsWith("/")) return null;
+  const space = prompt.indexOf(" ");
+  if (space === -1 || prompt.slice(1, space) !== skill.name) return null;
+  const argsText = prompt.slice(space + 1);
+  const exactlyOneTrailingSpace = prompt.length === space + 1;
+  if (exactlyOneTrailingSpace && skill.argumentHint) return skill.argumentHint;
+  if (!prompt.endsWith(" ") || !skill.argumentNames?.length) return null;
+  const typed = parseSkillArguments(argsText).length;
+  const remaining = skill.argumentNames.slice(typed);
+  return remaining.length > 0 ? remaining.map((name) => `[${name}]`).join(" ") : null;
+}
+
+class SkillHintWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+
+  eq(other: SkillHintWidget) {
+    return other.text === this.text;
+  }
+
+  toDOM() {
+    const span = document.createElement("span");
+    span.className = "agent-skill-hint";
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = this.text;
+    return span;
+  }
+}
+
 /**
  * The leading `/name` of a prompt, when the name is one the user can pick.
  * Only the whole first word counts: `/name` must be followed by whitespace or
@@ -40,11 +150,13 @@ export function skillToken(prompt: string, names: ReadonlySet<string>): SkillTok
 }
 
 /**
- * The pill: a mark over the `/name` token at the start of the prompt. The
- * extension is rebuilt through a compartment when the mode's skills change.
+ * The pill: a mark over the `/name` token at the start of the prompt, plus the
+ * dim argument hint after the trailing space. The extension is rebuilt through
+ * a compartment when the mode's skills change.
  */
-export function skillChipExtension(names: readonly string[]): Extension {
-  const wanted = new Set(names);
+export function skillChipExtension(skills: readonly SkillHint[]): Extension {
+  const byName = new Map(skills.map((skill) => [skill.name, skill]));
+  const wanted = new Set(byName.keys());
 
   class SkillChips {
     decorations: DecorationSet;
@@ -60,7 +172,8 @@ export function skillChipExtension(names: readonly string[]): Extension {
 
   function build(view: EditorView): DecorationSet {
     const start = promptStartOf(view.state.doc);
-    const token = skillToken(view.state.doc.sliceString(start), wanted);
+    const prompt = view.state.doc.sliceString(start);
+    const token = skillToken(prompt, wanted);
     if (!token) return Decoration.none;
     const builder = new RangeSetBuilder<Decoration>();
     // The leading slash is the command's syntax, not part of the name: so it is
@@ -72,6 +185,12 @@ export function skillChipExtension(names: readonly string[]): Extension {
       start + token.to,
       Decoration.mark({ class: "agent-skill-chip" }),
     );
+    const skill = byName.get(token.name);
+    const hint = skill ? skillArgumentHint(prompt, skill) : null;
+    if (hint) {
+      const end = start + prompt.length;
+      builder.add(end, end, Decoration.widget({ widget: new SkillHintWidget(hint), side: 1 }));
+    }
     return builder.finish();
   }
 

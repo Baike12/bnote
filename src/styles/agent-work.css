@@ -1262,6 +1262,15 @@
   opacity: 0.75;
 }
 
+/* The argument hint after `/name `: ghost text, never part of the document,
+   so clicking or selecting never turns it into an argument. */
+.agent-input .agent-skill-hint {
+  color: var(--text-faint);
+  pointer-events: none;
+  user-select: none;
+  white-space: pre;
+}
+
 .agent-composer-foot {
   display: flex;
   align-items: center;

@@ -13,6 +13,8 @@ function skill(name: string, description = `${name} 的说明`): SkillInfo {
     userInvocable: true,
     disableModelInvocation: false,
     disabled: false,
+    argumentHint: "",
+    argumentNames: [],
   };
 }
 
