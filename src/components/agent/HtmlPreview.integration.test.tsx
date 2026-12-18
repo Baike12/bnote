@@ -2,6 +2,9 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { registerCommands } from "@/commands/registry";
+import { keyRegionOwner, setActiveKeyRegion } from "@/commands/globalKeys";
+import { applyOverrides } from "@/commands/keys";
 import { HtmlPreview } from "./HtmlPreview";
 import { clearPreviewHeights, knownPreviewHeight, rememberPreviewHeight } from "./htmlPreviewCache";
 
@@ -20,10 +23,24 @@ import { clearPreviewHeights, knownPreviewHeight, rememberPreviewHeight } from "
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let blobs: Blob[] = [];
+const ran: string[] = [];
 
 beforeEach(() => {
   clearPreviewHeights();
   blobs = [];
+  ran.length = 0;
+  applyOverrides({});
+  setActiveKeyRegion("notes");
+  registerCommands([
+    {
+      id: "region.focus-notes",
+      title: "test focus notes",
+      category: "test",
+      run: () => {
+        ran.push("region.focus-notes");
+      },
+    },
+  ]);
   Object.defineProperty(URL, "createObjectURL", {
     configurable: true,
     writable: true,
@@ -42,6 +59,8 @@ afterEach(async () => {
 
 async function mount(code: string): Promise<HTMLDivElement> {
   host = document.createElement("div");
+  // The preview always lives inside the Agent panel's key region.
+  host.setAttribute("data-key-region", "agent");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
@@ -107,5 +126,39 @@ describe("HtmlPreview", () => {
     const frame = el.querySelector<HTMLIFrameElement>("iframe.agent-html-frame");
     expect(frame?.style.height).toBe("");
     expect(knownPreviewHeight(code)).toBeNull();
+  });
+
+  it("runs a chord forwarded from the frame in the agent region", async () => {
+    await mount("<p>interactive</p>");
+    const token = await tokenOfLatestDocument();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { __bnotePreview: token, key: "Mod-Alt-n" } }),
+      );
+    });
+    expect(ran).toEqual(["region.focus-notes"]);
+    expect(keyRegionOwner()).toBe("agent");
+  });
+
+  it("ignores a forwarded chord whose frame is no longer shown", async () => {
+    await mount("<p>interactive</p>");
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { __bnotePreview: "stale", key: "Mod-Alt-n" } }),
+      );
+    });
+    expect(ran).toEqual([]);
+  });
+
+  it("claims the agent region when the user acts inside the frame", async () => {
+    await mount("<p>interactive</p>");
+    const token = await tokenOfLatestDocument();
+    expect(keyRegionOwner()).toBe("notes");
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { __bnotePreview: token, focus: true } }),
+      );
+    });
+    expect(keyRegionOwner()).toBe("agent");
   });
 });

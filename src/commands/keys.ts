@@ -714,20 +714,40 @@ export function commandsForKey(key: string, region: KeyRegion): string[] {
 const PAGE_PAGING_COMMANDS = new Set(["view.page-prev", "view.page-next"]);
 const PAGE_NEVER_FORWARDED = new Set(["study.pdf-snap-to-agent"]);
 
-export function pageForwardKeys(pageOwnsPaging: boolean): string[] {
+function collectForwardKeys(
+  regions: KeyRegion[],
+  skip: (region: KeyRegion, id: string) => boolean = () => false,
+): string[] {
   const out: string[] = [];
-  const add = (keys: string[]) => {
-    for (const key of keys) if (!out.includes(key)) out.push(key);
-  };
-  for (const [region, map] of Object.entries(current)) {
-    if (region !== "global" && region !== "reading") continue;
-    for (const [id, value] of Object.entries(map)) {
-      if (PAGE_NEVER_FORWARDED.has(id)) continue;
-      if (pageOwnsPaging && PAGE_PAGING_COMMANDS.has(id)) continue;
-      add(keysOf(value));
+  for (const region of regions) {
+    for (const [id, value] of Object.entries(current[region])) {
+      if (skip(region, id)) continue;
+      for (const key of keysOf(value)) if (!out.includes(key)) out.push(key);
     }
   }
   return out;
+}
+
+export function pageForwardKeys(pageOwnsPaging: boolean): string[] {
+  return collectForwardKeys(["global", "reading"], (_region, id) => {
+    if (PAGE_NEVER_FORWARDED.has(id)) return true;
+    return pageOwnsPaging && PAGE_PAGING_COMMANDS.has(id);
+  });
+}
+
+/**
+ * The keys forwarded back to the main window while the focus is inside the
+ * Agent panel's HTML preview iframe.
+ *
+ * The framed document is sandboxed: its keydowns never reach the main window's
+ * window-level dispatcher. The frame matches these keys with the same parser
+ * and reports a hit over the preview message channel; the main window runs the
+ * command in the agent region, exactly like a key pressed in the panel. The
+ * list is derived from the binding table for the same reason as
+ * `pageForwardKeys`: a rebinding follows without a second key list drifting.
+ */
+export function agentPreviewForwardKeys(): string[] {
+  return collectForwardKeys(["global", "agent"]);
 }
 
 /** One command that must be unbound before a captured key can be assigned. */

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_BINDINGS,
   KEY_REGIONS,
+  agentPreviewForwardKeys,
   applyOverrides,
   bindingEquals,
   bindingsForCommand,
@@ -753,6 +754,37 @@ describe("web forwarding keys", () => {
 
     applyOverrides({ global: { "workspace.capture-todo": null } });
     expect(pageForwardKeys(true)).not.toContain("Mod-Shift-u");
+  });
+});
+
+describe("agent preview forwarding keys", () => {
+  it("forwards the global layer and the agent region's own bindings", () => {
+    const keys = agentPreviewForwardKeys();
+    expect(keys).toContain("Mod-p"); // global command palette
+    expect(keys).toContain("Mod-Alt-a"); // region.focus-agent in agent
+    expect(keys).toContain("Mod-Alt-n"); // region.focus-notes in agent
+    expect(keys).toContain("Mod-Shift-n"); // agent.new-session
+    expect(keys).toContain("Mod-Shift-y"); // agent.switch-session
+  });
+
+  it("does not forward another region's own bindings", () => {
+    const keys = agentPreviewForwardKeys();
+    expect(keys).not.toContain("Mod-b"); // notes-region bold
+    expect(keys).not.toContain("Mod-Shift-o"); // notes-region daily note
+  });
+
+  it("follows the user overrides in the agent and global layers", () => {
+    applyOverrides(
+      normalizeOverrides({
+        agent: { "region.focus-notes": "Mod-Alt-u" },
+        global: { "workspace.capture-todo": "Mod-Shift-u" },
+      }),
+    );
+    const keys = agentPreviewForwardKeys();
+    expect(keys).toContain("Mod-Alt-u");
+    expect(keys).not.toContain("Mod-Alt-n");
+    expect(keys).toContain("Mod-Shift-u");
+    expect(keys).not.toContain("Mod-Shift-k");
   });
 });
 

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
+import { agentPreviewForwardKeys } from "@/commands/keys";
+import { subscribeKeymap } from "@/commands/keybindingOverrides";
+import { regionFromTarget, runBoundKey, setActiveKeyRegion } from "@/commands/globalKeys";
 import { agentApi } from "@/lib/tauri";
 import { PREVIEW_HEIGHT_FLAG, wrapPreviewDocument } from "@/study/htmlPreview";
 import { knownPreviewHeight, rememberPreviewHeight } from "./htmlPreviewCache";
@@ -14,6 +17,13 @@ interface Loaded {
 
 function isTauriRuntime(): boolean {
   return "__TAURI_INTERNALS__" in window;
+}
+
+/** Hands the frame its current forwarded key list (the script matches against this). */
+function postPreviewKeys(frame: HTMLIFrameElement | null, token: string): void {
+  const target = frame?.contentWindow;
+  if (!target) return;
+  target.postMessage({ [PREVIEW_HEIGHT_FLAG]: token, keys: agentPreviewForwardKeys() }, "*");
 }
 
 /**
@@ -43,6 +53,7 @@ export function HtmlPreview({ code }: { code: string }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [height, setHeight] = useState<number | null>(() => knownPreviewHeight(code));
   const rootRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   // The upload is async; a stale answer must not overwrite the URL of newer
   // code (single writer: the effect owns `loaded` and proves freshness by its
   // own sequence number).
@@ -62,7 +73,7 @@ export function HtmlPreview({ code }: { code: string }) {
     if (loaded && loaded.code === code) return;
     const mine = ++seq.current;
     const token = `${mine}-${Date.now().toString(36)}`;
-    const document_ = wrapPreviewDocument(code, token);
+    const document_ = wrapPreviewDocument(code, token, agentPreviewForwardKeys());
     const upload = isTauriRuntime()
       ? agentApi.putPreview(document_)
       : Promise.resolve(URL.createObjectURL(new Blob([document_], { type: "text/html" })));
@@ -85,6 +96,19 @@ export function HtmlPreview({ code }: { code: string }) {
       const record = data as Record<string, unknown>;
       const current = shown.current;
       if (current === null || record[PREVIEW_HEIGHT_FLAG] !== current.token) return;
+      if (record.focus === true) {
+        const region = regionFromTarget(rootRef.current);
+        if (region) setActiveKeyRegion(region);
+        return;
+      }
+      if (typeof record.key === "string") {
+        // A chord pressed inside the sandboxed frame: run it in the region the
+        // preview sits in, the same way the window dispatcher would have.
+        const region = regionFromTarget(rootRef.current) ?? "agent";
+        setActiveKeyRegion(region);
+        runBoundKey(record.key, region);
+        return;
+      }
       const value = record.height;
       if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return;
       const next = Math.round(value);
@@ -94,6 +118,18 @@ export function HtmlPreview({ code }: { code: string }) {
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+
+  // Rebindings follow immediately: the frame only matches the list it was
+  // given, so a changed keybindings table has to reach a live preview.
+  useEffect(() => {
+    if (!loaded) return;
+    const push = () => {
+      const current = shown.current;
+      if (current) postPreviewKeys(frameRef.current, current.token);
+    };
+    push();
+    return subscribeKeymap(push);
+  }, [loaded]);
 
   // A late height (a first measurement, a reflow after a column resize) moves
   // every row below the block; the enclosing scroll container pays it in
@@ -129,11 +165,16 @@ export function HtmlPreview({ code }: { code: string }) {
       {mode === "preview" ? (
         loaded ? (
           <iframe
+            ref={frameRef}
             className="agent-html-frame"
             src={loaded.url}
             style={frameStyle}
             sandbox="allow-scripts allow-modals allow-forms"
             title="HTML 预览"
+            onLoad={() => {
+              const current = shown.current;
+              if (current) postPreviewKeys(frameRef.current, current.token);
+            }}
           />
         ) : (
           <div className="agent-html-frame agent-html-frame-loading" style={frameStyle}>
