@@ -302,7 +302,7 @@ pub fn registry() -> Vec<AgentDefinition> {
         AgentDefinition {
             id: "general-purpose".into(),
             name: "通用助手".into(),
-            description: "通用子代理:全工具(除子代理派发),独立上下文,只回报最终结论。".into(),
+            description: "通用子代理:调研复杂问题、搜索代码并执行多步任务(全工具,除子代理派发)。不确定能否在前几次搜索里找到目标时交给它;独立上下文,只回报最终结论。".into(),
             tools: tools(&[
                 "Read",
                 "Write",
@@ -335,7 +335,7 @@ pub fn registry() -> Vec<AgentDefinition> {
         AgentDefinition {
             id: "explore".into(),
             name: "探索子代理".into(),
-            description: "只读探索子代理:找代码、读文件、报告位置与结构,不改动任何东西。".into(),
+            description: "只读探索子代理:在大范围代码库中按模式找文件、按关键字搜代码、回答代码库相关问题并回报位置与结论,不改动任何东西。适合面广或需要多次搜索的问题。".into(),
             tools: tools(&["Read", "LS", "Glob", "Grep"]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
@@ -351,8 +351,7 @@ pub fn registry() -> Vec<AgentDefinition> {
         AgentDefinition {
             id: "plan".into(),
             name: "计划子代理".into(),
-            description: "只读计划子代理:调研后给出可执行的实施步骤与关键文件,不改动任何东西。"
-                .into(),
+            description: "只读计划子代理:调研后给出可执行的实施步骤与关键文件,不改动任何东西。".into(),
             tools: tools(&["Read", "LS", "Glob", "Grep"]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
@@ -381,7 +380,7 @@ pub fn subagent_listing() -> Vec<(String, String)> {
         .collect();
     out.push((
         "fork".into(),
-        "Forked worker that inherits the parent conversation".into(),
+        "Forked worker:继承当前对话上下文(共享前缀缓存),适合开放式调研或需要多处改动的实现,只回报最终结论。".into(),
     ));
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out

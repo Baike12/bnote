@@ -8,7 +8,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     SCHEMAS.get_or_init(|| vec![
     (
         "Read",
-        "Reads a file from the local filesystem. Text files (UTF-8, UTF-8 BOM, UTF-16, GBK) are decoded and returned in cat -n format with line numbers starting at 1 and LF line endings; a large file comes as a page (2000 lines or ~40 KB), and the notice names the offset/limit that continues it. PNG/JPEG/GIF/WebP images are returned as image content (large ones are downscaled); PDFs return the text of the requested pages (`pages`, default 1-10, max 20). Paths are relative to the working directory or absolute. Read a file in this session before editing it. Repeating the same offset/limit on a file that has not changed returns a short note instead of the content.",
+        "Reads a file from the local filesystem. Text files (UTF-8, UTF-8 BOM, UTF-16, GBK) are decoded and returned in cat -n format with line numbers starting at 1 and LF line endings; a large file comes as a page (2000 lines or ~40 KB), and the notice names the offset/limit that continues it. PNG/JPEG/GIF/WebP images are returned as image content (large ones are downscaled); PDFs return the text of the requested pages (`pages`, default 1-10, max 20). Paths are relative to the working directory or absolute. You MUST read a file with this tool in this session before editing it: Edit and Write fail on an existing file that was not Read, and viewing it through Bash — cat, head, tail, sed, grep — does not count as reading it. Repeating the same offset/limit on a file that has not changed returns a short note instead of the content.",
         json!({
             "type": "object",
             "properties": {
@@ -22,7 +22,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Write",
-        "Writes a file to the local filesystem, overwriting it if it exists (parent directories are created). Overwriting an existing file requires that it was Read in this session and has not changed on disk since; otherwise the write fails. An existing file's encoding (UTF-8/GBK/UTF-16) and line endings (LF/CRLF) are preserved, the previous version is backed up, and the write is atomic. NEVER create documentation files (*.md) or README files unless explicitly requested.",
+        "Writes a file to the local filesystem, overwriting it if it exists (parent directories are created). If this is an existing file, you MUST Read it with the Read tool first: overwriting fails unless the file was Read in this session (viewing it through Bash does not count) and has not changed on disk since. An existing file's encoding (UTF-8/GBK/UTF-16) and line endings (LF/CRLF) are preserved, the previous version is backed up, and the write is atomic. Prefer Edit for modifying existing files — it only sends the diff. NEVER create documentation files (*.md) or README files unless explicitly requested.",
         json!({
             "type": "object",
             "properties": {
@@ -34,7 +34,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Edit",
-        "Performs exact string replacement in a file. You must use the Read tool on the file in this session before editing, and the edit fails if the file changed on disk since that read. Matching falls back to quote-style-insensitive and trailing-whitespace-insensitive comparisons; the not-found error names the closest line. The edit FAILS if old_string is not unique — include more surrounding context to make it unique, or use replace_all. The file's encoding and line endings are preserved, the previous version is backed up, and the result shows the changed line numbers with surrounding context. To replace many occurrences at once set replace_all to true.",
+        "Performs exact string replacement in a file. You MUST use the Read tool on the file in this session before editing — the edit fails if the file has not been Read (viewing it through Bash — cat, sed, grep — does not count) or changed on disk since that read. When editing text from Read output, preserve the exact indentation after the line-number prefix and never include the prefix in old_string or new_string. Matching falls back to quote-style-insensitive and trailing-whitespace-insensitive comparisons; the not-found error names the closest line. The edit FAILS if old_string is not unique — include more surrounding context to make it unique, or use replace_all. The file's encoding and line endings are preserved, the previous version is backed up, and the result shows the changed line numbers with surrounding context. To replace many occurrences at once set replace_all to true.",
         json!({
             "type": "object",
             "properties": {
@@ -76,7 +76,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
                 "command": {"type": "string", "description": "The shell command to execute"},
                 "timeout": {"type": "integer", "description": "Timeout in seconds; default 120, max 600"},
                 "description": {"type": "string", "description": "A one-line active-voice description of what the command does"},
-                "run_in_background": {"type": "boolean", "description": "Run detached; poll with TaskOutput"}
+                "run_in_background": {"type": "boolean", "description": "Run detached; the completion wakes this session — read the output with TaskOutput then, do not poll"}
             },
             "required": ["command"]
         }),
@@ -142,7 +142,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Grep",
-        "Content search built on ripgrep. Use it for content search — the call and its result stay in the transcript for review. Rust/ripgrep regex syntax, matched per line unless `multiline` is set; escape literal braces and parentheses. `path` takes a file or a directory; `glob` and `type` filter files. `content` returns `path:line: text`; files_with_matches (the default) returns one path per matching file; count returns matches per file. Scope instead of raising limits; `offset` + `head_limit` page a large result.",
+        "Content search built on ripgrep. Use it for content search — the call and its result stay in the transcript for review. Rust/ripgrep regex syntax, matched per line unless `multiline` is set; `|` is alternation and `\\|` matches a literal pipe — do not escape `|`; escape literal braces and parentheses. `path` takes a file or a directory; `glob` and `type` filter files. `content` returns `path:line: text`; files_with_matches (the default) returns one path per matching file; count returns matches per file. Scope instead of raising limits; `offset` + `head_limit` page a large result.",
         json!({
             "type": "object",
             "properties": {
@@ -238,7 +238,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Agent",
-        "Launch a new agent to handle complex, multi-step tasks autonomously. The agent has its own context window and returns a single final report, so it is the right tool for broad searches, independent sub-problems, or anything whose intermediate output would flood this conversation.\n\nWhen to use: research across many files, exploring a codebase for an answer, or independent work that can run while you continue. When NOT to use: a simple directed search (use Glob/Grep), or work that depends on what you are doing right now.\n\nUsage: launch every agent you need in ONE message (several Agent tool calls side by side) — they run in parallel. Calls beyond the user's concurrency setting queue and start as slots free up, so also give each agent a self-contained `description` (it is the row the user watches). To continue an agent you already launched (including one that stopped on an error), use SendMessage with its agentId instead of spawning a new one. Trust the report and do not duplicate the agent's work yourself. The default is foreground: the call returns when the agent finishes, with its report as the result. `run_in_background: true` returns immediately instead; you are notified when it finishes, and TaskStop with its agentId stops it. `fork: true` starts from this conversation's transcript instead of a fresh context; a fork always inherits the parent model, so `model` is ignored.",
+        "Launch a new agent to handle complex, multi-step tasks autonomously. Each agent has its own context window, its own tools and returns a single final report, so it is the right tool for broad searches, independent sub-problems, or anything whose intermediate output would flood this conversation.\n\nWhen to use: the task matches an available agent type; answering means reading across several files or a whole codebase; you have independent sub-problems that can run in parallel; or a long tool result (test logs, a broad search) should stay out of this conversation — delegate it and keep the conclusion, not the file dumps.\n\nWhen NOT to use: a single-fact lookup where you already know the file, symbol or value — use Read, Glob or Grep directly; or work whose next step depends on the result before you can decide what to delegate. Once you delegate a search, do not run it yourself — wait for the report.\n\nUsage:\n- Launch every independent agent in ONE message (several Agent tool calls side by side) — they run in parallel. Calls beyond the user's concurrency setting queue and start as slots free up.\n- Give each agent a short 3-5 word description (the row the user watches) and a self-contained prompt with all the context it needs: what you are trying to accomplish, what you already learned or ruled out, the file paths and line numbers involved, and whether it should write code or only research. A fresh agent has not seen this conversation; terse command-style prompts produce shallow, generic work.\n- The agent's report is not visible to the user: relay what matters in your final message. Trust the report and do not duplicate the agent's work yourself.\n- Specify a subagent_type to pick a specialized agent type; omit it for general-purpose. To continue an agent you already launched (including one that stopped on an error), use SendMessage with its agentId instead of spawning a fresh one.\n- The default is foreground: the call returns with the report. With run_in_background: true it returns immediately and notifies you when it finishes; never fabricate or predict a pending agent's result — if the user asks mid-run, say it is still running. TaskStop with its agentId stops a running agent.\n- fork: true runs a forked worker that inherits this conversation's transcript instead of a fresh context; a fork always inherits the parent model, so model is ignored. Fork when the intermediate output is not worth keeping in your context — open-ended research questions (parallel forks for independent questions are cheap because they share your prompt cache) or implementation that needs more than a couple of edits. Do not poll or read its output file mid-run; wait for the completion notification.\n- If the user explicitly asks for parallel agents or delegation, you MUST send the Agent calls in one message; saying you will delegate without launching does not satisfy the request.",
         json!({
             "type": "object",
             "properties": {
@@ -267,7 +267,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "AskUserQuestion",
-        "Ask the user a question and wait for the answer. Use it when you genuinely need a decision only the user can make (a choice between approaches, missing requirements, an ambiguity that changes the implementation) — not as a first response to friction. Ask 1-4 questions together, each with 2-4 concrete options; if you recommend one, make it the first and add \"(Recommended)\" to its label. An option may carry a `preview` (markdown: a mockup, a code snippet, a table) shown beside the options when it is focused; single-select questions only.",
+        "Ask the user a question and wait for the answer. Use it when you genuinely need a decision only the user can make (a choice between approaches, missing requirements, an ambiguity that changes the implementation) — not as a first response to friction, and not about things you can look up yourself: read the file, search the code, or check the docs first. Ask 1-4 questions together, each with 2-4 concrete options; if you recommend one, make it the first and add \"(Recommended)\" to its label. An option may carry a `preview` (markdown: a mockup, a code snippet, a table) shown beside the options when it is focused; single-select questions only.",
         json!({
             "type": "object",
             "properties": {
@@ -351,7 +351,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Skill",
-        "Load a skill's full instructions by name. Available skills are listed in the system-reminder; `args` holds any text the user typed after the skill name.",
+        "Load a skill's full instructions by name. Available skills are listed in the system-reminder; `args` holds any text the user typed after the skill name. When the user references a \"slash command\" or writes `/<something>`, they mean a skill — load it with this tool before acting on their request, passing any text they typed after the name in `args`. If the current message already contains a `<command-name>` tag, the skill has ALREADY been expanded into the conversation — follow those instructions directly instead of calling this tool again.",
         json!({
             "type": "object",
             "properties": {
@@ -423,6 +423,80 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_agent_description_names_when_to_delegate_and_how_to_brief() {
+        let description = tool_schemas()
+            .iter()
+            .find(|(name, _, _)| *name == "Agent")
+            .map(|(_, description, _)| *description)
+            .expect("Agent tool schema");
+        assert!(description.contains("When to use"));
+        assert!(description.contains("When NOT to use"));
+        // The old vague exclusion made the model do the work inline; the
+        // narrow one names the actual case that should stay local.
+        assert!(!description.contains("depends on what you are doing"));
+        assert!(description.contains("reading across several files"));
+        assert!(description.contains("fork: true"));
+        assert!(description.contains("user explicitly asks"));
+    }
+
+    #[test]
+    fn the_file_tools_state_the_read_gate_in_their_own_schema() {
+        for (name, phrase) in [
+            ("Read", "before editing it"),
+            ("Write", "MUST Read it with the Read tool first"),
+            ("Edit", "MUST use the Read tool on the file in this session"),
+        ] {
+            let description = tool_schemas()
+                .iter()
+                .find(|(n, _, _)| *n == name)
+                .map(|(_, description, _)| *description)
+                .unwrap_or_else(|| panic!("{name} schema"));
+            assert!(description.contains(phrase), "{name}: {description}");
+            assert!(
+                description.contains("Bash") && description.contains("does not count"),
+                "{name} must say that viewing through Bash does not register a read"
+            );
+        }
+    }
+
+    #[test]
+    fn the_dedup_mechanisms_live_in_their_own_schema() {
+        let desc = |name: &str| {
+            tool_schemas()
+                .iter()
+                .find(|(n, _, _)| *n == name)
+                .map(|(_, description, _)| *description)
+                .unwrap_or_else(|| panic!("{name} schema"))
+        };
+        // The user's /<something> means a skill unless the message came back
+        // already expanded.
+        let skill = desc("Skill");
+        assert!(skill.contains("slash command"));
+        assert!(skill.contains("<something>"));
+        assert!(skill.contains("<command-name>"));
+        // The escaped-pipe mistake must not come back in Grep patterns.
+        let grep = desc("Grep");
+        assert!(grep.contains("alternation"));
+        assert!(grep.contains("literal pipe"));
+        assert!(grep.contains("do not escape `|`"));
+        // Asking must not replace a lookup the model can do itself.
+        assert!(desc("AskUserQuestion").contains("look up yourself"));
+        // Background work: the completion wakes the session; never poll.
+        let bash_schema = tool_schemas()
+            .iter()
+            .find(|(n, _, _)| *n == "Bash")
+            .map(|(_, _, schema)| schema)
+            .expect("Bash schema");
+        let bg = bash_schema["properties"]["run_in_background"]["description"]
+            .as_str()
+            .expect("run_in_background description");
+        assert!(bg.contains("wakes this session"), "{bg}");
+        assert!(bg.contains("do not poll"), "{bg}");
+        assert!(desc("Bash").contains("woken automatically"));
+        assert!(desc("TaskOutput").contains("woken automatically"));
     }
 
     #[test]

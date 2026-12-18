@@ -183,24 +183,36 @@ fn tool_rules(tools: &[String]) -> String {
     );
     if has("Read") && (has("Write") || has("Edit")) {
         if has("Bash") {
-            let mut dedicated: Vec<&str> = vec!["Read a file"];
+            let mut dedicated: Vec<&str> =
+                vec!["read files with Read (not cat, head, tail or sed)"];
             if has("Write") {
-                dedicated.push("Write it whole");
+                dedicated.push("create files with Write (not echo or heredoc redirection)");
             }
             if has("Edit") {
-                dedicated.push("Edit in place");
+                dedicated.push("edit files with Edit (not sed or awk)");
             }
-            if has("Glob") || has("Grep") {
-                dedicated.push("Glob/Grep to locate");
+            if has("Glob") && has("Grep") {
+                dedicated.push("locate files and code with Glob/Grep (not find, grep or rg)");
+            } else if has("Glob") {
+                dedicated.push("locate files with Glob (not find or ls)");
+            } else if has("Grep") {
+                dedicated.push("search file contents with Grep (not grep or rg)");
             }
             if has("WebFetch") {
-                dedicated.push("WebFetch for pages");
+                dedicated.push("read web pages with WebFetch (not curl)");
             }
             r.push_str(&format!(
-                "- Use the dedicated tool for file, search and web work: {}. Bash handles what the dedicated tools cannot express — complex search filters, pipelines, builds and system commands.\n",
-                dedicated.join(", ")
+                "- Do NOT use Bash for work a dedicated tool covers: {}. Bash is for what genuinely needs a shell — complex search filters, pipelines, builds and system commands.\n",
+                dedicated.join("; ")
             ));
         }
+        // The read gate only accepts the Read tool: Edit and Write fail on a
+        // file this session has not Read, and shell output records nothing.
+        // State it beside the dedicated-tool rule so the model sees it before
+        // the failed call, not only in the error.
+        r.push_str(
+            "- Read a file with the Read tool before editing it. Edit and Write fail on an existing file that was not Read in this session, and viewing it through Bash — cat, sed, grep — does not count as reading it.\n",
+        );
     } else if has("Read") {
         // A read-only agent must not be told to write or edit files it cannot
         // touch (the study agent's surface).
@@ -216,6 +228,13 @@ fn tool_rules(tools: &[String]) -> String {
             "- Locate code with Glob (file-name patterns) and Grep (content regex).{shell_note}\n"
         ));
     }
+    if has("Bash") || has("Agent") || has("Terminal") {
+        // Cross-tool: background work spans Bash, Agent and Terminal and has
+        // one wake-up contract. The per-tool arguments stay in the schemas.
+        r.push_str(
+            "- Background work: run_in_background returns a task id while the work keeps running; you are woken automatically when it finishes — read the result with TaskOutput and do not poll a running task in a loop. TaskStop stops it.\n",
+        );
+    }
     if has("ScheduleTask") {
         r.push_str(
             "- Create a scheduled task only when the user asks for something to happen later or periodically; never schedule work they asked you to do now.\n",
@@ -223,7 +242,7 @@ fn tool_rules(tools: &[String]) -> String {
     }
     if has("Skill") {
         r.push_str(
-            "- `/skill-name args`: the user picked a skill. It is expanded into the message before it reaches you (a `<command-name>` tag marks that) — follow the expanded instructions directly; call the Skill tool only for a skill you choose yourself, and never guess names outside the listed skills.\n",
+            "- `/skill-name args`: when the whole message is a slash command the skill is expanded into the message before it reaches you (a `<command-name>` tag marks that) — follow the expanded instructions directly. Otherwise a `/<name>` the user mentions means a skill: load it with the Skill tool before acting on their request, and never guess names outside the listed skills.\n",
         );
     }
     let read_or_glob = if has("Glob") { "Read or Glob" } else { "Read" };
@@ -421,6 +440,9 @@ mod tests {
         assert!(!p.contains("Bash's working directory"), "{}", p);
         assert!(!p.contains("TodoWrite"), "{}", p);
         assert!(!p.contains("read_study_content"), "{}", p);
+        // No shell, no subagent, no background work on a read-only surface.
+        assert!(!p.contains("Background work"), "{}", p);
+        assert!(!p.contains("do not poll a running task"), "{}", p);
     }
 
     #[test]
@@ -443,6 +465,8 @@ mod tests {
             user_invocable: true,
             disable_model_invocation: false,
             disabled: false,
+            argument_hint: String::new(),
+            argument_names: Vec::new(),
         }];
         let listing = skills_section(&skills);
         assert!(listing.contains("- html-blog: 把 markdown 排版成博客 HTML"));
@@ -515,30 +539,56 @@ mod tests {
         let p = assemble(&inp);
         assert!(p.contains("- Working directory: /tmp/proj"), "{}", p);
         assert!(p.contains("Glob"));
-        assert!(p.contains("Use the dedicated tool for"));
+        assert!(p.contains("Do NOT use Bash for work a dedicated tool covers"));
+        assert!(p.contains("Read a file with the Read tool before editing it"));
         assert!(p.contains("EnterPlanMode"));
     }
 
     #[test]
+    fn the_coding_prompt_steers_reads_before_edits_and_subagent_dispatch() {
+        let coding = find("coding");
+        let p = assemble(&input(&coding, &[]));
+        // CC's read gate: shell output records nothing, so the model must see
+        // the Read requirement before the failed Edit, not only in the error.
+        assert_eq!(
+            p.matches("Read a file with the Read tool before editing it")
+                .count(),
+            1
+        );
+        assert!(
+            p.contains("does not count as reading it"),
+            "the Bash exception has to be explicit"
+        );
+        // CC's session guidance: subagents protect context and parallelize
+        // independent queries; explore is slower than a direct search.
+        assert!(p.contains("Use the Agent tool with a matching subagent"));
+        assert!(p.contains("do not also perform the same searches yourself"));
+        assert!(p.contains("subagent_type=explore"));
+        // Background work: the wake-up contract is cross-tool; the model must
+        // not poll a running task in a loop.
+        assert!(p.contains("you are woken automatically when it finishes"));
+        assert!(p.contains("do not poll a running task in a loop"));
+    }
+
+    #[test]
     fn each_tool_rule_has_a_single_owner() {
-        // Per-tool mechanics live in the tool schemas; the system prompt carries
-        // cross-tool conventions only, each stated once.
+        // Cross-tool conventions appear once in the prompt; per-tool mechanics
+        // are asserted on the tool schemas by the schemas module's tests (a
+        // prompt-side string blacklist would lock out legitimate cross-tool
+        // rules that name a tool parameter).
         let coding = find("coding");
         let p = assemble(&input(&coding, &[]));
         for phrase in [
-            "Use the dedicated tool for file",
+            "Do NOT use Bash for work a dedicated tool covers",
+            "Read a file with the Read tool before editing it",
             "independent calls in the same block",
+            "do not poll a running task in a loop",
             "/skill-name args",
             "@path/to/file",
         ] {
             assert_eq!(p.matches(phrase).count(), 1, "{phrase} must appear once");
         }
-        for schema_owned in ["run_in_background", "TodoWrite", "SendMessage"] {
-            assert!(
-                !p.contains(schema_owned),
-                "{schema_owned} is documented by its tool schema, not the prompt"
-            );
-        }
+        assert!(p.contains("means a skill: load it with the Skill tool"));
         assert!(!p.contains("ask_user_question"));
         assert!(!p.contains("listed in the system prompt"));
     }

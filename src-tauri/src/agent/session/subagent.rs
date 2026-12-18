@@ -62,7 +62,7 @@ impl Session {
             AgentDefinition {
                 id: "fork".into(),
                 name: "Fork".into(),
-                description: "Forked worker that inherits the parent conversation".into(),
+                description: "Forked worker:继承当前对话上下文(共享前缀缓存),适合开放式调研或需要多处改动的实现,只回报最终结论。".into(),
                 tools: Some(self.def.effective_tools()),
                 ..Default::default()
             }
