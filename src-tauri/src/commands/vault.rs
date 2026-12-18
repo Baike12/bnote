@@ -125,6 +125,16 @@ fn set_vault_blocking(
     // once (only when the home has none — the move above may have brought one).
     crate::agent::AgentConfig::migrate_from(&state.data_dir);
 
+    // Invest session records an earlier build wrote into the vault's content
+    // state belong beside their scope notes in the invest root; the session
+    // commands only look there.
+    let vault_state = crate::agent::home::vault_state_dir(&root);
+    match crate::agent::home::migrate_vault_invest_sessions(&vault_state) {
+        Ok(0) => {}
+        Ok(count) => eprintln!("[bnote] invest sessions moved to the invest root: {count}"),
+        Err(e) => eprintln!("[bnote] invest session migration: {e}"),
+    }
+
     // The mode configuration used to live at the home root; it belongs in
     // `<home>/agents/<mode>` now. Copy the legacy files into the mode roots
     // once (never overwriting).

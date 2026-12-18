@@ -55,11 +55,32 @@ export function materialAbsDir(stateDir: string, relDir: string): string {
 
 /**
  * Absolute path of one session transcript. Materials live in the vault's
- * content state; creative sessions live in the agent home, so the caller
- * passes the matching root.
+ * content state; creative and invest records live in the agent home, so the
+ * caller passes the matching root (see `sessionRecordRoot`).
  */
 export function sessionFilePath(root: string, relDir: string, id: string): string {
   return `${materialAbsDir(root, relDir)}/sessions/${id}.jsonl`;
+}
+
+/**
+ * Whether a material's session records live in the agent home (`~/.bnote`)
+ * instead of this vault's content state. Creative and invest records sit
+ * beside their own data (`~/.bnote/creative`, `~/.bnote/invest/<dir>`, where
+ * the scope notes are), and the Rust session commands resolve those namespaces
+ * against the home root — writing them under the vault state hides them from
+ * the history list.
+ */
+export function sessionRecordsInHome(relDir: string): boolean {
+  return relDir === "creative" || relDir.startsWith("invest/");
+}
+
+/** The directory a material's session records hang under (null = no root yet). */
+export function sessionRecordRoot(
+  relDir: string,
+  vaultStatePath: string | null,
+  homePath: string | null,
+): string | null {
+  return sessionRecordsInHome(relDir) ? homePath : vaultStatePath;
 }
 
 /**

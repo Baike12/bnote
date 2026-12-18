@@ -355,10 +355,25 @@ pub(crate) fn summarize_session(path: &Path) -> Option<SessionMeta> {
     })
 }
 
+/// The allowed `rel_dir` namespaces and the root each hangs under.
+///
+/// Study materials live in this vault's content state; creative and invest
+/// records live in the agent home (`~/.bnote/creative`, `~/.bnote/invest/…`,
+/// beside the invest scope notes, see `invest::docs`). `rel_dir` keeps its top
+/// directory in the path, so the root is always the directory *above* it:
+/// resolving invest against `~/.bnote/invest` would look in
+/// `~/.bnote/invest/invest/…` and find nothing.
+fn session_root(vault: &Path, parts: &[&str], rel_dir: &str) -> Result<PathBuf, String> {
+    match parts.first() {
+        Some(&MATERIALS_DIR) => Ok(state_root(vault)),
+        Some(&"creative") | Some(&"invest") => Ok(crate::agent::home::home_dir()),
+        _ => Err(format!("INVALID_DIR: {}", rel_dir)),
+    }
+}
+
 /// List the sessions saved under one material (newest first). The directory
-/// comes from `study_material_ensure`; only `materials/...` (this vault's
-/// content state) and `invest/...` (the machine-level invest root) are
-/// accepted.
+/// comes from `study_material_ensure`; `materials/...` (this vault's content
+/// state), `creative` and `invest/...` (the agent home) are accepted.
 #[tauri::command]
 pub async fn study_sessions_list(
     state: State<'_, AppState>,
@@ -370,14 +385,7 @@ pub async fn study_sessions_list(
         if parts.iter().any(|p| *p == ".." || *p == ".") {
             return Err(format!("INVALID_DIR: {}", rel_dir));
         }
-        // Study materials live in this vault's content state; invest sessions
-        // in the machine-level invest root (`~/.bnote/invest`, see
-        // invest::docs). One rel_dir namespace, two roots.
-        let root = match parts.first() {
-            Some(&MATERIALS_DIR) => state_root(&vault),
-            Some(&"invest") => crate::invest::root_dir(),
-            _ => return Err(format!("INVALID_DIR: {}", rel_dir)),
-        };
+        let root = session_root(&vault, &parts, &rel_dir)?;
         let dir = root.join(&rel_dir).join("sessions");
         ensure_within(&root, &dir)?;
         let mut out = Vec::new();
@@ -461,14 +469,7 @@ pub async fn study_session_set_title(
         if parts.iter().any(|p| *p == ".." || *p == ".") {
             return Err(format!("INVALID_DIR: {}", rel_dir));
         }
-        // Materials are content state; creative and invest sessions live in
-        // the machine-level home (creative) and invest root.
-        let root = match parts.first() {
-            Some(&MATERIALS_DIR) => state_root(&vault),
-            Some(&"creative") => crate::agent::home::home_dir(),
-            Some(&"invest") => crate::invest::root_dir(),
-            _ => return Err(format!("INVALID_DIR: {}", rel_dir)),
-        };
+        let root = session_root(&vault, &parts, &rel_dir)?;
         let dir = root.join(&rel_dir).join("sessions");
         ensure_within(&root, &dir)?;
         let path = dir.join(format!("{}.jsonl", id));
@@ -485,4 +486,32 @@ pub async fn study_session_set_title(
     })
     .await
     .map_err(|e| format!("JOIN_FAILED: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The root sits above the `rel_dir` namespace: materials in the vault's
+    /// content state, creative and invest in the agent home. Resolving invest
+    /// against the invest root put a second `invest/` into the path and hid
+    /// every record from the list.
+    #[test]
+    fn session_roots_sit_above_the_rel_dir_namespace() {
+        let vault = Path::new("/vault");
+        let home = crate::agent::home::home_dir();
+        assert_eq!(
+            session_root(vault, &[MATERIALS_DIR, "pdfs", "a"], "materials/pdfs/a").unwrap(),
+            state_root(vault)
+        );
+        assert_eq!(
+            session_root(vault, &["creative"], "creative").unwrap(),
+            home
+        );
+        assert_eq!(
+            session_root(vault, &["invest", "stocks", "NVDA"], "invest/stocks/NVDA").unwrap(),
+            home
+        );
+        assert!(session_root(vault, &["other"], "other").is_err());
+    }
 }

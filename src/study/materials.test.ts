@@ -12,6 +12,8 @@ import {
   materialCacheKey,
   materialAbsDir,
   sessionFilePath,
+  sessionRecordRoot,
+  sessionRecordsInHome,
   studyIdentity,
 } from "./materials";
 
@@ -72,6 +74,30 @@ describe("the materials directory path", () => {
 
   it("a trailing slash on the vault path does not produce a double slash", () => {
     expect(materialAbsDir("/v/", "materials/pdfs/a")).toBe("/v/materials/pdfs/a");
+  });
+});
+
+describe("the session record root", () => {
+  const state = "/home/.bnote/vaults/-v";
+  const home = "/home/.bnote";
+
+  it("study materials live in the vault's content state", () => {
+    expect(sessionRecordsInHome("materials/pdfs/a")).toBe(false);
+    expect(sessionRecordRoot("materials/pdfs/a", state, home)).toBe(state);
+  });
+
+  it("creative and invest records live in the agent home, where the session commands look", () => {
+    expect(sessionRecordsInHome("creative")).toBe(true);
+    expect(sessionRecordRoot("creative", state, home)).toBe(home);
+    expect(sessionRecordsInHome("invest/stocks/NVDA")).toBe(true);
+    expect(sessionRecordRoot("invest/stocks/NVDA", state, home)).toBe(home);
+    expect(sessionFilePath(home, "invest/stocks/NVDA", "s1")).toBe(
+      "/home/.bnote/invest/stocks/NVDA/sessions/s1.jsonl",
+    );
+  });
+
+  it("a namespace that merely starts with the letters of invest is not invest", () => {
+    expect(sessionRecordsInHome("investigation/x")).toBe(false);
   });
 });
 

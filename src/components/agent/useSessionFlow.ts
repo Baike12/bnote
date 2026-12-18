@@ -11,7 +11,7 @@ import {
   type StudyContent,
 } from "@/lib/tauri";
 import { useAppStore } from "@/state/appStore";
-import { sessionFilePath } from "@/study/materials";
+import { sessionFilePath, sessionRecordRoot, sessionRecordsInHome } from "@/study/materials";
 import { transcriptIO } from "@/study/transcriptIO";
 import { codeSessionPath, type CodeSessionScope } from "@/code/sessionScope";
 import { notifySessionsChanged } from "@/code/sessionRequest";
@@ -209,16 +209,18 @@ export function useSessionFlow(args: SessionFlowArgs) {
         );
         // Dropped when it expired: the content changed in the meantime (a new material / a new session), a new start has taken over.
         if (startTokenRef.current !== token) return;
-        // The path of the session record: a restore keeps the old file, a new session uses "the scope directory + the session id of the backend". Creative mode is fixed at .bnote/creative/sessions/, so it never mixes with the sessions of a material. A coding session writes into the agent home instead (the repository is not the notebook). The store follows the session kind — coding sessions recorded under `~/.bnote/projects/` must also read and write through the home commands, so `home` is derived from the mode here (no caller passes the flag; deriving it made every coding transcript silently land on a null path).
-        const home = opts?.transcriptHome ?? agentModeRef.current === "coding";
+        // The path of the session record: a restore keeps the old file, a new session uses "the scope directory + the session id of the backend". Creative mode is fixed at ~/.bnote/creative/sessions/, so it never mixes with the sessions of a material. A coding session writes into the agent home instead (the repository is not the notebook). The store follows the session kind — coding, creative and invest records live in `~/.bnote` and must read and write through the home commands, so `home` is derived from the mode and the material namespace here (no caller passes the flag; deriving it made a transcript silently land on a null path).
         const { vaultStatePath, homePath } = useAppStore.getState();
         const relDir = creativeModeRef.current
           ? "creative"
           : (materialRef.current?.info?.relDir ?? null);
+        const home =
+          opts?.transcriptHome ??
+          (agentModeRef.current === "coding" || (relDir !== null && sessionRecordsInHome(relDir)));
         const homeDir = codeScopeRef.current?.homeDir ?? null;
-        // Materials are this vault's content state; creative sessions live in
-        // the agent home (see the Rust sessions commands).
-        const sessionRoot = relDir === "creative" ? homePath : vaultStatePath;
+        // Materials are this vault's content state; creative and invest
+        // sessions live in the agent home (see the Rust sessions commands).
+        const sessionRoot = relDir ? sessionRecordRoot(relDir, vaultStatePath, homePath) : null;
         const transcriptPath =
           opts?.transcriptPath ??
           (home
@@ -400,7 +402,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
       const recordPath = (id: string): string | null => {
         if (code) return codeSessionPath(code.homeDir, id);
         if (!info) return null;
-        const root = info.relDir === "creative" ? homePath : vaultStatePath;
+        const root = sessionRecordRoot(info.relDir, vaultStatePath, homePath);
         return root ? sessionFilePath(root, info.relDir, id) : null;
       };
       if (!code && (!info || !vaultStatePath)) return;
@@ -444,9 +446,10 @@ export function useSessionFlow(args: SessionFlowArgs) {
           mcpErrors: [],
           transcriptPath: recordPath(member.id),
           // The record store follows the session kind (the same rule as
-          // startSession): coding records live in the agent home and must read
-          // and write through the home IPC, not the vault commands.
-          transcriptHome: code !== null,
+          // startSession): coding, creative and invest records live in the
+          // agent home and must read and write through the home IPC, not the
+          // vault commands.
+          transcriptHome: code !== null || sessionRecordsInHome(info?.relDir ?? ""),
           sessionFileId: member.id,
           model: null,
           usage: null,

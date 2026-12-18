@@ -29,7 +29,7 @@
 use std::path::{Path, PathBuf};
 
 mod migration;
-pub use migration::migrate_from_vault;
+pub use migration::{migrate_from_vault, migrate_vault_invest_sessions};
 
 /// The three agent shapes. The id is also the definition id in
 /// `defs::registry()` and the folder name under `~/.bnote/agents`.

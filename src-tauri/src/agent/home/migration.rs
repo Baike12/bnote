@@ -124,6 +124,57 @@ fn migrate_from_vault_at(home: &Path, vault: &Path) -> Result<usize, String> {
     Ok(moved.len())
 }
 
+/// Moves invest session records an earlier build wrote under the vault's
+/// content state (`<state>/invest/…`) to the invest root (`<home>/invest/…`),
+/// where the scope notes already live. Without it those sessions exist on disk
+/// but no listing looks there, because the session commands resolve the
+/// `invest/…` namespace against the home root.
+///
+/// Idempotent: only `.jsonl` files are moved and a record the destination
+/// already has stays as is, so a retry after a partial move skips what landed.
+pub fn migrate_vault_invest_sessions(state: &Path) -> Result<usize, String> {
+    migrate_vault_invest_sessions_at(&home_dir(), state)
+}
+
+fn migrate_vault_invest_sessions_at(home: &Path, state: &Path) -> Result<usize, String> {
+    let source = state.join("invest");
+    if !source.is_dir() {
+        return Ok(0);
+    }
+    let target_root = home.join("invest");
+    let mut moved = 0usize;
+    let mut stack = vec![source.clone()];
+    while let Some(dir) = stack.pop() {
+        let entries =
+            std::fs::read_dir(&dir).map_err(|e| format!("READ_FAILED: {} ({e})", dir.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("READ_FAILED: {} ({e})", dir.display()))?;
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let Ok(rel) = path.strip_prefix(&source) else {
+                continue;
+            };
+            let target = target_root.join(rel);
+            if target.exists() {
+                continue;
+            }
+            if let Some(parent) = target.parent() {
+                ensure_dir(parent)?;
+            }
+            move_entry(&path, &target)
+                .map_err(|e| format!("MOVE_FAILED: {} ({e})", path.display()))?;
+            moved += 1;
+        }
+    }
+    Ok(moved)
+}
+
 /// Deletes the recorder-test residue the old un-isolated tests left in the
 /// real home (`/var/folders/…/bnote-recorder-…`).
 fn clean_test_residue(home: &Path) {
@@ -461,6 +512,46 @@ mod tests {
             .join("projects/-var-folders-xyz-bnote-recorder-1")
             .exists());
         assert!(home.join("projects/-real/s.jsonl").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn invest_sessions_in_the_vault_state_move_to_the_invest_root_once() {
+        let base = temp_dir("invest-sessions");
+        let home = base.join("home");
+        let state = home.join("vaults/-vault");
+        write(&state.join("invest/stocks/NVDA/sessions/s1.jsonl"), "{}\n");
+        write(
+            &home.join("invest/stocks/NVDA/sessions/s2.jsonl"),
+            "home copy\n",
+        );
+        // A record already at the destination wins; the source copy stays put.
+        write(
+            &state.join("invest/stocks/NVDA/sessions/s2.jsonl"),
+            "state copy\n",
+        );
+        // Only .jsonl records move; anything else in the directory is not a session.
+        write(&state.join("invest/stocks/NVDA/analysis.md"), "# notes");
+
+        assert_eq!(
+            migrate_vault_invest_sessions_at(&home, &state).expect("migrate"),
+            1
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join("invest/stocks/NVDA/sessions/s1.jsonl"))
+                .expect("moved"),
+            "{}\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join("invest/stocks/NVDA/sessions/s2.jsonl"))
+                .expect("destination"),
+            "home copy\n"
+        );
+        assert!(state.join("invest/stocks/NVDA/analysis.md").exists());
+        assert_eq!(
+            migrate_vault_invest_sessions_at(&home, &state).expect("second run"),
+            0
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }
