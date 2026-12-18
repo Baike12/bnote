@@ -21,6 +21,7 @@ import { CodeLayout } from "@/components/code/CodeLayout";
 import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
 import { AgentHeader } from "@/components/agent/AgentHeader";
 import { AgentComposer, type ComposerController } from "@/components/agent/AgentComposer";
+import { AgentMeta } from "@/components/agent/Composer";
 import { ProjectsLayout } from "@/components/projects/ProjectsLayout";
 import { runCommand } from "@/commands/registry";
 import { SettingsModal } from "@/components/SettingsModal";
@@ -684,6 +685,52 @@ window.__mountAgentComposer = (spec) => {
     if (attempt < 30) setTimeout(() => setPrompt(attempt + 1), 16);
   };
   setTimeout(setPrompt, 0);
+  return () => {
+    root.unmount();
+    host.remove();
+  };
+};
+
+/**
+ * The real composer footnote: the provider quota badge and the context ring
+ * are styled boxes in one flex row, so their order and fit can only be
+ * measured with the real styles mounted.
+ */
+window.__mountAgentMeta = (spec) => {
+  for (const stale of document.querySelectorAll("#agent-meta-host")) stale.remove();
+  const host = document.createElement("div");
+  host.id = "agent-meta-host";
+  host.className = "agent-panel";
+  host.style.cssText = `position:fixed;left:0;top:0;width:${spec?.width ?? 420}px;z-index:9999;background:var(--bg0);padding:16px`;
+  document.body.appendChild(host);
+  const foot = document.createElement("div");
+  foot.className = "agent-composer-foot";
+  host.appendChild(foot);
+  const root = createRoot(foot);
+  root.render(
+    createElement(AgentMeta, {
+      usage: {
+        input: 12_000,
+        output: 1_660,
+        cacheRead: 0,
+        sessionInput: 12_000,
+        sessionCacheRead: 0,
+        sessionRequests: 1,
+        decodeMs: 10_000,
+      },
+      liveSpeed: null,
+      contextLimit: 420_000,
+      quota: spec?.quota ?? null,
+      compacting: false,
+      modelControl: createElement("span", { className: "agent-meta-model" }, "deepseek-v4"),
+      busy: false,
+      sessionId: "s1",
+      canSend: true,
+      sendTitle: "发送",
+      onSend: () => {},
+      onStop: () => {},
+    }),
+  );
   return () => {
     root.unmount();
     host.remove();

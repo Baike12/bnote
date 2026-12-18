@@ -318,6 +318,9 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
 
         // ---- agent ----
         "agent_get_config" => json_ok!(agent::agent_get_config(app.state()).await),
+        "agent_provider_quota" => {
+            json_ok!(agent::agent_provider_quota(arg_str(args, "providerId")?).await)
+        }
         "agent_save_config" => json_ok!(agent::agent_save_config(
             app.state(),
             serde_json::from_value(arg_value(args, "config")?)

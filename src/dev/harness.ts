@@ -177,6 +177,16 @@ declare global {
       skills?: string[];
       width?: number;
     }) => () => void;
+    /** Mount the real composer footnote (provider quota + context ring + model + send), to measure the footer row. */
+    __mountAgentMeta: (spec?: {
+      width?: number;
+      quota?: {
+        providerId: string;
+        providerName: string;
+        remainingPercent: number;
+        windows: { label: string; remainingPercent: number }[];
+      } | null;
+    }) => () => void;
     /** Mount the real skill settings tab with stub rows (exact frontmatter flags), to verify the visibility badges. */
     __mountAgentSkillsTab: (skills: SkillInfo[]) => () => void;
     /** Mount the real model settings tab with an in-memory two-provider catalog. */

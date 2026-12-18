@@ -1369,6 +1369,11 @@
   flex-shrink: 0;
   color: var(--text-dim);
 }
+.agent-meta-quota {
+  flex-shrink: 0;
+  color: var(--text-dim);
+  cursor: default;
+}
 
 /* The context ring + its hover card (ZCode's composer context indicator). */
 .agent-ctx {

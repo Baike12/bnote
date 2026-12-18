@@ -29,6 +29,7 @@ import type { Conv } from "./model";
 import { transcriptViewKey } from "./transcriptView";
 import type { SubagentRun } from "./subagents";
 import type { AgentConversationController } from "./useAgentConversation";
+import { useProviderQuota } from "./useProviderQuota";
 
 export type AgentPanelViewProps = {
   panelRef: RefObject<HTMLElement | null>;
@@ -321,6 +322,10 @@ function ConversationBody({
   const goal = activeConv?.goal ?? null;
   // The strip's buttons are the same actions as `/goal pause|resume|complete|clear`.
   const { goalAction } = goalActions;
+  const quota = useProviderQuota(
+    activeSelection?.provider_id ?? null,
+    activeUsage?.sessionRequests ?? 0,
+  );
 
   return (
     <>
@@ -635,6 +640,7 @@ function ConversationBody({
             usage={activeUsage}
             liveSpeed={activeConv?.liveSpeed ?? null}
             contextLimit={contextLimit}
+            quota={quota}
             compacting={activeCompacting !== null}
             modelControl={
               <ModelPicker cfg={agentConfig} selection={activeSelection} onChange={changeModel} />

@@ -26,6 +26,7 @@ exports[`every exported IPC wrapper reaches exactly one Rust command > command n
   "agentApi.mergeStudyPreviewAnnotations": "merge_study_preview_annotations",
   "agentApi.openStudyUrl": "open_study_url",
   "agentApi.permissionReply": "agent_permission_reply",
+  "agentApi.providerQuota": "agent_provider_quota",
   "agentApi.putPreview": "agent_preview_put",
   "agentApi.questionReply": "agent_question_reply",
   "agentApi.queuedInputs": "agent_queued_inputs",

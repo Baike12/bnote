@@ -9,6 +9,7 @@ const invokeMock = vi.hoisted(() =>
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
 import { AgentMeta } from "./Composer";
+import type { ProviderQuota } from "@/lib/tauri";
 import type { AgentUsage } from "@/study/agentUsage";
 
 /** One request: 1_660 output tokens decode to 166 tok/s in 10 s. */
@@ -29,6 +30,7 @@ async function mount(
   liveSpeed: number | null = null,
   compacting = false,
   modelControl: ReactNode = null,
+  quota: ProviderQuota | null = null,
 ): Promise<{ host: HTMLDivElement; unmount: () => Promise<void> }> {
   const host = document.createElement("div");
   document.body.append(host);
@@ -40,6 +42,7 @@ async function mount(
         usage: measured,
         liveSpeed,
         contextLimit: 420_000,
+        quota,
         compacting,
         modelControl,
         busy: false,
@@ -110,6 +113,33 @@ describe("AgentMeta's speed reading", () => {
     const { host, unmount } = await mount(usage(10_000), null, true);
     expect(host.textContent).toContain("正在压缩上下文…");
     expect(host.textContent).not.toContain("tok/s");
+    await unmount();
+  });
+
+  it("shows the provider quota percentage right before the context ring", async () => {
+    const quota: ProviderQuota = {
+      providerId: "provider-2",
+      providerName: "MiniMax",
+      remainingPercent: 62.5,
+      windows: [
+        { label: "5 小时额度", remainingPercent: 80 },
+        { label: "本周额度", remainingPercent: 62.5 },
+      ],
+    };
+    const { host, unmount } = await mount(usage(10_000), null, false, null, quota);
+    const meta = host.querySelector(".agent-meta");
+    expect(Array.from(meta?.children ?? []).map((child) => child.className)).toEqual([
+      "agent-meta-speed",
+      "agent-meta-quota",
+      "agent-ctx",
+      "agent-meta-ctx",
+      "agent-send",
+    ]);
+    const badge = host.querySelector(".agent-meta-quota");
+    expect(badge?.textContent).toBe("额度 62.5%");
+    expect(badge?.getAttribute("title")).toBe(
+      "MiniMax 剩余额度 62.5% · 5 小时额度 80% · 本周额度 62.5%",
+    );
     await unmount();
   });
 });

@@ -8,7 +8,9 @@ import {
   serializeTranscript,
   sessionMetaFromRaw,
   sessionTitleFromLines,
+  sessionUsageFromRaw,
   transcriptTitle,
+  usageLine,
   userWriteLines,
   type TranscriptLine,
 } from "./transcript";
@@ -565,5 +567,40 @@ describe("a compaction boundary line", () => {
     // The diff is display-only: rebuilding the model history omits it.
     const history = historyFromTranscript([line]);
     expect(JSON.stringify(history)).not.toContain('"diff"');
+  });
+});
+
+describe("the usage marker", () => {
+  const first = {
+    input: 100,
+    output: 20,
+    cacheRead: 10,
+    sessionInput: 100,
+    sessionCacheRead: 10,
+    sessionRequests: 1,
+    decodeMs: 1_000,
+  };
+  const second = { ...first, input: 200, output: 30, sessionRequests: 2, decodeMs: null };
+
+  it("is not a display line and the newest marker wins on restore", () => {
+    const raw = serializeTranscript([
+      { type: "usage", at: 1, usage: first },
+      { type: "user", at: 2, text: "问" },
+      { type: "usage", at: 3, usage: second },
+    ]);
+    expect(parseTranscript(raw).map((line) => line.type)).toEqual(["user"]);
+    expect(sessionUsageFromRaw(raw)).toEqual(second);
+  });
+
+  it("a null marker clears the previous usage (a compaction invalidated it)", () => {
+    const raw = serializeTranscript([
+      { type: "usage", at: 1, usage: first },
+      usageLine({ at: 2, usage: null }),
+    ]);
+    expect(sessionUsageFromRaw(raw)).toBeNull();
+  });
+
+  it("a malformed marker is dropped instead of breaking the restore", () => {
+    expect(sessionUsageFromRaw('{"type":"usage","at":1,"usage":{"input":"bad"}}\n')).toBeNull();
   });
 });

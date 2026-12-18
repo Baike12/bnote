@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { agentApi } from "@/lib/tauri";
+import { agentApi, type ProviderQuota } from "@/lib/tauri";
 import {
   cacheHitRate,
   sessionHitRate,
@@ -98,6 +98,19 @@ interface ContextBreakdown {
   messages: number;
   /** One row per advertised tool, largest first; the group totals are their sums. */
   toolCosts: { name: string; tokens: number; mcp: boolean }[];
+}
+
+/** The provider's remaining quota, shown just ahead of the context ring. */
+function ProviderQuotaBadge({ quota }: { quota: ProviderQuota }) {
+  const title = [
+    `${quota.providerName} 剩余额度 ${formatPercent(quota.remainingPercent)}`,
+    ...quota.windows.map((w) => `${w.label} ${formatPercent(w.remainingPercent)}`),
+  ].join(" · ");
+  return (
+    <span className="agent-meta-quota" title={title}>
+      额度 {formatPercent(quota.remainingPercent)}
+    </span>
+  );
 }
 
 /** The circular progress ring (ZCode's ContextIcon): a track plus an arc that
@@ -351,6 +364,7 @@ export function AgentMeta({
   usage,
   liveSpeed,
   contextLimit,
+  quota = null,
   compacting = false,
   modelControl,
   busy,
@@ -364,6 +378,8 @@ export function AgentMeta({
   /** The streaming request's live estimate; the last request's measured speed takes over when it ends. */
   liveSpeed: number | null;
   contextLimit: number;
+  /** The active provider's remaining quota; null when its gateway cannot report one. */
+  quota?: ProviderQuota | null;
   /** A compaction is running: the footnote says so instead of showing the stale occupancy. */
   compacting?: boolean;
   modelControl?: ReactNode;
@@ -384,6 +400,7 @@ export function AgentMeta({
   return (
     <span className="agent-meta">
       {speed !== null && <span className="agent-meta-speed">{speed}</span>}
+      {quota && <ProviderQuotaBadge quota={quota} />}
       {/* Generating replaces the ring with a spinner: the ring would read as
           "idle" while the usage is a turn behind anyway. */}
       {busy ? (

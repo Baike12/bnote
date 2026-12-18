@@ -10,6 +10,7 @@
  */
 
 import type { AgentEvent } from "@/lib/tauri";
+import type { AgentUsage } from "@/study/agentUsage";
 import type { ApprovalRequest } from "@/components/agent/ApprovalCard";
 import { parseQuestions, type PendingQuestion } from "@/components/agent/QuestionCard";
 import {
@@ -39,6 +40,8 @@ export interface StreamContext {
   persistTurn(convKey: string, turn: Turn, pathOverride?: string, force?: boolean): void;
   /** Append the compaction boundary to the record (a local session; the backend records a remote one). */
   persistCompact?(convKey: string, boundary: CompactBoundary): void;
+  /** Append the latest request's usage marker to the record (null clears it after a compaction). */
+  persistUsage?(convKey: string, usage: AgentUsage | null): void;
   /** The session stopped generating (turn_end / error). */
   clearBusy(sessionId: string): void;
   /**
@@ -350,21 +353,25 @@ export function createStreamHandler(
         break;
       }
       case "usage": {
+        const usage: AgentUsage = {
+          input: event.input,
+          output: event.output,
+          cacheRead: event.cacheRead,
+          sessionInput: event.sessionInput,
+          sessionCacheRead: event.sessionCacheRead,
+          sessionRequests: event.sessionRequests,
+          decodeMs: event.decodeMs,
+        };
         ctx.updateConv(conv.key, (c) => ({
           ...c,
-          usage: {
-            input: event.input,
-            output: event.output,
-            cacheRead: event.cacheRead,
-            sessionInput: event.sessionInput,
-            sessionCacheRead: event.sessionCacheRead,
-            sessionRequests: event.sessionRequests,
-            decodeMs: event.decodeMs,
-          },
+          usage,
           // The request ended: its exact measured speed replaces the live
           // estimate in the same render, so the footer never shows both.
           liveSpeed: undefined,
         }));
+        // Persisted per session so switching back to it (or a restart) shows
+        // its own context occupancy instead of waiting for the next request.
+        ctx.persistUsage?.(conv.key, usage);
         break;
       }
       case "notice": {
@@ -422,6 +429,7 @@ export function createStreamHandler(
           ],
         }));
         ctx.persistCompact?.(conv.key, boundary);
+        ctx.persistUsage?.(conv.key, null);
         break;
       }
       case "compact_failed": {

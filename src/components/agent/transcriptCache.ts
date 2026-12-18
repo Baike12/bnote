@@ -14,9 +14,11 @@
 import {
   parseTranscript,
   sessionMetaFromRaw,
+  sessionUsageFromRaw,
   type TranscriptLine,
   type TranscriptMetaLine,
 } from "@/study/transcript";
+import type { AgentUsage } from "@/study/agentUsage";
 
 /** How many parsed records stay warm (Zed's session cache is the same order). */
 export const TRANSCRIPT_CACHE_LIMIT = 5;
@@ -28,6 +30,7 @@ export interface ParsedTranscript {
   fingerprint: string;
   lines: TranscriptLine[];
   meta: TranscriptMetaLine | null;
+  usage: AgentUsage | null;
 }
 
 export interface TranscriptCache {
@@ -56,6 +59,7 @@ export function createTranscriptCache(limit = TRANSCRIPT_CACHE_LIMIT): Transcrip
         fingerprint,
         lines: parseTranscript(raw),
         meta: sessionMetaFromRaw(raw),
+        usage: sessionUsageFromRaw(raw),
       };
       entries.delete(path);
       entries.set(path, parsed);

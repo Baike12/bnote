@@ -10,11 +10,13 @@
  */
 
 import type { SessionModelConfig } from "@/lib/tauri";
+import type { AgentUsage } from "@/study/agentUsage";
 import { transcriptIO } from "@/study/transcriptIO";
 import {
   assistantRoundLine,
   compactLine,
   serializeTranscript,
+  usageLine,
   userWriteLines,
   type TranscriptUserLine,
 } from "@/study/transcript";
@@ -66,6 +68,8 @@ export interface TranscriptWriter {
    * conversation from the record.
    */
   persistCompact(convKey: string, boundary: CompactBoundary): void;
+  /** Append the latest request's context usage (or null after a compaction). */
+  persistUsageLine(convKey: string, usage: AgentUsage | null): void;
   /** Start path: the metadata line is (or a restored record already has it) on disk. */
   markMetaWritten(convKey: string, written: boolean): void;
 }
@@ -183,6 +187,16 @@ export function createTranscriptWriter(deps: TranscriptWriterDeps): TranscriptWr
     append(convKey, path, serializeTranscript([compactLine({ at: Date.now(), ...boundary })]));
   }
 
+  function persistUsageLine(convKey: string, usage: AgentUsage | null): void {
+    if (deps.originOf(convKey) === "remote") return;
+    const path = deps.pathOf(convKey);
+    if (!path) return;
+    // The metadata line must stay first: usage is only meaningful inside a
+    // started session.
+    if (!metaWritten.get(convKey)) return;
+    append(convKey, path, serializeTranscript([usageLine({ at: Date.now(), usage })]));
+  }
+
   return {
     enqueue,
     persistUserLine,
@@ -190,6 +204,7 @@ export function createTranscriptWriter(deps: TranscriptWriterDeps): TranscriptWr
     persistModelLine,
     persistRewind,
     persistCompact,
+    persistUsageLine,
     markMetaWritten,
   };
 }

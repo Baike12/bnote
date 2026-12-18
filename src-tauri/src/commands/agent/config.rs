@@ -38,6 +38,24 @@ pub async fn agent_save_config(
     Ok(())
 }
 
+/// Remaining quota of one configured provider, for the composer footnote.
+/// Reads the provider's key from the current catalog and asks its gateway
+/// (LiteLLM `/v1/key/quota` or MiniMax coding-plan remains).
+#[tauri::command]
+pub async fn agent_provider_quota(
+    provider_id: String,
+) -> CmdResult<crate::agent::quota::ProviderQuota> {
+    let cfg = tauri::async_runtime::spawn_blocking(crate::agent::AgentConfig::load)
+        .await
+        .map_err(|e| format!("JOIN_FAILED: {}", e))?;
+    let provider = cfg
+        .providers
+        .iter()
+        .find(|p| p.id == provider_id)
+        .ok_or_else(|| format!("PROVIDER_NOT_FOUND: 未知的供应商 {provider_id}"))?;
+    crate::agent::quota::fetch(provider).await
+}
+
 /// Remembers the active model selection of one agent mode (the ⌘M provider
 /// switch). Only that mode's new sessions follow it; other modes keep their
 /// own selection and open sessions keep the one they started with.

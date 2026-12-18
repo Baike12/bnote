@@ -151,6 +151,21 @@ export interface ProviderEntry {
   models: ModelEntry[];
 }
 
+/** One quota window of a provider (e.g. the 5-hour and weekly MiniMax plan windows). */
+export interface QuotaWindow {
+  label: string;
+  remainingPercent: number;
+}
+
+/** The provider's remaining quota, as reported by its gateway. */
+export interface ProviderQuota {
+  providerId: string;
+  providerName: string;
+  /** The limiting window's remaining share (0..100). */
+  remainingPercent: number;
+  windows: QuotaWindow[];
+}
+
 /** What a session (or a subagent) runs on: ids, resolved against the catalog. */
 export interface ModelSelection {
   provider_id: string;
@@ -696,6 +711,9 @@ export const agentApi = {
   /** Remembers the active provider/model of one mode for its new sessions. */
   setModeSelection: (mode: AgentMode, selection: ModelSelection) =>
     invoke<ModelSelection>("agent_set_mode_selection", { mode, selection }),
+  /** The provider's remaining quota from its gateway (LiteLLM / MiniMax coding plan). */
+  providerQuota: (providerId: string) =>
+    invoke<ProviderQuota>("agent_provider_quota", { providerId }),
   /** The subagent definitions the settings page configures a model for. */
   listSubagents: () =>
     invoke<{ id: string; name: string; description: string }[]>("agent_list_subagents"),

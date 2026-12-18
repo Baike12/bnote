@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "@/lib/tauri";
+import type { AgentUsage } from "@/study/agentUsage";
 import type { ApprovalRequest } from "@/components/agent/ApprovalCard";
 import type { PendingQuestion } from "@/components/agent/QuestionCard";
 import { finalText, newTurn, type Conv, type Turn } from "./model";
@@ -56,6 +57,7 @@ function makeHarness(liveSpeed?: number) {
     after: number;
     summary: string;
   }[] = [];
+  const persistedUsage: { convKey: string; usage: AgentUsage | null }[] = [];
   const cleared: string[] = [];
   const closed: string[] = [];
   const scrolled: string[] = [];
@@ -86,6 +88,7 @@ function makeHarness(liveSpeed?: number) {
       persisted.push({ convKey, turn, path: pathOverride, force });
     },
     persistCompact: (convKey, boundary) => compacted.push({ convKey, ...boundary }),
+    persistUsage: (convKey, usage) => persistedUsage.push({ convKey, usage }),
     clearBusy: (sessionId) => cleared.push(sessionId),
     setApproval: (a) => approvals.push(a),
     setPendingQuestion: (q) => questions.push(q),
@@ -112,6 +115,7 @@ function makeHarness(liveSpeed?: number) {
     sessionIndex,
     persisted,
     compacted,
+    persistedUsage,
     cleared,
     closed,
     scrolled,
@@ -395,6 +399,8 @@ describe("stream events: event kinds that never touch the transcript", () => {
     expect(h.convs()[0]?.usage).toEqual(usage);
     expect(h.convs()[0]?.liveSpeed).toBeUndefined();
     expect(h.convs()[0]?.entries).toHaveLength(0);
+    // Mirrored into the record so a restored session shows its occupancy.
+    expect(h.persistedUsage).toEqual([{ convKey: "c1", usage }]);
   });
 
   it("todos replaces the session's list", () => {
@@ -728,6 +734,8 @@ describe("stream events: context compaction", () => {
     expect(h.compacted).toEqual([
       { convKey: "c1", auto: false, before: 40, after: 6, summary: "摘要正文" },
     ]);
+    // The stale pre-compaction occupancy is cleared in the record too.
+    expect(h.persistedUsage).toEqual([{ convKey: "c1", usage: null }]);
     // The pre-compaction segment is closed (one record line) instead of
     // staying open above a boundary that says the history was cut.
     expect(h.persisted.some((entry) => entry.turn.text === "前半段")).toBe(true);

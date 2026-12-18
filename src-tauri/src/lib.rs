@@ -374,6 +374,7 @@ pub fn run() {
             commands::agent::config::agent_get_config,
             commands::agent::config::agent_save_config,
             commands::agent::config::agent_set_mode_selection,
+            commands::agent::config::agent_provider_quota,
             commands::agent::session::agent_start_session,
             commands::agent::session::agent_set_session_model,
             commands::agent::config::agent_list_subagents,

@@ -83,4 +83,28 @@ describe("createTranscriptCache", () => {
     cache.clear();
     expect(cache.get("a", record("a"))).not.toBe(first);
   });
+
+  it("restores the newest usage marker with the parsed record", () => {
+    const cache = createTranscriptCache();
+    const usage = {
+      input: 100,
+      output: 20,
+      cacheRead: 10,
+      sessionInput: 100,
+      sessionCacheRead: 10,
+      sessionRequests: 1,
+      decodeMs: 500,
+    };
+    const first = cache.get("a", record("a") + line({ type: "usage", at: 3, usage }) + "\n");
+    expect(first.usage).toEqual(usage);
+    const cleared = cache.get(
+      "a",
+      record("a") +
+        line({ type: "usage", at: 3, usage }) +
+        "\n" +
+        line({ type: "usage", at: 4, usage: null }) +
+        "\n",
+    );
+    expect(cleared.usage).toBeNull();
+  });
 });

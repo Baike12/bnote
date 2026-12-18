@@ -1,6 +1,7 @@
 import type { ScenarioContext } from "./context";
 import type { BoxScenario } from "./runner";
 import type { Box } from "./geometry";
+import { agentMetaFooter } from "./scenariosAgentMeta";
 
 /**
  * The UI box scenarios: each mounts a real component in the harness and
@@ -780,6 +781,7 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
   projectsLayout(),
   agentHeader(),
   agentComposer(),
+  agentMetaFooter(),
   agentTodos(),
   agentTranscript(),
   agentCodeLine(),

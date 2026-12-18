@@ -19,6 +19,7 @@ pub mod output_style;
 pub mod permissions;
 pub mod prompt;
 pub mod provider;
+pub mod quota;
 pub mod request_log;
 pub mod results;
 pub mod schedule;

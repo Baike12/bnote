@@ -414,6 +414,39 @@ describe("transcript writer: the rewind marker", () => {
   });
 });
 
+describe("transcript writer: the usage marker", () => {
+  const usage = {
+    input: 100,
+    output: 20,
+    cacheRead: 10,
+    sessionInput: 100,
+    sessionCacheRead: 10,
+    sessionRequests: 1,
+    decodeMs: 500,
+  };
+
+  it("appends the latest request's usage behind the started record", async () => {
+    const writer = makeWriter();
+    writer.persistUserLine("c1", { type: "user", at: 1, text: "问" });
+    writer.persistUsageLine("c1", usage);
+    writer.persistUsageLine("c1", null);
+    await vi.waitFor(() => expect(sink.appended).toHaveLength(3));
+    expect(lines(sink.appended[1].data)).toEqual([
+      { type: "usage", at: expect.any(Number), usage },
+    ]);
+    expect(lines(sink.appended[2].data)).toEqual([
+      { type: "usage", at: expect.any(Number), usage: null },
+    ]);
+  });
+
+  it("writes nothing before the metadata line exists", async () => {
+    const writer = makeWriter();
+    writer.persistUsageLine("c1", usage);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sink.appended).toHaveLength(0);
+  });
+});
+
 describe("transcript writer: the compaction boundary", () => {
   it("appends the summary and the counts as one line, behind the messages it followed", async () => {
     const writer = makeWriter();

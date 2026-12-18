@@ -6,6 +6,7 @@ import type {
   SessionModelConfig,
 } from "@/lib/tauri";
 import type { AgentImage } from "./agentImages";
+import type { AgentUsage } from "./agentUsage";
 
 export type { SessionModelConfig } from "@/lib/tauri";
 
@@ -147,6 +148,19 @@ export interface TranscriptModelLine {
 }
 
 /**
+ * The context usage of the last completed request: appended after each usage
+ * event so switching sessions (or a restart) shows the session's own
+ * occupancy instead of "本轮回复后显示". `usage: null` marks a compaction that
+ * invalidated the previous figure. A marker, never part of the display lines
+ * or the rebuilt model history.
+ */
+export interface TranscriptUsageLine {
+  type: "usage";
+  at: number;
+  usage: AgentUsage | null;
+}
+
+/**
  * A conversation rewind: "edit and resend" dropped the last user message and
  * everything it produced.
  *
@@ -167,9 +181,13 @@ export interface TranscriptRewindLine {
   keep: number;
 }
 
-/** A line that can appear in a session transcript (the metadata, model and rewind lines do not take part in the conversation rebuild). */
+/** A line that can appear in a session transcript (the metadata, model, rewind and usage lines do not take part in the conversation rebuild). */
 export type TranscriptRecord =
-  TranscriptLine | TranscriptMetaLine | TranscriptModelLine | TranscriptRewindLine;
+  | TranscriptLine
+  | TranscriptMetaLine
+  | TranscriptModelLine
+  | TranscriptRewindLine
+  | TranscriptUsageLine;
 
 function isImage(value: unknown): value is AgentImage {
   if (!value || typeof value !== "object") return false;
@@ -235,6 +253,59 @@ function isModelConfig(value: unknown): value is SessionModelConfig {
     typeof v.maxTokens === "number" &&
     typeof v.contextWindow === "number"
   );
+}
+
+function parseUsage(value: unknown): AgentUsage | null {
+  if (!value || typeof value !== "object") return null;
+  const u = value as Partial<AgentUsage>;
+  const numbers = [
+    u.input,
+    u.output,
+    u.cacheRead,
+    u.sessionInput,
+    u.sessionCacheRead,
+    u.sessionRequests,
+  ];
+  if (numbers.some((n) => typeof n !== "number" || !Number.isFinite(n))) return null;
+  return {
+    input: u.input as number,
+    output: u.output as number,
+    cacheRead: u.cacheRead as number,
+    sessionInput: u.sessionInput as number,
+    sessionCacheRead: u.sessionCacheRead as number,
+    sessionRequests: u.sessionRequests as number,
+    decodeMs: typeof u.decodeMs === "number" && Number.isFinite(u.decodeMs) ? u.decodeMs : null,
+  };
+}
+
+/** The line that records the latest request's context usage (or clears it after a compaction). */
+export function usageLine(input: { at: number; usage: AgentUsage | null }): TranscriptUsageLine {
+  return { type: "usage", at: input.at, usage: input.usage };
+}
+
+/**
+ * The newest usage marker of a raw record; the last one wins (a compaction
+ * writes `null` to clear the stale pre-compaction figure). A restored session
+ * uses it to show its own context occupancy right after switching to it.
+ */
+export function sessionUsageFromRaw(raw: string | null): AgentUsage | null {
+  if (!raw) return null;
+  let latest: AgentUsage | null = null;
+  for (const line of raw.split(/\r?\n/)) {
+    const text = line.trim();
+    if (!text) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object") continue;
+    const v = parsed as Record<string, unknown>;
+    if (v.type !== "usage") continue;
+    latest = v.usage === null ? null : parseUsage(v.usage);
+  }
+  return latest;
 }
 
 /**
