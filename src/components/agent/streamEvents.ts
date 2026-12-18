@@ -386,6 +386,35 @@ export function createStreamHandler(
         }));
         break;
       }
+      case "context_warning": {
+        // The backend's warning band state, not a log line: one row follows
+        // the current occupancy and is removed when the condition clears, so
+        // it can never contradict the composer's measured context footer.
+        const id = "context-warning";
+        const text = event.text;
+        ctx.updateConv(conv.key, (c) => {
+          const index = c.entries.findIndex((e) => e.noticeId === id);
+          if (text === null) {
+            if (index < 0) return c;
+            return { ...c, entries: c.entries.filter((e) => e.noticeId !== id) };
+          }
+          if (index >= 0) {
+            if (c.entries[index].text === text) return c;
+            return {
+              ...c,
+              entries: c.entries.map((e, i) => (i === index ? { ...e, text } : e)),
+            };
+          }
+          return {
+            ...c,
+            entries: [
+              ...c.entries,
+              { role: "notice", noticeId: id, text, at: Date.now(), items: null },
+            ],
+          };
+        });
+        break;
+      }
       case "compact_start": {
         // The composer's spinner gets a label and the strip above it says what
         // is happening: the summary request is a full model call, and an

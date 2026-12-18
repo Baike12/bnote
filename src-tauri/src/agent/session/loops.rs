@@ -67,12 +67,15 @@ impl Session {
                 self.persist_agent("running");
             }
             self.refresh_dynamic_prompt();
+            // Eviction is the cheap layer: it runs before the compaction and
+            // warning checks so both read the prompt that is actually sent.
+            self.prepare_projection();
             self.maybe_auto_compact().await?;
             self.inject_pending_wakeups();
             let tools = self.tool_defs();
             let sink = |event: AgentEvent| self.emit(event);
             let snapshot = self.request_items();
-            let (request_rewrite, request_len) = self.history_len_snapshot();
+            let request = self.prompt_snapshot();
             let system = self
                 .system_prompt
                 .read()
@@ -169,7 +172,7 @@ impl Session {
             // and the full history rides on the next request.
             self.lossy_drops.store(0, Ordering::SeqCst);
             if let Some(usage) = turn.usage {
-                self.record_measured_usage(request_rewrite, request_len, usage);
+                self.record_measured_usage(request, usage);
                 self.last_usage
                     .lock()
                     .map(|mut g| *g = Some(usage))
@@ -190,6 +193,10 @@ impl Session {
                     session_requests: totals.requests,
                     decode_ms: turn.decode_ms,
                 });
+                // The reported usage replaced the estimate the warning line
+                // was showing; keep that line on the same footing as the
+                // composer's footer.
+                self.sync_context_warning();
                 // The goal's token budget is the only mechanical spend guard
                 // besides the turn window; a crossing parks the goal (no new
                 // continuation), the current turn finishes.

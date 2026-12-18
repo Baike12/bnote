@@ -43,11 +43,17 @@ impl Session {
         }
     }
 
-    /// The history length and the rewrite generation it belongs to, read
-    /// under the same lock: the request anchor a reported usage measures.
-    pub(super) fn history_len_snapshot(&self) -> (u64, usize) {
+    /// The history length, rewrite generation and projection state a request
+    /// is built from. The length is read under the lock and the rest are
+    /// atomics owned by the same loop, so the snapshot names one prompt.
+    pub(super) fn prompt_snapshot(&self) -> PromptSnapshot {
         let len = self.items.lock().map(|g| g.len()).unwrap_or(0);
-        (self.history_rewrite(), len)
+        PromptSnapshot {
+            rewrite: self.history_rewrite.load(Ordering::SeqCst),
+            len,
+            evict_before: self.evict_before.load(Ordering::SeqCst),
+            lossy_drops: self.lossy_drops.load(Ordering::SeqCst),
+        }
     }
 
     /// The history and the rewrite generation it belongs to, read under the

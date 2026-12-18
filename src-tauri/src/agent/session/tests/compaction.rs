@@ -194,13 +194,13 @@ async fn a_compaction_restores_the_todo_list_and_the_approved_plan() {
 fn occupancy_adds_what_was_appended_since_the_measured_request() {
     let session = dispatch_session("s-occupancy-anchor");
     session.push_history(ChatItem::user_text("first prompt"));
-    let (rewrite, len) = session.history_len_snapshot();
+    let snapshot = session.prompt_snapshot();
     let usage = crate::agent::types::TokenUsage {
         input: 900,
         output: 40,
         cache_read: 0,
     };
-    session.record_measured_usage(rewrite, len, usage);
+    session.record_measured_usage(snapshot, usage);
     if let Ok(mut slot) = session.last_usage.lock() {
         *slot = Some(usage);
     }
@@ -219,6 +219,124 @@ fn occupancy_adds_what_was_appended_since_the_measured_request() {
     // describes items that are gone, so occupancy falls back to the estimate.
     session.replace_history(Vec::new());
     assert_eq!(session.occupancy(), session.fixed_context_tokens());
+}
+
+/// An eviction batch clears contents the measured request carried without
+/// rewriting the stored history: the anchor has to see the boundary move,
+/// otherwise the old measured input keeps counting content the next request
+/// no longer sends (the warning read 326k when the real prompt was 143k).
+#[test]
+fn an_eviction_batch_invalidates_the_measured_usage_anchor() {
+    let session = dispatch_session("s-anchor-evict");
+    for i in 0..7 {
+        session.push_history(ChatItem::Message {
+            role: "assistant".into(),
+            content: vec![Content::ToolUse {
+                id: format!("t{i}"),
+                name: "Read".into(),
+                input: json!({}),
+                input_error: None,
+            }],
+        });
+        session.push_history(ChatItem::Message {
+            role: "user".into(),
+            content: vec![tool_result(&format!("t{i}"), &"x".repeat(3_000))],
+        });
+    }
+    let usage = crate::agent::types::TokenUsage {
+        input: 900,
+        output: 0,
+        cache_read: 0,
+    };
+    session.record_measured_usage(session.prompt_snapshot(), usage);
+    if let Ok(mut slot) = session.last_usage.lock() {
+        *slot = Some(usage);
+    }
+    assert_eq!(session.occupancy(), 900);
+
+    // 900 crosses the eviction line of the 1000-window test session; the batch
+    // clears the oldest results and the anchor stops describing the prompt.
+    session.prepare_projection();
+    assert!(
+        session.evict_before.load(Ordering::SeqCst) > 0,
+        "the eviction batch cleared old tool results"
+    );
+    let expected = session.fixed_context_tokens()
+        + crate::agent::compact::estimate_items(&session.projected_history());
+    assert_eq!(session.occupancy(), expected);
+    assert_ne!(session.occupancy(), 900);
+}
+
+/// The warning is state, not a log line: it is emitted when the occupancy
+/// enters the band, updated when the figure moves, and withdrawn when it
+/// leaves (eviction cleared the context, a compaction ran, usage fell).
+#[test]
+fn the_context_warning_follows_the_band_state() {
+    let session = dispatch_session("s-context-warning");
+    let window = session.context_window();
+    let max_tokens = session.provider().max_tokens;
+    let ratio = session.compaction_ratio();
+    let threshold = crate::agent::compact::auto_compact_threshold(window, max_tokens, ratio);
+    let warn = crate::agent::compact::warn_threshold(window, max_tokens, ratio);
+    let input = (warn + threshold) / 2;
+    session.push_history(ChatItem::user_text("prompt"));
+    let usage = crate::agent::types::TokenUsage {
+        input,
+        output: 0,
+        cache_read: 0,
+    };
+    session.record_measured_usage(session.prompt_snapshot(), usage);
+    if let Ok(mut slot) = session.last_usage.lock() {
+        *slot = Some(usage);
+    }
+    let mut events = session.events.subscribe();
+
+    // The anchor sits between the warning line and the compaction threshold.
+    assert_eq!(session.occupancy(), input);
+    assert!(
+        warn < input && input < threshold,
+        "{warn} < {input} < {threshold}"
+    );
+    session.sync_context_warning();
+    let record = events.try_recv().expect("warning event");
+    let AgentEvent::ContextWarning { text } = &record.event else {
+        panic!("expected the warning, got {:?}", record.event);
+    };
+    let shown = text.clone().expect("warning shown");
+    assert!(
+        shown.contains(&input.to_string()) && shown.contains(&threshold.to_string()),
+        "{shown}"
+    );
+
+    // Same figure twice: no duplicate line.
+    session.sync_context_warning();
+    assert!(
+        events.try_recv().is_err(),
+        "an unchanged band emits nothing"
+    );
+
+    // The figure moved: the same line is updated.
+    session.push_history(ChatItem::user_text(&"x".repeat(60)));
+    let next = session.occupancy();
+    assert!(
+        next > input && next < threshold,
+        "{input} < {next} < {threshold}"
+    );
+    session.sync_context_warning();
+    let record = events.try_recv().expect("updated warning");
+    assert!(
+        matches!(&record.event, AgentEvent::ContextWarning { text: Some(updated) } if updated != &shown),
+        "{:?}",
+        record.event
+    );
+
+    // Leaving the band (compaction, rewind, a smaller measured usage) clears it.
+    session.clear_usage();
+    let record = events.try_recv().expect("cleared warning");
+    assert!(matches!(
+        record.event,
+        AgentEvent::ContextWarning { text: None }
+    ));
 }
 
 /// A settings ratio overrides the definition's threshold ratio, the same

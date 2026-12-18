@@ -1,4 +1,4 @@
-//! Context assembly: prompts, hooks, usage and the session's accessors.
+//! Context assembly: prompts, hooks and the session's accessors.
 
 use super::text::plan_slug;
 use super::*;
@@ -72,58 +72,6 @@ impl Session {
             .map(|text| estimate_tokens(&text))
             .unwrap_or(0);
         system + tools + mcp_tools + context
-    }
-
-    /// The current context occupancy: the provider's reported input when there
-    /// is one, the estimate otherwise.
-    ///
-    /// The estimate branch covers the request the usage cannot: the first one
-    /// after a restore (the old session measured a history that is not this
-    /// one), and the first after a model swap to a smaller window. Without it
-    /// a restored long conversation sent its whole record unfiltered and the
-    /// provider answered with an overflow.
-    pub(super) fn occupancy(&self) -> u64 {
-        let usage = self.last_usage.lock().map(|g| *g).unwrap_or(None);
-        let anchor = self.usage_anchor.lock().map(|g| *g).unwrap_or(None);
-        if let (Some(usage), Some(anchor)) = (usage, anchor) {
-            if usage.input > 0 && anchor.rewrite == self.history_rewrite() {
-                let history = self.history();
-                if anchor.len <= history.len() {
-                    return anchor.input
-                        + crate::agent::compact::estimate_items(&history[anchor.len..]);
-                }
-            }
-        }
-        self.fixed_context_tokens()
-            + crate::agent::compact::estimate_items(&self.projected_history())
-    }
-
-    /// Records the usage a request reported together with the history prefix
-    /// it measured. The prompt that produced it starts at `rewrite`/`len`.
-    pub(super) fn record_measured_usage(
-        &self,
-        rewrite: u64,
-        len: usize,
-        usage: crate::agent::types::TokenUsage,
-    ) {
-        if let Ok(mut slot) = self.usage_anchor.lock() {
-            *slot = Some(UsageAnchor {
-                rewrite,
-                len,
-                input: usage.input,
-            });
-        }
-    }
-
-    /// Drops the measured usage and its anchor: compaction and rewind make
-    /// both describe a history that no longer exists.
-    pub(super) fn clear_usage(&self) {
-        if let Ok(mut slot) = self.last_usage.lock() {
-            *slot = None;
-        }
-        if let Ok(mut slot) = self.usage_anchor.lock() {
-            *slot = None;
-        }
     }
 
     /// The auto-compact threshold ratio: settings `compactionThreshold`
@@ -400,6 +348,16 @@ impl Session {
         if let Ok(mut slot) = self.output_style.lock() {
             *slot = style;
         }
+    }
+
+    /// Advances the eviction boundary before the compaction/warning check so
+    /// those decisions read the request that will actually be sent: the cheap
+    /// layer runs first and can drop the context below every threshold. An
+    /// advanced boundary also invalidates the measured usage anchor, so
+    /// `occupancy` switches to the projected-history estimate immediately.
+    pub(super) fn prepare_projection(&self) {
+        let history = self.history();
+        self.advance_eviction(&history);
     }
 
     /// The request messages: the user-context meta message, then the history.

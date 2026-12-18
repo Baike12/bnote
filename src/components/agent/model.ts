@@ -252,6 +252,12 @@ export interface ChatEntry {
   text: string;
   /** The timestamp written into the session record. */
   at: number;
+  /**
+   * A backend-state notice owned by this id: a later event with the same id
+   * replaces or removes the row instead of stacking another one. Display-only
+   * like every notice; never recorded.
+   */
+  noticeId?: string;
   /** The screenshots and images attached to a user message (display only; on the model side the backend session history is the truth). */
   images?: AgentImage[];
   turn?: Turn;

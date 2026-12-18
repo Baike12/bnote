@@ -246,6 +246,12 @@ pub enum AgentEvent {
     /// the session history. Compaction has structured events below, because the
     /// panel draws a boundary row that survives a restore.
     Notice { text: String },
+    /// The state of the context warning band before the compaction threshold.
+    /// `text` is `Some` while the next request's occupancy sits in the band
+    /// and `None` once it leaves (eviction cleared old results, compaction ran,
+    /// a lower usage was reported), so the panel's status line follows the
+    /// current state instead of outliving the condition it described.
+    ContextWarning { text: Option<String> },
     /// Compaction began: `auto` = the threshold or a provider overflow asked
     /// for it. The panel replaces its unlabelled generating spinner with a
     /// "compacting" state while the summary request runs.

@@ -29,6 +29,10 @@ impl Session {
     /// after that the automatic path stops paying for summaries until a
     /// manual `/compact` or a new session.
     pub(super) async fn maybe_auto_compact(&self) -> Result<(), String> {
+        // The warning line follows the occupancy the next request will carry:
+        // eviction ran before this call, so a band crossed only by results the
+        // cheap layer just cleared never warns.
+        self.sync_context_warning();
         let window = self.context_window();
         if !self.def.compaction.enabled || window == 0 {
             return Ok(());
@@ -43,27 +47,6 @@ impl Session {
             ratio,
         );
         let occupancy = self.occupancy();
-        // The warning is informational and fires once per crossing. A small
-        // window computes its warning at the eviction line, not at zero.
-        let warn = crate::agent::compact::warn_threshold(window, self.provider().max_tokens, ratio);
-        // Warning is only for the band before the trigger: at or above the
-        // threshold the compaction itself (live strip + boundary row) speaks,
-        // so the two indicators never contradict each other in one breath.
-        if occupancy < warn {
-            self.compaction_warned.store(false, Ordering::SeqCst);
-        } else if occupancy < threshold {
-            if !self.compaction_warned.swap(true, Ordering::SeqCst) {
-                self.emit(AgentEvent::Notice {
-                    text: format!(
-                        "上下文已接近压缩阈值:约 {} / {} tokens",
-                        format_token_count(occupancy),
-                        format_token_count(threshold)
-                    ),
-                });
-            }
-        } else if self.compaction_warned.load(Ordering::SeqCst) {
-            self.compaction_warned.store(false, Ordering::SeqCst);
-        }
         if occupancy < threshold {
             return Ok(());
         }
@@ -276,7 +259,6 @@ impl Session {
         }
         self.clear_usage();
         self.force_evict.store(false, Ordering::SeqCst);
-        self.compaction_warned.store(false, Ordering::SeqCst);
         self.compacted_version
             .store(self.history_version(), Ordering::SeqCst);
         self.spec_pending.store(false, Ordering::SeqCst);
@@ -529,7 +511,7 @@ impl Session {
 
 /// Compact token count for the notice, decimal units: 517 / 3.1k / 380k /
 /// 1.2M — the same reading as the composer's context footer.
-fn format_token_count(n: u64) -> String {
+pub(super) fn format_token_count(n: u64) -> String {
     fn scaled(v: f64) -> String {
         if v >= 100.0 {
             format!("{}", v.round() as u64)

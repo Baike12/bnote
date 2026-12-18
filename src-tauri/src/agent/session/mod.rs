@@ -20,6 +20,8 @@ mod dispatch;
 mod goal;
 mod history;
 mod loops;
+mod occupancy;
+use occupancy::{PromptSnapshot, UsageAnchor};
 mod schedule;
 mod send;
 mod speculative;
@@ -205,9 +207,10 @@ pub struct Session {
     /// How many of the oldest rounds the overflow ladder is dropping from this
     /// request's projection (never from the stored history). 0 = none.
     lossy_drops: AtomicUsize,
-    /// Whether the "approaching the compaction threshold" notice already
-    /// fired at the current occupancy; reset once usage falls back.
-    compaction_warned: AtomicBool,
+    /// The warning line currently shown for the compaction threshold band
+    /// (`None` = no warning). One state, read back when the next occupancy is
+    /// computed, so the notice is replaced or removed instead of accumulating.
+    context_warning: Mutex<Option<String>>,
     /// The compaction entry's lock. A manual `/compact`, the auto trigger and
     /// the speculative preparation all take it, so exactly one summary request
     /// runs at a time even when a turn ends while the user compacts manually.
@@ -414,15 +417,6 @@ pub struct Session {
     prompt_epoch: AtomicU64,
     last_prompt_epoch: AtomicU64,
     spawn_prompt_epoch: AtomicU64,
-}
-
-/// Where a provider-reported usage was measured: the history generation and
-/// length of the prompt that produced it.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct UsageAnchor {
-    pub(super) rewrite: u64,
-    pub(super) len: usize,
-    pub(super) input: u64,
 }
 
 /// One erased tool-call. `Box<dyn Future + Send>` is the type-level firewall:
@@ -716,7 +710,7 @@ pub fn create_session(seed: SessionSeed) -> Session {
         history_rewrite: AtomicU64::new(0),
         evict_before: AtomicUsize::new(0),
         lossy_drops: AtomicUsize::new(0),
-        compaction_warned: AtomicBool::new(false),
+        context_warning: Mutex::new(None),
         compaction_lock: tokio::sync::Mutex::new(()),
         speculative: Mutex::new(None),
         spec_pending: AtomicBool::new(false),
