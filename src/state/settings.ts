@@ -7,7 +7,11 @@ import { DEFAULT_PROJECTS_WIDTH } from "@/code/projectsWidth";
 import { DRAWING_DEFAULT_HEIGHT, DRAWING_DEFAULT_WIDTH } from "@/app/drawingWindow";
 import { DEFAULT_AGENT_WIDTH, DEFAULT_CONTENT_WIDTH } from "@/study/layoutModel";
 import { DEFAULT_DAILY_WIDTH, DEFAULT_SIDE_WIDTH } from "@/projects/layoutModel";
-import { DEFAULT_INVEST_CONTENT_WIDTH, DEFAULT_INVEST_SIDE_WIDTH } from "@/invest/layoutModel";
+import {
+  DEFAULT_INVEST_CONTENT_WIDTH,
+  DEFAULT_INVEST_DETAIL_HEIGHT,
+  DEFAULT_INVEST_SIDE_WIDTH,
+} from "@/invest/layoutModel";
 import { AgentImage } from "@/study/agentImages";
 import { DEFAULT_CODE_VIM, type CodeVimMode } from "./codeVim";
 
@@ -189,6 +193,12 @@ export interface Settings {
    */
   investSideWidth: number;
   investContentWidth: number;
+  /**
+   * The invest middle column's vertical split: 0 = the golden-ratio default
+   * (detail panel 61.8%, chart 38.2%); a positive value is the dragged detail
+   * height in px. The divider between the chart and the detail panel writes it.
+   */
+  investDetailHeight: number;
   /** The eye-care paper color of PDFs in study mode (a light green paper). */
   studyEyeCare: boolean;
   /** The ratio of the visible height scrolled per page turn in study mode (shared by PDF and web, 0.5 by default). */
@@ -277,6 +287,7 @@ export const DEFAULT_SETTINGS: Settings = {
   projectsDailyWidth: DEFAULT_DAILY_WIDTH,
   investSideWidth: DEFAULT_INVEST_SIDE_WIDTH,
   investContentWidth: DEFAULT_INVEST_CONTENT_WIDTH,
+  investDetailHeight: DEFAULT_INVEST_DETAIL_HEIGHT,
   studyEyeCare: false,
   studyPageStep: 0.5,
   studyWebZoom: 1,

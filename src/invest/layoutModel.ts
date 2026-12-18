@@ -12,7 +12,46 @@ export const INVEST_MIN_RATIO = 0.1;
 export const DEFAULT_INVEST_SIDE_WIDTH = 280;
 export const DEFAULT_INVEST_CONTENT_WIDTH = 680;
 
+/**
+ * The middle column's vertical split: 0 = the golden-ratio default (the
+ * detail panel takes 61.8% of the column, the chart 38.2%); a positive value
+ * is the dragged detail height in px.
+ */
+export const DEFAULT_INVEST_DETAIL_HEIGHT = 0;
+/** While dragging: the detail panel never drops below this height... */
+export const INVEST_MIN_DETAIL_HEIGHT = 120;
+/** ...and the chart above it keeps at least this much room for its toolbar. */
+export const INVEST_MIN_CHART_HEIGHT = 180;
+
 const MIN_WIDTH = 160;
+
+/** A persisted detail height: bad data falls back to the golden-ratio default. */
+export function normalizeInvestDetailHeight(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : DEFAULT_INVEST_DETAIL_HEIGHT;
+}
+
+/** While dragging: clamp the detail height between the floor and the chart's floor. */
+export function clampInvestDetailHeight(height: number, marketHeight: number): number {
+  const max = Math.max(
+    INVEST_MIN_DETAIL_HEIGHT,
+    Math.round(Math.max(0, marketHeight) - INVEST_MIN_CHART_HEIGHT),
+  );
+  return Math.round(Math.min(Math.max(INVEST_MIN_DETAIL_HEIGHT, height), max));
+}
+
+/**
+ * The detail panel's height for one pointer offset on the horizontal divider:
+ * dragging upwards (negative delta) grows the detail panel, the chart above
+ * gives up the same amount. Mirrors the seam discipline of the column widths.
+ */
+export function detailDividerHeight(
+  m: { marketHeight: number; startHeight: number },
+  dy: number,
+): number {
+  return clampInvestDetailHeight(m.startHeight - dy, m.marketHeight);
+}
 
 /** Clamps a stored width to sane bounds against the current window width. */
 export function normalizeInvestWidth(width: number, windowWidth: number): number {

@@ -84,7 +84,7 @@ import { normalizePageStep } from "@/study/reading";
 import { normalizeWebZoom } from "@/study/webZoom";
 import { normalizeAgentFont } from "@/study/agentFont";
 import { normalizeDailyWidth, normalizeSideWidth } from "@/projects/layoutModel";
-import { normalizeInvestWidth } from "@/invest/layoutModel";
+import { normalizeInvestDetailHeight, normalizeInvestWidth } from "@/invest/layoutModel";
 import { normalizeTreeWidth } from "@/code/treeWidth";
 import { normalizeTermHeight } from "@/code/term/tabs";
 import { normalizeCodeFontSize } from "@/code/fontSize";
@@ -218,6 +218,9 @@ export default function App() {
         settings.investContentWidth,
         window.innerWidth,
       );
+      // The chart/detail vertical split: a legacy config has no such key, so
+      // the golden-ratio default (0) applies; broken values fall back to it.
+      settings.investDetailHeight = normalizeInvestDetailHeight(settings.investDetailHeight);
       // Code project file tree width: a legacy config has no such key, so 190px
       // applies and a broken value falls back to the default.
       settings.codeTreeWidth = normalizeTreeWidth(settings.codeTreeWidth);

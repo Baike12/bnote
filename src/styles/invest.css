@@ -458,9 +458,9 @@
 }
 
 .invest-kline {
-  /* The chart takes the smaller 38.2% share of the middle column at every
-     window height; the detail panel below owns the 61.8%. */
-  flex: 0 0 38.2%;
+  /* The chart takes whatever the detail panel leaves over the splitter; the
+     split itself is adjustable (see .invest-splitter). */
+  flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -532,13 +532,49 @@
 /* Details (tabs under the chart) -------------------------------------------------- */
 
 .invest-detail {
-  /* The 61.8% share of the middle column below the 38.2% chart, with its own
-     scroll inside the body. */
-  flex: 1 1 0;
+  /* The detail panel's height: the golden-ratio default (61.8%) until the
+     user drags the splitter, then the stored px (clamped against both panes'
+     minimums). It scrolls inside its body. */
+  flex: 0 0 clamp(120px, var(--invest-detail-h, 61.8%), calc(100% - 180px));
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--border);
+}
+
+/* The chart|detail divider: a 1px line that owns the only edge between the
+   panes, with the 4px hit area on each side taking no layout space (same
+   shape as the code pane's terminal resizer). */
+.invest-splitter {
+  flex: 0 0 1px;
+  position: relative;
+  z-index: 1;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.invest-splitter::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--border);
+  transition: height 0.12s ease, background 0.12s ease;
+}
+.invest-splitter::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: 0;
+  right: 0;
+}
+.invest-splitter:hover::before,
+.invest-splitter.dragging::before {
+  height: 2px;
+  bottom: auto;
+  background: var(--accent-dim);
 }
 
 .invest-detail-tabs {

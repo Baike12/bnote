@@ -13,10 +13,12 @@ import { useAppStore } from "@/state/appStore";
 import { useInvestStore } from "@/invest/store";
 import {
   cycleIndex,
+  detailDividerHeight,
   leftDividerWidths,
   middleDividerWidth,
   normalizeInvestWidth,
   scopeFor,
+  DEFAULT_INVEST_DETAIL_HEIGHT,
   DEFAULT_INVEST_SIDE_WIDTH,
   DEFAULT_INVEST_CONTENT_WIDTH,
 } from "@/invest/layoutModel";
@@ -38,6 +40,7 @@ import { isJsonPath } from "@/lib/path";
 export function InvestLayout() {
   const sideWidth = useAppStore((s) => s.settings.investSideWidth);
   const contentWidth = useAppStore((s) => s.settings.investContentWidth);
+  const detailHeight = useAppStore((s) => s.settings.investDetailHeight);
   const patchSettings = useAppStore((s) => s.patchSettings);
   const currentFile = useAppStore((s) => s.currentFile);
   const leftPane = useInvestStore((s) => s.leftPane);
@@ -238,6 +241,41 @@ export function InvestLayout() {
     });
   }
 
+  /**
+   * Drag the horizontal divider between the chart and the detail panel. Same
+   * discipline as the column dividers: only `--invest-detail-h` moves per
+   * frame, the preference commits once on release, and the bounds come from
+   * the pure `detailDividerHeight` model. Dragging upwards grows the detail.
+   */
+  function startDetailDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const host = hostRef.current;
+    if (!host) return;
+    const market = host.querySelector(".invest-market");
+    const detail = host.querySelector(".invest-detail");
+    if (!market || !detail) return;
+    const marketHeight = market.getBoundingClientRect().height;
+    const startHeight = detail.getBoundingClientRect().height;
+    startSplitDrag({
+      event,
+      host,
+      axis: "y",
+      variables: ["--invest-detail-h"],
+      stored: { "--invest-detail-h": detailHeight > 0 ? detailHeight : Math.round(startHeight) },
+      compute: (dy) => ({
+        "--invest-detail-h": detailDividerHeight({ marketHeight, startHeight }, dy),
+      }),
+      commit: (values) => patchSettings({ investDetailHeight: values["--invest-detail-h"] }),
+      onReset: resetDetail,
+    });
+  }
+
+  function resetDetail() {
+    // The drag writes the variable straight onto the layout host; removing it
+    // hands the split back to the CSS golden-ratio default.
+    hostRef.current?.style.removeProperty("--invest-detail-h");
+    patchSettings({ investDetailHeight: DEFAULT_INVEST_DETAIL_HEIGHT });
+  }
+
   return (
     <div
       className="study-layout invest-layout"
@@ -246,6 +284,7 @@ export function InvestLayout() {
         {
           "--invest-side-src": `${sideWidth}px`,
           "--invest-content-src": `${contentWidth}px`,
+          ...(detailHeight > 0 ? { "--invest-detail-h": `${detailHeight}px` } : {}),
         } as React.CSSProperties
       }
     >
@@ -321,6 +360,15 @@ export function InvestLayout() {
              and the ⌘⌥←/→ instrument switch dies after it. */}
           <div className="invest-market" data-key-region="invest">
             <KlinePane />
+            <div
+              className="invest-splitter"
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize chart and detail height"
+              title="Drag to resize the chart and detail panes; double-click to restore the default split"
+              data-testid="invest-detail-resizer"
+              onPointerDown={startDetailDrag}
+            />
             <DetailTabs />
           </div>
         </div>

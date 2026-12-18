@@ -1,17 +1,47 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_INVEST_CONTENT_WIDTH,
+  DEFAULT_INVEST_DETAIL_HEIGHT,
   DEFAULT_INVEST_SIDE_WIDTH,
+  clampInvestDetailHeight,
   cycleIndex,
+  detailDividerHeight,
   filterInstruments,
   leftDividerWidths,
   middleDividerWidth,
   importTargetScope,
+  normalizeInvestDetailHeight,
   normalizeInvestWidth,
   parseScope,
   scopeDocDir,
   scopeFor,
 } from "./layoutModel";
+
+describe("the chart/detail vertical split", () => {
+  it("normalizeInvestDetailHeight falls back to the golden-ratio default (0)", () => {
+    expect(normalizeInvestDetailHeight(undefined)).toBe(DEFAULT_INVEST_DETAIL_HEIGHT);
+    expect(normalizeInvestDetailHeight(null)).toBe(DEFAULT_INVEST_DETAIL_HEIGHT);
+    expect(normalizeInvestDetailHeight(Number.NaN)).toBe(DEFAULT_INVEST_DETAIL_HEIGHT);
+    expect(normalizeInvestDetailHeight(-10)).toBe(DEFAULT_INVEST_DETAIL_HEIGHT);
+    expect(normalizeInvestDetailHeight("300")).toBe(DEFAULT_INVEST_DETAIL_HEIGHT);
+    expect(normalizeInvestDetailHeight(320.4)).toBe(320);
+  });
+
+  it("clamps the detail height between its floor and the chart's floor", () => {
+    expect(clampInvestDetailHeight(10, 800)).toBe(120);
+    expect(clampInvestDetailHeight(700, 800)).toBe(620);
+    // A collapsed column never yields an inverted range.
+    expect(clampInvestDetailHeight(300, 100)).toBe(120);
+  });
+
+  it("dragging the divider upwards grows the detail panel by the same pixels", () => {
+    expect(detailDividerHeight({ marketHeight: 800, startHeight: 494 }, -60)).toBe(554);
+    expect(detailDividerHeight({ marketHeight: 800, startHeight: 494 }, 60)).toBe(434);
+    // The clamps hold at both ends during the drag.
+    expect(detailDividerHeight({ marketHeight: 800, startHeight: 130 }, 200)).toBe(120);
+    expect(detailDividerHeight({ marketHeight: 800, startHeight: 600 }, -400)).toBe(620);
+  });
+});
 
 describe("normalizeInvestWidth", () => {
   it("falls back to the default on a non-finite width", () => {
