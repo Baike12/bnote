@@ -318,7 +318,8 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   "code.prev-tab": "Mod-Alt-ArrowLeft",
   "code.next-problem": "F8",
   "code.prev-problem": "Shift-F8",
-  "code.git-diff": "Mod-Shift-d",
+  // ⌘D matches the browser's own "diff" habit in the code pane.
+  "code.git-diff": "Mod-d",
   "code.toggle-wrap": "Alt-z",
   // VSCode's markdown preview chord. The code region never binds Mod-Shift-v
   // elsewhere (the notes region's vim switch is its own table), so the habit

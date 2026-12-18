@@ -179,10 +179,10 @@ Active while the code editor has focus. A separate world: `Cmd+S` saves the code
 | `Cmd+Alt+N` | 代码区：切换到笔记区 — `region.focus-notes` |
 | `Cmd+Alt+R` | 代码区：切换到内容区 — `region.focus-reading` |
 | `Cmd+B` | 代码区：显示/隐藏文件树 — `code.toggle-tree` |
+| `Cmd+D` | 代码区：查看改动(每个文件展开看差异) — `code.git-diff` |
 | `Cmd+F12` | 代码区：跳转到类型定义 — `code.go-to-type-definition` |
 | `Cmd+N` | 代码区：从当前会话分叉出一个新会话 — `agent.fork-session` |
 | `Cmd+S` | 代码区：保存文件 — `code.save-file` |
-| `Cmd+Shift+D` | 代码区：查看改动(每个文件展开看差异) — `code.git-diff` |
 | `Cmd+Shift+E` | 代码区：聚焦文件树 — `code.focus-tree` |
 | `Cmd+Shift+F` | 代码区：在项目中查找 — `code.find-in-files` |
 | `Cmd+Shift+M` | 代码区：显示/隐藏问题面板 — `code.toggle-problems` |
