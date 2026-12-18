@@ -126,6 +126,9 @@ interface InvestState {
   setLeftPane: (pane: "list" | "agent") => void;
   /** Re-reads the instrument/sector lists after an import changed the library. */
   reloadAfterImport: () => Promise<void>;
+  /** The list's manual refresh (the DB changed outside the app): re-reads the
+   * library and, when nothing was selected yet, lands on the first row. */
+  refreshLibrary: () => Promise<void>;
   /** H6: the import orchestration — write, reload the lists, jump to the
    * imported scope so the chart shows the new bars immediately. The component
    * only parses and renders. */
@@ -145,6 +148,18 @@ let generation = 0;
 function nextGeneration(): number {
   generation += 1;
   return generation;
+}
+
+/** Reads the instrument + sector lists from the DB (the library's one source). */
+async function fetchLibrary(): Promise<{
+  instruments: InvestInstrument[];
+  sectors: InvestSector[];
+}> {
+  const [instruments, sectors] = await Promise.all([
+    investApi.listInstruments("", false, 500),
+    investApi.listSectors(),
+  ]);
+  return { instruments, sectors };
 }
 
 export const useInvestStore = create<InvestState>((set, get) => ({
@@ -181,11 +196,7 @@ export const useInvestStore = create<InvestState>((set, get) => ({
     if (get().initialized) return;
     set({ initialized: true });
     try {
-      const [instruments, sectors] = await Promise.all([
-        investApi.listInstruments("", false, 500),
-        investApi.listSectors(),
-      ]);
-      set({ instruments, sectors });
+      set(await fetchLibrary());
     } catch (e) {
       set({ toast: `行情库加载失败: ${String(e)}`, initialized: false });
       return;
@@ -492,16 +503,34 @@ export const useInvestStore = create<InvestState>((set, get) => ({
 
   reloadAfterImport: async () => {
     try {
-      const [instruments, sectors] = await Promise.all([
-        investApi.listInstruments("", false, 500),
-        investApi.listSectors(),
-      ]);
-      set({ instruments, sectors });
+      set(await fetchLibrary());
     } catch {
       // The import itself succeeded; the refresh failing shows the existing
       // toast path on the next manual action instead of blocking here.
     }
     void get().reloadQuotes();
+  },
+
+  refreshLibrary: async () => {
+    if (get().busy === "library") return;
+    set({ busy: "library" });
+    try {
+      const { instruments, sectors } = await fetchLibrary();
+      set({ instruments, sectors });
+      void get().reloadQuotes();
+      // The first load may have found an empty library: the refresh is the
+      // path back to a working middle column, so land on a row the same way
+      // initialize does.
+      if (get().selectedScope === null) {
+        const first = instruments.find((i) => i.watch) ?? instruments[0];
+        if (first) await get().selectScope(scopeFor("stock", first.code), first.name);
+      }
+      set({ toast: `已刷新：${instruments.length} 个标的` });
+    } catch (e) {
+      set({ toast: `列表刷新失败: ${String(e)}` });
+    } finally {
+      set({ busy: null });
+    }
   },
 
   applyImport: async (payload) => {

@@ -31,6 +31,8 @@ export function InstrumentList() {
   const toggleWatch = useInvestStore((s) => s.toggleWatch);
   const moveListCursor = useInvestStore((s) => s.moveListCursor);
   const quoteByCode = useInvestStore((s) => s.quoteByCode);
+  const busy = useInvestStore((s) => s.busy);
+  const refreshLibrary = useInvestStore((s) => s.refreshLibrary);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // The keyboard sprite: any printable character typed while the list holds
@@ -46,6 +48,18 @@ export function InstrumentList() {
     appendQuery(e.key);
     e.preventDefault();
   };
+
+  const refreshButton = (
+    <button
+      className="invest-list-refresh"
+      data-testid="invest-list-refresh"
+      disabled={busy === "library"}
+      title="重新加载标的与板块列表（导入或行情库变化后点这里）"
+      onClick={() => void refreshLibrary()}
+    >
+      {busy === "library" ? "刷新中…" : "刷新"}
+    </button>
+  );
 
   if (viewKind === "sectors") {
     return (
@@ -70,6 +84,7 @@ export function InstrumentList() {
               }
             }}
           />
+          {refreshButton}
         </div>
         <div className="invest-list-rows">
           {sectors
@@ -159,6 +174,7 @@ export function InstrumentList() {
             }
           }}
         />
+        {refreshButton}
       </div>
       <div className="invest-list-rows">
         {filtered.length > 0 && watched.length > 0 ? (

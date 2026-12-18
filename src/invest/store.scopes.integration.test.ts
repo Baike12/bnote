@@ -450,6 +450,41 @@ describe("import and quotes", () => {
     });
   });
 
+  it("refreshLibrary re-reads an empty library and lands on the first watch row", async () => {
+    // The scenario the refresh button exists for: the DB was written outside
+    // the app after the first load already cached an empty list.
+    useInvestStore.setState({
+      initialized: true,
+      instruments: [],
+      sectors: [],
+      selectedScope: null,
+      selectedTitle: "",
+    });
+
+    await useInvestStore.getState().refreshLibrary();
+
+    const state = useInvestStore.getState();
+    expect(state.instruments).toEqual([a, b]);
+    expect(state.selectedScope).toBe("stock:000001");
+    expect(state.selectedTitle).toBe("股票000001");
+    expect(state.toast).toContain("已刷新");
+    expect(state.busy).toBeNull();
+  });
+
+  it("refreshLibrary keeps the current selection and reports a failure without wiping the list", async () => {
+    useInvestStore.setState({ initialized: true, instruments: [a], sectors });
+    investApi.listInstruments.mockRejectedValue("db gone");
+
+    await useInvestStore.getState().refreshLibrary();
+
+    const state = useInvestStore.getState();
+    expect(state.instruments).toEqual([a]);
+    expect(state.sectors).toEqual(sectors);
+    expect(state.toast).toContain("列表刷新失败");
+    expect(state.busy).toBeNull();
+    expect(investApi.ensureScopeDocs).not.toHaveBeenCalled();
+  });
+
   it("a failed list reload after an import keeps the previous lists", async () => {
     useInvestStore.setState({ instruments: [a], sectors });
     investApi.listInstruments.mockRejectedValue("db gone");

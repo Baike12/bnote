@@ -42,4 +42,14 @@ describe("invest component purity gate", () => {
       "export function toKlineData(",
     );
   });
+
+  it("the chart sizes its bar space and anchors the newest bar at the right edge", () => {
+    // klinecharts defaults to an 80px offset right and zoomAtDataIndex takes
+    // a bar-space multiplier (not a visible fraction): the old fraction call
+    // compressed the history and left a blank right band.
+    const kline = sources.find(({ file }) => file === "KlinePane.tsx")?.text ?? "";
+    expect(kline).toContain("setOffsetRightDistance(0)");
+    expect(kline).toContain("setBarSpace(width / VISIBLE_BARS)");
+    expect(kline).not.toContain("120 / bars.length");
+  });
 });

@@ -157,6 +157,8 @@ declare global {
     __mountStudyLayout: () => () => void;
     /** Mount the code mode layout (agent | code project | notes), returns the unmount function. */
     __mountCodeLayout: () => () => void;
+    /** Mount the invest mode layout with a seeded instrument and bars, returns the unmount function. */
+    __mountInvestLayout: () => () => void;
     /** Mount the diff pane over one injected patch, returns the unmount function. */
     __mountDiffView: (patch: string) => () => void;
     /** Mount the materials switcher overlay (the reading region's ⌘S), returns the unmount function. */

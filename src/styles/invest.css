@@ -135,11 +135,15 @@
 
 .invest-list-search {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 10px;
 }
 .invest-list-search input,
 .invest-knowledge-search input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 26px;
   padding: 0 8px;
   font: inherit;
@@ -155,6 +159,27 @@
   min-height: 0;
   overflow-y: auto;
   padding-bottom: 6px;
+}
+
+/* The list's manual refresh: the library can be written outside the app
+   (import, scripts), so the list re-reads it without a restart. */
+.invest-list-refresh {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--bg2);
+  white-space: nowrap;
+}
+.invest-list-refresh:hover:not(:disabled) {
+  background: var(--bg3);
+}
+.invest-list-refresh:disabled {
+  color: var(--text-faint);
+  cursor: default;
 }
 
 .invest-list-row {
@@ -433,7 +458,9 @@
 }
 
 .invest-kline {
-  flex: 1 1 auto;
+  /* The chart takes the smaller 38.2% share of the middle column at every
+     window height; the detail panel below owns the 61.8%. */
+  flex: 0 0 38.2%;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -505,8 +532,9 @@
 /* Details (tabs under the chart) -------------------------------------------------- */
 
 .invest-detail {
-  flex: 0 1 auto;
-  max-height: 45%;
+  /* The 61.8% share of the middle column below the 38.2% chart, with its own
+     scroll inside the body. */
+  flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;

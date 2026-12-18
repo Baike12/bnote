@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { dispose, init, type Chart } from "klinecharts";
+import { ActionType, dispose, init, type Chart } from "klinecharts";
 import { toKlineData } from "@/invest/klineData";
 import { marketOf, useInvestStore } from "@/invest/store";
 import { stalenessLabel } from "@/invest/staleness";
@@ -16,6 +16,8 @@ import { stalenessLabel } from "@/invest/staleness";
 
 const UP_COLOR = "#ef5350";
 const DOWN_COLOR = "#26a69a";
+/** The newest bars the initial viewport shows (hoshi's opening window). */
+const VISIBLE_BARS = 120;
 
 export function KlinePane() {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -69,6 +71,18 @@ export function KlinePane() {
     chartRef.current = chart;
     if (chart) {
       chart.setLocale("zh-CN");
+      // The newest bar must hug the price axis. klinecharts defaults to an
+      // 80px offset right (a blank band after the last candle), and its zoom
+      // math adds to that offset; keep any positive right offset collapsed
+      // while still allowing scrolling back through history.
+      chart.setOffsetRightDistance(0);
+      const keepRightEdge = () => {
+        const current = chartRef.current;
+        if (!current) return;
+        if (current.getOffsetRightDistance() > 0) current.setOffsetRightDistance(0);
+      };
+      chart.subscribeAction(ActionType.OnZoom, keepRightEdge);
+      chart.subscribeAction(ActionType.OnScroll, keepRightEdge);
       chart.createIndicator("MA", false, { id: "candle_pane" });
       chart.createIndicator("VOL", false, { id: "vol_pane" });
       chart.createIndicator("MACD", false, { id: "macd_pane" });
@@ -86,11 +100,15 @@ export function KlinePane() {
     const chart = chartRef.current;
     if (!chart) return;
     chart.applyNewData(toKlineData(bars));
-    if (bars.length > 0) {
-      // Land on the newest 120 bars (hoshi's initial window): the scale is
-      // the visible fraction, anchored at the last index.
-      chart.zoomAtDataIndex(120 / bars.length, bars.length - 1, 0);
-    }
+    if (bars.length === 0) return;
+    // `zoomAtDataIndex(scale, ...)` takes a bar-space multiplier, not a
+    // visible fraction: passing a fraction shrank 500 bars to 1.9px each and
+    // its pixel-anchored zoom left the last bar off the axis. Size the bar
+    // space for the newest window directly, then re-pin the right edge
+    // (public setOffsetRightDistance also recomputes the visible range).
+    const width = hostRef.current?.clientWidth ?? 0;
+    if (width > 0) chart.setBarSpace(width / VISIBLE_BARS);
+    chart.setOffsetRightDistance(0);
   }, [bars]);
 
   // C17: the chart has no focusable element, so ←/→ and -/= travel through

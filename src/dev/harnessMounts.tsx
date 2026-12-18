@@ -18,6 +18,8 @@ import { setClipboardOverrides } from "@/lib/clipboard";
 import { StudyLayout } from "@/components/study/StudyLayout";
 import { StudyMaterialsSwitcher } from "@/components/study/StudyMaterialsSwitcher";
 import { CodeLayout } from "@/components/code/CodeLayout";
+import { InvestLayout } from "@/components/invest/InvestLayout";
+import { useInvestStore } from "@/invest/store";
 import { DiffView } from "@/code/components/DiffView";
 import { codeApi } from "@/code/api";
 import { useCodeStore } from "@/code/store";
@@ -471,6 +473,69 @@ window.__mountStudyMaterialsSwitcher = () => {
   return () => {
     root.unmount();
     host.remove();
+  };
+};
+
+/**
+ * Invest mode layout with a seeded instrument: the middle column mounts with an
+ * empty bar list and the 500 daily bars land on the next tick, the same order
+ * as the real first load (the chart's data-arrival path is the one under test).
+ * The whole store snapshot is restored on unmount.
+ */
+window.__mountInvestLayout = () => {
+  const host = document.createElement("div");
+  host.id = "invest-layout-host";
+  host.style.position = "fixed";
+  host.style.inset = "0";
+  host.style.zIndex = "9999";
+  host.style.display = "flex";
+  host.style.background = "var(--bg0)";
+  document.body.appendChild(host);
+  const previousInvest = useInvestStore.getState();
+  const previousMode = useAppStore.getState().mode;
+  const bars = Array.from({ length: 500 }, (_, i) => ({
+    ts: new Date(Date.UTC(2024, 11, 18 + i)).toISOString().slice(0, 10),
+    open: 100 + Math.sin(i / 25) * 40 + i * 0.05,
+    high: 102 + Math.sin(i / 25) * 40 + i * 0.05,
+    low: 99 + Math.sin(i / 25) * 40 + i * 0.05,
+    close: 101 + Math.sin(i / 25) * 40 + i * 0.05,
+    volume: 1000 + i,
+    amount: null,
+    source: "yahoo",
+  }));
+  useInvestStore.setState({
+    initialized: true,
+    instruments: [
+      {
+        code: "600519",
+        market: "cn",
+        name: "贵州茅台",
+        industry: "食品饮料",
+        sector_code: null,
+        sector_sub: null,
+        kind: "stock",
+        note: "",
+        watch: true,
+      },
+    ],
+    selectedScope: "stock:600519",
+    selectedTitle: "贵州茅台",
+    bars: [],
+    barsLoading: true,
+    leftPane: "list",
+  });
+  useAppStore.setState({ mode: "invest" });
+  const root = createRoot(host);
+  root.render(createElement(InvestLayout));
+  const load = window.setTimeout(() => {
+    useInvestStore.setState({ bars, barsLoading: false });
+  }, 0);
+  return () => {
+    window.clearTimeout(load);
+    root.unmount();
+    host.remove();
+    useInvestStore.setState(previousInvest, true);
+    useAppStore.setState({ mode: previousMode });
   };
 };
 
