@@ -220,15 +220,16 @@ export const useCodeStore = create<CodeState>((set, get) => ({
       git: null,
       lspStates: {},
       lspLog: [],
-      // Opening a project shows the file tree (it is where the work starts),
-      // with no folder expanded: the top level only, so a deep repository does
-      // not dump hundreds of rows the user has to scroll past.
+      // Opening a project lands on the change list: what the agent changed is
+      // what the user is here to read first. The tree column stays open (it
+      // lists the changed files) with no folder expanded, so a deep repository
+      // does not dump hundreds of rows; the Files button switches to the tree.
       treeOpen: true,
       expandedDirs: new Set<string>(),
       treeFocus: null,
       editorFocus: 0,
       problemsOpen: false,
-      diffOpen: false,
+      diffOpen: true,
       diffStaged: false,
       diffFile: null,
       diffTarget: null,

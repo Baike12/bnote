@@ -248,12 +248,13 @@ describe("detectIndent", () => {
 });
 
 describe("opening a project", () => {
-  it("starts from the top level with the tree open and no folder expanded", async () => {
+  it("starts from the top level with the diff list open and no folder expanded", async () => {
     useCodeStore.setState({ expandedDirs: new Set(["src"]) });
     await useCodeStore.getState().openProject("/repo-a");
     const state = useCodeStore.getState();
     expect(state.project?.root).toBe("/repo-a");
     expect(state.treeOpen).toBe(true);
+    expect(state.diffOpen).toBe(true);
     expect(state.expandedDirs.size).toBe(0);
     expect(mocks.setCodeProject).toHaveBeenCalledWith({ path: "/repo-a", title: "repo-a" });
   });
