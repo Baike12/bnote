@@ -30,7 +30,7 @@ describe("the switcher is wired into the code toolbar", () => {
 
   it("renders the project name before the file tree button", () => {
     const switcherAt = pane.indexOf("<ProjectSwitcher />");
-    const treeAt = pane.indexOf("文件树");
+    const treeAt = pane.indexOf("Files");
     expect(switcherAt).toBeGreaterThan(-1);
     expect(treeAt).toBeGreaterThan(-1);
     expect(switcherAt).toBeLessThan(treeAt);

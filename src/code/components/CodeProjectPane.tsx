@@ -174,7 +174,7 @@ export function CodeProjectPane() {
         <button
           type="button"
           className={`code-tool-btn${treeOpen && !diffOpen ? " is-on" : ""}`}
-          title="文件树:回到当前文件(⌘B 显示/隐藏)"
+          title="File tree: back to the current file (⌘B show/hide)"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             // Choosing a file is what the tree is for, so this button leaves
@@ -184,25 +184,25 @@ export function CodeProjectPane() {
             if (!treeOpen) setTreeOpen(true);
           }}
         >
-          文件树
+          Files
         </button>
         <button
           type="button"
           className={`code-tool-btn${diffOpen ? " is-on" : ""}`}
-          title="改动列表:每个改过的文件展开看差异(⌘⇧D)"
+          title="Changes: every changed file expanded with its diff (⌘⇧D)"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setDiff(!diffOpen)}
         >
-          差异
+          Diff
         </button>
         <button
           type="button"
           className={`code-tool-btn${termOpen ? " is-on" : ""}`}
-          title="终端(⌃`)"
+          title="Terminal (⌃`)"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setTermOpen(!termOpen)}
         >
-          终端
+          Terminal
         </button>
         {/* The content column's other occupant: the switch sits with the
             content it replaces, and the web pane carries the mirror button
@@ -210,21 +210,21 @@ export function CodeProjectPane() {
         <button
           type="button"
           className="code-tool-btn"
-          title="网页区:在内容区打开浏览器(⌘⌥/)"
+          title="Web pane: open a browser in the content column (⌘⌥/)"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("code.toggle-web-pane")}
         >
-          网页
+          Web
         </button>
         {markdownFile && (
           <button
             type="button"
             className={`code-tool-btn${previewOn && !diffOpen ? " is-on" : ""}`}
-            title={previewOn ? "显示 Markdown 源码(⌘⇧V)" : "渲染 Markdown(⌘⇧V)"}
+            title={previewOn ? "Show Markdown source (⌘⇧V)" : "Render Markdown (⌘⇧V)"}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => toggleMarkdownPreview()}
           >
-            渲染
+            Preview
           </button>
         )}
         <div className="code-tabs">
@@ -241,8 +241,8 @@ export function CodeProjectPane() {
               >
                 <span className="code-tab-name">{baseName(path)}</span>
                 {open?.external && (
-                  <span className="code-tab-readonly" title="项目外的文件,只读">
-                    只读
+                  <span className="code-tab-readonly" title="File outside the project — read-only">
+                    read-only
                   </span>
                 )}
                 {dirty && <span className="code-tab-dirty" title="有未保存的改动" />}
@@ -262,11 +262,11 @@ export function CodeProjectPane() {
         <button
           type="button"
           className={`code-tool-btn${problemsOpen ? " is-on" : ""}`}
-          title="问题面板"
+          title="Problems panel"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setProblemsOpen(!problemsOpen)}
         >
-          问题{problemCount > 0 ? ` ${problemCount}` : ""}
+          Problems{problemCount > 0 ? ` ${problemCount}` : ""}
         </button>
         {/* The file tree and the search both read the backend cache (no
             rescan of the repository per query), so files created or deleted
@@ -275,11 +275,11 @@ export function CodeProjectPane() {
         <button
           type="button"
           className="code-tool-btn"
-          title="重新扫描文件树(在外部新建/删除了文件时用)"
+          title="Rescan the file tree (after files are created or deleted outside)"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => void rescan()}
         >
-          重扫
+          Rescan
         </button>
       </div>
 
