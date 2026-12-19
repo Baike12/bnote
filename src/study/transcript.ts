@@ -6,7 +6,7 @@ import type {
   SessionModelConfig,
 } from "@/lib/tauri";
 import type { AgentImage } from "./agentImages";
-import type { AgentUsage } from "./agentUsage";
+import type { AgentUsage, UsageRequest } from "./agentUsage";
 
 export type { SessionModelConfig } from "@/lib/tauri";
 
@@ -158,6 +158,12 @@ export interface TranscriptUsageLine {
   type: "usage";
   at: number;
   usage: AgentUsage | null;
+  /**
+   * The wire model that served this request. Optional: records written before
+   * the per-request cache list lack it, and readers fall back to the model the
+   * session was on at that point (the `model` lines / metadata carry it).
+   */
+  model?: string;
 }
 
 /**
@@ -279,8 +285,17 @@ function parseUsage(value: unknown): AgentUsage | null {
 }
 
 /** The line that records the latest request's context usage (or clears it after a compaction). */
-export function usageLine(input: { at: number; usage: AgentUsage | null }): TranscriptUsageLine {
-  return { type: "usage", at: input.at, usage: input.usage };
+export function usageLine(input: {
+  at: number;
+  usage: AgentUsage | null;
+  model?: string;
+}): TranscriptUsageLine {
+  return {
+    type: "usage",
+    at: input.at,
+    usage: input.usage,
+    ...(input.model ? { model: input.model } : {}),
+  };
 }
 
 /**
@@ -306,6 +321,51 @@ export function sessionUsageFromRaw(raw: string | null): AgentUsage | null {
     latest = v.usage === null ? null : parseUsage(v.usage);
   }
   return latest;
+}
+
+/**
+ * Every request's usage in record order (the per-request cache list). Each
+ * appended `usage` line is one request; a null marker (compaction) clears the
+ * latest figure, not the history. The model is the line's own when written by
+ * this version, otherwise the model in force at that point of the record.
+ */
+export function usageRequestsFromRaw(raw: string | null): UsageRequest[] {
+  if (!raw) return [];
+  const requests: UsageRequest[] = [];
+  let metaModel = "";
+  let currentModel = "";
+  for (const line of raw.split(/\r?\n/)) {
+    const text = line.trim();
+    if (!text) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object") continue;
+    const v = parsed as Record<string, unknown>;
+    if (v.type === "meta") {
+      if (isModelConfig(v.model)) metaModel = v.model.model;
+      continue;
+    }
+    if (v.type === "model") {
+      if (isModelConfig(v.model)) currentModel = v.model.model;
+      continue;
+    }
+    if (v.type !== "usage") continue;
+    const usage = v.usage === null ? null : parseUsage(v.usage);
+    if (!usage) continue;
+    const model =
+      typeof v.model === "string" && v.model ? v.model : currentModel || metaModel || "";
+    requests.push({
+      at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0,
+      model,
+      input: usage.input,
+      cacheRead: usage.cacheRead,
+    });
+  }
+  return requests;
 }
 
 /**

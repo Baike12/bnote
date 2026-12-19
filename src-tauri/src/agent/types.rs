@@ -229,6 +229,9 @@ pub enum AgentEvent {
         output: u64,
         #[serde(rename = "cacheRead")]
         cache_read: u64,
+        /// The wire model that served this request: a session can switch
+        /// models mid-way, so the per-request list names each request's own.
+        model: String,
         #[serde(rename = "sessionInput")]
         session_input: u64,
         #[serde(rename = "sessionCacheRead")]

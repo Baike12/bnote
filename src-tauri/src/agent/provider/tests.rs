@@ -582,6 +582,22 @@ fn openai_usage_accepts_prompt_completion_and_input_output() {
             cache_read: 384,
         })
     );
+    // DeepSeek's native API names the cached prompt share directly.
+    assert_eq!(
+        openai_usage(&json!({
+            "usage": {
+                "prompt_tokens": 500,
+                "completion_tokens": 40,
+                "prompt_cache_hit_tokens": 224,
+                "prompt_cache_miss_tokens": 276,
+            }
+        })),
+        Some(TokenUsage {
+            input: 500,
+            output: 40,
+            cache_read: 224,
+        })
+    );
 }
 
 #[test]

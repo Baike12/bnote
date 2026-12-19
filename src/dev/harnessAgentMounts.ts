@@ -92,6 +92,7 @@ window.__mountAgentMeta = (spec) => {
       modelControl: createElement("span", { className: "agent-meta-model" }, "deepseek-v4"),
       busy: false,
       sessionId: "s1",
+      usageRequests: spec?.usageRequests ?? [],
       canSend: true,
       sendTitle: "发送",
       onSend: () => {},

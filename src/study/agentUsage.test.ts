@@ -8,6 +8,7 @@ import {
   formatTokenCount,
   formatTokensPerSecond,
   occupancyPercent,
+  requestHitRate,
   sessionHitRate,
   speedLabel,
   usageTitle,
@@ -137,6 +138,18 @@ describe("sessionHitRate", () => {
     const warm = { ...cold, cacheRead: 40_000 };
     expect(cacheHitRate(warm)).toBeCloseTo(40 / 42);
     expect(usageTitle(warm, 420_000, "m")).toContain("本轮 95.2%");
+  });
+});
+
+describe("requestHitRate", () => {
+  it("divides the API-reported cache read by the API-reported prompt size", () => {
+    const request = { at: 1, model: "deepseek-v4", input: 500, cacheRead: 224 };
+    expect(requestHitRate(request)).toBeCloseTo(224 / 500);
+  });
+
+  it("is null without prompt tokens and never exceeds one", () => {
+    expect(requestHitRate({ at: 1, model: "m", input: 0, cacheRead: 0 })).toBeNull();
+    expect(requestHitRate({ at: 1, model: "m", input: 100, cacheRead: 300 })).toBe(1);
   });
 });
 

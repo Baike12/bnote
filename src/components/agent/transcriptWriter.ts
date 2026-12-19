@@ -68,8 +68,8 @@ export interface TranscriptWriter {
    * conversation from the record.
    */
   persistCompact(convKey: string, boundary: CompactBoundary): void;
-  /** Append the latest request's context usage (or null after a compaction). */
-  persistUsageLine(convKey: string, usage: AgentUsage | null): void;
+  /** Append the latest request's context usage (or null after a compaction), with the model that served it. */
+  persistUsageLine(convKey: string, usage: AgentUsage | null, model?: string): void;
   /** Start path: the metadata line is (or a restored record already has it) on disk. */
   markMetaWritten(convKey: string, written: boolean): void;
 }
@@ -187,14 +187,14 @@ export function createTranscriptWriter(deps: TranscriptWriterDeps): TranscriptWr
     append(convKey, path, serializeTranscript([compactLine({ at: Date.now(), ...boundary })]));
   }
 
-  function persistUsageLine(convKey: string, usage: AgentUsage | null): void {
+  function persistUsageLine(convKey: string, usage: AgentUsage | null, model?: string): void {
     if (deps.originOf(convKey) === "remote") return;
     const path = deps.pathOf(convKey);
     if (!path) return;
     // The metadata line must stay first: usage is only meaningful inside a
     // started session.
     if (!metaWritten.get(convKey)) return;
-    append(convKey, path, serializeTranscript([usageLine({ at: Date.now(), usage })]));
+    append(convKey, path, serializeTranscript([usageLine({ at: Date.now(), usage, model })]));
   }
 
   return {

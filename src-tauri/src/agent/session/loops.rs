@@ -188,6 +188,7 @@ impl Session {
                     input: usage.input,
                     output: usage.output,
                     cache_read: usage.cache_read,
+                    model: provider.model.clone(),
                     session_input: totals.input,
                     session_cache_read: totals.cache_read,
                     session_requests: totals.requests,

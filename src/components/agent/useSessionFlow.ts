@@ -356,6 +356,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
           // The session's own last-request occupancy, so switching to it shows
           // its context ring right away instead of "本轮回复后显示".
           usage: parsed?.usage ?? null,
+          usageRequests: parsed?.usageRequests ?? [],
         }));
         transcriptRef.current.set(conv.key, path);
         // The record file already has the metadata (old records have none, the title falls back to the list side); it is not written twice, and the bookkeeping of the other sessions is not cleared either — the round that is still streaming needs it when it closes.

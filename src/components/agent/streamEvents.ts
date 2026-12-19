@@ -40,8 +40,8 @@ export interface StreamContext {
   persistTurn(convKey: string, turn: Turn, pathOverride?: string, force?: boolean): void;
   /** Append the compaction boundary to the record (a local session; the backend records a remote one). */
   persistCompact?(convKey: string, boundary: CompactBoundary): void;
-  /** Append the latest request's usage marker to the record (null clears it after a compaction). */
-  persistUsage?(convKey: string, usage: AgentUsage | null): void;
+  /** Append the latest request's usage marker to the record (null clears it after a compaction), with the model that served it. */
+  persistUsage?(convKey: string, usage: AgentUsage | null, model?: string): void;
   /** The session stopped generating (turn_end / error). */
   clearBusy(sessionId: string): void;
   /**
@@ -362,16 +362,25 @@ export function createStreamHandler(
           sessionRequests: event.sessionRequests,
           decodeMs: event.decodeMs,
         };
+        const request = {
+          at: Date.now(),
+          model: event.model,
+          input: event.input,
+          cacheRead: event.cacheRead,
+        };
         ctx.updateConv(conv.key, (c) => ({
           ...c,
           usage,
+          // Every request that reports usage joins the per-request list in
+          // request order; a compaction clears `usage` but not this history.
+          usageRequests: [...(c.usageRequests ?? []), request],
           // The request ended: its exact measured speed replaces the live
           // estimate in the same render, so the footer never shows both.
           liveSpeed: undefined,
         }));
         // Persisted per session so switching back to it (or a restart) shows
         // its own context occupancy instead of waiting for the next request.
-        ctx.persistUsage?.(conv.key, usage);
+        ctx.persistUsage?.(conv.key, usage, event.model);
         break;
       }
       case "notice": {

@@ -648,6 +648,7 @@ function ConversationBody({
             // An edit is always sendable: it is what stops the running turn.
             busy={activeBusy && !(editing && editing.convKey === activeConv?.key)}
             sessionId={activeConv?.sessionId ?? null}
+            usageRequests={activeConv?.usageRequests ?? []}
             canSend={Boolean(
               !activeConv?.agent &&
               activeConv?.sessionId &&

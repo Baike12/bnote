@@ -1536,6 +1536,79 @@
   font-size: 0.92em;
   opacity: 0.62;
 }
+.agent-ctx-cache-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  min-width: 0;
+}
+.agent-ctx-cache-toggle {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+.agent-ctx-cache-toggle:hover { color: var(--text); background: var(--bg3); }
+/* Per-request cache list: a flyout to the right of the context card. */
+.agent-ctx-requests {
+  position: absolute;
+  left: calc(100% + 8px);
+  bottom: 0;
+  width: 264px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg1);
+  box-shadow: 0 12px 28px var(--shadow);
+  font-size: 12px;
+  color: var(--text);
+}
+.agent-ctx-reqs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.agent-ctx-reqs li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.agent-ctx-req-model {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.agent-ctx-req-tokens {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.agent-ctx-req-rate {
+  flex-shrink: 0;
+  width: 46px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 
 /* Small spinner standing in for the ring while a reply streams. */
 .agent-meta-spinner {

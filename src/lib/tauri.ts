@@ -352,6 +352,8 @@ export type AgentEvent =
       input: number;
       output: number;
       cacheRead: number;
+      /** The wire model that served this request. */
+      model: string;
       sessionInput: number;
       sessionCacheRead: number;
       sessionRequests: number;

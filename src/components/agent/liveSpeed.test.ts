@@ -90,6 +90,7 @@ describe("createLiveSpeedMeter", () => {
       input: 1,
       output: 1,
       cacheRead: 0,
+      model: "m1",
       sessionInput: 1,
       sessionCacheRead: 0,
       sessionRequests: 1,

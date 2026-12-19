@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
 import { AgentMeta } from "./Composer";
 import type { ProviderQuota } from "@/lib/tauri";
-import type { AgentUsage } from "@/study/agentUsage";
+import type { AgentUsage, UsageRequest } from "@/study/agentUsage";
 
 /** One request: 1_660 output tokens decode to 166 tok/s in 10 s. */
 const usage = (decodeMs: number | null): AgentUsage => ({
@@ -31,6 +31,7 @@ async function mount(
   compacting = false,
   modelControl: ReactNode = null,
   quota: ProviderQuota | null = null,
+  usageRequests: UsageRequest[] = [],
 ): Promise<{ host: HTMLDivElement; unmount: () => Promise<void> }> {
   const host = document.createElement("div");
   document.body.append(host);
@@ -47,6 +48,7 @@ async function mount(
         modelControl,
         busy: false,
         sessionId: "s1",
+        usageRequests,
         canSend: true,
         sendTitle: "发送",
         onSend: () => {},
@@ -194,6 +196,75 @@ describe("AgentMeta's context breakdown tool list", () => {
     );
     expect(mcpRows).toContain("mcp__browseros__run700 tok");
     expect(host.querySelectorAll(".agent-ctx-tools")).toHaveLength(2);
+    await unmount();
+  });
+});
+
+/**
+ * The per-request cache list: the expand button on the cache hit rate row
+ * opens every request with its model, the API-reported cached token count and
+ * that request's own hit rate, newest first.
+ */
+describe("AgentMeta's per-request cache list", () => {
+  it("expands the cache hit rate into each request's model, tokens and rate", async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command !== "agent_context_breakdown") return null;
+      return { system: 0, tools: 0, mcpTools: 0, messages: 2_000, toolCosts: [] };
+    });
+    const requests: UsageRequest[] = [
+      { at: 10, model: "deepseek-v4.1-flash", input: 1_000, cacheRead: 0 },
+      { at: 20, model: "deepseek-v4.1-pro", input: 2_000, cacheRead: 1_500 },
+    ];
+    const { host, unmount } = await mount(
+      { ...usage(10_000), sessionInput: 3_000, sessionCacheRead: 1_500, sessionRequests: 2 },
+      null,
+      false,
+      null,
+      null,
+      requests,
+    );
+    await act(async () => {
+      (host.querySelector(".agent-ctx-trigger") as HTMLElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelectorAll(".agent-ctx-requests")).toHaveLength(0);
+
+    const toggle = () => host.querySelector<HTMLButtonElement>(".agent-ctx-cache-toggle");
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      toggle()?.click();
+    });
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+    const rows = Array.from(host.querySelectorAll(".agent-ctx-reqs li")).map((li) => ({
+      cells: Array.from(li.querySelectorAll("span")).map((s) => s.textContent),
+      title: li.getAttribute("title"),
+    }));
+    // Newest first: the model, the API-returned hit tokens and the request's rate.
+    expect(rows).toEqual([
+      {
+        cells: ["deepseek-v4.1-pro", "1.5k tok", "75%"],
+        title: "缓存命中 1500 / 输入 2000 tokens",
+      },
+      {
+        cells: ["deepseek-v4.1-flash", "0 tok", "0%"],
+        title: "缓存命中 0 / 输入 1000 tokens",
+      },
+    ]);
+
+    await act(async () => {
+      toggle()?.click();
+    });
+    expect(host.querySelectorAll(".agent-ctx-requests")).toHaveLength(0);
+    await unmount();
+  });
+
+  it("hides the expand button when the session reported no requests", async () => {
+    const { host, unmount } = await mount(usage(10_000));
+    await act(async () => {
+      (host.querySelector(".agent-ctx-trigger") as HTMLElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector(".agent-ctx-cache-toggle")).toBeNull();
     await unmount();
   });
 });

@@ -395,7 +395,7 @@ describe("stream events: event kinds that never touch the transcript", () => {
       sessionRequests: 2,
       decodeMs: 4_200,
     };
-    h.send({ type: "usage", ...usage });
+    h.send({ type: "usage", ...usage, model: "m1" });
     expect(h.convs()[0]?.usage).toEqual(usage);
     expect(h.convs()[0]?.liveSpeed).toBeUndefined();
     expect(h.convs()[0]?.entries).toHaveLength(0);

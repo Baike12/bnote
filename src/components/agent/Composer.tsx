@@ -9,8 +9,10 @@ import {
   formatTokenCount,
   formatTokensPerSecond,
   occupancyPercent,
+  requestHitRate,
   speedLabel,
   type AgentUsage,
+  type UsageRequest,
 } from "@/study/agentUsage";
 import { PERMISSION_MODES, ShieldIcon } from "./permissionModes";
 
@@ -157,12 +159,16 @@ function AgentContextBadge({
   usage,
   contextLimit,
   sessionId,
+  requests,
 }: {
   usage: AgentUsage | null;
   contextLimit: number;
   sessionId: string | null;
+  /** Every request of the session that reported usage (the per-request cache list). */
+  requests: UsageRequest[];
 }) {
   const [open, setOpen] = useState(false);
+  const [requestsOpen, setRequestsOpen] = useState(false);
   const [breakdown, setBreakdown] = useState<ContextBreakdown | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const ref = useRef<HTMLDivElement | null>(null);
@@ -195,7 +201,10 @@ function AgentContextBadge({
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        setRequestsOpen(false);
+      }
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -251,7 +260,10 @@ function AgentContextBadge({
             : "上下文占用:本轮回复后显示"
         }
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (open) setRequestsOpen(false);
+          setOpen(!open);
+        }}
       >
         <ContextRing pct={pct} />
       </button>
@@ -340,12 +352,56 @@ function AgentContextBadge({
           {rate !== null && (
             <div className="agent-ctx-cache">
               <span>缓存命中率</span>
-              <span className="agent-ctx-val">
-                {formatPercent(rate * 100)}
-                {latest !== null && (
-                  <span className="agent-ctx-latest">本轮 {formatPercent(latest * 100)}</span>
+              <span className="agent-ctx-cache-val">
+                <span className="agent-ctx-val">
+                  {formatPercent(rate * 100)}
+                  {latest !== null && (
+                    <span className="agent-ctx-latest">本轮 {formatPercent(latest * 100)}</span>
+                  )}
+                </span>
+                {requests.length > 0 && (
+                  <button
+                    type="button"
+                    className="agent-ctx-cache-toggle"
+                    aria-expanded={requestsOpen}
+                    aria-label="各请求缓存命中"
+                    title="各请求缓存命中"
+                    onClick={() => setRequestsOpen((v) => !v)}
+                  >
+                    {requestsOpen ? "▾" : "▸"}
+                  </button>
                 )}
               </span>
+            </div>
+          )}
+          {requestsOpen && requests.length > 0 && (
+            <div className="agent-ctx-requests" role="dialog" aria-label="各请求缓存命中">
+              <div className="agent-ctx-head">
+                <span>各请求缓存命中</span>
+                <span className="agent-ctx-sum">{requests.length} 次请求</span>
+              </div>
+              <ul className="agent-ctx-reqs">
+                {requests
+                  .slice()
+                  .reverse()
+                  .map((request, index) => {
+                    const hit = requestHitRate(request);
+                    return (
+                      <li
+                        key={`${request.at}-${requests.length - 1 - index}`}
+                        title={`缓存命中 ${request.cacheRead} / 输入 ${request.input} tokens`}
+                      >
+                        <span className="agent-ctx-req-model">{request.model || "—"}</span>
+                        <span className="agent-ctx-req-tokens">
+                          {formatTokenCount(request.cacheRead)} tok
+                        </span>
+                        <span className="agent-ctx-req-rate">
+                          {formatPercent(hit === null ? null : hit * 100)}
+                        </span>
+                      </li>
+                    );
+                  })}
+              </ul>
             </div>
           )}
         </div>
@@ -369,6 +425,7 @@ export function AgentMeta({
   modelControl,
   busy,
   sessionId,
+  usageRequests = [],
   canSend,
   sendTitle,
   onSend,
@@ -385,6 +442,8 @@ export function AgentMeta({
   modelControl?: ReactNode;
   busy: boolean;
   sessionId: string | null;
+  /** Every request of the session that reported usage, in request order. */
+  usageRequests?: UsageRequest[];
   canSend: boolean;
   sendTitle: string;
   onSend: () => void;
@@ -406,7 +465,12 @@ export function AgentMeta({
       {busy ? (
         <span className="agent-meta-spinner" aria-hidden="true" />
       ) : (
-        <AgentContextBadge usage={usage} contextLimit={contextLimit} sessionId={sessionId} />
+        <AgentContextBadge
+          usage={usage}
+          contextLimit={contextLimit}
+          sessionId={sessionId}
+          requests={usageRequests}
+        />
       )}
       <span className={`agent-meta-ctx${compacting ? " is-compacting" : ""}`}>
         {compacting ? "正在压缩上下文…" : contextLabel(usage, contextLimit)}

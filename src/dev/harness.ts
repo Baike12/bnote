@@ -191,6 +191,7 @@ declare global {
         remainingPercent: number;
         windows: { label: string; remainingPercent: number }[];
       } | null;
+      usageRequests?: { at: number; model: string; input: number; cacheRead: number }[];
     }) => () => void;
     /** Mount the real skill settings tab with stub rows (exact frontmatter flags), to verify the visibility badges. */
     __mountAgentSkillsTab: (skills: SkillInfo[]) => () => void;

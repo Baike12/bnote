@@ -25,7 +25,7 @@ import {
   type TranscriptAssistantLine,
   type TranscriptLine,
 } from "@/study/transcript";
-import type { AgentUsage } from "@/study/agentUsage";
+import type { AgentUsage, UsageRequest } from "@/study/agentUsage";
 import type { SubagentRun } from "@/components/agent/subagents";
 import { commandDisplay } from "@/agent/suggest";
 
@@ -376,6 +376,12 @@ export interface Conv {
   selection?: ModelSelection | null;
   /** The token usage of the last model request (the context usage = input + output). */
   usage: AgentUsage | null;
+  /**
+   * Every model request of the session that reported usage, in request order
+   * (the per-request cache list). Live events append; a restore rebuilds it
+   * from the record's usage lines.
+   */
+  usageRequests?: UsageRequest[];
   /**
    * Live decode speed of the request streaming now (tokens/second), written by
    * the panel's raw-event meter at most every 500 ms. The request's `usage`

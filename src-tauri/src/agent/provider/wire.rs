@@ -298,6 +298,14 @@ pub(super) fn openai_usage(v: &Value) -> Option<TokenUsage> {
     let cache_read = usage
         .pointer("/prompt_tokens_details/cached_tokens")
         .and_then(|v| v.as_u64())
+        .or_else(|| {
+            // DeepSeek's own API reports the cached share of prompt_tokens as
+            // prompt_cache_hit_tokens (prompt_tokens = hit + miss), without
+            // the OpenAI nested details object.
+            usage
+                .get("prompt_cache_hit_tokens")
+                .and_then(|v| v.as_u64())
+        })
         .unwrap_or(0);
     (input > 0 || output > 0).then_some(TokenUsage {
         input,

@@ -445,6 +445,16 @@ describe("transcript writer: the usage marker", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(sink.appended).toHaveLength(0);
   });
+
+  it("records the model that served the request alongside the usage", async () => {
+    const writer = makeWriter();
+    writer.persistUserLine("c1", { type: "user", at: 1, text: "问" });
+    writer.persistUsageLine("c1", usage, "deepseek-v4");
+    await vi.waitFor(() => expect(sink.appended).toHaveLength(2));
+    expect(lines(sink.appended[1].data)).toEqual([
+      { type: "usage", at: expect.any(Number), usage, model: "deepseek-v4" },
+    ]);
+  });
 });
 
 describe("transcript writer: the compaction boundary", () => {

@@ -11,6 +11,7 @@ import {
   sessionUsageFromRaw,
   transcriptTitle,
   usageLine,
+  usageRequestsFromRaw,
   userWriteLines,
   type TranscriptLine,
 } from "./transcript";
@@ -602,5 +603,63 @@ describe("the usage marker", () => {
 
   it("a malformed marker is dropped instead of breaking the restore", () => {
     expect(sessionUsageFromRaw('{"type":"usage","at":1,"usage":{"input":"bad"}}\n')).toBeNull();
+  });
+});
+
+describe("the per-request usage list", () => {
+  const request = {
+    input: 500,
+    output: 40,
+    cacheRead: 384,
+    sessionInput: 500,
+    sessionCacheRead: 384,
+    sessionRequests: 1,
+    decodeMs: 900,
+  };
+  const model = {
+    provider: "openai",
+    model: "deepseek-v4",
+    baseUrl: "https://api.deepseek.com",
+    maxTokens: 8_192,
+    contextWindow: 128_000,
+  };
+
+  it("lists one entry per usage line in record order with its own model", () => {
+    const raw = serializeTranscript([
+      { type: "meta", at: 1, model },
+      usageLine({ at: 2, usage: request, model: "deepseek-v4" }),
+      { type: "user", at: 3, text: "问" },
+      usageLine({
+        at: 4,
+        usage: { ...request, input: 800, cacheRead: 100 },
+        model: "deepseek-v4-pro",
+      }),
+    ]);
+    expect(usageRequestsFromRaw(raw)).toEqual([
+      { at: 2, model: "deepseek-v4", input: 500, cacheRead: 384 },
+      { at: 4, model: "deepseek-v4-pro", input: 800, cacheRead: 100 },
+    ]);
+  });
+
+  it("old records without a per-line model fall back to the model in force", () => {
+    const raw = serializeTranscript([
+      { type: "meta", at: 1, model },
+      { type: "usage", at: 2, usage: request },
+      { type: "model", at: 3, model: { ...model, model: "deepseek-v4-pro" } },
+      { type: "usage", at: 4, usage: request },
+    ]);
+    expect(usageRequestsFromRaw(raw).map((r) => r.model)).toEqual([
+      "deepseek-v4",
+      "deepseek-v4-pro",
+    ]);
+  });
+
+  it("drops the compaction's null marker but keeps the requests before it", () => {
+    const raw = serializeTranscript([
+      usageLine({ at: 1, usage: request, model: "m" }),
+      usageLine({ at: 2, usage: null }),
+    ]);
+    expect(usageRequestsFromRaw(raw)).toHaveLength(1);
+    expect(usageRequestsFromRaw(null)).toEqual([]);
   });
 });

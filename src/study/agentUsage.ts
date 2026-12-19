@@ -33,6 +33,29 @@ export interface AgentUsage {
 }
 
 /**
+ * One model request's provider-reported usage, as the per-request cache list
+ * shows it. Every number comes from the API's response (Anthropic
+ * cache_read_input_tokens / OpenAI cached_tokens / DeepSeek
+ * prompt_cache_hit_tokens); nothing here is estimated.
+ */
+export interface UsageRequest {
+  /** When the usage event arrived, milliseconds. */
+  at: number;
+  /** The wire model that served the request (empty on old records without one). */
+  model: string;
+  /** Prompt tokens the API reported, cache reads included. */
+  input: number;
+  /** Prompt tokens the API reported as served from its prompt cache. */
+  cacheRead: number;
+}
+
+/** One request's cache hit rate (0..1); null when the API reported no input. */
+export function requestHitRate(request: UsageRequest): number | null {
+  if (request.input <= 0) return null;
+  return Math.min(1, request.cacheRead / request.input);
+}
+
+/**
  * Compact token count, decimal units: 517 / 3.1k / 380k / 1.2M. Whole numbers
  * from 100 units up, one decimal below; the context footer, its hover card
  * and the title all read in the same unit.
