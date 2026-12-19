@@ -390,6 +390,45 @@ fn ingesting_output_advances_the_read_mark_exactly_once() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// A block wait without a cursor anchors at the call: output already in the
+/// tail must not release it, while an explicit cursor drains the backlog.
+#[tokio::test]
+async fn wait_without_a_cursor_ignores_output_already_ingested() {
+    let root = temp_root("wait-cursor");
+    let session = live_session(1, &root, None, 10);
+    let manager = manager_with(&[Arc::clone(&session)]);
+    session.ingest(b"old progress\n");
+
+    let waiter = {
+        let manager = manager_with(&[Arc::clone(&session)]);
+        tokio::spawn(async move {
+            manager
+                .wait_until(1, None, None, Duration::from_secs(5))
+                .await;
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    assert!(
+        !waiter.is_finished(),
+        "output printed before the call must not release the wait"
+    );
+    session.ingest(b"new progress\n");
+    tokio::time::timeout(Duration::from_secs(1), waiter)
+        .await
+        .expect("new output must release the block wait")
+        .expect("the waiter task joins");
+
+    tokio::time::timeout(
+        Duration::from_millis(200),
+        manager.wait_until(1, Some(0), None, Duration::from_secs(5)),
+    )
+    .await
+    .expect("the named cursor already has unread output");
+
+    manager.close_all();
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// Writes reach the PTY, and a resize is clamped before it reaches the kernel:
 /// a 0x0 or 65535 grid makes the ioctl fail or curses programs divide by zero.
 #[test]

@@ -83,13 +83,13 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "TaskOutput",
-        "Reads background task output. Ids carry a kind prefix: b<n> a detached shell command (Bash run_in_background, or a foreground Bash that hit its timeout), a<n> a subagent, t<n> an integrated terminal. With no id it lists every background task of this session. block=true waits until the task finishes (or the timeout expires, or wait_for appears in new output, or since has new output) before returning; the session is also woken automatically when a task finishes, so you rarely need block. A running background command whose output stops growing on an interactive prompt also wakes the session once. since is the cursor printed by the previous read: pass it back to get only the new output.",
+        "Reads background task output. Ids carry a kind prefix: b<n> a detached shell command (Bash run_in_background, or a foreground Bash that hit its timeout), a<n> a subagent, t<n> an integrated terminal. With no id it lists every background task of this session. block=true waits until the task finishes (or the timeout expires, or wait_for appears in new output, or since has new output) before returning; the session is also woken automatically when a task finishes, so you rarely need block. A running background command whose output stops growing on an interactive prompt also wakes the session once. since is the cursor printed by the previous read: pass it back to get only the new output. Without since, a block wait starts at the current end of output, so output already printed never ends the wait.",
         json!({
             "type": "object",
             "properties": {
                 "task_id": {"type": ["string", "integer"], "description": "Task id (b3 / a2 / t1); a bare number means shell task b<n>"},
                 "task_ids": {"type": "array", "items": {"type": "string"}, "description": "Several task ids at once"},
-                "since": {"type": "integer", "description": "Only output after this cursor (from the previous read)"},
+                "since": {"type": "integer", "description": "Only output after this cursor (from the previous read); omit it to start a block wait at the current end of output"},
                 "block": {"type": "boolean", "description": "Wait for completion or new output before returning"},
                 "timeout": {"type": "integer", "description": "Seconds to wait when block=true; default 30, max 300"},
                 "wait_for": {"type": "string", "description": "Return as soon as new output contains this text"}
@@ -109,7 +109,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Terminal",
-        "Drives the integrated terminal (a real PTY shell in the code pane). open starts a shell in cwd and returns its id t<n> — the workspace shows it in a tab, you may type into it, and this session is woken when the shell exits. read returns the output since a cursor (ANSI stripped); block=true waits for new output or for wait_for. write sends input to a terminal this session opened (user terminals are read-only). close ends the shell. Use a terminal for interactive work (a REPL, a dev server you want to see, ssh); use Bash for one-shot commands.",
+        "Drives the integrated terminal (a real PTY shell in the code pane). open starts a shell in cwd and returns its id t<n> — the workspace shows it in a tab, you may type into it, and this session is woken when the shell exits. read returns the output since a cursor (ANSI stripped); block=true waits for new output or for wait_for, and without since the wait starts at the current end of output. write sends input to a terminal this session opened (user terminals are read-only). close ends the shell. Use a terminal for interactive work (a REPL, a dev server you want to see, ssh); use Bash for one-shot commands.",
         json!({
             "type": "object",
             "properties": {
@@ -120,7 +120,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
                 "rows": {"type": "integer", "description": "open: rows (default 30)"},
                 "input": {"type": "string", "description": "write: the text to type"},
                 "newline": {"type": "boolean", "description": "write: append a newline (default true)"},
-                "since": {"type": "integer", "description": "read: only output after this cursor"},
+                "since": {"type": "integer", "description": "read: only output after this cursor; omit it to start a block wait at the current end of output"},
                 "block": {"type": "boolean", "description": "read: wait for new output before returning"},
                 "timeout": {"type": "integer", "description": "read with block: seconds to wait, default 30, max 300"},
                 "wait_for": {"type": "string", "description": "read with block: return as soon as new output contains this text"}

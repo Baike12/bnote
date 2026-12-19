@@ -442,13 +442,22 @@ impl TermManager {
     }
 
     /// Blocks until new output after `since` arrives (or `needle` shows up in
-    /// it, or the shell exits, or the deadline passes). Used by `TaskOutput`
-    /// and the `Terminal` read action so the agent can wait on a build instead
-    /// of polling.
-    pub async fn wait_until(&self, id: u64, since: u64, needle: Option<&str>, timeout: Duration) {
+    /// it, or the shell exits, or the deadline passes). `None` anchors the
+    /// wait at the output end of this call, so output already printed never
+    /// satisfies it; an explicit cursor names the read mark the caller has
+    /// already seen. Used by `TaskOutput` and the `Terminal` read action so
+    /// the agent can wait on a build instead of polling.
+    pub async fn wait_until(
+        &self,
+        id: u64,
+        since: Option<u64>,
+        needle: Option<&str>,
+        timeout: Duration,
+    ) {
         let Ok(session) = self.get(id) else {
             return;
         };
+        let since = since.unwrap_or_else(|| session.total_bytes());
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             let (notify, done) = {

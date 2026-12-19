@@ -378,8 +378,12 @@ impl Job {
 
     /// Waits until the job ends, new output arrives after `mark` (or, when
     /// `needle` is given, that text shows up in it), or the timeout elapses.
-    /// Same contract as the terminal's `wait_until`.
-    pub async fn wait_until(&self, mark: u64, needle: Option<&str>, timeout: Duration) {
+    /// `None` anchors the wait at the output end of this call, so output the
+    /// job already printed never satisfies a wait; an explicit mark names the
+    /// cursor the caller has already seen. Same contract as the terminal's
+    /// `wait_until`.
+    pub async fn wait_until(&self, mark: Option<u64>, needle: Option<&str>, timeout: Duration) {
+        let mark = mark.unwrap_or_else(|| self.mark());
         let guard = self.wait_guard();
         let deadline = Instant::now() + timeout;
         loop {

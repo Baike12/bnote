@@ -139,7 +139,10 @@ impl Session {
             .filter(|s| !s.is_empty());
         let mut out = String::new();
         for id in ids {
-            let since = input["since"].as_u64().unwrap_or(0);
+            // A missing cursor means "new output from now on" for the wait,
+            // while the read below still shows the full tail. Passing `0` to
+            // the wait made existing output satisfy it at once.
+            let since = input["since"].as_u64();
             if let Some(job) = self.ctx.jobs.get(&id) {
                 if block && job.is_running() {
                     job.wait_until(since, needle, timeout).await;
@@ -156,7 +159,7 @@ impl Session {
                 if !out.is_empty() {
                     out.push('\n');
                 }
-                out.push_str(&format_job(&job, since));
+                out.push_str(&format_job(&job, since.unwrap_or(0)));
             } else if let Some(text) = self.read_terminal(&id, since, block, needle, timeout).await
             {
                 if !out.is_empty() {
@@ -275,7 +278,7 @@ impl Session {
                 let Some(term_id) = input["term_id"].as_u64() else {
                     return ToolOutput::text(false, tool_use_error("term_id is required"));
                 };
-                let since = input["since"].as_u64().unwrap_or(0);
+                let since = input["since"].as_u64();
                 let block = input["block"].as_bool().unwrap_or(false);
                 let needle = input["wait_for"]
                     .as_str()
@@ -287,7 +290,7 @@ impl Session {
                 if block {
                     terminals.wait_until(term_id, since, needle, timeout).await;
                 }
-                match terminals.read_page(term_id, since, 20_000) {
+                match terminals.read_page(term_id, since.unwrap_or(0), 20_000) {
                     Ok((text, mark)) => ToolOutput::text(
                         true,
                         format!(
@@ -623,7 +626,7 @@ impl Session {
     async fn read_terminal(
         &self,
         id: &str,
-        since: u64,
+        since: Option<u64>,
         block: bool,
         needle: Option<&str>,
         timeout: std::time::Duration,
@@ -633,7 +636,9 @@ impl Session {
         if block {
             terminals.wait_until(term_id, since, needle, timeout).await;
         }
-        let (text, mark) = terminals.read_page(term_id, since, 20_000).ok()?;
+        let (text, mark) = terminals
+            .read_page(term_id, since.unwrap_or(0), 20_000)
+            .ok()?;
         Some(format!(
             "{} [terminal {}]\n{}\n(cursor: {})",
             id,

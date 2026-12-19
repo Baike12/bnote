@@ -190,7 +190,7 @@ async fn block_wait_returns_as_soon_as_new_output_arrives() {
     let waiter = {
         let job = job.clone();
         tokio::spawn(async move {
-            job.wait_until(0, None, std::time::Duration::from_secs(10))
+            job.wait_until(Some(0), None, std::time::Duration::from_secs(10))
                 .await;
         })
     };
@@ -211,7 +211,7 @@ async fn block_wait_with_a_needle_ignores_unrelated_output() {
     let waiter = {
         let job = job.clone();
         tokio::spawn(async move {
-            job.wait_until(0, Some("READY"), std::time::Duration::from_secs(1))
+            job.wait_until(Some(0), Some("READY"), std::time::Duration::from_secs(1))
                 .await;
         })
     };
@@ -227,6 +227,67 @@ async fn block_wait_with_a_needle_ignores_unrelated_output() {
         .await
         .expect("the needle releases the wait")
         .expect("the waiter task joins");
+}
+
+#[tokio::test]
+async fn block_wait_without_a_cursor_ignores_output_already_printed() {
+    let registry = JobRegistry::memory();
+    let job = registry.new_job(JobKind::Shell, "build", None, None, "s1", true);
+    job.push(b"==> 1/6 typecheck\n");
+    let waiter = {
+        let job = job.clone();
+        tokio::spawn(async move {
+            job.wait_until(None, None, std::time::Duration::from_secs(10))
+                .await;
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    assert!(
+        !waiter.is_finished(),
+        "output printed before the call must not release the wait"
+    );
+    job.push(b"==> 2/6 build\n");
+    tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+        .await
+        .expect("new output must release the block wait")
+        .expect("the waiter task joins");
+}
+
+#[tokio::test]
+async fn block_wait_without_a_cursor_matches_the_needle_only_after_it_starts() {
+    let registry = JobRegistry::memory();
+    let job = registry.new_job(JobKind::Shell, "server", None, None, "s1", true);
+    job.push(b"server READY\n");
+    let waiter = {
+        let job = job.clone();
+        tokio::spawn(async move {
+            job.wait_until(None, Some("READY"), std::time::Duration::from_secs(1))
+                .await;
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    assert!(
+        !waiter.is_finished(),
+        "a match in earlier output must not release the wait"
+    );
+    job.push(b"second READY\n");
+    tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+        .await
+        .expect("a match in new output releases the wait")
+        .expect("the waiter task joins");
+}
+
+#[tokio::test]
+async fn an_explicit_cursor_returns_unread_output_without_waiting() {
+    let registry = JobRegistry::memory();
+    let job = registry.new_job(JobKind::Shell, "build", None, None, "s1", true);
+    job.push(b"already printed\n");
+    tokio::time::timeout(
+        std::time::Duration::from_millis(200),
+        job.wait_until(Some(0), None, std::time::Duration::from_secs(5)),
+    )
+    .await
+    .expect("the named cursor already has unread output");
 }
 
 #[test]
@@ -282,7 +343,7 @@ async fn an_active_blocking_waiter_owns_the_completion_wake() {
     let waiter = {
         let job = job.clone();
         tokio::spawn(async move {
-            job.wait_until(0, None, std::time::Duration::from_secs(5))
+            job.wait_until(Some(0), None, std::time::Duration::from_secs(5))
                 .await;
         })
     };
@@ -309,7 +370,7 @@ async fn an_aborted_waiter_rearms_the_completion_wake() {
     let waiter = {
         let job = job.clone();
         tokio::spawn(async move {
-            job.wait_until(0, None, std::time::Duration::from_secs(5))
+            job.wait_until(Some(0), None, std::time::Duration::from_secs(5))
                 .await;
         })
     };
