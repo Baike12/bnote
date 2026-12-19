@@ -224,6 +224,7 @@ pub(crate) async fn start_session(
         vision: std::sync::atomic::AtomicBool::new(resolved.vision),
         extra_roots,
         invest_scope: invest_scope.clone(),
+        invest_db: Some(state.invest_db.clone()),
     });
     let session = Arc::new(create_session(SessionSeed {
         id: id.clone(),

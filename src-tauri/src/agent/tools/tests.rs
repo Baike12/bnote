@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::agent::permissions::Mode;
 
 mod file_tools;
+mod invest;
 
 fn ctx(vault: &Path, data_dir: &Path) -> ToolContext {
     ToolContext {
@@ -28,6 +29,7 @@ fn ctx(vault: &Path, data_dir: &Path) -> ToolContext {
         vision: AtomicBool::new(true),
         extra_roots: Vec::new(),
         invest_scope: None,
+        invest_db: None,
     }
 }
 

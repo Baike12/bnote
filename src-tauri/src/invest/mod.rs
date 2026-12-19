@@ -10,6 +10,8 @@
 //! - [`sectors`] — SW industry skeleton + sector index bars
 //! - [`docs`]   — the Markdown document index + FTS5 retrieval plane
 //! - [`ontology`] — entities / relations / mentions (the knowledge graph)
+//! - [`indicators`] — pure technical-indicator math over daily bars
+//! - [`report`] — scoped queries + compact Markdown for the invest tools
 //! - [`ingest`] — sources.yaml parsing + the fetch→process→store pipeline
 //! - [`quotes`] — quotes.yaml: pluggable quote providers (H7)
 //! - [`skill`]  — per-scope SKILL.md / MEMORY.md with versioning
@@ -20,12 +22,14 @@ pub mod backtest;
 pub mod db;
 pub mod docs;
 pub mod forecast;
+pub mod indicators;
 pub mod ingest;
 pub mod instruments;
 pub mod kline;
 pub mod model;
 pub mod ontology;
 pub mod quotes;
+pub mod report;
 pub mod sectors;
 pub mod skill;
 

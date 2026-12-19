@@ -11,6 +11,7 @@ use super::text::{
 
 mod admission;
 mod compaction;
+mod invest_context;
 mod mcp_catalog;
 mod plan;
 mod todo;
@@ -474,6 +475,7 @@ fn dispatch_session_with_mcp(id: &str, mcp: Arc<McpManager>) -> Session {
             vision: std::sync::atomic::AtomicBool::new(false),
             extra_roots: Vec::new(),
             invest_scope: None,
+            invest_db: None,
         }),
         app: None,
         context_window: 1_000,

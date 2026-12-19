@@ -259,6 +259,14 @@ pub fn registry() -> Vec<AgentDefinition> {
                 "Grep",
                 "WebFetch",
                 "read_skill",
+                "invest_overview",
+                "invest_kline",
+                "invest_indicators",
+                "invest_financials",
+                "invest_fund_flow",
+                "invest_events",
+                "invest_peers",
+                "invest_forecasts",
                 "TodoWrite",
                 "TodoRead",
                 "UpdateGoal",
@@ -444,6 +452,33 @@ mod tests {
             let tools = def.effective_tools();
             assert!(!tools.iter().any(|t| t == "Write" || t == "Edit"));
             assert!(!tools.iter().any(|t| t == "Bash"));
+        }
+    }
+
+    #[test]
+    fn the_invest_agent_gets_the_data_tools_and_no_shell() {
+        let invest = definition("invest").unwrap();
+        let tools = invest.effective_tools();
+        for name in [
+            "Read",
+            "Write",
+            "Edit",
+            "read_skill",
+            "invest_overview",
+            "invest_kline",
+            "invest_indicators",
+            "invest_financials",
+            "invest_fund_flow",
+            "invest_events",
+            "invest_peers",
+            "invest_forecasts",
+        ] {
+            assert!(tools.iter().any(|t| t == name), "missing {name}");
+        }
+        // No shell (Bash would let the model read or write invest.db directly)
+        // and no Skill / mcp / Agent surface in invest mode.
+        for name in ["Bash", "Terminal", "Skill", "mcp", "Agent"] {
+            assert!(!tools.iter().any(|t| t == name), "unexpected {name}");
         }
     }
 

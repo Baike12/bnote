@@ -209,6 +209,7 @@ impl Session {
             vision: std::sync::atomic::AtomicBool::new(child_provider.vision),
             extra_roots: Vec::new(),
             invest_scope: self.ctx.invest_scope.clone(),
+            invest_db: self.ctx.invest_db.clone(),
         });
         let workdir_s = self
             .ctx

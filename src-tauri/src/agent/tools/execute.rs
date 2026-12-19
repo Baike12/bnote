@@ -480,19 +480,18 @@ async fn execute_text(
             }
         }
         "read_skill" => {
-            // The scope comes from the session, never from the tool input:
-            // one session sees exactly one scope's bundle.
+            // The invest workspace is machine-level (`~/.bnote/invest/`), not
+            // the notebook vault; the scope comes from the session, never from
+            // the tool input, so one session sees exactly one scope's bundle.
             let Some(scope) = ctx.invest_scope.as_deref() else {
                 return (
                     false,
                     "no invest scope: this session is not scoped to an instrument".into(),
                 );
             };
-            let Some(vault) = ctx.vault.as_deref() else {
-                return (false, "no vault is open".into());
-            };
+            let root = crate::invest::root_dir();
             let part = input["part"].as_str().unwrap_or("all");
-            match crate::invest::skill::read_bundle(std::path::Path::new(vault), scope) {
+            match crate::invest::skill::read_bundle(&root, scope) {
                 Ok(bundle) => {
                     let text = match part {
                         "skill" => bundle.skill,
@@ -571,6 +570,12 @@ async fn execute_text(
             let args = input["args"].as_str().unwrap_or_default();
             match skills.model_load(skill_name, args) {
                 Ok(content) => (true, content),
+                Err(e) => (false, e),
+            }
+        }
+        name if super::invest::is_invest_tool(name) => {
+            match super::invest::run(ctx, name, input).await {
+                Ok(out) => (out.ok, out.text),
                 Err(e) => (false, e),
             }
         }

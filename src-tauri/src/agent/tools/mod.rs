@@ -101,6 +101,10 @@ pub struct ToolContext {
     /// `invest::skill::read` — scope isolation lives in the model, not in the
     /// prompt: the tool has no path parameter to misuse.
     pub invest_scope: Option<String>,
+    /// The shared invest SQLite handle (`AppState::invest_db`). Tools prefer
+    /// their own read-only connection on the on-disk library and use this
+    /// handle when no file exists (in-memory tests).
+    pub invest_db: Option<crate::invest::db::Db>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -361,6 +365,7 @@ pub fn canonical(name: &str) -> &str {
 mod edit_match;
 mod execute;
 mod file_io;
+pub(crate) mod invest;
 mod pdf;
 mod read;
 mod schemas;
