@@ -10,6 +10,7 @@ import { focusAgentComposer } from "@/code/agentFocus";
 import { openSavedSession } from "@/code/openSession";
 import { loadSessionRecency } from "@/code/sessionRecency";
 import { buildSessionSwitcher } from "@/code/sessionSwitcher";
+import { imeApply, imeSyncToEditor } from "@/editor/imeSwitch";
 
 /**
  * The Agent region's switcher: the coding sessions of the recent projects in
@@ -45,6 +46,17 @@ export function SessionSwitcher() {
     setIndex(0);
     setOpenedAt(loadSessionRecency());
     void useProjectSidebarStore.getState().refresh(useAppStore.getState().recentCodeProjects);
+  }, [open]);
+
+  // IME follow: session search is ASCII typing (project names are English) —
+  // switch to the English source while the switcher is open, hand it back on
+  // close through the shared IME scope.
+  useEffect(() => {
+    if (!open) return;
+    const { settings } = useAppStore.getState();
+    if (!settings.ime.enabled) return;
+    imeApply(settings.ime.normalSource);
+    return () => imeSyncToEditor();
   }, [open]);
 
   const rows = useMemo(

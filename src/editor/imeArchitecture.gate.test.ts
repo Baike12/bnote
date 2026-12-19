@@ -269,6 +269,13 @@ describe("each text surface declares one input scope", () => {
     expect(switcher).toContain("imeApply(settings.ime.normalSource)");
   });
 
+  it("the agent session switcher stays ASCII: project names are English", () => {
+    const switcher = read("src/components/agent/SessionSwitcher.tsx");
+    expect(switcher).toContain("if (!open) return;");
+    expect(switcher).toContain("imeApply(settings.ime.normalSource)");
+    expect(switcher).toContain("imeSyncToEditor()");
+  });
+
   it("a surface that captures Chinese text uses the transient helper", () => {
     const todo = read("src/components/daily/QuickTodoModal.tsx");
     expect(todo).toContain("imeBeginTransientChinese()");
