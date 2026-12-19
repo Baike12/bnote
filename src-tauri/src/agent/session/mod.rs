@@ -20,6 +20,7 @@ mod dispatch;
 mod goal;
 mod history;
 mod loops;
+mod mcp_catalog;
 mod occupancy;
 use occupancy::{PromptSnapshot, UsageAnchor};
 mod schedule;
@@ -52,7 +53,7 @@ use super::types::{AgentEvent, ChatItem, Content, InlineImage, ToolDef, UsageTot
 use crate::remote::events::SessionEventBus;
 use crate::remote::Origin;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use tauri::Emitter;
@@ -277,6 +278,12 @@ pub struct Session {
     /// style file or the setting takes effect on the next message.
     pub output_style: Mutex<super::output_style::OutputStyle>,
     pub mcp: Arc<McpManager>,
+    /// MCP tools whose schemas the model has fetched through ToolSearch; only
+    /// these are declared in the request's tool block beside the built-ins.
+    loaded_mcp_tools: Mutex<BTreeSet<String>>,
+    /// Deferred MCP catalog names the model has seen (opening listing plus
+    /// announced deltas); None until the opening listing is built.
+    mcp_seen: Mutex<Option<BTreeSet<String>>>,
     /// The model this session requests with. Swappable: the composer changes
     /// the model or the thinking level of an open session and the next round
     /// picks it up. A request in flight holds its own `Arc`, so a swap never
@@ -469,58 +476,6 @@ pub fn tool_use_error(message: impl AsRef<str>) -> String {
     format!("<tool_use_error>{}</tool_use_error>", message.as_ref())
 }
 
-/// The tool definitions a session advertises: the definition's whitelist from
-/// the built-in schemas, then every tool of the connected MCP servers when the
-/// whitelist names `mcp`.
-///
-/// An MCP tool is a first-class tool: the model calls `mcp__server__tool`
-/// directly, exactly like a built-in, with the schema the server advertised.
-/// They are declared after the built-ins and carry `mcp_server`, so the cache
-/// breakpoint on the last built-in keeps the built-in prefix cached when a
-/// server's catalog changes (see `provider::tool_cache_markers`).
-fn tool_defs_for(def: &super::defs::AgentDefinition, mcp: &super::mcp::McpManager) -> Vec<ToolDef> {
-    let tools = def.effective_tools();
-    if tools.is_empty() {
-        // Defensive: a definition may deliberately register no tools. The
-        // provider then omits the tools field instead of sending an empty one.
-        return Vec::new();
-    }
-    let mut defs: Vec<ToolDef> = super::tools::tool_schemas()
-        .iter()
-        .filter(|(name, _, _)| tools.iter().any(|t| t == name))
-        .map(|(name, description, schema)| ToolDef {
-            name: (*name).to_string(),
-            description: (*description).to_string(),
-            input_schema: schema.clone(),
-            mcp_server: None,
-        })
-        .collect();
-    if def.mcp_enabled() {
-        for tool in mcp.tools().iter() {
-            defs.push(ToolDef {
-                name: tool.name.clone(),
-                description: tool.description.clone(),
-                input_schema: tool.input_schema.clone(),
-                mcp_server: super::mcp::split_name(&tool.name)
-                    .map(|(server, _)| server.to_string()),
-            });
-        }
-    }
-    // The spawnable agent types belong in the tool description (CC's default),
-    // so the model knows what `subagent_type` accepts.
-    if let Some(task) = defs.iter_mut().find(|d| d.name == "Agent") {
-        let listing = super::defs::subagent_listing();
-        if !listing.is_empty() {
-            let mut lines = String::from("\n\nAvailable agent types for subagent_type:");
-            for (id, description) in listing {
-                lines.push_str(&format!("\n- {}: {}", id, description));
-            }
-            task.description.push_str(&lines);
-        }
-    }
-    defs
-}
-
 /// The anchor of a seeded history: the last message the user typed.
 ///
 /// Exact only for histories rebuilt from a session record (restore / fork): a
@@ -565,6 +520,7 @@ impl Session {
     /// to. A live session records its own anchor in `send`.
     pub fn seed_history(&self, items: Vec<ChatItem>) {
         let anchor = seeded_prompt_anchor(&items);
+        self.rebuild_loaded_mcp_tools(&items);
         self.replace_history(items);
         if let Ok(mut guard) = self.last_prompt.lock() {
             *guard = anchor;
@@ -602,7 +558,8 @@ impl Session {
     }
 
     fn tool_defs(&self) -> Vec<ToolDef> {
-        let mut defs = tool_defs_for(&self.def, &self.mcp);
+        let loaded = self.loaded_mcp_names();
+        let mut defs = mcp_catalog::tool_defs_for(&self.def, &self.mcp, &loaded);
         // A session without the terminal manager (a subagent has no window to
         // show one in) must not advertise a tool that can only fail.
         if self.ctx.terminals.is_none() {
@@ -732,6 +689,8 @@ pub fn create_session(seed: SessionSeed) -> Session {
         skills_seen: Mutex::new(super::skills::SeenSkills::default()),
         output_style: Mutex::new(style),
         mcp: seed.mcp,
+        loaded_mcp_tools: Mutex::new(BTreeSet::new()),
+        mcp_seen: Mutex::new(None),
         provider: RwLock::new(seed.provider),
         selection: Mutex::new(seed.selection),
         run: RunState::new(),

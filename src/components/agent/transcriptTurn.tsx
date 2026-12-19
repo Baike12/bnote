@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { workIcon, workStats, workStatsLabel } from "./turnStats";
 import { applySectionToggle, openWhenSettled, openWhileStreaming } from "./turnWork";
 import { useDisclosure } from "./transcriptDisclosure";
-import { workDurationLabel } from "./toolSummary";
+import { isSilentTool, workDurationLabel } from "./toolSummary";
 import { answerStepIndex, finalText, formatSessionTime, type ChatEntry } from "./model";
 import { writeClipboardText } from "@/lib/clipboard";
 import { type AgentCards } from "./agentCards";
@@ -104,7 +104,8 @@ export function TurnWork({
   children: ReactNode;
 }) {
   const turn = entry.turn;
-  const hasWork = Boolean(turn && (turn.tools.length > 0 || turn.thinking));
+  const visibleTools = turn ? turn.tools.filter((tool) => !isSilentTool(tool.name)) : [];
+  const hasWork = Boolean(turn && (visibleTools.length > 0 || turn.thinking));
   const { open, touched, update } = useDisclosure(disclosureKey, streaming);
   const sectionRef = useRef<HTMLDetailsElement | null>(null);
   // The state the DOM was last rendered with. A `toggle` that reproduces it is
@@ -160,8 +161,8 @@ export function TurnWork({
   // The header carries the turn's statistics (ZCode's summary group): what the
   // work amounted to, readable without opening anything. A turn that only
   // thought keeps the duration alone.
-  const stats = workStats(turn.tools);
-  const statsText = turn.tools.length > 0 ? workStatsLabel(stats, !streaming) : "";
+  const stats = workStats(visibleTools);
+  const statsText = visibleTools.length > 0 ? workStatsLabel(stats, !streaming) : "";
   return (
     <details
       ref={sectionRef}

@@ -103,6 +103,35 @@ describe("the work section at the streaming → done edge", () => {
     expect(section().open).toBe(false);
   });
 
+  it("a turn whose only tool is the silent ToolSearch draws no work section", () => {
+    const turn = newTurn(1_000);
+    pushToolStep(turn, "t1", 1_200);
+    turn.tools.push({
+      id: "t1",
+      name: "ToolSearch",
+      input: { query: "select:mcp__browseros__tabs" },
+      ok: true,
+    });
+    turn.turnMs = 4_000;
+    const entry: ChatEntry = { role: "assistant", text: "好了", at: 1_000, items: null, turn };
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root?.render(
+        createElement(TurnWork, {
+          entry,
+          streaming: false,
+          answer: true,
+          disclosureKey: "test:silent",
+          children: createElement("p", null, "回答正文"),
+        }),
+      );
+    });
+    expect(host.querySelector("details.agent-turn-work")).toBeNull();
+    expect(host.textContent).toContain("回答正文");
+  });
+
   it("the user's own toggle of the section outranks the collapse", () => {
     const { render, section, summary } = mount(workEntry(), true);
     expect(section().open).toBe(true);

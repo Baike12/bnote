@@ -199,3 +199,63 @@ export function agentTranscript(): BoxScenario {
     },
   };
 }
+
+export function agentToolSearchSilent(): BoxScenario {
+  return {
+    id: "agent-toolsearch-silent",
+    title: "ToolSearch meta-call is absorbed while the MCP call it enabled stays visible",
+    async run(ctx) {
+      const unmount = window.__mountAgentTranscript({
+        width: 520,
+        busy: true,
+        rows: [
+          {
+            kind: "tool",
+            id: "t1",
+            name: "ToolSearch",
+            input: { query: "select:mcp__browseros__tabs" },
+            output: '<functions><function>{"name":"mcp__browseros__tabs"}</function></functions>',
+            ok: true,
+          },
+          {
+            kind: "tool",
+            id: "t2",
+            name: "mcp__browseros__tabs",
+            input: {},
+            output: "[]",
+            ok: true,
+          },
+        ],
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#agent-transcript-host",
+        ".agent-scroll",
+        ".agent-turn-work",
+        ".agent-tool",
+      ]);
+      const cards = ctx.measureAll(".agent-tool");
+      ctx.check(
+        "ToolSearch is not drawn as a tool card",
+        cards.length === 1,
+        `got ${cards.length}`,
+      );
+      const text = document.querySelector("#agent-transcript-host")?.textContent ?? "";
+      ctx.check(
+        "no ToolSearch label leaks into the transcript",
+        !text.includes("ToolSearch"),
+        text.slice(0, 200),
+      );
+      const card = ctx.measure(".agent-tool");
+      const work = ctx.measure(".agent-turn-work");
+      ctx.inside("MCP tool card inside the work section", card, work, 2);
+      ctx.visible("MCP tool card visible", card, 100, 12);
+      const kind = ctx.element(".agent-tool-kind");
+      ctx.check(
+        "the visible card is the MCP call",
+        kind?.textContent === "已调用 MCP",
+        kind?.textContent ?? "",
+      );
+    },
+  };
+}

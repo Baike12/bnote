@@ -105,6 +105,14 @@ impl McpManager {
         manager
     }
 
+    /// Replaces the catalog in place, standing in for a reconnect's fresh
+    /// `tools/list` in session tests.
+    #[cfg(test)]
+    pub fn replace_catalog_for_test(&self, tools: Vec<McpTool>) {
+        let mut guard = self.tools.write().unwrap_or_else(|e| e.into_inner());
+        *guard = normalize_tools(tools);
+    }
+
     pub async fn call(
         &self,
         server: &str,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   canonicalToolName,
+  isSilentTool,
   mcpToolName,
   stripAgentTrailer,
   toolCanExpand,
@@ -40,6 +41,12 @@ describe("toolSummary", () => {
     expect(toolSummary("edit_file", { file_path: "a" }, false).kind).toBe("已编辑");
     expect(toolSummary("bash", { command: "ls" }, false).kind).toBe("已执行");
     expect(toolSummary("task", { description: "探索目录" }, false).kind).toBe("子代理");
+  });
+
+  it("absorbs ToolSearch as a silent meta-tool", () => {
+    expect(isSilentTool("ToolSearch")).toBe(true);
+    expect(isSilentTool("mcp__browseros__tabs")).toBe(false);
+    expect(isSilentTool("Agent")).toBe(false);
   });
 
   it("falls back to the tool name for unknown tools", () => {

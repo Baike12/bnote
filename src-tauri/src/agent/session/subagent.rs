@@ -248,6 +248,13 @@ impl Session {
         } else {
             vec![ChatItem::user_text(&prompt)]
         };
+        // A fork inherits the transcript, including any ToolSearch result, so
+        // it inherits the loaded MCP tools too; a fresh child starts empty.
+        let child_loaded_mcp = if fork {
+            super::mcp_catalog::loaded_mcp_tools_from_history(&items)
+        } else {
+            std::collections::BTreeSet::new()
+        };
         let label = child_def.display_name().to_string();
         let child_id_for_dir = format!(
             "agent-{}-{}",
@@ -300,6 +307,8 @@ impl Session {
             skills_seen: Mutex::new(Default::default()),
             output_style: Mutex::new(style.clone()),
             mcp: self.mcp.clone(),
+            loaded_mcp_tools: Mutex::new(child_loaded_mcp),
+            mcp_seen: Mutex::new(None),
             provider: RwLock::new(child_provider),
             selection: Mutex::new(child_selection),
             run: RunState::new(),

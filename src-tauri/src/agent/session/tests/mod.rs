@@ -11,6 +11,7 @@ use super::text::{
 
 mod admission;
 mod compaction;
+mod mcp_catalog;
 mod plan;
 mod todo;
 
@@ -23,83 +24,6 @@ fn tool_result(id: &str, content: &str) -> Content {
         diff: Vec::new(),
         diff_stats: None,
     }
-}
-
-#[test]
-fn mcp_tools_are_declared_like_builtins_after_them() {
-    let coding = crate::agent::defs::definition("coding").expect("coding");
-    let empty = crate::agent::mcp::McpManager::empty();
-    let names: Vec<String> = tool_defs_for(&coding, &empty)
-        .into_iter()
-        .map(|d| d.name)
-        .collect();
-    assert!(
-        !names
-            .iter()
-            .any(|name| name == "McpSearch" || name == "McpCall"),
-        "the gateway is gone: an MCP tool is called by its own name"
-    );
-
-    let catalog = vec![
-        crate::agent::mcp::McpTool {
-            name: "mcp__browseros__run".into(),
-            description: "run".into(),
-            input_schema: json!({"type": "object"}),
-        },
-        crate::agent::mcp::McpTool {
-            name: "mcp__browseros__tabs".into(),
-            description: "tabs".into(),
-            input_schema: json!({"type": "object"}),
-        },
-    ];
-    let mcp = crate::agent::mcp::McpManager::with_tools(catalog);
-    let defs = tool_defs_for(&coding, &mcp);
-    // The catalog follows the built-ins, sorted, each row carrying its
-    // server so the cache marker lands on the last built-in.
-    let tail: Vec<(&str, Option<&str>)> = defs
-        .iter()
-        .rev()
-        .take(2)
-        .rev()
-        .map(|d| (d.name.as_str(), d.mcp_server.as_deref()))
-        .collect();
-    assert_eq!(
-        tail,
-        vec![
-            ("mcp__browseros__run", Some("browseros")),
-            ("mcp__browseros__tabs", Some("browseros")),
-        ]
-    );
-    assert!(defs[..defs.len() - 2]
-        .iter()
-        .all(|d| d.mcp_server.is_none()));
-    assert_eq!(
-        defs.iter().map(|d| d.name.clone()).collect::<Vec<_>>(),
-        tool_defs_for(&coding, &mcp)
-            .into_iter()
-            .map(|d| d.name)
-            .collect::<Vec<_>>(),
-        "the advertised list must be byte-stable for an unchanged catalog"
-    );
-
-    // The study agent's narrow surface: its own built-ins, then the MCP tools.
-    let study = crate::agent::defs::definition("study").expect("study");
-    let with_mcp = tool_defs_for(&study, &mcp);
-    let builtins: Vec<&str> = with_mcp
-        .iter()
-        .filter(|d| d.mcp_server.is_none())
-        .map(|d| d.name.as_str())
-        .collect();
-    assert_eq!(
-        builtins,
-        vec!["Read", "EnterPlanMode", "ExitPlanMode", "Skill"]
-    );
-    assert_eq!(with_mcp.len(), builtins.len() + 2);
-    let without = tool_defs_for(&study, &empty);
-    assert_eq!(
-        without.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
-        vec!["Read", "EnterPlanMode", "ExitPlanMode", "Skill"]
-    );
 }
 
 /// The "edit and resend" rewind: the prompt and the whole turn it opened
@@ -496,6 +420,10 @@ fn the_escalation_never_lowers_the_configured_output_ceiling() {
 /// A minimal live session for the dispatch tests: no window, no provider
 /// request, a throwaway task id so no real todo/task file is read.
 fn dispatch_session(id: &str) -> Session {
+    dispatch_session_with_mcp(id, Arc::new(McpManager::empty()))
+}
+
+fn dispatch_session_with_mcp(id: &str, mcp: Arc<McpManager>) -> Session {
     let resolved = crate::agent::models::ResolvedModel {
         provider_id: "test".into(),
         provider_name: "test".into(),
@@ -523,7 +451,7 @@ fn dispatch_session(id: &str) -> Session {
         skills: crate::agent::skills::SkillCatalog::from_registry(
             crate::agent::skills::SkillRegistry { skills: Vec::new() },
         ),
-        mcp: Arc::new(super::McpManager::empty()),
+        mcp,
         provider: Arc::new(Provider::from_resolved(&resolved)),
         selection: crate::agent::models::ModelSelection {
             provider_id: "test".into(),

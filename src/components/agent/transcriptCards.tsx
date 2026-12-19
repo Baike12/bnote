@@ -9,7 +9,7 @@ import { ThinkingBlock } from "./ThinkingBlock";
 import { EditDiff } from "./EditDiff";
 import { lineDiff } from "./fileDiff";
 import { fileIconSrc } from "@/code/fileIcon";
-import { canonicalToolName, toolCanExpand, toolSummary } from "./toolSummary";
+import { canonicalToolName, isSilentTool, toolCanExpand, toolSummary } from "./toolSummary";
 import { useDisclosure } from "./transcriptDisclosure";
 import { type ToolRecord, type Turn, type TurnStep } from "./model";
 import { TodoRowView } from "./TodoPanel";
@@ -358,6 +358,7 @@ export function TurnSteps({
           return <AssistantText key={i} text={turn.text.slice(step.start, step.end)} />;
         }
         const tool = tools.get(step.id);
+        if (tool && isSilentTool(tool.name)) return null;
         return tool ? (
           <ToolRow
             key={i}

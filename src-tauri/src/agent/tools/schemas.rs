@@ -238,7 +238,7 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     ),
     (
         "Agent",
-        "Launch a new agent to handle complex, multi-step tasks autonomously. Each agent has its own context window, its own tools and returns a single final report, so it is the right tool for broad searches, independent sub-problems, or anything whose intermediate output would flood this conversation.\n\nWhen to use: the task matches an available agent type; answering means reading across several files or a whole codebase; you have independent sub-problems that can run in parallel; or a long tool result (test logs, a broad search) should stay out of this conversation — delegate it and keep the conclusion, not the file dumps.\n\nWhen NOT to use: a single-fact lookup where you already know the file, symbol or value — use Read, Glob or Grep directly; or work whose next step depends on the result before you can decide what to delegate. Once you delegate a search, do not run it yourself — wait for the report.\n\nUsage:\n- Launch every independent agent in ONE message (several Agent tool calls side by side) — they run in parallel. Calls beyond the user's concurrency setting queue and start as slots free up.\n- Give each agent a short 3-5 word description (the row the user watches) and a self-contained prompt with all the context it needs: what you are trying to accomplish, what you already learned or ruled out, the file paths and line numbers involved, and whether it should write code or only research. A fresh agent has not seen this conversation; terse command-style prompts produce shallow, generic work.\n- The agent's report is not visible to the user: relay what matters in your final message. Trust the report and do not duplicate the agent's work yourself.\n- Specify a subagent_type to pick a specialized agent type; omit it for general-purpose. To continue an agent you already launched (including one that stopped on an error), use SendMessage with its agentId instead of spawning a fresh one.\n- The default is foreground: the call returns with the report. With run_in_background: true it returns immediately and notifies you when it finishes; never fabricate or predict a pending agent's result — if the user asks mid-run, say it is still running. TaskStop with its agentId stops a running agent.\n- fork: true runs a forked worker that inherits this conversation's transcript instead of a fresh context; a fork always inherits the parent model, so model is ignored. Fork when the intermediate output is not worth keeping in your context — open-ended research questions (parallel forks for independent questions are cheap because they share your prompt cache) or implementation that needs more than a couple of edits. Do not poll or read its output file mid-run; wait for the completion notification.\n- If the user explicitly asks for parallel agents or delegation, you MUST send the Agent calls in one message; saying you will delegate without launching does not satisfy the request.",
+        "Launch a new agent to handle complex, multi-step tasks autonomously. Each agent has its own context window, its own tools and returns a single final report; use it for reading across several files or a codebase, independent parallel work, or long tool output that should stay out of this conversation. Do NOT use it for a single-fact lookup you can answer with Read, Glob or Grep directly, or for work whose next step depends on the result. Once delegated, do not duplicate its work.\n\nGive each agent a short 3-5 word `description` and a self-contained `prompt` (goal, what you learned or ruled out, file paths, whether to write code or only research). Launch independent agents in ONE message — they run in parallel (extras queue). The report is not visible to the user: relay it. `subagent_type` picks a type from the system-reminder (omit for general-purpose). Use SendMessage to continue a launched agent, TaskStop to stop it. Foreground returns the report; `run_in_background: true` returns immediately and notifies you on completion — never fabricate a pending result. `fork: true` inherits this transcript and parent model (`model` ignored). If the user explicitly asks for parallel agents or delegation, send all Agent calls in one message.",
         json!({
             "type": "object",
             "properties": {
@@ -361,6 +361,18 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
             "required": ["skill"]
         }),
     ),
+    (
+        "ToolSearch",
+        "Fetches full schema definitions for deferred MCP tools so they can be called. Deferred tools are not in your tool list; their names are listed in the opening system-reminder. Search the deferred catalog by keyword or fetch exact names; the matching schemas are returned and the tools join your tool list on the next request, after which call them directly by name. Do not call ToolSearch again for a tool already loaded. Query forms: \"select:name1,name2\" fetches exact tool names; keywords (e.g. \"browser screenshot\") search names and descriptions; prefix a term with + to require it. Use this for MCP tools instead of guessing or calling an unloaded tool.",
+        json!({
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "select:name1,name2 for exact names, or keywords with optional +required terms"},
+                "limit": {"type": "integer", "description": "Maximum keyword matches to return (default 5, max 20)"}
+            },
+            "required": ["query"]
+        }),
+    ),
 ])
 }
 
@@ -426,20 +438,37 @@ mod tests {
     }
 
     #[test]
-    fn the_agent_description_names_when_to_delegate_and_how_to_brief() {
+    fn the_agent_description_stays_concise_and_names_delegation_rules() {
         let description = tool_schemas()
             .iter()
             .find(|(name, _, _)| *name == "Agent")
             .map(|(_, description, _)| *description)
             .expect("Agent tool schema");
-        assert!(description.contains("When to use"));
-        assert!(description.contains("When NOT to use"));
-        // The old vague exclusion made the model do the work inline; the
-        // narrow one names the actual case that should stay local.
-        assert!(!description.contains("depends on what you are doing"));
-        assert!(description.contains("reading across several files"));
+        // The description owns the interface mechanics; behavioral guidance
+        // lives in SESSION_GUIDANCE.md, and the agent listing travels in the
+        // opening system-reminder so the tool description stays byte-stable.
+        assert!(description.contains("single-fact lookup"));
         assert!(description.contains("fork: true"));
         assert!(description.contains("user explicitly asks"));
+        assert!(!description.contains("Available agent types"));
+        assert!(
+            description.chars().count() < 1_300,
+            "Agent description grew back to {} chars",
+            description.chars().count()
+        );
+    }
+
+    #[test]
+    fn tool_search_takes_a_query_and_an_optional_limit() {
+        let (_, description, schema) = tool_schemas()
+            .iter()
+            .find(|(name, _, _)| *name == "ToolSearch")
+            .expect("ToolSearch schema");
+        assert!(description.contains("select:"));
+        assert_eq!(schema["required"], json!(["query"]));
+        assert_eq!(schema["properties"]["query"]["type"], "string");
+        assert_eq!(schema["properties"]["limit"]["type"], "integer");
+        assert!(!is_concurrency_safe("ToolSearch"));
     }
 
     #[test]

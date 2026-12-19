@@ -156,6 +156,14 @@ impl Session {
                     tool_use_error(format!("malformed mcp tool name: {}", name)),
                 );
             };
+            if !self.is_mcp_tool_loaded(name) {
+                return ToolOutput::text(
+                    false,
+                    tool_use_error(format!(
+                        "MCP tool {name} is deferred and has not been loaded: call ToolSearch with query \"select:{name}\" first, then call it on the next request"
+                    )),
+                );
+            }
             return self.run_mcp(server, tool, input).await;
         }
         // Session-owned tools (they touch session state, not just the context).
@@ -191,6 +199,12 @@ impl Session {
                 return ToolOutput::text(true, todo::text(&todos));
             }
             "UpdateGoal" => return self.update_goal(input),
+            "ToolSearch" => {
+                if !self.def.mcp_enabled() {
+                    return ToolOutput::text(false, tool_use_error("MCP 工具未启用"));
+                }
+                return self.tool_search(input);
+            }
             "ScheduleTask" => return self.schedule_task(input),
             "Bash" => {
                 return self.run_bash(input).await;

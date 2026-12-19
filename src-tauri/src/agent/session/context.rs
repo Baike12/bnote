@@ -634,6 +634,26 @@ impl Session {
                 }
             }
         }
+        // Deferred MCP tools are announced by name only; ToolSearch fetches
+        // the schemas on demand, so the tool block stays small.
+        if let Some(listing) = self.mcp_catalog_listing() {
+            sections.push_str(listing.trim_end());
+            sections.push_str("\n\n");
+        }
+        // The spawnable agent types travel in the conversation instead of the
+        // Agent tool's description: the description stays short and identical
+        // across sessions, so the tool block's cached prefix never changes
+        // with the listing.
+        if self.def.tool_enabled("Agent") {
+            let listing = crate::agent::defs::subagent_listing();
+            if !listing.is_empty() {
+                sections.push_str("# subagents\n\n可用 subagent_type(通过 Agent 工具启动):\n");
+                for (id, description) in listing {
+                    sections.push_str(&format!("- {}: {}\n", id, description));
+                }
+                sections.push('\n');
+            }
+        }
         if sections.trim().is_empty() {
             return None;
         }
@@ -684,6 +704,9 @@ impl Session {
             if let Some(delta) = self.take_skill_delta() {
                 out.push(delta);
             }
+        }
+        if let Some(delta) = self.take_mcp_delta() {
+            out.push(delta);
         }
         // Reading a file under a directory with its own AGENTS.md loads it
         // (CC's nested_memory attachment): a subdirectory's rules reach the

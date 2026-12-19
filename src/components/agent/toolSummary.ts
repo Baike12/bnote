@@ -136,6 +136,16 @@ export function toolCanExpand(name: string): boolean {
 }
 
 /**
+ * Meta-tools absorbed silently, the way CC hides ToolSearch and Codex skips
+ * its client tool_search call: the model fetches a deferred schema with them,
+ * but the schema is an implementation detail, not an action the reader took.
+ * The call stays in the record (restore needs it); only the row disappears.
+ */
+export function isSilentTool(name: string): boolean {
+  return canonicalToolName(name) === "ToolSearch";
+}
+
+/**
  * An Agent tool's result is addressed to the *model*: it carries the agent id
  * so a later SendMessage can continue that agent. The card is read by the
  * user, who needs the report and nothing else, so the id line is dropped

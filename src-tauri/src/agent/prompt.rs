@@ -290,14 +290,15 @@ pub fn skill_line(skill: &SkillInfo) -> String {
     )
 }
 
-/// The MCP block is deliberately constant per session: the catalog itself is
-/// the request's tool block (where a server changing is a real change anyway),
-/// never a list rendered into the system prompt.
+/// The MCP block is deliberately constant per session: the deferred catalog
+/// names travel in the opening system-reminder and the loaded schemas in the
+/// request's tool block, never in the system prompt (where a server changing
+/// would invalidate the cached prefix).
 fn mcp_section(connected: bool) -> String {
     if !connected {
         return "## MCP\n\n(未连接 MCP 服务器。)\n\n".into();
     }
-    "## MCP\n\nMCP 服务器的工具和内置工具一起声明在工具表里,名字是 mcp__<server>__<tool>,参数按各自的 schema。\n\n"
+    "## MCP\n\nMCP 服务器的工具默认延迟加载:开头的系统提醒只列出可用工具名;需要时先用 ToolSearch 取回完整 schema,再按 mcp__<server>__<tool> 调用。\n\n"
         .into()
 }
 
@@ -482,6 +483,10 @@ mod tests {
             "the model is told how an MCP tool is named"
         );
         assert!(
+            p.contains("ToolSearch") && p.contains("延迟加载"),
+            "the model is told MCP tools are deferred behind ToolSearch"
+        );
+        assert!(
             !p.contains("mcp__volcano__shell"),
             "the catalog stays out of the system prompt: it is the request's tool block"
         );
@@ -564,6 +569,11 @@ mod tests {
         assert!(p.contains("Use the Agent tool with a matching subagent"));
         assert!(p.contains("do not also perform the same searches yourself"));
         assert!(p.contains("subagent_type=explore"));
+        // The behavioral delegation rules live in SESSION_GUIDANCE.md, not in
+        // the Agent tool's schema (the schema only carries the interface).
+        assert!(p.contains("opening system-reminder"));
+        assert!(p.contains("Treat every Agent prompt as onboarding a fresh agent"));
+        assert!(p.contains("Never fabricate or predict a pending agent's result"));
         // Background work: the wake-up contract is cross-tool; the model must
         // not poll a running task in a loop.
         assert!(p.contains("you are woken automatically when it finishes"));
