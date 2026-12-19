@@ -13,8 +13,9 @@ import { CONFIG_FILE } from "../paths";
  * browser-measured invariants protocol in docs/TESTING.md.
  */
 
-const LEFT_DEFAULT = 280;
-const CENTER_DEFAULT = 680;
+const LIST_DEFAULT = 240;
+const AGENT_DEFAULT = 300;
+const CENTER_DEFAULT = 560;
 
 async function paneWidth(selector: string): Promise<number> {
   return browser.execute((sel: string) => {
@@ -100,25 +101,47 @@ describe("invest layout dividers (gesture level)", () => {
     });
   });
 
-  it("renders the default three-column widths", async () => {
-    await waitWidth(".invest-left", LEFT_DEFAULT);
+  it("renders the default four-column widths", async () => {
+    await waitWidth(".invest-list-col", LIST_DEFAULT);
+    await waitWidth(".study-left", AGENT_DEFAULT);
     await waitWidth(".invest-center", CENTER_DEFAULT);
+    const order = await browser.execute(() => {
+      const left = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().left ?? -1;
+      return [
+        left(".invest-list-col"),
+        left(".study-left"),
+        left(".invest-center"),
+        left(".study-right"),
+      ];
+    });
+    expect(order[0]).toBeLessThan(order[1]);
+    expect(order[1]).toBeLessThan(order[2]);
+    expect(order[2]).toBeLessThan(order[3]);
   });
 
   it("the middle divider follows the pointer (dx == width delta)", async () => {
     const before = await paneWidth(".invest-center");
-    await dragDivider(".resizer-content", 120, ".invest-center", before + 120);
+    await dragDivider(".resizer-content", 10, ".invest-center", before + 10);
     // The stored preference was committed, not just painted during the drag.
-    expect(await contentVar()).toBe(`${before + 120}px`);
+    expect(await contentVar()).toBe(`${before + 10}px`);
   });
 
-  it("the left divider transfers width between the adjacent columns (sum conserved)", async () => {
-    const leftBefore = await paneWidth(".invest-left");
+  it("the list rail divider grows only the rail and leaves the other columns alone", async () => {
+    const listBefore = await paneWidth(".invest-list-col");
+    const agentBefore = await paneWidth(".study-left");
     const centerBefore = await paneWidth(".invest-center");
-    await dragDivider(".resizer-agent", 80, ".invest-left", leftBefore + 80);
-    const leftAfter = await paneWidth(".invest-left");
+    await dragDivider(".resizer-invest-list", 10, ".invest-list-col", listBefore + 10);
+    expect(await paneWidth(".study-left")).toBe(agentBefore);
+    expect(await paneWidth(".invest-center")).toBe(centerBefore);
+  });
+
+  it("the agent divider transfers width between the adjacent columns (sum conserved)", async () => {
+    const agentBefore = await paneWidth(".study-left");
+    const centerBefore = await paneWidth(".invest-center");
+    await dragDivider(".resizer-agent", 80, ".study-left", agentBefore + 80);
+    const agentAfter = await paneWidth(".study-left");
     const centerAfter = await paneWidth(".invest-center");
-    expect(leftAfter + centerAfter).toBe(leftBefore + centerBefore);
+    expect(agentAfter + centerAfter).toBe(agentBefore + centerBefore);
   });
 
   it("the import scrim covers exactly the invest layout (anchoring contract)", async () => {
@@ -146,11 +169,14 @@ describe("invest layout dividers (gesture level)", () => {
       () => {
         if (!existsSync(CONFIG_FILE)) return false;
         const cfg = JSON.parse(readFileSync(CONFIG_FILE, "utf8")) as {
-          settings?: { investContentWidth?: number };
+          settings?: { investContentWidth?: number; investListWidth?: number };
         };
-        return cfg.settings?.investContentWidth !== undefined;
+        return (
+          cfg.settings?.investContentWidth !== undefined &&
+          cfg.settings?.investListWidth !== undefined
+        );
       },
-      { timeoutMsg: "config.json never recorded investContentWidth" },
+      { timeoutMsg: "config.json never recorded the invest column widths" },
     );
     await $(".invest-import-close").click();
     await browser.waitUntil(async () => !(await $(".invest-import-scrim").isExisting()), {

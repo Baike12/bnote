@@ -1,16 +1,25 @@
 /**
- * The invest layout's geometry: two stored pixel widths (left instrument
- * column + middle content column; the notes column takes the rest), clamped
- * the same way the study/code layouts are. Pure logic — no React, no store.
+ * The invest layout's geometry: three stored pixel widths (instrument-list
+ * rail + agent column + middle content column; the notes column takes the
+ * rest), clamped the same way the study/code/projects layouts are. Pure
+ * logic — no React, no store.
  */
 
-import { dragLeftEdge, dragMiddleEdge, RESIZER_WIDTH } from "@/study/layoutModel";
+import { dragLeftEdge, dragMiddleEdge, minColumnWidth, RESIZER_WIDTH } from "@/study/layoutModel";
 
 /** The column a resize operates on is never narrower than 10% of the layout. */
 export const INVEST_MIN_RATIO = 0.1;
-/** Default widths: the list stays scannable, the chart gets the bulk. */
-export const DEFAULT_INVEST_SIDE_WIDTH = 280;
-export const DEFAULT_INVEST_CONTENT_WIDTH = 680;
+/** Default widths fit the default 1280px window with the notes column above
+ * its 10% floor (240 + 300 + 560 + 9 chrome + 171 notes = 1280). */
+export const DEFAULT_INVEST_LIST_WIDTH = 240;
+export const DEFAULT_INVEST_AGENT_WIDTH = 300;
+export const DEFAULT_INVEST_CONTENT_WIDTH = 560;
+/** Hard floor of the instrument-list rail (below this a code + name do not fit). */
+export const INVEST_LIST_MIN_WIDTH = 180;
+/** Width the four-column chrome takes from the layout inside the window: the
+ * zero-width list seam, the two 3px card dividers and the 3px right inset.
+ * Mirrors the `9px` reserve in `.invest-layout` (styles/invest.css). */
+export const INVEST_CHROME_WIDTH = 9;
 
 /**
  * The middle column's vertical split: 0 = the golden-ratio default (the
@@ -53,11 +62,36 @@ export function detailDividerHeight(
   return clampInvestDetailHeight(m.startHeight - dy, m.marketHeight);
 }
 
-/** Clamps a stored width to sane bounds against the current window width. */
-export function normalizeInvestWidth(width: number, windowWidth: number): number {
+/**
+ * Clamps a stored width to sane bounds against the current window width.
+ * `fallback` is the default used when the stored value is not finite.
+ */
+export function normalizeInvestWidth(
+  width: number,
+  windowWidth: number,
+  fallback = DEFAULT_INVEST_LIST_WIDTH,
+): number {
   const max = Math.max(MIN_WIDTH, Math.round(windowWidth * (1 - 2 * INVEST_MIN_RATIO)));
-  if (!Number.isFinite(width)) return DEFAULT_INVEST_SIDE_WIDTH;
+  if (!Number.isFinite(width)) return fallback;
   return Math.round(Math.min(Math.max(width, MIN_WIDTH), max));
+}
+
+/**
+ * The instrument-list rail's divider seam (docs/TESTING.md, "the seam rule"):
+ * measurements are taken once at pointerdown, `dx` is the pointer offset, and
+ * `reservedWidth` is the width of the agent + content columns to its right
+ * (the notes column takes the remainder). The rail never squeezes those
+ * columns below their 10% floor.
+ */
+export function investListDividerWidth(
+  m: { listWidth: number; hostWidth: number; reservedWidth: number },
+  dx: number,
+): number {
+  if (!(m.hostWidth > 0)) return Math.round(m.listWidth);
+  const rightFloor = minColumnWidth(m.hostWidth);
+  const lo = INVEST_LIST_MIN_WIDTH;
+  const hi = m.hostWidth - m.reservedWidth - INVEST_CHROME_WIDTH - rightFloor;
+  return Math.round(Math.min(Math.max(m.listWidth + dx, lo), Math.max(lo, hi)));
 }
 
 /**

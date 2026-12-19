@@ -8,9 +8,10 @@ import { DRAWING_DEFAULT_HEIGHT, DRAWING_DEFAULT_WIDTH } from "@/app/drawingWind
 import { DEFAULT_AGENT_WIDTH, DEFAULT_CONTENT_WIDTH } from "@/study/layoutModel";
 import { DEFAULT_DAILY_WIDTH, DEFAULT_SIDE_WIDTH } from "@/projects/layoutModel";
 import {
+  DEFAULT_INVEST_AGENT_WIDTH,
   DEFAULT_INVEST_CONTENT_WIDTH,
   DEFAULT_INVEST_DETAIL_HEIGHT,
-  DEFAULT_INVEST_SIDE_WIDTH,
+  DEFAULT_INVEST_LIST_WIDTH,
 } from "@/invest/layoutModel";
 import { AgentImage } from "@/study/agentImages";
 import { DEFAULT_CODE_VIM, type CodeVimMode } from "./codeVim";
@@ -187,11 +188,12 @@ export interface Settings {
   projectsSideWidth: number;
   projectsDailyWidth: number;
   /**
-   * The invest mode columns: left "instrument list", middle "K-line +
-   * details", right "notes". Same pixel discipline as the other layouts —
-   * the notes column takes the rest.
+   * The invest mode columns: instrument-list rail, agent analysis, middle
+   * "K-line + details", right "notes". Same pixel discipline as the other
+   * layouts — the notes column takes the rest.
    */
-  investSideWidth: number;
+  investListWidth: number;
+  investAgentWidth: number;
   investContentWidth: number;
   /**
    * The invest middle column's vertical split: 0 = the golden-ratio default
@@ -285,7 +287,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notesPositionLocked: false,
   projectsSideWidth: DEFAULT_SIDE_WIDTH,
   projectsDailyWidth: DEFAULT_DAILY_WIDTH,
-  investSideWidth: DEFAULT_INVEST_SIDE_WIDTH,
+  investListWidth: DEFAULT_INVEST_LIST_WIDTH,
+  investAgentWidth: DEFAULT_INVEST_AGENT_WIDTH,
   investContentWidth: DEFAULT_INVEST_CONTENT_WIDTH,
   investDetailHeight: DEFAULT_INVEST_DETAIL_HEIGHT,
   studyEyeCare: false,

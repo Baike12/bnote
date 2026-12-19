@@ -522,11 +522,12 @@ window.__mountInvestLayout = () => {
     selectedTitle: "贵州茅台",
     bars: [],
     barsLoading: true,
-    leftPane: "list",
   });
   useAppStore.setState({ mode: "invest" });
   const root = createRoot(host);
-  root.render(createElement(InvestLayout));
+  root.render(
+    createElement(Fragment, null, createElement(InvestLayout), createElement(AgentWorkspace)),
+  );
   const load = window.setTimeout(() => {
     useInvestStore.setState({ bars, barsLoading: false });
   }, 0);

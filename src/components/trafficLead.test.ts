@@ -63,6 +63,11 @@ describe("traffic-light clearance follows the leftmost column", () => {
     const model = readFileSync("src/study/layoutModel.ts", "utf8");
     expect(model).toContain('"agent-focused" | "notes-focused" | null');
   });
+
+  it("invest's flat list rail owns the clearance and the agent header returns to normal padding", () => {
+    expect(declsOf(".invest-list-head")).toMatch(/padding-left:\s*var\(--study-lead/);
+    expect(declsOf(".study-layout.invest-layout .agent-header")).toMatch(/padding-left:\s*12px/);
+  });
 });
 
 /**

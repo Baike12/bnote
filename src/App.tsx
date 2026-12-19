@@ -84,7 +84,11 @@ import { normalizePageStep } from "@/study/reading";
 import { normalizeWebZoom } from "@/study/webZoom";
 import { normalizeAgentFont } from "@/study/agentFont";
 import { normalizeDailyWidth, normalizeSideWidth } from "@/projects/layoutModel";
-import { normalizeInvestDetailHeight, normalizeInvestWidth } from "@/invest/layoutModel";
+import {
+  DEFAULT_INVEST_AGENT_WIDTH,
+  normalizeInvestDetailHeight,
+  normalizeInvestWidth,
+} from "@/invest/layoutModel";
 import { normalizeTreeWidth } from "@/code/treeWidth";
 import { normalizeTermHeight } from "@/code/term/tabs";
 import { normalizeCodeFontSize } from "@/code/fontSize";
@@ -210,10 +214,15 @@ export default function App() {
       // fall back to the defaults.
       settings.projectsSideWidth = normalizeSideWidth(settings.projectsSideWidth);
       settings.projectsDailyWidth = normalizeDailyWidth(settings.projectsDailyWidth);
-      // The invest layout has its own two column widths; same clamping
-      // discipline as the other layouts (a legacy config has neither key, a
+      // The invest layout has its own three column widths; same clamping
+      // discipline as the other layouts (a legacy config has no agent key, a
       // hand-edited broken value falls back to the default).
-      settings.investSideWidth = normalizeInvestWidth(settings.investSideWidth, window.innerWidth);
+      settings.investListWidth = normalizeInvestWidth(settings.investListWidth, window.innerWidth);
+      settings.investAgentWidth = normalizeInvestWidth(
+        settings.investAgentWidth,
+        window.innerWidth,
+        DEFAULT_INVEST_AGENT_WIDTH,
+      );
       settings.investContentWidth = normalizeInvestWidth(
         settings.investContentWidth,
         window.innerWidth,

@@ -20,6 +20,7 @@ import { readFileSync } from "node:fs";
 
 const study = readFileSync("src/components/study/StudyLayout.tsx", "utf8");
 const code = readFileSync("src/components/code/CodeLayout.tsx", "utf8");
+const invest = readFileSync("src/components/invest/InvestLayout.tsx", "utf8");
 
 function expectInOrder(source: string, fragments: string[]): void {
   let at = -1;
@@ -143,6 +144,48 @@ describe("code layout: projects | agent | code | notes", () => {
   it("never mounts the study mode's panel kind", () => {
     expect(code).toContain('<AgentSlot kind="code" />');
     expect(code).not.toContain('<AgentSlot kind="study" />');
+  });
+});
+
+describe("invest layout: list | agent | content | notes", () => {
+  it("renders the four columns in order with a divider on every seam", () => {
+    expectInOrder(invest, [
+      '<div className="invest-list-col">',
+      "<InstrumentList />",
+      'className="study-resizer resizer-invest-list"',
+      '<div className="study-left">',
+      '<AgentSlot kind="invest" />',
+      'className="study-resizer resizer-agent"',
+      "invest-center content-pane",
+      'className="study-resizer resizer-content"',
+      'className="study-right"',
+      "<EditorPane />",
+    ]);
+  });
+
+  it("keeps the list and the agent permanent instead of a left-pane toggle", () => {
+    expect(invest).not.toContain("leftPane");
+    expect(invest).not.toContain("setLeftPane");
+    expect(invest).not.toContain("<InstrumentList /> :");
+  });
+
+  it("each divider commits its own invest column width", () => {
+    expect(invest).toContain('investListWidth: values["--invest-list-src"]');
+    expect(invest).toContain('investAgentWidth: values["--invest-agent-src"]');
+    expect(invest).toContain('investContentWidth: values["--invest-content-src"]');
+    expect(invest).toContain("investListDividerWidth(");
+    // Invest widths belong to invest mode only; the study/code keys appear
+    // nowhere in the layout.
+    expect(invest).not.toContain("studyAgentWidth");
+    expect(invest).not.toContain("studyContentWidth");
+    expect(invest).not.toContain("codeAgentWidth");
+    expect(invest).not.toContain("codeContentWidth");
+    expect(invest).not.toMatch(/drag(Left|Middle|Side)Edge\(/);
+  });
+
+  it("never mounts the study or code panel kind", () => {
+    expect(invest).not.toContain('<AgentSlot kind="study" />');
+    expect(invest).not.toContain('<AgentSlot kind="code" />');
   });
 });
 

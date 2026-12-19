@@ -32,10 +32,18 @@ export function investLayout(): BoxScenario {
     id: "invest-layout",
     title: "invest middle column golden-ratio split and list refresh geometry",
     async run(ctx) {
+      const previousSideWidth = window.__store.getState().settings.investListWidth;
+      ctx.cleanup(() => {
+        window.__store.getState().patchSettings({ investListWidth: previousSideWidth });
+      });
       const unmount = window.__mountInvestLayout();
       ctx.cleanup(unmount);
       await waitMounted(ctx, [
         ".invest-layout",
+        ".invest-list-col",
+        ".study-left .agent-header",
+        ".invest-center",
+        ".study-right",
         ".invest-market",
         ".invest-kline",
         ".invest-detail",
@@ -60,7 +68,7 @@ export function investLayout(): BoxScenario {
       const host = ctx.measure(".invest-kline-host");
       const refresh = ctx.measure('[data-testid="invest-list-refresh"]');
       const search = ctx.measure(".invest-list-search");
-      const left = ctx.measure(".invest-left");
+      const list = ctx.measure(".invest-list-col");
 
       ctx.inside("chart pane inside the market column", kline, market, 1);
       ctx.inside("detail pane inside the market column", detail, market, 1);
@@ -158,8 +166,127 @@ export function investLayout(): BoxScenario {
       // The list's refresh button lives in the search row and is reachable.
       ctx.visible("list refresh button is a real hit target", refresh, 28, 18);
       ctx.inside("refresh button inside the search row", refresh, search, 1);
-      ctx.inside("refresh button inside the left column", refresh, left, 1);
+      ctx.inside("refresh button inside the left column", refresh, list, 1);
       ctx.hitTest("refresh button is reachable", '[data-testid="invest-list-refresh"]');
+
+      // Four-column layout: list rail | agent | content | notes, like code
+      // mode's projects | agent | content | notes arrangement.
+      const layout = ctx.measure(".invest-layout");
+      const listResizer = ctx.measure(".resizer-invest-list");
+      const agent = ctx.measure(".study-left");
+      const agentResizer = ctx.measure(".resizer-agent");
+      const content = ctx.measure(".invest-center");
+      const contentResizer = ctx.measure(".resizer-content");
+      const notes = ctx.measure(".study-right");
+      const columns: Array<[string, Box]> = [
+        ["list", list],
+        ["agent", agent],
+        ["content", content],
+        ["notes", notes],
+      ];
+      for (const [name, box] of columns) {
+        ctx.visible(`${name} column visible`, box, 100, 200);
+        ctx.inside(`${name} column inside layout`, box, layout, 1);
+        ctx.inViewport(`${name} column in viewport`, box, 1);
+      }
+      for (let i = 0; i < columns.length; i += 1) {
+        for (let j = i + 1; j < columns.length; j += 1) {
+          ctx.disjoint(`${columns[i][0]} vs ${columns[j][0]}`, columns[i][1], columns[j][1]);
+        }
+      }
+      ctx.widthBetween("list rail keeps its default width", list, 238, 242);
+      ctx.widthBetween("agent column keeps its default width", agent, 298, 302);
+      ctx.widthBetween("content column keeps its default width", content, 558, 562);
+      ctx.widthBetween("notes column keeps at least 10%", notes, layout.width * 0.1 - 1);
+      ctx.widthBetween("list divider is the zero-width seam", listResizer, 0, 0.5);
+      ctx.hitTest("list divider seam is reachable", ".resizer-invest-list");
+      ctx.leftOf("list rail is left of the agent", list, agent, 1);
+      ctx.leftOf("agent is left of its resizer", agent, agentResizer);
+      ctx.leftOf("resizer sits before content", agentResizer, content);
+      ctx.leftOf("content is left of its resizer", content, contentResizer);
+      ctx.leftOf("notes column follows the resizer", contentResizer, notes);
+      ctx.visible("agent resizer visible", agentResizer, 1, 100);
+      ctx.visible("content resizer visible", contentResizer, 1, 100);
+      ctx.aligned("card columns share the top", agent, content, "top", 1);
+      ctx.aligned("card columns share the top with notes", content, notes, "top", 1);
+      ctx.aligned("card columns share the bottom", content, notes, "bottom", 1);
+      ctx.aligned("list rail sits on the layout left edge", list, layout, "left", 1);
+      ctx.aligned("list rail sits on the layout top edge", list, layout, "top", 1);
+      const listHead = ctx.measure(".invest-list-head");
+      const agentHeader = ctx.measure(".study-left .agent-header");
+      const agentHeaderFirst = ctx.measure(".study-left .agent-header > :first-child");
+      const viewBtn = ctx.measure(".invest-list-head .invest-view-btn");
+      ctx.inside("list header inside the rail", listHead, list, 1);
+      ctx.inside("agent header inside the agent column", agentHeader, agent, 1);
+      ctx.check(
+        "list header controls clear the traffic lights",
+        viewBtn.left >= 78,
+        `view toggle starts at ${Math.round(viewBtn.left)}px`,
+      );
+      // The list rail owns the clearance; the agent header must not keep the
+      // leftmost-column 78px lead (it sits second).
+      const agentLead = agentHeaderFirst.left - agent.left;
+      ctx.check(
+        "agent header keeps its normal padding",
+        agentLead <= 20,
+        `first agent header control starts ${Math.round(agentLead)}px from the card edge`,
+      );
+      ctx.heightBetween("list header height matches the shared head token", listHead, 30, 40);
+
+      // Dragging the list|agent divider grows only the rail; the agent and
+      // content columns keep their measured widths.
+      const listGrabX = listResizer.left + listResizer.width / 2;
+      const listGrabY = listResizer.top + listResizer.height / 2;
+      const listResizerEl = ctx.element(".resizer-invest-list") as HTMLElement;
+      listResizerEl.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 19,
+          buttons: 1,
+          clientX: listGrabX,
+          clientY: listGrabY,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerId: 19,
+          buttons: 1,
+          clientX: listGrabX + 40,
+          clientY: listGrabY,
+        }),
+      );
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          pointerId: 19,
+          clientX: listGrabX + 40,
+          clientY: listGrabY,
+        }),
+      );
+      const listAfter = await ctx.waitFor("list rail grew after the drag", () => {
+        const box = ctx.measure(".invest-list-col");
+        return Math.abs(box.width - (list.width + 40)) <= 3 ? box : null;
+      });
+      ctx.widthBetween(
+        "list rail grows with the drag",
+        listAfter,
+        list.width + 37,
+        list.width + 43,
+      );
+      ctx.widthBetween(
+        "agent column keeps its width",
+        ctx.measure(".study-left"),
+        agent.width - 1,
+        agent.width + 1,
+      );
+      ctx.widthBetween(
+        "content column keeps its width",
+        ctx.measure(".invest-center"),
+        content.width - 1,
+        content.width + 1,
+      );
     },
   };
 }

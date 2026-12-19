@@ -14,37 +14,55 @@ import { useInvestStore } from "@/invest/store";
 import {
   cycleIndex,
   detailDividerHeight,
+  investListDividerWidth,
   leftDividerWidths,
   middleDividerWidth,
   normalizeInvestWidth,
   scopeFor,
+  DEFAULT_INVEST_AGENT_WIDTH,
   DEFAULT_INVEST_DETAIL_HEIGHT,
-  DEFAULT_INVEST_SIDE_WIDTH,
+  DEFAULT_INVEST_LIST_WIDTH,
   DEFAULT_INVEST_CONTENT_WIDTH,
 } from "@/invest/layoutModel";
 import { isJsonPath } from "@/lib/path";
 
+/** Switches the list rail between the stock list and the sector list and
+ * lands on the first row of the new view (the middle column always shows
+ * something). Shared by the header toggle and ⌘⌥S. */
+function toggleInvestView() {
+  const state = useInvestStore.getState();
+  const nextKind = state.viewKind === "stocks" ? "sectors" : "stocks";
+  state.setViewKind(nextKind);
+  const first =
+    nextKind === "stocks"
+      ? (state.instruments.find((i) => i.watch) ?? state.instruments[0])
+      : state.sectors[0];
+  if (first) {
+    const scope =
+      nextKind === "stocks" ? scopeFor("stock", first.code) : scopeFor("sector", first.code);
+    void state.selectScope(scope, first.name);
+  }
+}
+
 /**
- * Invest-mode three-column layout: instrument list (left) | K-line + details
- * or the agent (middle) | notes (right), with draggable dividers on the
- * middle column's edges. The column-width model is the study layout's
- * (columns own the widths in px; the notes column takes the rest; drags write
- * CSS variables per frame and commit once on pointerup).
+ * Invest-mode four-column layout: instrument-list rail (leftmost, flat like
+ * the code projects rail) | agent analysis | K-line + details | notes, with
+ * draggable dividers between the columns. The column-width model is the study
+ * layout's (columns own widths in px; the notes column takes the rest; drags
+ * write CSS variables per frame and commit once on pointerup).
  *
- * The middle column hosts either the chart+details pane or the AgentPanel,
- * driven by the app store's `mainColumn` ("agent" | "content"). Unlike study
- * mode there is no order swap: the left column is the instrument list in
- * both placements, so focusing the agent only replaces the middle column's
- * content.
+ * The agent column is permanent instead of a list/agent toggle: the user sees
+ * the instrument list, the analysis and the chart at the same time. There is
+ * still no mainColumn order swap; the widths belong to the columns.
  */
 export function InvestLayout() {
-  const sideWidth = useAppStore((s) => s.settings.investSideWidth);
+  const sideWidth = useAppStore((s) => s.settings.investListWidth);
+  const agentWidth = useAppStore((s) => s.settings.investAgentWidth);
   const contentWidth = useAppStore((s) => s.settings.investContentWidth);
   const detailHeight = useAppStore((s) => s.settings.investDetailHeight);
   const patchSettings = useAppStore((s) => s.patchSettings);
   const currentFile = useAppStore((s) => s.currentFile);
-  const leftPane = useInvestStore((s) => s.leftPane);
-  const setLeftPane = useInvestStore((s) => s.setLeftPane);
+  const viewKind = useInvestStore((s) => s.viewKind);
   const selectedTitle = useInvestStore((s) => s.selectedTitle);
   const selectedScope = useInvestStore((s) => s.selectedScope);
   const refreshSnapshot = useInvestStore((s) => s.refreshSnapshot);
@@ -85,22 +103,7 @@ export function InvestLayout() {
       const next = docs[cycleIndex(index < 0 ? 0 : index, docs.length, delta)];
       if (next) store().openDoc(next.rel_path);
     };
-    const onToggleView = () => {
-      const state = store();
-      const nextKind = state.viewKind === "stocks" ? "sectors" : "stocks";
-      state.setViewKind(nextKind);
-      // Land on the first row of the new view so the middle column always
-      // shows something.
-      const first =
-        nextKind === "stocks"
-          ? (state.instruments.find((i) => i.watch) ?? state.instruments[0])
-          : state.sectors[0];
-      if (first) {
-        const scope =
-          nextKind === "stocks" ? scopeFor("stock", first.code) : scopeFor("sector", first.code);
-        void state.selectScope(scope, nextKind === "stocks" ? first.name : first.name);
-      }
-    };
+    const onToggleView = () => toggleInvestView();
     const onPeriod = (e: Event) => {
       const period = (e as CustomEvent<string>).detail;
       if (period === "1d" || period === "1w" || period === "1M") void store().setPeriod(period);
@@ -108,10 +111,16 @@ export function InvestLayout() {
     const onForecast = () => void store().runForecastReplay();
     const onBacktest = () => void store().runBacktest();
     const onImport = () => store().openImport();
-    // B9: the left column holds both the list and the agent panel; the chords
-    // (⌘⌥R list / ⌘⌥A analysis) flip between them without touching the middle.
-    const onFocusList = () => store().setLeftPane("list");
-    const onFocusAgent = () => store().setLeftPane("agent");
+    // The list rail and the agent are permanent columns now; the chords
+    // (⌘⌥R list / ⌘⌥A analysis) move focus into their inputs.
+    const onFocusList = () => {
+      hostRef.current?.querySelector<HTMLInputElement>(".invest-list-search input")?.focus();
+      setActiveKeyRegion("invest");
+    };
+    const onFocusAgent = () => {
+      setActiveKeyRegion("agent");
+      useAppStore.getState().runAgentPanelCommand("focus-input");
+    };
     // ⌘⌥P: land the detail tabs on knowledge and focus its search box.
     const onKnowledge = () => store().focusKnowledge();
     // C15: bare ↑/↓ walk the filtered list; Enter opens the scope's document.
@@ -176,29 +185,62 @@ export function InvestLayout() {
     startSplitDrag({ event, host: hostRef.current, variables, stored, compute, commit, onReset });
   }
 
+  /** The list|agent divider edits only the rail; the columns to its right keep
+   * their widths (agent + content are reserved so the notes column keeps its
+   * floor). */
+  function startListDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const host = hostRef.current;
+    if (!host) return;
+    const hostRect = host.getBoundingClientRect();
+    const list = host.querySelector(".invest-list-col");
+    const agent = host.querySelector(".study-left");
+    const content = host.querySelector(".invest-center");
+    if (!list || !agent || !content) return;
+    const listWidthNow = list.getBoundingClientRect().width;
+    const reserved = agent.getBoundingClientRect().width + content.getBoundingClientRect().width;
+    startDrag(
+      event,
+      ["--invest-list-src"],
+      { "--invest-list-src": sideWidth },
+      (dx) => ({
+        "--invest-list-src": investListDividerWidth(
+          { listWidth: listWidthNow, hostWidth: hostRect.width, reservedWidth: reserved },
+          dx,
+        ),
+      }),
+      (values) => patchSettings({ investListWidth: values["--invest-list-src"] }),
+      resetList,
+    );
+  }
+
+  /** The agent|content divider transfers width between the two columns; the
+   * list rail and the notes column stay put. */
   function startSideDrag(event: React.PointerEvent<HTMLDivElement>) {
     const host = hostRef.current;
     if (!host) return;
     const hostRect = host.getBoundingClientRect();
-    const left = host.querySelector(".invest-left");
+    const agent = host.querySelector(".study-left");
     const middle = host.querySelector(".invest-center");
-    if (!left || !middle) return;
-    const leftWidth = left.getBoundingClientRect().width;
+    if (!agent || !middle) return;
+    const leftWidth = agent.getBoundingClientRect().width;
     const middleWidth = middle.getBoundingClientRect().width;
     startDrag(
       event,
-      ["--invest-side-src", "--invest-content-src"],
-      { "--invest-side-src": sideWidth, "--invest-content-src": contentWidth },
+      ["--invest-agent-src", "--invest-content-src"],
+      { "--invest-agent-src": agentWidth, "--invest-content-src": contentWidth },
       (dx) => {
         const widths = leftDividerWidths({ leftWidth, middleWidth, hostWidth: hostRect.width }, dx);
-        return { "--invest-side-src": widths.left, "--invest-content-src": widths.middle };
+        return {
+          "--invest-agent-src": widths.left,
+          "--invest-content-src": widths.middle,
+        };
       },
       (values) =>
         patchSettings({
-          investSideWidth: values["--invest-side-src"],
+          investAgentWidth: values["--invest-agent-src"],
           investContentWidth: values["--invest-content-src"],
         }),
-      resetSide,
+      resetAgent,
     );
   }
 
@@ -229,9 +271,19 @@ export function InvestLayout() {
     );
   }
 
-  function resetSide() {
+  function resetList() {
     patchSettings({
-      investSideWidth: normalizeInvestWidth(DEFAULT_INVEST_SIDE_WIDTH, window.innerWidth),
+      investListWidth: normalizeInvestWidth(DEFAULT_INVEST_LIST_WIDTH, window.innerWidth),
+    });
+  }
+
+  function resetAgent() {
+    patchSettings({
+      investAgentWidth: normalizeInvestWidth(
+        DEFAULT_INVEST_AGENT_WIDTH,
+        window.innerWidth,
+        DEFAULT_INVEST_AGENT_WIDTH,
+      ),
     });
   }
 
@@ -282,29 +334,23 @@ export function InvestLayout() {
       ref={hostRef}
       style={
         {
-          "--invest-side-src": `${sideWidth}px`,
+          "--invest-list-src": `${sideWidth}px`,
+          "--invest-agent-src": `${agentWidth}px`,
           "--invest-content-src": `${contentWidth}px`,
           ...(detailHeight > 0 ? { "--invest-detail-h": `${detailHeight}px` } : {}),
         } as React.CSSProperties
       }
     >
-      <div className="study-left invest-left">
-        <div className="invest-left-head" data-tauri-drag-region="deep">
+      <div className="invest-list-col">
+        <div className="invest-list-head" data-tauri-drag-region="deep">
           <button
-            className={`invest-view-btn${leftPane === "list" ? " active" : ""}`}
-            onClick={() => setLeftPane("list")}
-            title="标的与板块列表"
+            className="invest-view-btn"
+            onClick={toggleInvestView}
+            title="切换标的 / 板块视图 (⌘⌥S)"
           >
-            列表
+            {viewKind === "stocks" ? "标的" : "板块"}
           </button>
-          <button
-            className={`invest-view-btn${leftPane === "agent" ? " active" : ""}`}
-            onClick={() => setLeftPane("agent")}
-            title="AI 分析当前标的 (⌘⌥A)"
-          >
-            分析
-          </button>
-          <span className="invest-left-spacer" />
+          <span className="invest-list-spacer" />
           <button
             className="invest-ingest-btn"
             title="导入标的 / K 线 / 财务 / 资金流（akshare 导出的 JSON）"
@@ -321,18 +367,25 @@ export function InvestLayout() {
             {busy === "ingest" ? "摄取中…" : "摄取"}
           </button>
         </div>
-        {/* B9: the agent lives in the LEFT column (the original brief and the
-           analyst's report both asked for it) — the middle column keeps the
-           chart + details permanently, so switching to the analysis pane no
-           longer makes every detail tab vanish. */}
-        {leftPane === "agent" ? <AgentSlot kind="invest" /> : <InstrumentList />}
+        <InstrumentList />
+      </div>
+      <div
+        className="study-resizer resizer-invest-list"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整标的列表宽度"
+        title="拖动调整标的列表宽度,双击恢复默认"
+        onPointerDown={startListDrag}
+      />
+      <div className="study-left">
+        <AgentSlot kind="invest" />
       </div>
       <div
         className="study-resizer resizer-agent"
         role="separator"
         aria-orientation="vertical"
-        aria-label="调整左栏宽度"
-        title="拖动调整左栏宽度,双击恢复默认"
+        aria-label="调整分析栏宽度"
+        title="拖动调整分析栏宽度,双击恢复默认"
         onPointerDown={startSideDrag}
       />
       <div className="invest-center content-pane">

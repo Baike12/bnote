@@ -144,7 +144,6 @@ beforeEach(() => {
     toast: null,
     backtestTick: 0,
     importOpen: false,
-    leftPane: "list",
     detailTabByScope: {},
     docByScope: {},
     knowledgeFocusTick: 0,
@@ -502,13 +501,11 @@ describe("import and quotes", () => {
     ).rejects.toThrow("INVALID_BAR");
   });
 
-  it("toggles the import dialog and the left pane", () => {
+  it("toggles the import dialog", () => {
     useInvestStore.getState().openImport();
     expect(useInvestStore.getState().importOpen).toBe(true);
     useInvestStore.getState().closeImport();
     expect(useInvestStore.getState().importOpen).toBe(false);
-    useInvestStore.getState().setLeftPane("agent");
-    expect(useInvestStore.getState().leftPane).toBe("agent");
   });
 
   it("appendQuery appends to the current query (a burst of keystrokes loses nothing)", () => {

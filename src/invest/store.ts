@@ -78,10 +78,6 @@ interface InvestState {
   backtestTick: number;
   /** The data-import dialog (A7: the import feature finally has an entry). */
   importOpen: boolean;
-  /** The left column hosts either the instrument list or the agent (B9: the
-   * chart stays put in the middle — the analyst reads the chart while the
-   * agent answers). */
-  leftPane: "list" | "agent";
   /** The detail tab per scope (B12: switching scopes remembers the tab). */
   detailTabByScope: Record<string, string>;
   /** The notes tab per scope (B12: the right column does the same). */
@@ -123,7 +119,6 @@ interface InvestState {
   clearToast: () => void;
   openImport: () => void;
   closeImport: () => void;
-  setLeftPane: (pane: "list" | "agent") => void;
   /** Re-reads the instrument/sector lists after an import changed the library. */
   reloadAfterImport: () => Promise<void>;
   /** The list's manual refresh (the DB changed outside the app): re-reads the
@@ -186,7 +181,6 @@ export const useInvestStore = create<InvestState>((set, get) => ({
   toast: null,
   backtestTick: 0,
   importOpen: false,
-  leftPane: "list",
   detailTabByScope: {},
   docByScope: {},
   knowledgeFocusTick: 0,
@@ -498,7 +492,6 @@ export const useInvestStore = create<InvestState>((set, get) => ({
   },
 
   openImport: () => set({ importOpen: true }),
-  setLeftPane: (pane) => set({ leftPane: pane }),
   closeImport: () => set({ importOpen: false }),
 
   reloadAfterImport: async () => {

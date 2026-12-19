@@ -239,7 +239,7 @@ Active while the invest mode's list / chart / detail panes have focus: instrumen
 | `Cmd+Alt+5` | 投资区：详情切到「知识」(⌘⌥5) — `invest.detail-tab-5` |
 | `Cmd+Alt+6` | 投资区：详情切到「预测」(⌘⌥6) — `invest.detail-tab-6` |
 | `Cmd+Alt+7` | 投资区：详情切到「回测」(⌘⌥7) — `invest.detail-tab-7` |
-| `Cmd+Alt+A` | 投资区：左栏切到 AI 分析(分析当前标的) — `invest.focus-agent` |
+| `Cmd+Alt+A` | 投资区：切换到 AI 分析输入框 — `invest.focus-agent` |
 | `Cmd+Alt+ArrowDown` | 投资区：下一个标的文档 Tab — `invest.next-doc` |
 | `Cmd+Alt+ArrowLeft` | 投资区：切换到上一个标的/板块(⌘⌥←) — `invest.prev-instrument` |
 | `Cmd+Alt+ArrowRight` | 投资区：切换到下一个标的/板块(⌘⌥→) — `invest.next-instrument` |
@@ -248,7 +248,7 @@ Active while the invest mode's list / chart / detail panes have focus: instrumen
 | `Cmd+Alt+F` | 投资区：用当前 Skill 回放一次预测(截至 10 个交易日前) — `invest.forecast-replay` |
 | `Cmd+Alt+N` | 投资区：切换到笔记区 — `region.focus-notes` |
 | `Cmd+Alt+P` | 投资区：全局知识检索(跨标的全文搜索) — `invest.search-knowledge` |
-| `Cmd+Alt+R` | 投资区：左栏切回标的列表(K 线 + 详情常驻中栏) — `invest.focus-market` |
+| `Cmd+Alt+R` | 投资区：聚焦标的列表 — `invest.focus-market` |
 | `Cmd+Alt+S` | 投资区：标的视图 ↔ 板块视图(⌘⌥S) — `invest.toggle-sector-view` |
 | `Enter` | 投资区：打开当前标的的文档(Enter) — `invest.open-doc` |
 

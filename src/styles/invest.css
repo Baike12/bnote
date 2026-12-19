@@ -2,26 +2,58 @@
 
    Imported by index.css. The import order is the cascade contract: a rule
    here must not depend on being moved relative to another file. */
+/* Four columns: flat instrument-list rail | agent | K-line + details | notes.
+   Mirrors .study-layout.with-projects: the rail and the dividers are
+   subtracted from the agent/content clamp bounds so the notes column keeps
+   its 10% floor, and the layout does not inset the window's left edge (the
+   flat rail reaches it). The 9px reserve is the real chrome: 0px list seam +
+   3px agent divider + 3px content divider + 3px right inset. */
 .invest-layout {
-  --agent-src: var(--invest-side-src, 280px);
-  --content-src: var(--invest-content-src, 680px);
+  --invest-list-w: clamp(180px, var(--invest-list-src, 240px), calc(100% - 9px - 30%));
+  --agent-src: var(--invest-agent-src, 300px);
+  --content-src: var(--invest-content-src, 560px);
+  --agent-w: clamp(10%, var(--agent-src), calc(100% - var(--invest-list-w) - 9px - 20%));
+  --content-w: clamp(
+    10%,
+    var(--content-src),
+    calc(100% - var(--invest-list-w) - 9px - 10% - var(--agent-w))
+  );
   /* The containing block for the layout's absolutely-positioned children
      (.invest-import-scrim, .invest-toast). Without it their containing block
      is the initial containing block (the window) — the scrim-over-the-whole-
      window incident. Full-bleed overlays are enforced by the anchoring gate
      (src/components/overlayAnchoring.gate.test.ts). */
+  min-width: 0;
+  padding-left: 0;
   position: relative;
 }
 
-/* The instrument list is the leftmost column, so its header yields the
-   traffic-light clearance (the same rule .agent-header follows above). */
-.invest-layout:not(.agent-focused) .invest-left-head {
-  padding-left: var(--study-lead, 12px);
+/* The instrument-list rail (leftmost) takes the traffic-light clearance; the
+   agent column is second, so its header keeps its normal padding even though
+   the study shell's leftmost-column rule names it. */
+.study-layout.invest-layout .agent-header {
+  padding-left: 12px;
 }
 
-/* Column headers: one shared height so the top border line runs straight
-   across the three columns (the .study-notes-head contract). */
-.invest-left-head,
+/* The rail is a flat column at the window edge (like .code-projects); the
+   divider beside it is the zero-width seam. */
+.invest-list-col {
+  flex: 0 0 var(--invest-list-w);
+  width: var(--invest-list-w);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.invest-list-col + .study-resizer {
+  flex: 0 0 0;
+  width: 0;
+}
+
+/* Column headers: one shared height so the top line runs straight across the
+   cards (the .study-notes-head contract). The flat rail's header has no
+   bottom border; it is window chrome like .code-projects-top. */
+.invest-list-head,
 .invest-center-head {
   flex: 0 0 auto;
   display: flex;
@@ -29,10 +61,15 @@
   gap: 6px;
   padding: 0 12px;
   min-height: var(--study-head-h);
+}
+.invest-center-head {
   border-bottom: 1px solid var(--border);
 }
+.invest-list-head {
+  padding-left: var(--study-lead, 12px);
+}
 
-.invest-left-spacer {
+.invest-list-spacer {
   flex: 1;
 }
 

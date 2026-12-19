@@ -261,10 +261,9 @@
 }
 
 /* ---------------------------------------------------------------------------
- * Invest mode: instrument list | K-line + details | notes. The shell reuses
- * the study layout's three-column skeleton (.study-layout classes): the only
- * mapping needed is the column widths — InvestLayout writes
- * --invest-side-src / --invest-content-src (px preferences) and this rule
- * feeds them into the study variables, so the clamp and resizer machinery
- * applies unchanged.
+ * Invest mode: instrument-list rail | agent | K-line + details | notes. It
+ * reuses the study layout's shell (.study-layout classes) with its own column
+ * variables (styles/invest.css): --invest-list-src / --invest-agent-src /
+ * --invest-content-src feed the study variables so the clamp and resizer
+ * machinery applies unchanged.
  * ------------------------------------------------------------------------- */

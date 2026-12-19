@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_INVEST_AGENT_WIDTH,
   DEFAULT_INVEST_CONTENT_WIDTH,
   DEFAULT_INVEST_DETAIL_HEIGHT,
-  DEFAULT_INVEST_SIDE_WIDTH,
+  DEFAULT_INVEST_LIST_WIDTH,
+  INVEST_LIST_MIN_WIDTH,
   clampInvestDetailHeight,
   cycleIndex,
   detailDividerHeight,
   filterInstruments,
+  investListDividerWidth,
   leftDividerWidths,
   middleDividerWidth,
   importTargetScope,
@@ -45,8 +48,8 @@ describe("the chart/detail vertical split", () => {
 
 describe("normalizeInvestWidth", () => {
   it("falls back to the default on a non-finite width", () => {
-    expect(normalizeInvestWidth(Number.NaN, 1000)).toBe(DEFAULT_INVEST_SIDE_WIDTH);
-    expect(normalizeInvestWidth(Number.POSITIVE_INFINITY, 1000)).toBe(DEFAULT_INVEST_SIDE_WIDTH);
+    expect(normalizeInvestWidth(Number.NaN, 1000)).toBe(DEFAULT_INVEST_LIST_WIDTH);
+    expect(normalizeInvestWidth(Number.POSITIVE_INFINITY, 1000)).toBe(DEFAULT_INVEST_LIST_WIDTH);
   });
 
   it("clamps to the 160px floor and the 80% window ceiling", () => {
@@ -60,6 +63,48 @@ describe("normalizeInvestWidth", () => {
     expect(normalizeInvestWidth(DEFAULT_INVEST_CONTENT_WIDTH, 2000)).toBe(
       DEFAULT_INVEST_CONTENT_WIDTH,
     );
+  });
+
+  it("keeps sane width defaults for the default 1280px window", () => {
+    // 240 + 300 + 560 + 9 chrome leaves the notes column ~171px (> 10%).
+    expect(DEFAULT_INVEST_LIST_WIDTH).toBe(240);
+    expect(DEFAULT_INVEST_AGENT_WIDTH).toBe(300);
+    expect(DEFAULT_INVEST_CONTENT_WIDTH).toBe(560);
+    expect(
+      DEFAULT_INVEST_LIST_WIDTH + DEFAULT_INVEST_AGENT_WIDTH + DEFAULT_INVEST_CONTENT_WIDTH,
+    ).toBeLessThanOrEqual(1280 - 9 - 128);
+  });
+
+  it("uses the supplied fallback for the agent column", () => {
+    expect(normalizeInvestWidth(Number.NaN, 2000, DEFAULT_INVEST_AGENT_WIDTH)).toBe(
+      DEFAULT_INVEST_AGENT_WIDTH,
+    );
+  });
+});
+
+describe("the instrument-list rail divider", () => {
+  const host = 1440;
+
+  it("moves the rail with the pointer while the reserved columns stay fixed", () => {
+    const m = { listWidth: 240, hostWidth: 1600, reservedWidth: 300 + 560 };
+    expect(investListDividerWidth(m, 40)).toBe(280);
+    expect(investListDividerWidth(m, -60)).toBe(180);
+  });
+
+  it("stops at the rail floor and at the notes column's 10% floor", () => {
+    const m = { listWidth: 240, hostWidth: host, reservedWidth: 300 + 560 };
+    expect(investListDividerWidth(m, -1000)).toBe(INVEST_LIST_MIN_WIDTH);
+    // 1440 - 860 - 9 - 144 = 427
+    expect(investListDividerWidth(m, 1000)).toBe(427);
+    // At the default 1280px window the rail stops at 283, leaving the notes
+    // column exactly 128px (10%): 1280 - 860 - 9 - 128 = 283.
+    const narrow = { listWidth: 240, hostWidth: 1280, reservedWidth: 300 + 560 };
+    expect(investListDividerWidth(narrow, 1000)).toBe(283);
+  });
+
+  it("never answers NaN for an unmeasured host", () => {
+    const m = { listWidth: 280, hostWidth: 0, reservedWidth: 1000 };
+    expect(investListDividerWidth(m, 30)).toBe(280);
   });
 });
 

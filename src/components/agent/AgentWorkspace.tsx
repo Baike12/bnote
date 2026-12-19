@@ -149,12 +149,9 @@ const IDLE_PANEL_GRACE_MS = 4000;
 
 export function AgentWorkspace() {
   const binding = useActiveBinding();
-  // Invest keeps the chart in the middle; the assistant column shows the
-  // instrument list or the agent (a toggle). When the list is on screen the
-  // agent has no visible slot, so it must not act as the active panel (the
-  // page-turn key and the panel commands would reach a hidden composer).
-  const investPane = useInvestStore((s) => s.leftPane);
-  const visible = binding !== null && (binding.kind !== "invest" || investPane === "agent");
+  // Every mode (including invest's four-column layout) mounts a permanent
+  // agent slot; the binding alone decides whether a panel is on screen.
+  const visible = binding !== null;
   const activeKey = visible && binding ? binding.key : null;
   const [panels, setPanels] = useState<MountedPanel[]>([]);
   const hiddenRef = useRef<HTMLDivElement | null>(null);

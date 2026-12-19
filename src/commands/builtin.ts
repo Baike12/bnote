@@ -983,10 +983,9 @@ const defs: CommandDef[] = [
     },
   },
   {
-    // B9: the middle column is permanent now, so this chord brings the LEFT
-    // column back to the list instead of hiding the agent.
+    // The list rail is permanent now; this chord focuses its search box.
     id: "invest.focus-market",
-    title: "左栏切回标的列表(K 线 + 详情常驻中栏)",
+    title: "聚焦标的列表",
     category: "投资",
     when: () => useAppStore.getState().mode === "invest",
     keepsPageFocus: true,
@@ -996,7 +995,7 @@ const defs: CommandDef[] = [
   },
   {
     id: "invest.focus-agent",
-    title: "左栏切到 AI 分析(分析当前标的)",
+    title: "切换到 AI 分析输入框",
     category: "投资",
     when: () => useAppStore.getState().mode === "invest",
     keepsPageFocus: true,

@@ -144,7 +144,6 @@ beforeEach(() => {
     toast: null,
     backtestTick: 0,
     importOpen: false,
-    leftPane: "list",
     detailTabByScope: {},
     docByScope: {},
     knowledgeFocusTick: 0,

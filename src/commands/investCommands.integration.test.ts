@@ -77,9 +77,10 @@ describe("the invest command surface", () => {
     }
   });
 
-  it("invest.focus-market and invest.focus-agent flip the left column's pane", () => {
-    // B9: the middle column is permanent; these chords switch the LEFT column
-    // between the list and the agent panel, both through window events.
+  it("invest.focus-market and invest.focus-agent focus the permanent columns", () => {
+    // The list rail and the agent column are permanent; these chords move
+    // focus into the list search box and the agent composer through window
+    // events handled by InvestLayout.
     const dispatch = vi.spyOn(window, "dispatchEvent");
     try {
       runCommand("invest.focus-market");
