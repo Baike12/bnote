@@ -1,0 +1,109 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vitest";
+import { FileTree } from "./FileTree";
+import { useCodeStore } from "../store";
+import type { CodeEntry, GitFileState, GitStatus } from "../types";
+
+/**
+ * The changed-files view of the tree is virtualized against the measured
+ * viewport height. A tree that mounts while the project scan is still empty
+ * renders `.code-tree-empty` first, so its scroll host appears on a later
+ * render; the observer has to attach to that element or the list is stuck at
+ * the overscan window (a dozen rows) and hides the rest of the change set.
+ */
+
+const entries: CodeEntry[] = Array.from({ length: 60 }, (_, i) => ({
+  path: `file-${String(i).padStart(2, "0")}.ts`,
+  name: `file-${String(i).padStart(2, "0")}.ts`,
+  isDir: false,
+  size: 10,
+}));
+
+const gitFiles: GitFileState[] = entries.map((entry) => ({
+  path: entry.path,
+  origPath: null,
+  index: " ",
+  worktree: "M",
+  added: 1,
+  removed: 1,
+  stagedAdded: 0,
+  stagedRemoved: 0,
+}));
+
+const git: GitStatus = {
+  isRepo: true,
+  root: "/repo",
+  branch: "main",
+  upstream: null,
+  ahead: 0,
+  behind: 0,
+  files: gitFiles,
+};
+
+function project(treeEntries: CodeEntry[]) {
+  return {
+    root: "/repo",
+    name: "repo",
+    isGit: true,
+    gitRoot: "/repo",
+    branch: "main",
+    tree: { entries: treeEntries, truncated: false },
+  };
+}
+
+const roots: Array<{ root: Root; host: HTMLDivElement }> = [];
+let restoreClientHeight: (() => void) | null = null;
+
+afterEach(async () => {
+  for (const { root, host } of roots.splice(0)) {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+  restoreClientHeight?.();
+  restoreClientHeight = null;
+  useCodeStore.setState({
+    project: null,
+    git: null,
+    diffOpen: false,
+    diffStaged: false,
+    diffFile: null,
+  });
+});
+
+describe("FileTree viewport measurement", () => {
+  it("fills the viewport after the tree mounts empty and receives its changes", async () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList?.contains("code-tree") ? 600 : 0;
+      },
+    });
+    restoreClientHeight = () => {
+      if (original) Object.defineProperty(HTMLElement.prototype, "clientHeight", original);
+      else delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+    };
+
+    useCodeStore.setState({ project: project([]), git: null, diffOpen: true });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push({ root, host });
+    await act(async () => {
+      root.render(createElement(FileTree, { activePath: null, onOpen: () => {} }));
+    });
+    expect(host.querySelector(".code-tree")).toBeNull();
+
+    await act(async () => {
+      useCodeStore.setState({ project: project(entries), git });
+    });
+
+    const rendered = host.querySelectorAll(".code-tree-row").length;
+    expect(rendered).toBeGreaterThan(12);
+    expect(rendered).toBeLessThanOrEqual(entries.length);
+  });
+});

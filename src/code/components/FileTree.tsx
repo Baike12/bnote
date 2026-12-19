@@ -94,7 +94,7 @@ export const FileTree = memo(function FileTree({
   const setDiffFile = useCodeStore((s) => s.setDiffFile);
   const focusRequest = useCodeStore((s) => s.treeFocus);
   const clearTreeFocus = useCodeStore((s) => s.clearTreeFocus);
-  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   // The row grid follows the code pane's font size: one number drives the CSS
@@ -111,16 +111,17 @@ export const FileTree = memo(function FileTree({
 
   // The viewport height changes with the middle column drag / the window
   // resize: without measuring it only a dozen rows could be rendered (an
-  // almost empty list).
+  // almost empty list). The host is state, not a ref: a tree that mounts empty
+  // and gets its rows later creates the scroll container on a later render,
+  // and the observer has to re-attach to that element.
   useEffect(() => {
-    const host = hostRef.current;
     if (!host) return;
     const update = () => setViewportHeight(host.clientHeight);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(host);
     return () => observer.disconnect();
-  }, []);
+  }, [host]);
 
   // A font-size change re-flows every row. scrollTop is in pixels, so without
   // this the reader lands on whatever file now covers the same offset; map the
@@ -130,12 +131,11 @@ export const FileTree = memo(function FileTree({
     const previous = rowHeightRef.current;
     rowHeightRef.current = rowHeight;
     if (previous === rowHeight) return;
-    const host = hostRef.current;
     if (!host) return;
     host.scrollTop = treeScrollTopForRow(scrollTopRef.current, previous, rowHeight, PAD);
     scrollTopRef.current = host.scrollTop;
     setScrollTop(host.scrollTop);
-  }, [rowHeight]);
+  }, [rowHeight, host]);
 
   const gitMap = useMemo(() => {
     const map = new Map<string, NonNullable<typeof git>["files"][number]>();
@@ -241,18 +241,16 @@ export const FileTree = memo(function FileTree({
     // the container is not); the coordinates are computed by the reveal effect
     // itself, and preventScroll keeps the browser from scrolling a second
     // time and skewing the result.
-    hostRef.current?.focus({ preventScroll: true });
+    host?.focus({ preventScroll: true });
     revealTo(target);
-  }, [focusRequest, clearTreeFocus, rowIndex, rows, revealTo]);
+  }, [focusRequest, clearTreeFocus, rowIndex, rows, revealTo, host]);
 
   // Scroll focusPath into the viewport. Only the DOM is scrolled, the focus
   // is not moved (it stays on the container), so there is no need to wait for
   // the window to render the element — and therefore no "scroll once, focus
   // once" two-pass timing.
   useEffect(() => {
-    if (!focusPath) return;
-    const host = hostRef.current;
-    if (!host) return;
+    if (!focusPath || !host) return;
     const index = rowIndex.get(focusPath);
     if (index === undefined) return;
     const top = PAD + index * rowHeight;
@@ -262,7 +260,7 @@ export const FileTree = memo(function FileTree({
       scrollTopRef.current = host.scrollTop;
       setScrollTop(host.scrollTop);
     }
-  }, [focusPath, revealTick, rowIndex, rowHeight]);
+  }, [focusPath, revealTick, rowIndex, rowHeight, host]);
 
   if (roots.length === 0) {
     return (
@@ -359,7 +357,7 @@ export const FileTree = memo(function FileTree({
         {
           const handle = activeCodeEditor();
           if (handle) handle.view.focus();
-          else hostRef.current?.blur();
+          else host?.blur();
         }
         break;
     }
@@ -370,7 +368,7 @@ export const FileTree = memo(function FileTree({
   return (
     <div
       className="code-tree"
-      ref={hostRef}
+      ref={setHost}
       tabIndex={-1}
       style={{ "--code-tree-row-h": `${rowHeight}px` } as CSSProperties}
       onScroll={(e) => {
