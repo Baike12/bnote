@@ -19,8 +19,9 @@ export const SCROLL_ROOT = ".agent-scroll, .agent-sub-body, .code-md-preview";
 /**
  * The scroll cap for a streaming turn: the scrollTop that puts the reply start
  * on the shade line. Measured once per turn from the live DOM — the shade line
- * is the bottom edge of the read shade (50% of the column), the reply start is
- * the bottom of the newest user row plus the entry gap.
+ * is the bottom edge of the read shade (1 - page step of the column, moved by
+ * the 阅读 setting), the reply start is the bottom of the newest user row plus
+ * the entry gap.
  */
 export function measureTurnCap(scroller: HTMLDivElement): number | null {
   const shade = scroller.parentElement?.querySelector<HTMLElement>(".agent-read-shade");

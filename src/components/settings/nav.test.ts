@@ -75,7 +75,9 @@ describe("the agent navigation follows the mode", () => {
 /**
  * A workspace mode's settings page exists only while that mode is on: opening
  * the settings in code mode must list the code pane's page, study mode the
- * reading and translation pages, notes mode the note editor's pages.
+ * translation page, notes mode the note editor's pages. The reading page is
+ * shared: the assistant column of every three-column workspace pages by the
+ * same read shade, so its setting is reachable in every mode.
  */
 describe("the navigation follows the workspace mode", () => {
   it("lists the code pane's page only in code mode", () => {
@@ -84,11 +86,15 @@ describe("the navigation follows the workspace mode", () => {
     }
   });
 
-  it("lists the study pages only in study mode", () => {
+  it("lists the reading page in every mode", () => {
     for (const mode of ALL_MODES) {
-      const ids = allIds(mode);
-      expect(ids.includes("reading"), mode).toBe(mode === "study");
-      expect(ids.includes("translate"), mode).toBe(mode === "study");
+      expect(allIds(mode).includes("reading"), mode).toBe(true);
+    }
+  });
+
+  it("lists the translation page only in study mode", () => {
+    for (const mode of ALL_MODES) {
+      expect(allIds(mode).includes("translate"), mode).toBe(mode === "study");
     }
   });
 

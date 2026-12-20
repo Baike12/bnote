@@ -218,10 +218,10 @@ export function ReadingTab() {
   const percent = Math.round(step * 100);
   return (
     <div className="settings-section">
-      <SettingsCard title="学习模式翻页">
+      <SettingsCard title="读阴影与翻页">
         <Row
           label="每次翻页的步长"
-          desc={`PageUp / PageDown 及绑定的快捷键，每次移动可见高度的 ${percent}%（默认 50%：翻页后上一屏的下半部分停在屏幕中央，新内容从下半屏进入）。`}
+          desc={`PageUp / PageDown 及绑定的快捷键，每次移动可见高度的 ${percent}%（默认 50%：翻页后上一屏的下半部分停在屏幕中央，新内容从下半屏进入）。上方压暗的已读区同时取余下的 ${100 - percent}%——PDF、网页与 Agent 面板共用这一个值。`}
           control={
             <RangeControl
               value={percent}
@@ -235,9 +235,11 @@ export function ReadingTab() {
         />
       </SettingsCard>
       <p className="setting-hint">
-        屏幕下方是刚进入的新内容（占可见高度的 {percent}%）；上方是刚读过、 正在移出的内容（占{" "}
-        {100 - percent}%），压暗后向边界渐隐，不画分界线，
-        两端保留阴影的圆角尖。两层只做视觉分区，不影响选中、批注和点击； 翻页落点会在 2%
+        阴影边界以上是已经读过的内容（占可见高度的 {100 - percent}
+        %），压暗后向边界渐隐，不画分界线，
+        两端保留阴影的圆角尖；边界以下是刚进入或即将翻入的新内容（占 {percent}%）。 学习模式的 PDF
+        与网页、Agent 面板共用同一条阴影线和同一个翻页步长。
+        两层只做视觉分区，不影响选中、批注和点击； 翻页落点会在 2%
         视口内微调，避免边界切在文字行中间。
       </p>
     </div>

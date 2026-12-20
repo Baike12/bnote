@@ -36,16 +36,19 @@ export interface NavGroup {
 /**
  * The groups every mode sees.
  *
- * 常规 is the application itself (vault, theme, focus, remote access) and
- * 输入与命令 is the input layer shared by the whole app (keybindings, vim,
- * snippets, IME, quick add). Neither belongs to one workspace, so they stay
- * in every mode's sidebar.
+ * 常规 is the application itself (vault, theme, the read shade and its page
+ * turn, focus, remote access) and 输入与命令 is the input layer shared by the
+ * whole app (keybindings, vim, snippets, IME, quick add). Neither belongs to
+ * one workspace, so they stay in every mode's sidebar: the assistant column
+ * pages by the same read shade the study content does, so its setting must be
+ * reachable from those modes too.
  */
 export const BASE_NAV_GROUPS: NavGroup[] = [
   {
     label: "常规",
     items: [
       { id: "general", label: "通用" },
+      { id: "reading", label: "阅读" },
       { id: "focus", label: "专注" },
       { id: "remote", label: "远程访问" },
     ],
@@ -65,9 +68,9 @@ export const BASE_NAV_GROUPS: NavGroup[] = [
 /**
  * The page of each workspace mode: it exists only while that mode is on.
  * Opening the settings in code mode lists the code pane's page and not the
- * note editor's; study mode lists reading and translation. A mode without an
- * entry (the project board, the invest workspace) has no settings of its own
- * and shows only the shared groups.
+ * note editor's; study mode lists translation. A mode without an entry (the
+ * project board, the invest workspace) has no settings of its own and shows
+ * only the shared groups.
  */
 const MODE_NAV_GROUPS: Partial<Record<AppMode, NavGroup>> = {
   notes: {
@@ -80,10 +83,7 @@ const MODE_NAV_GROUPS: Partial<Record<AppMode, NavGroup>> = {
   },
   study: {
     label: "学习",
-    items: [
-      { id: "reading", label: "阅读" },
-      { id: "translate", label: "翻译" },
-    ],
+    items: [{ id: "translate", label: "翻译" }],
   },
   code: {
     label: "代码",

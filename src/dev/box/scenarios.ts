@@ -6,6 +6,7 @@ import { investLayout } from "./scenariosInvest";
 import { quiet, waitMounted } from "./scenariosHelpers";
 import {
   agentComposer,
+  agentReadShade,
   agentSkillHint,
   agentTodos,
   agentToolSearchSilent,
@@ -687,6 +688,7 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
   agentCacheRequests(),
   agentTodos(),
   agentTranscript(),
+  agentReadShade(),
   agentToolSearchSilent(),
   agentCodeLine(),
   agentCodeWrap(),

@@ -6,11 +6,14 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   type Ref,
   type RefObject,
   type UIEvent,
 } from "react";
+import { useAppStore } from "@/state/appStore";
+import { normalizePageStep } from "@/study/reading";
 import { type ChatEntry } from "./model";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
@@ -536,10 +539,31 @@ export function AgentTranscript({
             </>
           )}
         </div>
-        <div className="agent-read-guide" aria-hidden="true">
-          <div className="agent-read-shade" />
-        </div>
+        <ReadGuide />
       </div>
     </DisclosureContext.Provider>
+  );
+}
+
+/**
+ * The top read veil of the column: the same veil as the PDF and web readers
+ * (`.pdf-read-shade`) — the already-read content above the page-turn boundary
+ * dims out, no divider line, rounded tips at both ends. Its height is the
+ * complement of the shared page step (`--read-old`), so the 阅读 setting moves
+ * the boundary here exactly as it does in the study content column.
+ *
+ * Only this overlay subscribes to the setting: a step change repaints the
+ * veil without re-rendering the transcript rows.
+ */
+function ReadGuide() {
+  const step = normalizePageStep(useAppStore((s) => s.settings.studyPageStep));
+  return (
+    <div
+      className="agent-read-guide"
+      aria-hidden="true"
+      style={{ "--read-old": `${Math.round((1 - step) * 100)}%` } as CSSProperties}
+    >
+      <div className="agent-read-shade" />
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useAppStore } from "@/state/appStore";
+import { normalizePageStep } from "@/study/reading";
 import { setAgentPageTurn } from "@/study/pageTurn";
 import type { Conv } from "./model";
 import { setScrollTop } from "./panelScroll";
@@ -105,16 +106,15 @@ export function useTranscriptScroll(args: {
     const pageBy = (direction: 1 | -1) => {
       const scroller = scrollRef.current;
       if (!scroller) return;
-      // Flip around the shade line — the content at the boundary becomes the
-      // new top (the PDF flip's contract). The step is measured from the shade
-      // element itself, so the composer below the scroller can never leak into
-      // the distance: only the visible transcript part is scrolled.
-      const shade = scroller.parentElement?.querySelector(".agent-read-shade");
-      const lineY = shade
-        ? shade.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top
-        : scroller.clientHeight * useAppStore.getState().settings.studyPageStep;
+      // One flip moves the shared page step of the visible transcript, the PDF
+      // reader's contract: the shade above the boundary takes 1 - step, so the
+      // content at the boundary becomes the new top. Measured on the scroller
+      // itself, never the column — the composer below it is not part of what
+      // one page shows.
+      const step = normalizePageStep(useAppStore.getState().settings.studyPageStep);
+      const distance = Math.max(1, Math.round(scroller.clientHeight * step));
       if (direction === -1) followRef.current = false;
-      scroller.scrollBy({ top: direction * lineY, behavior: "smooth" });
+      scroller.scrollBy({ top: direction * distance, behavior: "smooth" });
     };
     setAgentPageTurn(
       { canFlip: () => true, prev: () => pageBy(-1), next: () => pageBy(1) },

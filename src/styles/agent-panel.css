@@ -1128,10 +1128,12 @@
   font-size: 12.5px;
 }
 
-/* Half-screen read shade of the assistant column: the same veil as the PDF
-   pane (see .pdf-read-guide there) — the top half dims out with a gradient
-   that tapers to its lightest tone at the boundary, no divider line, rounded
-   tips at both ends. Fixed to the viewport of the column, takes no events. */
+/* Read shade of the assistant column: the same veil and height model as the
+   PDF pane (see .pdf-read-guide there) — the content above the page-turn
+   boundary dims out with a gradient that tapers to its lightest tone at the
+   boundary, no divider line, rounded tips at both ends. The height is the
+   complement of the shared page step, written by Transcript's ReadGuide as
+   `--read-old`. Fixed to the viewport of the column, takes no events. */
 .agent-read-guide {
   position: absolute;
   inset: 0;
@@ -1144,7 +1146,7 @@
   left: 0;
   right: 0;
   top: 0;
-  height: 50%;
+  height: var(--read-old, 50%);
   background: linear-gradient(to bottom, var(--read-shade), var(--read-shade-edge));
 }
 .agent-read-shade::before,

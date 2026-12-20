@@ -259,3 +259,66 @@ export function agentToolSearchSilent(): BoxScenario {
     },
   };
 }
+
+/**
+ * The read shade of the assistant column shares the study readers' page step:
+ * the past content above the boundary takes 1 - step of the column height, and
+ * changing the 阅读 setting moves the boundary without remounting the panel.
+ */
+export function agentReadShade(): BoxScenario {
+  return {
+    id: "agent-read-shade",
+    title: "agent read shade height follows the shared page step",
+    async run(ctx) {
+      const store = window.__store.getState();
+      const previous = store.settings.studyPageStep;
+      ctx.cleanup(() => window.__store.getState().patchSettings({ studyPageStep: previous }));
+      store.patchSettings({ studyPageStep: 0.5 });
+      const unmount = window.__mountAgentTranscript({
+        width: 520,
+        rows: [{ kind: "text", text: "读阴影的高度由阅读设置决定。" }],
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#agent-transcript-host",
+        ".agent-transcript-wrap",
+        ".agent-read-guide",
+        ".agent-read-shade",
+      ]);
+
+      const wrap = ctx.measure(".agent-transcript-wrap");
+      const heightFor = (step: number) => wrap.height * (1 - step);
+      const shade = ctx.measure(".agent-read-shade");
+      ctx.inside("read shade inside the transcript column", shade, wrap, 1);
+      ctx.widthBetween("read shade spans the column width", shade, wrap.width - 1, wrap.width);
+      ctx.aligned("read shade hangs from the column top", shade, wrap, "top", 1);
+      ctx.heightBetween(
+        "default 50% step leaves a half-height shade",
+        shade,
+        heightFor(0.5) - 2,
+        heightFor(0.5) + 2,
+      );
+
+      const shadeHeight = () => {
+        const el = ctx.element(".agent-read-shade");
+        return el === null ? null : el.getBoundingClientRect().height;
+      };
+      window.__store.getState().patchSettings({ studyPageStep: 0.3 });
+      await ctx.waitFor(
+        "shade follows a 30% step (70% of the column)",
+        () => Math.abs((shadeHeight() ?? -1) - heightFor(0.3)) <= 2,
+      );
+      window.__store.getState().patchSettings({ studyPageStep: 0.8 });
+      await ctx.waitFor(
+        "shade follows an 80% step (20% of the column)",
+        () => Math.abs((shadeHeight() ?? -1) - heightFor(0.8)) <= 2,
+      );
+      ctx.inside(
+        "read shade stays inside the column after the change",
+        ctx.measure(".agent-read-shade"),
+        wrap,
+        1,
+      );
+    },
+  };
+}
