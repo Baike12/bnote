@@ -233,6 +233,19 @@ export const FileTree = memo(function FileTree({
   // the focus in the void).
   useEffect(() => {
     if (!focusRequest) return;
+    // An empty project has no row to land on: drop the request instead of
+    // letting it fire on some later tree that mounts.
+    if (roots.length === 0) {
+      clearTreeFocus();
+      return;
+    }
+    // The scroll host is state (the ResizeObserver follows the element), so
+    // the first render after the tree mounts still sees `host === null`.
+    // Consuming the request there dropped the focus silently — the keyboard
+    // stayed in the composer or editor although a row showed the focus ring.
+    // Keep the request until the host exists; this effect runs again on the
+    // render that fills it in.
+    if (!host) return;
     clearTreeFocus();
     const wanted = focusRequest.path;
     const target = wanted && rowIndex.has(wanted) ? wanted : (rows[0]?.node.path ?? null);
@@ -241,9 +254,9 @@ export const FileTree = memo(function FileTree({
     // the container is not); the coordinates are computed by the reveal effect
     // itself, and preventScroll keeps the browser from scrolling a second
     // time and skewing the result.
-    host?.focus({ preventScroll: true });
+    host.focus({ preventScroll: true });
     revealTo(target);
-  }, [focusRequest, clearTreeFocus, rowIndex, rows, revealTo, host]);
+  }, [focusRequest, clearTreeFocus, roots.length, rowIndex, rows, revealTo, host]);
 
   // Scroll focusPath into the viewport. Only the DOM is scrolled, the focus
   // is not moved (it stays on the container), so there is no need to wait for

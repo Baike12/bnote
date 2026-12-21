@@ -71,6 +71,7 @@ afterEach(async () => {
     diffOpen: false,
     diffStaged: false,
     diffFile: null,
+    treeFocus: null,
   });
 });
 
@@ -105,5 +106,53 @@ describe("FileTree viewport measurement", () => {
     const rendered = host.querySelectorAll(".code-tree-row").length;
     expect(rendered).toBeGreaterThan(12);
     expect(rendered).toBeLessThanOrEqual(entries.length);
+  });
+});
+
+describe("FileTree focus request", () => {
+  it("takes the keyboard when the request arrives together with the mount", async () => {
+    // code.focus-tree on a closed tree sets treeOpen and the focus request in
+    // one update: the tree mounts with the request pending while its scroll
+    // host (a state ref) is still null on the first render.
+    useCodeStore.setState({
+      project: project(entries.slice(0, 2)),
+      git: null,
+      treeFocus: null,
+    });
+    useCodeStore.getState().requestTreeFocus(entries[0].path);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push({ root, host });
+    await act(async () => {
+      root.render(createElement(FileTree, { activePath: entries[0].path, onOpen: () => {} }));
+    });
+
+    const tree = host.querySelector(".code-tree");
+    expect(document.activeElement).toBe(tree);
+    const focusedRow = () =>
+      host.querySelector<HTMLElement>(".code-tree-row.is-focus")?.dataset.path;
+    expect(focusedRow()).toBe(entries[0].path);
+
+    await act(async () => {
+      tree?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.activeElement).toBe(tree);
+    expect(focusedRow()).toBe(entries[1].path);
+  });
+
+  it("drops the request on an empty tree instead of saving it for a later mount", async () => {
+    useCodeStore.setState({ project: project([]), git: null, treeFocus: null });
+    useCodeStore.getState().requestTreeFocus(null);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push({ root, host });
+    await act(async () => {
+      root.render(createElement(FileTree, { activePath: null, onOpen: () => {} }));
+    });
+    expect(useCodeStore.getState().treeFocus).toBeNull();
   });
 });
