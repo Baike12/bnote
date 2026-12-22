@@ -538,6 +538,7 @@ mod tests {
             invest_scope: Some(scope.to_string()),
             invest_db: Some(db_handle),
             invest_evidence: Some(evidence),
+            computer_use: None,
         }
     }
 

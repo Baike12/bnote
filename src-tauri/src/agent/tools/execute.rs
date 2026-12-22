@@ -20,6 +20,7 @@ pub async fn execute(
             return preview_html(ctx, path).await;
         }
         "Read" => return read_tool(ctx, input).await,
+        "Computer" => return crate::computer_use::execute(ctx, canonical(name), input).await,
         "Write" => {
             let path = input["file_path"]
                 .as_str()

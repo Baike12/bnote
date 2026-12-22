@@ -227,6 +227,7 @@ pub(crate) async fn start_session(
                 crate::invest::evidence::EvidenceStore::new(),
             ))
         }),
+        computer_use: Some(Arc::new(crate::computer_use::SessionState::new())),
     });
     let session = Arc::new(create_session(SessionSeed {
         id: id.clone(),
@@ -693,6 +694,7 @@ pub fn agent_permission_reply(
     request_id: String,
     allow: bool,
     feedback: Option<String>,
+    remember: Option<bool>,
 ) -> CmdResult<()> {
     let session = {
         let registry = state.sessions.lock().map_err(|e| e.to_string())?;
@@ -703,7 +705,11 @@ pub fn agent_permission_reply(
     };
     session.resolve_permission(
         &request_id,
-        crate::agent::session::PermissionAnswer { allow, feedback },
+        crate::agent::session::PermissionAnswer {
+            allow,
+            feedback,
+            remember: remember.unwrap_or(false),
+        },
     )
 }
 

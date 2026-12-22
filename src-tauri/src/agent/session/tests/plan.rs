@@ -36,6 +36,7 @@ async fn leaving_plan_mode_with_a_plan_default_returns_to_auto() {
                         PermissionAnswer {
                             allow: true,
                             feedback: None,
+                            remember: false,
                         },
                     )
                     .expect("resolve");

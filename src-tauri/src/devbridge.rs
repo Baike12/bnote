@@ -40,8 +40,8 @@ use tauri::{AppHandle, Listener, Manager};
 
 use crate::agent::tools::StudyContent;
 use crate::commands::{
-    agent, code, config, files, focus, home, invest, materials, preview, remote, term, translate,
-    vault,
+    agent, code, computer_use, config, files, focus, home, invest, materials, preview, remote,
+    term, translate, vault,
 };
 use crate::state::AppState;
 
@@ -738,7 +738,8 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_str(args, "sessionId")?,
             arg_str(args, "requestId")?,
             arg_bool(args, "allow")?,
-            arg_opt_str(args, "feedback")
+            arg_opt_str(args, "feedback"),
+            arg_opt_bool(args, "remember")
         )),
         "agent_question_reply" => json_ok!(agent::agent_question_reply(
             app.state(),
@@ -819,6 +820,30 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_str(args, "contents")?
         )
         .await),
+        "computer_use_status" => json_ok!(computer_use::computer_use_status()),
+        "computer_use_set_enabled" => json_ok!(computer_use::computer_use_set_enabled(
+            arg_bool(args, "enabled")?
+        )),
+        "computer_use_set_allow_system_input" => {
+            json_ok!(computer_use::computer_use_set_allow_system_input(
+                arg_bool(args, "enabled")?
+            ))
+        }
+        "computer_use_set_app_decision" => {
+            json_ok!(computer_use::computer_use_set_app_decision(
+                arg_str(args, "bundleId")?,
+                arg_str(args, "name")?,
+                arg_str(args, "decision")?
+            ))
+        }
+        "computer_use_revoke_app" => json_ok!(computer_use::computer_use_revoke_app(
+            arg_str(args, "bundleId")?
+        )),
+        "computer_use_request_permission" => {
+            json_ok!(computer_use::computer_use_request_permission(arg_str(
+                args, "kind"
+            )?))
+        }
         "agent_read_settings_scope" => json_ok!(home::modes::agent_read_settings_scope(
             arg_str(args, "mode")?,
             optional_str(args, "workdir"),

@@ -168,6 +168,9 @@ pub struct PermissionAnswer {
     pub allow: bool,
     /// The optional note typed next to "reject".
     pub feedback: Option<String>,
+    /// Computer Use: persist the target app's allow decision across sessions.
+    /// Ignored for system-input approval, which is session-scoped only.
+    pub remember: bool,
 }
 
 /// The attachment state of one session: what changed since the last request.

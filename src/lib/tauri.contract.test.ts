@@ -16,7 +16,16 @@ const invokeMock = vi.hoisted(() => vi.fn(async (_command: string, _args?: unkno
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
-import { agentApi, api, bblogApi, focusApi, homeApi, investApi, translateApi } from "./tauri";
+import {
+  agentApi,
+  api,
+  bblogApi,
+  computerUseApi,
+  focusApi,
+  homeApi,
+  investApi,
+  translateApi,
+} from "./tauri";
 
 type Calls = Record<string, string>;
 
@@ -32,6 +41,7 @@ function boundaries(): Boundary[] {
     api,
     agentApi,
     bblogApi,
+    computerUseApi,
     focusApi,
     homeApi,
     investApi,

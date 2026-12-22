@@ -241,7 +241,7 @@ pub(super) async fn read_image(ctx: &ToolContext, path: &Path, declared: &str) -
 /// already fits, otherwise resized to `MAX_IMAGE_DIM` and re-encoded as JPEG
 /// (alpha composited over white; EXIF dropped by the re-encode). Returns the
 /// bytes, the media type and a note for the tool result.
-fn fit_image(
+pub(crate) fn fit_image(
     bytes: Vec<u8>,
     media_type: &'static str,
 ) -> Result<(Vec<u8>, &'static str, String), String> {

@@ -101,6 +101,9 @@ pub struct ToolContext {
     /// answers here so the model cites `[eN]` and the transcript builds the
     /// source list. Shared with subagents so ids stay unique per conversation.
     pub invest_evidence: Option<crate::invest::evidence::SharedEvidence>,
+    /// Per-session Computer Use grants and snapshot frames. `None` for
+    /// subagents: computer control is never inherited by a child agent.
+    pub computer_use: Option<Arc<crate::computer_use::SessionState>>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -350,6 +353,7 @@ pub fn canonical(name: &str) -> &str {
         "ask_user_question" => "AskUserQuestion",
         "read_url" => "WebFetch",
         "skill" => "Skill",
+        "computer" | "computer_use" => "Computer",
         _ => name,
     }
 }
@@ -359,7 +363,7 @@ mod execute;
 mod file_io;
 mod invest;
 mod pdf;
-mod read;
+pub(crate) mod read;
 mod schemas;
 #[cfg(test)]
 mod tests;

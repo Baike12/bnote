@@ -187,6 +187,11 @@
   font-size: 13px;
   color: var(--text-dim);
 }
+.setting-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
 
 /* The one-day exit quota: a single small number plus what it means. */
 .setting-quota {

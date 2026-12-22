@@ -10,6 +10,7 @@ import { HotkeysTab, VimTab, SnippetsTab, ImeTab, QuickAddTab } from "./settings
 import { DailyTab, TemplatesTab } from "./settings/NoteTabs";
 import { TranslateTab } from "./settings/StudyTabs";
 import { RemoteTab } from "./settings/RemoteTab";
+import { ComputerUseTab } from "./settings/ComputerUseTab";
 import {
   AgentAdvancedTab,
   AgentInstructionsTab,
@@ -119,6 +120,7 @@ export function SettingsModal() {
           {tab === "agent-instructions" && (
             <AgentInstructionsTab mode={agentMode} workdir={workdir} />
           )}
+          {tab === "agent-computer-use" && <ComputerUseTab />}
           {tab === "agent-advanced" && agentMode === "coding" && (
             <AgentAdvancedTab mode={agentMode} workdir={workdir} />
           )}

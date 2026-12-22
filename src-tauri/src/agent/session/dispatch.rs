@@ -49,11 +49,11 @@ impl Session {
             input: input.clone(),
         });
         let answer = tokio::select! {
-            _ = self.ctx.abort.wait() => PermissionAnswer { allow: false, feedback: Some("用户中止了本轮".into()) },
+            _ = self.ctx.abort.wait() => PermissionAnswer { allow: false, feedback: Some("用户中止了本轮".into()), remember: false },
             received = rx => match received {
                 Ok(answer) => answer,
                 // The waiter was dropped (session torn down): refuse, never run.
-                Err(_) => PermissionAnswer { allow: false, feedback: None },
+                Err(_) => PermissionAnswer { allow: false, feedback: None, remember: false },
             },
         };
         if let Ok(mut map) = target.pending_permissions.lock() {

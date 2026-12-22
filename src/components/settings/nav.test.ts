@@ -31,6 +31,7 @@ describe("the agent navigation follows the mode", () => {
       "agent-mcp",
       "agent-skills",
       "agent-instructions",
+      "agent-computer-use",
       "agent-advanced",
     ]);
     expect(agentNavGroup("coding").label).toBe("Agent · 编码");
@@ -42,6 +43,7 @@ describe("the agent navigation follows the mode", () => {
       "agent-mcp",
       "agent-skills",
       "agent-instructions",
+      "agent-computer-use",
     ]);
     expect(agentNavGroup("creative").label).toBe("Agent · 创作");
   });
@@ -52,12 +54,18 @@ describe("the agent navigation follows the mode", () => {
       "agent-mcp",
       "agent-skills",
       "agent-instructions",
+      "agent-computer-use",
     ]);
     expect(agentNavGroup("study").label).toBe("Agent · 学习");
   });
 
   it("gives invest no MCP page (its tool set registers no server) but keeps its skills", () => {
-    expect(ids("invest")).toEqual(["agent-model", "agent-skills", "agent-instructions"]);
+    expect(ids("invest")).toEqual([
+      "agent-model",
+      "agent-skills",
+      "agent-instructions",
+      "agent-computer-use",
+    ]);
     expect(agentNavGroup("invest").label).toBe("Agent · 投资");
   });
 
@@ -138,6 +146,7 @@ describe("the navigation lists every section exactly once", () => {
     expect([...all].sort()).toEqual(
       [
         "agent-advanced",
+        "agent-computer-use",
         "agent-instructions",
         "agent-mcp",
         "agent-model",

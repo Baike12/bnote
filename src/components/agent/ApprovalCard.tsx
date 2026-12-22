@@ -28,9 +28,10 @@ export function AgentApprovalCard({
   onReply,
 }: {
   approval: ApprovalRequest;
-  onReply: (allow: boolean, feedback?: string) => void;
+  onReply: (allow: boolean, feedback?: string, remember?: boolean) => void;
 }) {
   const [feedback, setFeedback] = useState("");
+  const computerUse = approval.tool === "Computer";
   return (
     <div className="agent-approval" role="dialog" aria-label="工具授权">
       <div className="agent-approval-card">
@@ -55,6 +56,15 @@ export function AgentApprovalCard({
           <button className="agent-approval-allow" onClick={() => onReply(true)}>
             允许
           </button>
+          {computerUse && (
+            <button
+              className="agent-approval-allow"
+              title="把此应用的允许决定写入设置,下次无需再确认"
+              onClick={() => onReply(true, feedback || undefined, true)}
+            >
+              始终允许此应用
+            </button>
+          )}
           <button
             className="agent-approval-deny"
             onClick={() => onReply(false, feedback || undefined)}

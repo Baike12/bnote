@@ -48,6 +48,7 @@ notify = "8"
 trash = "5"
 base64 = "0.22"
 core-foundation = "0.10"
+core-foundation-sys = "0.8"
 # 内置英汉词典(学习模式选中翻译):压缩数据在编译期进二进制,运行时一次性
 # 解压到内存,不落盘、不依赖外部资源文件。数据由 scripts/build-dict.py 生成。
 zstd = "0.13"
@@ -119,8 +120,22 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSImage",
   "NSImageRep",
   "NSTextInputContext",
+  "NSRunningApplication",
   "NSView",
   "NSWindow",
+  "NSWorkspace",
+  "libc",
+] }
+# Computer Use 的窗口截图:ScreenCaptureKit（SCScreenshotManager）。
+objc2-screen-capture-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "SCScreenshotManager",
+  "SCShareableContent",
+  "SCStream",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+  "libc",
 ] }
 # 创作预览截图(agent 的 preview_html 回图):WKWebView takeSnapshot。
 objc2-web-kit = { version = "0.3", default-features = false, features = [
@@ -159,6 +174,8 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
   "CGEvent",
   "CGEventTypes",
   "CGImage",
+  "CGRemoteOperation",
+  "libc",
 ] }
 
 # AI-driven development never uses a debugger: behavior is proven by tests, not

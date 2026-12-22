@@ -275,7 +275,7 @@ fn session_bound_commands_report_an_unknown_session_by_its_code() {
     let missing = "missing-session";
 
     for error in [
-        agent_permission_reply(state(), missing.into(), "r1".into(), true, None)
+        agent_permission_reply(state(), missing.into(), "r1".into(), true, None, None)
             .expect_err("permission reply"),
         agent_question_reply(state(), missing.into(), "r1".into(), "a".into())
             .expect_err("question reply"),
