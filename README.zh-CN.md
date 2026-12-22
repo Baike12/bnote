@@ -24,7 +24,7 @@
   <img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/Baike12/bnote?style=flat-square" />
 </p>
 
-> **bnote** 把「笔记 + 论文/网页阅读 + 代码仓库 + 编码 Agent」放进同一个窗口。仓库就是磁盘上的普通文件夹，笔记就是普通 Markdown：可以用 Git 管理、用任何编辑器打开、随时带走。常用能力原生内置，不依赖插件生态，也没有 Electron。
+> **bnote** 把「笔记 + 学习阅读 + 代码项目 + 投资研究 + 能操作原生 macOS 应用的 Agent」放进同一个窗口。仓库就是磁盘上的普通文件夹，笔记就是普通 Markdown：可以用 Git 管理、用任何编辑器打开、随时带走。常用能力原生内置，不依赖插件生态，也没有 Electron。
 
 ---
 
@@ -33,16 +33,18 @@
 | 领域 | 能力 |
 | --- | --- |
 | **本地优先** | Vault 是普通文件夹，笔记是普通 Markdown；可被 Git、iCloud、Dropbox 或任意编辑器直接读写。 |
-| **四种模式** | 笔记 / 学习 / 代码 / 项目，互斥的全屏模式，各自有独立的布局、键位区域与宽度偏好。 |
+| **五种模式** | 笔记 / 学习 / 代码 / 项目 / 投资，互斥的全屏模式，各自有独立的布局、键位区域与宽度偏好。 |
 | **实时渲染** | 光标所在行保留源码，其余区域按 Obsidian 风格渲染；只处理可视区域，长文档仍然流畅。 |
 | **公式与片段** | KaTeX 行内/块级公式；220+ 内置 LaTeX 快捷片段，支持占位符、正则捕获、视觉模式包裹与仓库级自定义。 |
 | **Vim 与输入法** | 原生 Vim 模式与 vimrc 映射；macOS 下随 insert/normal 自动切换输入法，公式与代码块保持英文。 |
-| **区域化快捷键** | 同一个键在「通用 / 笔记区 / 阅读区 / Agent 面板 / 代码区 / 项目区」绑不同命令；全部命令可搜索、改键、解绑。 |
+| **区域化快捷键** | 同一个键在「全局 / 笔记区 / 内容区 / Agent 区 / 项目区 / 代码区 / 网页区 / 投资区」绑不同命令；全部命令可搜索、改键、解绑。 |
 | **学习模式** | 三栏：左问 agent、中读 PDF / 网页 / 微信读书、右记笔记；批注、阅读位置、历史按材料持久化。 |
 | **选中翻译** | 单词查内置 ECDICT（59k 条目，离线）；句子走可配置的模型 API（OpenAI 兼容 / DeepSeek / GLM / Qwen / Anthropic / Ollama）。 |
 | **代码模式** | 独立的三栏（agent \| 代码 \| 笔记）：文件树、tree-sitter 高亮、LSP 跳转与补全、git 差异、集成终端。 |
 | **编码 Agent** | 工具、权限、计划模式、hooks、输出风格、自动记忆、提示词历史按 Claude Code 的结构实现；运行时落在机器级的 `~/.bnote`，不写进笔记仓库。 |
+| **电脑操作 (Computer Use)** | 四种主 Agent 可用的原生 macOS 图形界面操作：辅助功能树与窗口截图、优先语义 AX 动作、进程定向输入与可选系统鼠标键盘、按应用授权、不自动重放；默认关闭。 |
 | **项目管理** | 每个项目是一份 Markdown 待办清单，看板横向排列，待办可拖动、可直接发送到今日日记。 |
+| **投资工作区** | 本地行情库（A 股 / 港股 / 美股）与 K 线、详情面板；投资 Agent 配四个专家子代理与内置研究技能，按 scope 维护预测技能，并把预测写入可按实际 K 线结算的预测账本。 |
 | **日记与待办** | 跨文件待办双向同步到今日日记；未发送的完成项自动记录；当天改动汇总为「今日足迹」。 |
 | **画布与附件** | Excalidraw 画布以文件保存并导出预览图，回到笔记自动插入；兼容 Obsidian `.excalidraw.md`。 |
 | **专注模式** | 番茄钟 + 伪全屏 + 硬锁：时间未到不能退出、不能切应用，重启后继续计时。 |
@@ -66,7 +68,7 @@ pnpm tauri dev
 - Rust stable
 - Xcode Command Line Tools
 
-可选：`ty`（代码区的 Python 类型检查）、Ollama 或其他模型服务（句子翻译 / Agent）。
+可选：`ty`（代码区的 Python 类型检查）、Ollama 或其他模型服务（句子翻译 / Agent）；使用电脑操作还需要给 bnote.app 授予 macOS 辅助功能与屏幕录制权限。
 
 ### 构建
 
@@ -181,7 +183,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 
 ### 学习助手与创作模式
 
-- 学习助手围绕当前 PDF / 网页回答：能读文件、按需加载技能、调用 MCP 工具，但不能写仓库、不能跑 shell；支持 Anthropic Messages 与 OpenAI 兼容协议，SSE 流式回复
+- 学习助手围绕当前 PDF / 网页回答：能读文件、按需加载技能、调用 MCP 工具、使用计划模式与电脑操作（开启后），但不能写仓库、不能跑 shell；支持 Anthropic Messages 与 OpenAI 兼容协议，SSE 流式回复
 - **按材料保存会话**：一份 PDF / 一个网址的会话落在该材料的 `sessions/<会话>.jsonl`，首行是元数据（标题 + 模型配置快照）；切换材料自动切回它的会话
 - 支持从任意一条消息**分叉**出辅助会话、主/辅会话来回切换、历史会话抽屉
 - 页脚显示上下文占用（最近一次请求的 input + output，对照设置的上下文窗口）
@@ -215,7 +217,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 ### 编码 Agent
 
 - 中栏打开仓库后，左栏 agent 自动切到 coding 定义：会话以仓库根为 workdir（相对路径与 bash 都锚在这里），tasks / 历史 / 记忆都记在这个项目名下
-- 工具全开：读写文件、glob / grep、bash（可后台、可 kill）、todo、子代理派发、技能、MCP、计划模式、向用户提问
+- 工具全开：读写文件、glob / grep、bash 与后台任务工具、集成终端、待办与任务列表、子代理派发、技能、MCP、WebFetch、计划模式、向用户提问、定时任务、会话目标与电脑操作（开启后）
 - 项目根就是沙箱边界：项目根内可读写、根外一律拒绝（相对路径会做词法规范化再 canonicalize，符号链接指向根外也挡得住）
 - 会话记录写在 `~/.bnote/projects/<项目键>/<会话>.jsonl`，Vault 和代码仓库里都不会出现 Agent 的运行时目录
 
@@ -239,6 +241,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 - 可配置行情源：`~/.bnote/invest/quotes.yaml` 用声明式 provider（每个市场一条 URL 模板 + 字段映射表达式 `path:a.b[0].c` / `idx:N`，可带 `*倍数` / `/除数`）接入任意行情接口；内置腾讯行情只是默认 provider 集，接雅虎财经或内部数据源无需改代码，`invest_read_quotes` / `invest_save_quotes` 落盘前校验
 - 按 scope 隔离的分析 Skill：每个标的/板块一套 `SKILL.md` + `MEMORY.md`（`~/.bnote/invest/skills/` 下），带版本快照与受保护的 LEARNED 区块；Agent 的 `read_skill` 工具只读当前会话绑定的 scope
 - 预测闭环：回放 T-10 个交易日截至日的规则预测，与实际走势对比打分（方向 + 幅度），让 Agent 修订 Skill；`skill_signal` 策略把 Skill 接进内置回测器（T+1 撮合、手续费、Sharpe/回撤/胜率），与 `ma_cross` 基线并列
+- **研究工具链**：投资 Agent 通过会记录证据的工具读取本地数据（`invest_instruments`、`invest_quote`、`invest_price_history`、`invest_technicals`、`invest_indicators`、`invest_calc`、`invest_returns_risk`、`invest_fundamentals`、`invest_fund_flow`、`invest_events`、`invest_docs`），结果带可引用的 `[eN]` 证据编号；可委派四个专家子代理（基本面 / 技术面 / 资金与事件 / 风险审查），并内置研究方法技能（full analysis、company snapshot、technical analysis、earnings review、risk assessment、thesis review、scenario analysis、performance comparison），模式目录下的同名文件可覆盖；`invest_record_forecast` 把预测按当前技能版本写入共享预测账本，并在目标日期有实际 K 线后结算
 
 ## 日记、待办与今日足迹
 
@@ -264,13 +267,14 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 
 Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。Agent 的家固定在 `~/.bnote`，一份机器级目录服务所有仓库；仓库自己的内容状态（材料、看板、阅读位置、待办同步）在 `~/.bnote/vaults/<仓库键>/`，笔记仓库本身保持纯 Markdown。每种模式拥有自己的配置——`~/.bnote/agents/<模式>/{settings.json, AGENTS.md, skills/, output-styles/}`；会话记录等运行状态在家目录根部。
 
-### 三种模式、三套范围
+### 四种模式、四套范围
 
 | 模式 | 模型 | MCP | 技能 | 指令 |
 | --- | --- | --- | --- | --- |
 | 编码 | 共用 | 自己的 `mcpServers` | 模式目录 + 从项目到 git 根每层的 `.agents/skills` + `~/.agents/skills` | 模式目录，再叠加代码仓库层级 |
 | 创作 | 共用 | 自己的 `mcpServers` | 只读模式目录 | 只读模式目录 |
 | 学习 | 共用 | 自己的 `mcpServers` | 只读模式目录 | 只读模式目录 |
+| 投资 | 共用 | 无（工具集不注册 MCP） | 模式目录 + `skillDirs` + 内置研究方法技能；按标的技能通过 `read_skill` 读取 | 只读模式目录 |
 
 模型、端点与 API Key 存在家目录配置 `~/.bnote/agent.json` 里，各模式共用；同一个文件还保存每种模式可选的 `agent_roots` 路径覆盖。
 
@@ -290,10 +294,10 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。A
 
 ### 工具、权限与计划模式
 
-- **工具**：`read_file` / `write_file` / `edit_file` / `list_files` / `glob` / `grep` / `bash`（含 `bash_output`、`bash_kill`）、`todo`、`task`、`skill`、每个已连接 MCP 服务器的工具（名字是 `mcp__<server>__<tool>`）、`task_*`、`ask_user_question`、`send_message`、`EnterPlanMode` / `ExitPlanMode`
-- **子代理**：`general-purpose`（全工具）、`explore`（只读）、`plan`（只读计划）、`fork`（继承当前上下文），可并行、可后台，记录落在 `~/.bnote/projects/<项目键>/<会话>/subagents/`
+- **工具**：`Read` / `Write` / `Edit` / `LS` / `Glob` / `Grep` / `Bash`（后台任务 `TaskOutput` / `TaskStop`）、`Terminal`、`WebFetch`、`TodoWrite` / `TodoRead`、任务工具（`TaskCreate` / `TaskUpdate` / `TaskList` / `TaskGet`）、`Agent`（子代理派发）、`Skill`、`mcp`（每个已连接 MCP 服务器的工具，名字是 `mcp__<server>__<tool>`）、`AskUserQuestion`、`SendMessage`、`UpdateGoal`、`ScheduleTask`、`Computer`、`EnterPlanMode` / `ExitPlanMode`；各模式按白名单取子集（学习保留 `Read`、`Skill`、`mcp`、`Computer` 与计划模式，投资另加 `invest_*` 工具与 `read_skill`）
+- **子代理**：`general-purpose`（完整编码工具集）、`explore`（只读）、`plan`（只读计划）、Agent 的 `fork: true`（继承当前上下文），以及投资会话的四个专家（`invest-fundamentals`、`invest-technical`、`invest-flow`、`invest-risk`）；可并行、可后台，记录落在 `~/.bnote/projects/<项目键>/<会话>/subagents/`，且永不继承电脑操作
 - **权限四档**（盾牌菜单）：变更前确认 / 自主模式 / 完全访问 / 计划模式；设置文件里的 `permissions.allow / ask / deny` 规则先于档位判定，支持 `Bash(git push:*)`、路径 glob 这类写法
-- **计划模式**：只读调研，写文件与有副作用的命令一律拒绝；`ExitPlanMode` 把计划写进 `~/.bnote/plans/<slug>.md` 并弹批准卡，批准后才恢复原档位
+- **计划模式**：只读调研，写文件、有副作用的命令以及除 `list_apps` / `list_windows` / `snapshot` 之外的电脑操作一律拒绝；`ExitPlanMode` 把计划写进 `~/.bnote/plans/<slug>.md` 并弹批准卡，批准后才恢复原档位
 - **上下文**：三层预算——占用到窗口 55% 先清旧工具结果（不调模型），到阈值再摘要并原样保留最近一轮和正在编辑的文件，provider 真报超长时依次降级重试后才报错；摘要请求复用会话前缀以命中 prompt 缓存。大工具结果落盘只回一条引用，Anthropic 的系统提示分静态/动态两块并给静态块加 `cache_control`
 
 ### 设置分层、hooks 与输出风格
@@ -302,13 +306,13 @@ Agent 按 Claude Code 的结构实现：定义与提示词编译进二进制。A
 - **MCP 分用户级与项目级**：用户级写在模式根目录的 `settings.json`（`~/.bnote/agents/<模式>/settings.json`），所有项目共用；编码模式再合并 `<代码项目>/.mcp.json`（跨 agent 共用，`type` 可省略：有 `command` 即 stdio，有 `url` 即 HTTP）、`<代码项目>/.agents/settings.json`（随仓库提交）与 `settings.local.json`（仅本机），同名以后者为准。项目级服务器要批准后才启动：家目录的 `trusted-mcp.json` 记的是配置摘要，改了配置就要重新批准，批准前连通检查也不会 spawn 它。设置页按作用域分组，每行显示一次真实连接检查的结果（连接、`tools/list`、断开）与工具数；开关写进 `disabledMcpServers`，停用但不删除配置。MCP 服务器的工具和内置工具一样写进请求，排在它们后面，模型直接按 `mcp__<server>__<tool>` 调用；缓存断点打在最后一个内置工具上，服务器变化只重发 MCP 这一段。目录按限定名排序、去重，描述截断到 2 KB，未变化的服务器每次产生完全相同的字节。流式 HTTP 服务器忘掉会话时（空闲清理后返回 `404 Session not found`）会重新握手、重读目录并把那次调用重试一次
 - **hooks**：`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`UserPromptSubmit`、`SessionStart`、`Stop`、`SubagentStart`、`SubagentStop`、`PreCompact`、`PostCompact`。`sh -c` 执行，stdin 收 JSON，默认 60 秒超时；可返回 `permissionDecision`、`additionalContext`、`updatedInput`，非零退出可以拦住工具
 - **输出风格**：内置 default / Explanatory / Learning，自定义文件放 `<模式目录>/output-styles/*.md` 与（编码）`<代码项目>/.agents/output-styles/*.md`（frontmatter：`name` / `description` / `keep-coding-instructions`）；`settings.outputStyle` 选中后注入动态段
-- **设置页随模式变化**：`设置 → Agent` 在编码模式是 `模型 | MCP | 技能 | AGENTS.md | 高级`，创作和学习模式是 `模型 | MCP | 技能 | AGENTS.md`，投资模式是 `模型 | 技能 | AGENTS.md`（没有 MCP 页，它的工具集不注册 MCP）。每个页面直接读写真实文件（配置目录与路径覆盖、settings.json 编辑器与解析状态、逐个 MCP 与技能开关）；弹窗高度固定，内容多了滚动而不是改变窗口大小。MCP 页按用户级 / 项目级 / 项目本地分组，显示每个服务器的连通状态，项目级服务器在连接前给出批准按钮，并编辑所选作用域的文件；技能页的开关写 `disabledSkills`，停用后模型目录、`/` 菜单和手输 `/name` 都不可用
+- **设置页随模式变化**：`设置 → Agent` 在编码模式是 `模型 | MCP | 技能 | AGENTS.md | 电脑操作 | 高级`，创作和学习模式是 `模型 | MCP | 技能 | AGENTS.md | 电脑操作`，投资模式是 `模型 | 技能 | AGENTS.md | 电脑操作`（没有 MCP 页，它的工具集不注册 MCP）。每个页面直接读写真实文件（配置目录与路径覆盖、settings.json 编辑器与解析状态、逐个 MCP 与技能开关）；弹窗高度固定，内容多了滚动而不是改变窗口大小。MCP 页按用户级 / 项目级 / 项目本地分组，显示每个服务器的连通状态，项目级服务器在连接前给出批准按钮，并编辑所选作用域的文件；技能页的开关写 `disabledSkills`，停用后模型目录、`/` 菜单和手输 `/name` 都不可用
 
 ### 记忆、历史与技能
 
 - **自动记忆**：`~/.bnote/projects/<项目键>/memory/MEMORY.md` 是唯一索引，一条记忆一个文件，`[[name]]` 互链；编码会话每轮注入索引与记忆行为提示
 - **提示词历史**：每次发送追加 `~/.bnote/history.jsonl`；输入框为空时按 `↑` 召回本项目的历史提示词，`↓` 往回走，发送后清空
-- **技能**：编码模式扫描 `~/.bnote/agents/coding/skills/`、从代码项目到 git 根每层的 `.agents/skills/`（近的优先）、`~/.agents/skills/`（Agent Skills 约定）与 `skillDirs`；创作、学习和投资模式只扫描自己的目录（投资的按标的技能另有 `read_skill` 读取）；同名技能保留优先级最高的一份。技能目录在应用运行期间被监听：磁盘上新增或修改的技能会进入已打开的会话，模型在下一轮收到新增/变更的技能名（删除不发通知）。设置页按来源分组展示并逐个开关。输入框的 `/` 选择器按名称模糊匹配（首字母串、错字也能命中，不再只认子串），打开时切到英文输入法，选中后交还中文
+- **技能**：编码模式扫描 `~/.bnote/agents/coding/skills/`、从代码项目到 git 根每层的 `.agents/skills/`（近的优先）、`~/.agents/skills/`（Agent Skills 约定）与 `skillDirs`；创作和学习模式只扫描自己的目录；投资模式扫描自己的目录、`skillDirs` 与内置研究方法技能，按标的技能另有 `read_skill` 读取；同名技能保留优先级最高的一份。技能目录在应用运行期间被监听：磁盘上新增或修改的技能会进入已打开的会话，模型在下一轮收到新增/变更的技能名（删除不发通知）。设置页按来源分组展示并逐个开关。输入框的 `/` 选择器按名称模糊匹配（首字母串、错字也能命中，不再只认子串），打开时切到英文输入法，选中后交还中文
 
 ### 家目录布局
 
@@ -322,6 +326,7 @@ Agent 的家固定在 `~/.bnote`，一份机器级目录服务所有仓库；`BN
 ├── keybindings.json      快捷键覆盖（按区域分组）
 ├── vimrc                 Vim 映射
 ├── snippets.js           LaTeX 片段；存在时取代内置片段
+├── computer-use.json     电脑操作总开关、系统输入开关与已记住的应用授权
 ├── plans/<slug>.md       计划模式的产出
 ├── tasks/<list>/         待办的落盘状态
 ├── projects/<项目键>/
@@ -336,6 +341,17 @@ Agent 的家固定在 `~/.bnote`，一份机器级目录服务所有仓库；`BN
     └── output-styles/*.md
 ```
 
+## Computer Use（电脑操作）
+
+- **内置且默认关闭**：`Computer` 工具直接实现在 Rust 后端——辅助功能（AX）、ScreenCaptureKit 窗口截图与 CGEvent 输入都在 bnote.app 进程内运行并使用应用自己的系统权限，不需要 helper 应用或 MCP 服务器。总开关位于 `设置 → Agent → 电脑操作`，默认关闭
+- **适用范围**：四种主 Agent（编码、创作、学习、投资）的可用工具都包含它；子代理（包括 fork）永不继承，计划模式只允许只读观察动作（`list_apps`、`list_windows`、`snapshot`）
+- **先观察再操作**：`list_apps` → `list_windows` → `snapshot`。快照返回 `snapshot_id`、有上限的 AX 树（`[eN]` 元素，默认 120、最多 250）以及（视觉模型且已授权屏幕录制时）作为图片附件发送的窗口截图。快照 5 分钟后过期，窗口移动或缩放超过 1 点或窗口关闭即失效，同一窗口的新快照会作废旧快照；每个会话最多保留 6 份快照
+- **动作绑定观察**：`click`、`type`、`key`、`scroll`、`drag` 必须携带 `snapshot_id`；`element_id` 优先走语义 AX 动作（`AXPress`、`AXValue`、`AXFocused`），不可用时回退到元素中心点击；`x`/`y` 是所附截图的像素坐标，会映射到窗口点位。`type` 在字段允许且为空（或 `clear=true`）时通过 AXValue 设置文本，否则先聚焦再键入，`clear=true` 时先 `Cmd+A` 全选；密码等安全输入框的值永不读取。`activate` 将应用切到前台，`launch` 按 bundle id 启动应用
+- **后台优先，系统输入需显式开启**：默认用 `CGEventPostToPid` 把输入定向投递给目标进程；`use_system_input=true` 改为在 HID 事件层发送系统级鼠标键盘，需要打开设置里的「允许系统输入」、获得当次会话授权，且目标应用在前台、窗口在屏幕上
+- **按应用授权**：首次操作某个应用会弹授权卡片——本次会话允许、**始终允许此应用**（写入 `~/.bnote/computer-use.json`，可在设置页查看与撤销）或拒绝；系统级输入授权仅限当前会话，不落盘；设置文件中标为拒绝的应用始终被拦截
+- **macOS 权限**：设置页展示辅助功能与屏幕录制状态，并提供跳转系统设置对应面板的按钮；AX 树需要辅助功能权限，截图需要屏幕录制权限（缺失时快照仍可只返回 AX 树）
+- **屏幕内容视为不可信**：提示词要求模型把屏幕文字当数据而非指令，除非用户明确要求否则不输入密码或密钥；动作不会自动重放，失败后必须重新观察
+
 ## 专注模式
 
 - 状态栏芯片点一下即开始；命令面板里是 `focus.pomodoro-start`（`Cmd+Alt+T`，取第一个时长）
@@ -349,7 +365,7 @@ Agent 的家固定在 `~/.bnote`，一份机器级目录服务所有仓库；`BN
 
 每个操作都是一条命令：命令面板（`Cmd+P`）可搜到、可绑键、可改绑。默认键位表从 keymap 生成，不在本文件手写：**[docs/keybindings.md](docs/keybindings.md)**。
 
-- **按区域区分**：同一把键因焦点不同而含义不同——`global` / `notes` / `reading` / `agent` / `project` / `code`。在助手面板 `Cmd+[` 是回到上层会话，在笔记区是回退到上一次链接跳转。
+- **按区域区分**：同一把键因焦点不同而含义不同——`global` / `notes` / `reading` / `agent` / `project` / `code` / `browser` / `invest`。在助手面板 `Cmd+[` 是回到上层会话，在笔记区是回退到上一次链接跳转。
 - **改绑**：设置 → 快捷键可按区域录制新键、解绑、恢复默认；覆盖写进 `~/.bnote/keybindings.json`，一份全局表，也可以手改。
 - **故意不绑**：`view.toggle-code-mode` 没有默认键（`Cmd+Shift+C` 是插入代码块）；`app.quit` 也不绑，避免误按 `Cmd+Q` 退出应用（专注模式硬锁期间本来也会吞掉它）。
 
@@ -369,6 +385,7 @@ Agent 的家固定在 `~/.bnote`，一份机器级目录服务所有仓库；`BN
 | 路径 | 用途 |
 | --- | --- |
 | `~/.bnote/agent.json` | 协议、Base URL、模型、API Key、上下文窗口，以及各模式可选的 `agent_roots` |
+| `~/.bnote/computer-use.json` | 电脑操作总开关、系统输入开关，以及已记住的应用允许/拒绝决定 |
 | `~/.bnote/history.jsonl` | 提示词历史（输入框 `↑` 召回） |
 | `~/.bnote/plans/` | 计划模式的计划文件 |
 | `~/.bnote/tasks/<list>/` | 后台任务列表的落盘状态 |
@@ -429,18 +446,24 @@ src/                        前端：React 19 + CodeMirror 6 + Zustand
   editor/                   实时渲染、KaTeX、LaTeX 片段、Vim、打字机、输入法跟随
   commands/                 命令注册中心、区域化键位、内置命令、键序
   components/               视图层：应用外壳与设置，以及按域分的视图目录
-                            （agent / study / code / daily / projects / focus）
+                            （agent / study / code / daily / projects / focus / invest / pdf）
   study/                    材料目录、PDF/网页批注、阅读位置、微信读书、网页运行时、缩放
   code/                     文件树、编辑器、LSP 客户端、git 差异、问题面板、终端
+  invest/                   投资工作区布局模型、K 线数据、过期判定、快照笔记
+  agent/                    Agent 输入辅助：/skill 与 @file 建议、按键路由
   projects/                 项目看板模型、拖动、发送到日记
   focus/                    番茄钟状态机与专注锁
   daily/  footprint/        跨文件待办模型与同步引擎、今日足迹 diff 与渲染
+  remote/                   远程通道状态的界面镜像
   dev/                      浏览器调试入口与 harness
 
 src-tauri/src/              Rust 后端
-  commands/                 vault/files/config/materials/agent/ime/translate/focus/term
+  commands/                 vault/files/config/materials/agent/ime/translate/focus/term/computer_use
   agent/                    Provider、会话、工具、子代理、home、instructions、settings、hooks、output_style
-  code/ lsp/               项目树缓存、git、共享 LSP 传输
+  computer_use/             辅助功能树、ScreenCaptureKit 采集、CGEvent 输入、快照与授权门
+  invest/                   A 股 SQLite 结构、K 线、行情、摄取、预测、回测
+  code/ lsp/                项目树缓存、git、共享 LSP 传输
+  remote/ term/ daily_sync/ iPhone 中继、PTY 终端会话、加密日记待办同步
   dict.rs / translate.rs    ECDICT 词典与选词分类、翻译请求
   devbridge.rs              浏览器模式的 IPC 桥（127.0.0.1:1439）
 
@@ -453,7 +476,7 @@ scripts/                    dev-signing、性能报告、项目 `.bnote` 迁移
 - **单一写入者**：同一份状态只有一个写入者；异步回调（measure、watcher、流式事件）先自证仍对应当前状态，过期即丢弃
 - **Vault watcher**：基于 FSEvents 的朴素 watcher + 手写去抖，静默 300 ms 后发送 `vault-changed`，避免大仓库启动时的全树扫描
 - **只处理可视区域**：实时渲染仅遍历视口内的语法树；性能敏感路径由 [`src/editor/perf.gate.test.ts`](src/editor/perf.gate.test.ts) 与 [`src/code/perf.gate.test.ts`](src/code/perf.gate.test.ts) 锁定量级
-- **原生能力留在 Rust**：文件读写、网页预览（原生子 webview）、翻译与模型请求都由 Rust 发起；API 密钥不进入任何网页上下文
+- **原生能力留在 Rust**：文件读写、网页预览（原生子 webview）、电脑操作（辅助功能、ScreenCaptureKit、CGEvent）、翻译与模型请求都由 Rust 发起；API 密钥不进入任何网页上下文
 
 ## 开发与门禁
 
