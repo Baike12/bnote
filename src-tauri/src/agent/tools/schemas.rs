@@ -5,7 +5,8 @@ use super::*;
 pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
     static SCHEMAS: std::sync::OnceLock<Vec<(&'static str, &'static str, Value)>> =
         std::sync::OnceLock::new();
-    SCHEMAS.get_or_init(|| vec![
+    SCHEMAS.get_or_init(|| {
+        let mut list = vec![
     (
         "Read",
         "Reads a file from the local filesystem. Text files (UTF-8, UTF-8 BOM, UTF-16, GBK) are decoded and returned in cat -n format with line numbers starting at 1 and LF line endings; a large file comes as a page (2000 lines or ~40 KB), and the notice names the offset/limit that continues it. PNG/JPEG/GIF/WebP images are returned as image content (large ones are downscaled); PDFs return the text of the requested pages (`pages`, default 1-10, max 20). Paths are relative to the working directory or absolute. Read a file in this session before editing it. Repeating the same offset/limit on a file that has not changed returns a short note instead of the content.",
@@ -381,7 +382,10 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
             "required": ["skill"]
         }),
     ),
-])
+    ];
+        list.extend(super::invest::schemas());
+        list
+    })
 }
 
 /// Tools that may run concurrently with their neighbours in one assistant
@@ -394,8 +398,9 @@ pub fn tool_schemas() -> &'static [(&'static str, &'static str, Value)] {
 /// message" silently ran them one after another — the exact reason the model's
 /// parallel-delegation prompt had no effect.
 pub fn is_concurrency_safe(name: &str) -> bool {
+    let name = canonical(name);
     matches!(
-        canonical(name),
+        name,
         "Read"
             | "LS"
             | "Glob"
@@ -408,7 +413,7 @@ pub fn is_concurrency_safe(name: &str) -> bool {
             | "TaskGet"
             | "TodoRead"
             | "Agent"
-    )
+    ) || (name.starts_with("invest_") && name != "invest_record_forecast")
 }
 
 #[cfg(test)]
@@ -466,6 +471,11 @@ mod tests {
             "TaskGet",
             "TodoRead",
             "Agent",
+            "invest_quote",
+            "invest_indicators",
+            "invest_calc",
+            "invest_returns_risk",
+            "invest_docs",
         ] {
             assert!(declared.contains(safe), "{safe} is not a declared tool");
             assert!(is_concurrency_safe(safe), "{safe} must run concurrently");
@@ -477,6 +487,7 @@ mod tests {
             "Terminal",
             "TodoWrite",
             "TaskCreate",
+            "invest_record_forecast",
         ] {
             assert!(
                 !is_concurrency_safe(mutating),

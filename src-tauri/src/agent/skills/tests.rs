@@ -302,3 +302,68 @@ fn the_model_path_refuses_a_skill_it_must_not_load() {
         .unwrap_err()
         .contains("unknown skill"));
 }
+
+#[test]
+fn invest_bundles_builtin_research_methods_that_files_can_override() {
+    let root = temp("invest-builtin");
+    let registry = SkillRegistry::discover(AgentMode::Invest, &root, None, &[], &[]);
+    let builtin: Vec<&SkillInfo> = registry
+        .skills
+        .iter()
+        .filter(|s| s.source == "builtin")
+        .collect();
+    assert_eq!(builtin.len(), 8, "eight bundled research methods");
+    let full = registry
+        .skills
+        .iter()
+        .find(|s| s.name == "full-analysis")
+        .expect("full-analysis");
+    assert_eq!(full.source, "builtin");
+    assert_eq!(full.root, super::INVEST_BUILTIN_ROOT);
+    let loaded = registry
+        .model_load("full-analysis", "")
+        .expect("load builtin");
+    assert!(loaded.contains("invest_record_forecast"), "{loaded}");
+    assert!(loaded.contains("invest-fundamentals"), "{loaded}");
+
+    // A same-named file skill in the scanned directory wins over the builtin.
+    skill_with(
+        &home::mode_skills_dir(&root),
+        "technical-analysis",
+        "description: custom copy\n",
+        "custom body",
+    );
+    let overridden = SkillRegistry::discover(AgentMode::Invest, &root, None, &[], &[]);
+    let technical = overridden
+        .skills
+        .iter()
+        .find(|s| s.name == "technical-analysis")
+        .expect("technical-analysis");
+    assert_eq!(technical.source, "vault");
+    assert_eq!(technical.description, "custom copy");
+    assert_eq!(
+        overridden
+            .skills
+            .iter()
+            .filter(|s| s.name == "technical-analysis")
+            .count(),
+        1
+    );
+
+    // A disabled builtin stays listed but is refused everywhere.
+    let disabled = SkillRegistry::discover(
+        AgentMode::Invest,
+        &root,
+        None,
+        &[],
+        &["risk-assessment".to_string()],
+    );
+    let risk = disabled
+        .skills
+        .iter()
+        .find(|s| s.name == "risk-assessment")
+        .expect("risk-assessment");
+    assert!(risk.disabled);
+    assert!(disabled.load("risk-assessment", "").is_none());
+    assert!(disabled.model_load("risk-assessment", "").is_err());
+}

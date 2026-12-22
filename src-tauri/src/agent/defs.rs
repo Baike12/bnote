@@ -272,6 +272,21 @@ pub fn registry() -> Vec<AgentDefinition> {
                 "Grep",
                 "WebFetch",
                 "read_skill",
+                "Skill",
+                "Agent",
+                "SendMessage",
+                "invest_instruments",
+                "invest_quote",
+                "invest_price_history",
+                "invest_technicals",
+                "invest_indicators",
+                "invest_calc",
+                "invest_returns_risk",
+                "invest_fundamentals",
+                "invest_fund_flow",
+                "invest_events",
+                "invest_docs",
+                "invest_record_forecast",
                 "TodoWrite",
                 "TodoRead",
                 "UpdateGoal",
@@ -282,7 +297,15 @@ pub fn registry() -> Vec<AgentDefinition> {
             ]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
-            subagents: Vec::new(),
+            // The invest agent delegates to its four research specialists only:
+            // the coding subagents (which carry Bash/Write) are not reachable
+            // from an invest session.
+            subagents: vec![
+                "invest-fundamentals".into(),
+                "invest-technical".into(),
+                "invest-flow".into(),
+                "invest-risk".into(),
+            ],
             prompts: vec![include_str!(
                 "../../resources/agents/invest/SYSTEM_PROMPT.md"
             )],
@@ -380,6 +403,136 @@ pub fn registry() -> Vec<AgentDefinition> {
             max_turns: 0,
             thinking: None,
         },
+        AgentDefinition {
+            id: "invest-fundamentals".into(),
+            name: "基本面研究".into(),
+            description: "基本面研究专家:基于本地财务、快照、资金流与文档，评估盈利、估值与基本面风险，回报带 [eN] 证据引用的报告。"
+                .into(),
+            tools: tools(&[
+                "Read",
+                "LS",
+                "Glob",
+                "Grep",
+                "read_skill",
+                "Skill",
+                "invest_instruments",
+                "invest_quote",
+                "invest_fundamentals",
+                "invest_fund_flow",
+                "invest_events",
+                "invest_docs",
+                "invest_calc",
+                "invest_returns_risk",
+            ]),
+            permissions: BTreeMap::new(),
+            compaction: CompactionCfg::default(),
+            subagents: Vec::new(),
+            prompts: vec![include_str!(
+                "../../resources/agents/invest/agents/fundamentals.md"
+            )],
+            model: String::new(),
+            max_tokens: 0,
+            max_turns: 12,
+            thinking: None,
+        },
+        AgentDefinition {
+            id: "invest-technical".into(),
+            name: "技术量化".into(),
+            description: "技术量化专家:基于本地日线、技术指标与量化计算，评估趋势、动量、波动与关键价位，回报带 [eN] 证据引用的报告。"
+                .into(),
+            tools: tools(&[
+                "Read",
+                "LS",
+                "Glob",
+                "Grep",
+                "read_skill",
+                "Skill",
+                "invest_instruments",
+                "invest_quote",
+                "invest_price_history",
+                "invest_technicals",
+                "invest_indicators",
+                "invest_calc",
+                "invest_returns_risk",
+            ]),
+            permissions: BTreeMap::new(),
+            compaction: CompactionCfg::default(),
+            subagents: Vec::new(),
+            prompts: vec![include_str!(
+                "../../resources/agents/invest/agents/technical.md"
+            )],
+            model: String::new(),
+            max_tokens: 0,
+            max_turns: 12,
+            thinking: None,
+        },
+        AgentDefinition {
+            id: "invest-flow".into(),
+            name: "资金与事件".into(),
+            description: "资金与事件专家:基于本地资金流、事件流与文档，评估主力资金动向、情绪与事件驱动，回报带 [eN] 证据引用的报告。"
+                .into(),
+            tools: tools(&[
+                "Read",
+                "LS",
+                "Glob",
+                "Grep",
+                "read_skill",
+                "Skill",
+                "invest_instruments",
+                "invest_quote",
+                "invest_price_history",
+                "invest_fund_flow",
+                "invest_events",
+                "invest_docs",
+                "invest_calc",
+                "invest_returns_risk",
+            ]),
+            permissions: BTreeMap::new(),
+            compaction: CompactionCfg::default(),
+            subagents: Vec::new(),
+            prompts: vec![include_str!(
+                "../../resources/agents/invest/agents/flow.md"
+            )],
+            model: String::new(),
+            max_tokens: 0,
+            max_turns: 12,
+            thinking: None,
+        },
+        AgentDefinition {
+            id: "invest-risk".into(),
+            name: "风险审查".into(),
+            description: "风险审查专家:验证多方论证、量化下行风险与数据缺口，指出反例与证伪条件，回报带 [eN] 证据引用的审查报告。"
+                .into(),
+            tools: tools(&[
+                "Read",
+                "LS",
+                "Glob",
+                "Grep",
+                "read_skill",
+                "Skill",
+                "invest_instruments",
+                "invest_quote",
+                "invest_price_history",
+                "invest_technicals",
+                "invest_indicators",
+                "invest_calc",
+                "invest_returns_risk",
+                "invest_fundamentals",
+                "invest_fund_flow",
+                "invest_events",
+                "invest_docs",
+            ]),
+            permissions: BTreeMap::new(),
+            compaction: CompactionCfg::default(),
+            subagents: Vec::new(),
+            prompts: vec![include_str!(
+                "../../resources/agents/invest/agents/risk.md"
+            )],
+            model: String::new(),
+            max_tokens: 0,
+            max_turns: 12,
+            thinking: None,
+        },
     ]
 }
 
@@ -400,6 +553,23 @@ pub fn subagent_listing() -> Vec<(String, String)> {
         "fork".into(),
         "Forked worker that inherits the parent conversation".into(),
     ));
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// The spawnable agent types a definition's Agent tool advertises: its own
+/// whitelist when set, else the shared coding listing. The runtime check in
+/// `run_subagent` enforces the same whitelist.
+pub fn subagent_listing_for(def: &AgentDefinition) -> Vec<(String, String)> {
+    if def.subagents.is_empty() {
+        return subagent_listing();
+    }
+    let mut out: Vec<(String, String)> = def
+        .subagents
+        .iter()
+        .filter_map(|id| definition(id))
+        .map(|d| (d.id, d.description))
+        .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
 }
@@ -497,6 +667,73 @@ mod tests {
             .effective_tools()
             .iter()
             .all(|t| t != "Terminal"));
+    }
+
+    #[test]
+    fn the_invest_agent_has_the_research_toolkit_and_only_its_specialists() {
+        let invest = definition("invest").expect("invest definition");
+        let tools = invest.effective_tools();
+        for name in [
+            "Agent",
+            "Skill",
+            "invest_quote",
+            "invest_price_history",
+            "invest_technicals",
+            "invest_indicators",
+            "invest_calc",
+            "invest_returns_risk",
+            "invest_fundamentals",
+            "invest_fund_flow",
+            "invest_events",
+            "invest_docs",
+            "invest_record_forecast",
+        ] {
+            assert!(tools.iter().any(|t| t == name), "invest is missing {name}");
+        }
+        assert_eq!(
+            invest.subagents,
+            vec![
+                "invest-fundamentals",
+                "invest-technical",
+                "invest-flow",
+                "invest-risk"
+            ]
+        );
+        let listing = subagent_listing_for(&invest);
+        let ids: Vec<&str> = listing.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "invest-flow",
+                "invest-fundamentals",
+                "invest-risk",
+                "invest-technical"
+            ]
+        );
+        for id in [
+            "invest-fundamentals",
+            "invest-technical",
+            "invest-flow",
+            "invest-risk",
+        ] {
+            let specialist = definition(id).unwrap_or_else(|| panic!("missing {id}"));
+            let tools = specialist.effective_tools();
+            assert!(
+                tools.iter().any(|t| t.starts_with("invest_")),
+                "{id} has no invest tools"
+            );
+            for forbidden in ["Write", "Edit", "Bash", "Agent", "invest_record_forecast"] {
+                assert!(
+                    !tools.iter().any(|t| t == forbidden),
+                    "{id} must not have {forbidden}"
+                );
+            }
+        }
+        // The coding definitions advertise the shared listing unchanged.
+        let coding = definition("coding").unwrap();
+        assert!(subagent_listing_for(&coding)
+            .iter()
+            .any(|(id, _)| id == "general-purpose"));
     }
 
     #[test]

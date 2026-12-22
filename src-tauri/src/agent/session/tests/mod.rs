@@ -552,6 +552,8 @@ fn dispatch_session(id: &str) -> Session {
             vision: std::sync::atomic::AtomicBool::new(false),
             extra_roots: Vec::new(),
             invest_scope: None,
+            invest_db: None,
+            invest_evidence: None,
         }),
         app: None,
         context_window: 1_000,

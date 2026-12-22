@@ -503,7 +503,7 @@ fn tool_defs_for(def: &super::defs::AgentDefinition, mcp: &super::mcp::McpManage
     // The spawnable agent types belong in the tool description (CC's default),
     // so the model knows what `subagent_type` accepts.
     if let Some(task) = defs.iter_mut().find(|d| d.name == "Agent") {
-        let listing = super::defs::subagent_listing();
+        let listing = super::defs::subagent_listing_for(def);
         if !listing.is_empty() {
             let mut lines = String::from("\n\nAvailable agent types for subagent_type:");
             for (id, description) in listing {
@@ -688,6 +688,14 @@ pub fn create_session(seed: SessionSeed) -> Session {
         settings_project,
         loaded_settings.settings.output_style.as_deref(),
     );
+    let invest_context = if seed.mode == SessionMode::Invest {
+        crate::invest::research::session_context(
+            seed.ctx.invest_db.as_ref(),
+            seed.ctx.invest_scope.as_deref(),
+        )
+    } else {
+        None
+    };
     let input = AssembleInput {
         def: &seed.def,
         vault_name: &seed.vault_name,
@@ -696,6 +704,7 @@ pub fn create_session(seed: SessionSeed) -> Session {
         study: study.as_ref(),
         mcp_names: &seed.mcp_names,
         output_style: Some(&style),
+        invest_context: invest_context.as_deref(),
     };
     let log_key = task_list_id.clone();
     Session {

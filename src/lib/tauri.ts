@@ -227,8 +227,8 @@ export interface TranslateConfig {
   extra_body: Record<string, unknown>;
 }
 
-/** Where a skill was found: the mode root, the code project, the shared `~/.agents`, or a configured extra directory. */
-export type SkillSource = "vault" | "project" | "home" | "custom";
+/** Where a skill was found: the mode root, the code project, the shared `~/.agents`, a configured extra directory, or bundled with the app. */
+export type SkillSource = "vault" | "project" | "home" | "custom" | "builtin";
 
 export interface SkillInfo {
   name: string;

@@ -94,6 +94,13 @@ pub struct ToolContext {
     /// `invest::skill::read` — scope isolation lives in the model, not in the
     /// prompt: the tool has no path parameter to misuse.
     pub invest_scope: Option<String>,
+    /// The invest database handle the research tools read. Only invest
+    /// sessions carry one; a subagent inherits its parent's handle.
+    pub invest_db: Option<crate::invest::db::Db>,
+    /// The session's evidence store (`e1`, `e2`, ...): invest tools record their
+    /// answers here so the model cites `[eN]` and the transcript builds the
+    /// source list. Shared with subagents so ids stay unique per conversation.
+    pub invest_evidence: Option<crate::invest::evidence::SharedEvidence>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -350,6 +357,7 @@ pub fn canonical(name: &str) -> &str {
 mod edit_match;
 mod execute;
 mod file_io;
+mod invest;
 mod pdf;
 mod read;
 mod schemas;

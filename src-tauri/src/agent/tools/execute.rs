@@ -45,6 +45,9 @@ pub async fn execute(
         }
         _ => {}
     }
+    if super::invest::is_invest_tool(canonical(name)) {
+        return super::invest::execute(ctx, canonical(name), input);
+    }
     let (ok, text) = execute_text(ctx, skills, name, input).await;
     ToolOutput::text(ok, text)
 }
@@ -400,11 +403,11 @@ async fn execute_text(
                     "no invest scope: this session is not scoped to an instrument".into(),
                 );
             };
-            let Some(vault) = ctx.vault.as_deref() else {
-                return (false, "no vault is open".into());
-            };
             let part = input["part"].as_str().unwrap_or("all");
-            match crate::invest::skill::read_bundle(std::path::Path::new(vault), scope) {
+            // Scope bundles live under the invest root (`~/.bnote/invest`),
+            // the same root `skill::read` uses — not inside the vault.
+            let root = crate::invest::root_dir();
+            match crate::invest::skill::read_bundle(&root, scope) {
                 Ok(bundle) => {
                     let text = match part {
                         "skill" => bundle.skill,

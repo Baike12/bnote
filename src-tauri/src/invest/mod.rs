@@ -19,13 +19,18 @@
 pub mod backtest;
 pub mod db;
 pub mod docs;
+pub mod evidence;
+pub mod expression;
 pub mod forecast;
+pub mod indicators;
 pub mod ingest;
 pub mod instruments;
 pub mod kline;
 pub mod model;
 pub mod ontology;
 pub mod quotes;
+pub mod research;
+pub mod risk;
 pub mod sectors;
 pub mod skill;
 

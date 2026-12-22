@@ -13,7 +13,7 @@ export type SkillVisibility = "auto" | "manual" | "model-only" | "command-only";
 /**
  * The effective visibility of one skill.
  *
- * `modelHasSkillTool` is false for invest, which registers no `Skill` tool:
+ * `modelHasSkillTool` is false for a mode that registers no `Skill` tool:
  * there the model dimension does not exist, and only the `/` menu gate can
  * hide an entry.
  */

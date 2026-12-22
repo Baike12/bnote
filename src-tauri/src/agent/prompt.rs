@@ -29,6 +29,8 @@ pub struct AssembleInput<'a> {
     /// The resolved output style (`settings.outputStyle`); None = the default
     /// shape, which adds no segment.
     pub output_style: Option<&'a OutputStyle>,
+    /// The invest session's rendered scope and data-coverage block.
+    pub invest_context: Option<&'a str>,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +152,9 @@ pub fn segments(input: &AssembleInput) -> Vec<PromptSegment> {
             // the next turn, like an instruction file.
             true,
         ));
+    }
+    if let Some(context) = input.invest_context {
+        segs.push(PromptSegment::new(45, "invest-context", context, true));
     }
     segs.push(PromptSegment::new(
         50,
@@ -421,6 +426,7 @@ mod tests {
             study: None,
             mcp_names: mcp,
             output_style: None,
+            invest_context: None,
         }
     }
 

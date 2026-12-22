@@ -5,6 +5,7 @@ import { HtmlPreview } from "@/components/agent/HtmlPreview";
 import { MermaidBlock } from "@/components/agent/MermaidBlock";
 import { CodeBlock } from "@/components/CodeBlock";
 import { splitAgentMarkdown } from "@/study/agentMarkdown";
+import { citedIn, numberCitations, turnCitations, type CitationSource } from "@/invest/citations";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { EditDiff } from "./EditDiff";
 import { lineDiff } from "./fileDiff";
@@ -340,6 +341,16 @@ export function TurnSteps({
   onStopAgent: (run: SubagentRun) => void;
 }) {
   const tools = new Map(turn.tools.map((tool) => [tool.id, tool]));
+  // The turn's evidence list, numbered once: every text row and the final
+  // answer cite the same numbers while the answer streams.
+  const citations = useMemo(
+    () =>
+      turnCitations(
+        turn.text,
+        turn.tools.map((tool) => tool.output),
+      ),
+    [turn.text, turn.tools],
+  );
   return (
     <>
       {steps.map((step, i) => {
@@ -355,7 +366,13 @@ export function TurnSteps({
           );
         }
         if (step.kind === "text") {
-          return <AssistantText key={i} text={turn.text.slice(step.start, step.end)} />;
+          return (
+            <AssistantText
+              key={i}
+              text={turn.text.slice(step.start, step.end)}
+              citations={citations}
+            />
+          );
         }
         const tool = tools.get(step.id);
         return tool ? (
@@ -374,20 +391,52 @@ export function TurnSteps({
 }
 
 /** One assistant prose row: the same renderer as a reply body, wherever it sits in the turn. */
-export const AssistantText = memo(function AssistantText({ text }: { text: string }) {
+export const AssistantText = memo(function AssistantText({
+  text,
+  citations,
+  showSources = false,
+}: {
+  text: string;
+  /** The turn's numbered sources; when present, `[eN]` ids in `text` become these numbers. */
+  citations?: readonly CitationSource[];
+  /** Draw the source list under the text (the final answer; process prose stays bare). */
+  showSources?: boolean;
+}) {
   // The parse (and KaTeX for every formula) is pure per text: without this it
   // re-runs for every row on every panel render — each composer keystroke, an
   // agent/content swap, a settings patch.
-  const blocks = useMemo(() => splitAgentMarkdown(text), [text]);
+  const numbered = useMemo(
+    () => (citations && citations.length > 0 ? numberCitations(text, citations) : text),
+    [text, citations],
+  );
+  const blocks = useMemo(() => splitAgentMarkdown(numbered), [numbered]);
+  const sources = useMemo(
+    () => (showSources && citations ? citedIn(text, citations) : []),
+    [showSources, text, citations],
+  );
   return (
-    <div className="agent-md">
-      {blocks.map((block, bi) => {
-        if (block.kind === "html") return <HtmlPreview key={bi} code={block.code} />;
-        if (block.kind === "mermaid") return <MermaidBlock key={bi} code={block.code} />;
-        if (block.kind === "code")
-          return <CodeBlock key={bi} code={block.code} lang={block.lang} />;
-        return <div key={bi} dangerouslySetInnerHTML={{ __html: block.html }} />;
-      })}
-    </div>
+    <>
+      <div className="agent-md">
+        {blocks.map((block, bi) => {
+          if (block.kind === "html") return <HtmlPreview key={bi} code={block.code} />;
+          if (block.kind === "mermaid") return <MermaidBlock key={bi} code={block.code} />;
+          if (block.kind === "code")
+            return <CodeBlock key={bi} code={block.code} lang={block.lang} />;
+          return <div key={bi} dangerouslySetInnerHTML={{ __html: block.html }} />;
+        })}
+      </div>
+      {sources.length > 0 && (
+        <div className="agent-citations" aria-label="数据来源">
+          <div className="agent-citations-title">数据来源</div>
+          <ol className="agent-citations-list">
+            {sources.map((source) => (
+              <li key={source.id} value={source.n}>
+                {source.descriptor}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </>
   );
 });

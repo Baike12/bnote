@@ -90,7 +90,11 @@ impl SkillCatalog {
 
     /// The roots the watcher covers.
     fn watch_roots(&self) -> Vec<PathBuf> {
-        self.roots.iter().map(|root| root.path.clone()).collect()
+        self.roots
+            .iter()
+            .filter(|root| root.source != "builtin")
+            .map(|root| root.path.clone())
+            .collect()
     }
 }
 

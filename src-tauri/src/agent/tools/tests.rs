@@ -28,6 +28,8 @@ fn ctx(vault: &Path, data_dir: &Path) -> ToolContext {
         vision: AtomicBool::new(true),
         extra_roots: Vec::new(),
         invest_scope: None,
+        invest_db: None,
+        invest_evidence: None,
     }
 }
 

@@ -626,3 +626,23 @@
   overflow-x: auto;
   overflow-y: hidden;
 }
+
+/* The final answer's cited sources, numbered as the text cites them. */
+.agent-citations {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: calc(var(--agent-text) * 0.86);
+  color: var(--text-dim, var(--text));
+}
+.agent-citations-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.agent-citations-list {
+  margin: 0;
+  padding-left: 24px;
+}
+.agent-citations-list li {
+  margin: 1px 0;
+}
