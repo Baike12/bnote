@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { StudyContent } from "@/lib/tauri";
 import { forkLabel } from "@/study/agentFork";
 import type { AgentImage } from "@/study/agentImages";
@@ -29,22 +29,11 @@ export function useEditPath(args: {
   openForked: (key: string) => void;
   materialContent: StudyContent | null;
 }) {
-  const {
-    activeConv,
-    editing,
-    setEditing,
-    composerRef,
-    pendingImagesRef,
-    setInput,
-    setPendingImages,
-    setSuggestTrigger,
-    editSubmittingRef,
-    showToast,
-    startSession,
-    setConvs,
-    openForked,
-    materialContent,
-  } = args;
+  // Callbacks handed to memoized transcript rows must keep one identity across
+  // streaming updates; the active conversation object is replaced every frame,
+  // so read it through the latest-args ref instead of capturing it.
+  const latest = useRef(args);
+  latest.current = args;
 
   /**
    * Loads the last user message into the composer to rewrite and resend it.
@@ -53,57 +42,57 @@ export function useEditPath(args: {
    * conversation) puts it back. Only the last user message is offered — an
    * older one would take every later turn with it.
    */
-  const beginEdit = useCallback(
-    (index: number) => {
-      const conv = activeConv;
-      if (!conv || conv.agent || editSubmittingRef.current) return;
-      if (!conv.sessionId) {
-        showToast("会话未就绪,不能编辑这条消息");
-        return;
-      }
-      const entry = conv.entries[index];
-      if (!entry || entry.role !== "user") return;
-      if (editing && editing.convKey === conv.key && editing.index === index) {
-        composerRef.current?.focus();
-        return;
-      }
-      // A second target keeps the draft from before the first edit: the stash
-      // is always "what the user was writing", never the message being edited.
-      const stash =
-        editing && editing.convKey === conv.key
-          ? editing.stash
-          : { text: composerRef.current?.text() ?? "", images: pendingImagesRef.current };
-      setEditing({ convKey: conv.key, index, stash });
-      // Text and images are one document (see @/agent/attachments), so the
-      // message being rewritten is restored as a whole.
-      const images = entry.images ?? [];
-      if (composerRef.current) composerRef.current.setContent(entry.text, images);
-      else {
-        setInput(entry.text);
-        setPendingImages(images);
-      }
-      setSuggestTrigger(null);
-      composerRef.current?.focus();
-      // A programmatic edit must leave the box ready to type: in vim normal
-      // mode the loaded text would be a motion surface, not a prompt.
-      composerRef.current?.enterInsert();
-    },
-    [
+  const beginEdit = useCallback((index: number) => {
+    const {
       activeConv,
       editing,
+      editSubmittingRef,
       showToast,
       composerRef,
-      editSubmittingRef,
       pendingImagesRef,
       setEditing,
       setInput,
       setPendingImages,
       setSuggestTrigger,
-    ],
-  );
+    } = latest.current;
+    const conv = activeConv;
+    if (!conv || conv.agent || editSubmittingRef.current) return;
+    if (!conv.sessionId) {
+      showToast("会话未就绪,不能编辑这条消息");
+      return;
+    }
+    const entry = conv.entries[index];
+    if (!entry || entry.role !== "user") return;
+    if (editing && editing.convKey === conv.key && editing.index === index) {
+      composerRef.current?.focus();
+      return;
+    }
+    // A second target keeps the draft from before the first edit: the stash
+    // is always "what the user was writing", never the message being edited.
+    const stash =
+      editing && editing.convKey === conv.key
+        ? editing.stash
+        : { text: composerRef.current?.text() ?? "", images: pendingImagesRef.current };
+    setEditing({ convKey: conv.key, index, stash });
+    // Text and images are one document (see @/agent/attachments), so the
+    // message being rewritten is restored as a whole.
+    const images = entry.images ?? [];
+    if (composerRef.current) composerRef.current.setContent(entry.text, images);
+    else {
+      setInput(entry.text);
+      setPendingImages(images);
+    }
+    setSuggestTrigger(null);
+    composerRef.current?.focus();
+    // A programmatic edit must leave the box ready to type: in vim normal
+    // mode the loaded text would be a motion surface, not a prompt.
+    composerRef.current?.enterInsert();
+  }, []);
 
   /** Drops the edit and gives the composer its own draft back. */
   function cancelEdit() {
+    const { editing, editSubmittingRef, setEditing, composerRef, setInput, setPendingImages } =
+      latest.current;
     if (!editing || editSubmittingRef.current) return;
     setEditing(null);
     const { text, images } = editing.stash;
@@ -125,57 +114,61 @@ export function useEditPath(args: {
    * session has its own record file (the prefix is written into it first),
    * so it can be continued after a close and a reopen.
    */
-  const forkFrom = useCallback(
-    (index: number) => {
-      const src = activeConv;
-      if (!src) return;
-      if (!src.sessionId) {
-        showToast("会话未就绪,不能分叉");
-        return;
-      }
-      const origin = src.entries[index];
-      if (!origin) return;
-      const label = origin.text.trim() || (origin.images?.length ? "[图片]" : "");
-      const prefix = src.entries.slice(0, index + 1).map(cloneEntry);
-      const seedLines = entriesToLines(prefix);
-      const conv: Conv = {
-        key: nextConvKey(),
-        sessionId: null,
-        entries: prefix,
-        label: `↳ ${forkLabel(label)}`,
-        parent: src.key,
-        basedOn: forkLabel(label, 40),
+  const forkFrom = useCallback((index: number) => {
+    const {
+      activeConv: src,
+      materialContent,
+      openForked,
+      showToast,
+      startSession,
+      setConvs,
+    } = latest.current;
+    if (!src) return;
+    if (!src.sessionId) {
+      showToast("会话未就绪,不能分叉");
+      return;
+    }
+    const origin = src.entries[index];
+    if (!origin) return;
+    const label = origin.text.trim() || (origin.images?.length ? "[图片]" : "");
+    const prefix = src.entries.slice(0, index + 1).map(cloneEntry);
+    const seedLines = entriesToLines(prefix);
+    const conv: Conv = {
+      key: nextConvKey(),
+      sessionId: null,
+      entries: prefix,
+      label: `↳ ${forkLabel(label)}`,
+      parent: src.key,
+      basedOn: forkLabel(label, 40),
+      forkAt: prefix.length,
+      titleSource: "first-message",
+      mcpErrors: [],
+      transcriptPath: null,
+      sessionFileId: null,
+      // The auxiliary session reuses the model config of the source session: a fork must not change the model.
+      model: src.model,
+      selection: src.selection ?? null,
+      usage: null,
+      compacting: null,
+      todos: [],
+      goal: null,
+    };
+    setConvs((prev) => [...prev, conv]);
+    openForked(conv.key);
+    void startSession(conv.key, materialContent, {
+      history: historyFromTranscript(seedLines),
+      seedLines,
+      model: src.model ?? undefined,
+      selection: src.selection ?? null,
+      // The parent relation goes into the new file: after a restart it hangs this auxiliary session back onto the main session.
+      forkMeta: {
+        parent: src.sessionFileId,
+        basedOn: conv.basedOn,
         forkAt: prefix.length,
-        titleSource: "first-message",
-        mcpErrors: [],
-        transcriptPath: null,
-        sessionFileId: null,
-        // The auxiliary session reuses the model config of the source session: a fork must not change the model.
-        model: src.model,
-        selection: src.selection ?? null,
-        usage: null,
-        compacting: null,
-        todos: [],
-        goal: null,
-      };
-      setConvs((prev) => [...prev, conv]);
-      openForked(conv.key);
-      void startSession(conv.key, materialContent, {
-        history: historyFromTranscript(seedLines),
-        seedLines,
-        model: src.model ?? undefined,
-        selection: src.selection ?? null,
-        // The parent relation goes into the new file: after a restart it hangs this auxiliary session back onto the main session.
-        forkMeta: {
-          parent: src.sessionFileId,
-          basedOn: conv.basedOn,
-          forkAt: prefix.length,
-          title: conv.label,
-        },
-      });
-    },
-    [activeConv, materialContent, openForked, showToast, startSession, setConvs],
-  );
+        title: conv.label,
+      },
+    });
+  }, []);
 
   return { beginEdit, cancelEdit, forkFrom };
 }

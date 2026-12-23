@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -84,7 +85,7 @@ function anchorFromDom(scroller: HTMLElement): UnitAnchor | null {
  * The position itself lives in `scrollTopRef`, and a rAF coalesces the events
  * of one frame into at most one window update.
  */
-export function AgentTranscript({
+export const AgentTranscript = memo(function AgentTranscript({
   conversationKey = "default",
   scrollRef,
   entries,
@@ -543,7 +544,7 @@ export function AgentTranscript({
       </div>
     </DisclosureContext.Provider>
   );
-}
+});
 
 /**
  * The top read veil of the column: the same veil as the PDF and web readers

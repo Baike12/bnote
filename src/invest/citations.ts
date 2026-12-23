@@ -102,12 +102,16 @@ export function citeSources(text: string, records: ReadonlyMap<string, string>):
  * The turn's citation list: ids cited anywhere in its text, numbered by first
  * appearance, resolved against the evidence headers of its tool outputs.
  */
+/** Shared empty answer: callers memo on this prop, so a fresh `[]` per delta
+ *  would break every completed text row's memo. */
+const NO_CITATIONS: CitationSource[] = [];
+
 export function turnCitations(
   turnText: string,
   outputs: Iterable<string | undefined>,
 ): CitationSource[] {
   const records = evidenceRecords(outputs);
-  return records.size === 0 ? [] : citeSources(turnText, records);
+  return records.size === 0 ? NO_CITATIONS : citeSources(turnText, records);
 }
 
 /**

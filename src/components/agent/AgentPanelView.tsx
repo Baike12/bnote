@@ -1,4 +1,10 @@
-import type { CSSProperties, Dispatch, RefObject, SetStateAction } from "react";
+import {
+  useMemo,
+  type CSSProperties,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import {
   agentApi,
   type ModelSelection,
@@ -326,6 +332,25 @@ function ConversationBody({
     activeSelection?.provider_id ?? null,
     activeUsage?.sessionRequests ?? 0,
   );
+  // Stable nodes and array for the memoized transcript: a fresh empty list or
+  // welcome element every panel render (each composer keystroke) would defeat
+  // its memo and re-run the scroll/layout pass.
+  const entries = useMemo(() => activeConv?.entries ?? [], [activeConv?.entries]);
+  const agentLabel = activeConv?.agent?.label ?? null;
+  const welcome = useMemo(
+    () =>
+      agentLabel ? (
+        <div className="agent-welcome">
+          <p className="agent-welcome-title">{agentLabel}</p>
+          <p className="agent-hint">
+            这是子代理自己的执行过程,完成后报告会回到主会话;按上方的「返回」回到主会话。
+          </p>
+        </div>
+      ) : (
+        <AgentWelcome mode={mode} creativeMode={creativeMode} codeProject={codeProject} />
+      ),
+    [agentLabel, mode, creativeMode, codeProject],
+  );
 
   return (
     <>
@@ -385,7 +410,7 @@ function ConversationBody({
       <AgentTranscript
         conversationKey={transcriptViewKey(activeConv)}
         scrollRef={scrollRef}
-        entries={activeConv?.entries ?? []}
+        entries={entries}
         busy={activeBusy}
         reading={reading}
         viewMemory={viewMemory}
@@ -400,18 +425,7 @@ function ConversationBody({
         agents={agentCards}
         onOpenAgent={onOpenConv}
         onStopAgent={stopAgent}
-        welcome={
-          activeConv?.agent ? (
-            <div className="agent-welcome">
-              <p className="agent-welcome-title">{activeConv.agent.label}</p>
-              <p className="agent-hint">
-                这是子代理自己的执行过程,完成后报告会回到主会话;按上方的「返回」回到主会话。
-              </p>
-            </div>
-          ) : (
-            <AgentWelcome mode={mode} creativeMode={creativeMode} codeProject={codeProject} />
-          )
-        }
+        welcome={welcome}
       />
       {/* A compaction running right now: the summary request is a full model
           call, so the wait gets a labelled strip instead of an unexplained

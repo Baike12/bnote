@@ -77,6 +77,10 @@ describe("citeSources and turnCitations", () => {
     ]);
   });
 
+  it("returns one shared empty list when there is no evidence to cite", () => {
+    expect(turnCitations("plain [e1]", [])).toBe(turnCitations("other [e2]", [undefined]));
+  });
+
   it("drops ids with no recorded evidence and does not number them", () => {
     const records = evidenceRecords([quoteOutput]);
     expect(citeSources("a [e9] b [e1] c [e2]", records)).toEqual([

@@ -488,6 +488,7 @@ export const EntryRow = memo(function EntryRow({
                 steps={processSteps}
                 streaming={streaming}
                 rowKey={rowKey}
+                citations={citations}
                 agents={agents}
                 onOpenAgent={onOpenAgent}
                 onStopAgent={onStopAgent}

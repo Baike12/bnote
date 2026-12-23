@@ -5,7 +5,7 @@ import { HtmlPreview } from "@/components/agent/HtmlPreview";
 import { MermaidBlock } from "@/components/agent/MermaidBlock";
 import { CodeBlock } from "@/components/CodeBlock";
 import { splitAgentMarkdown } from "@/study/agentMarkdown";
-import { citedIn, numberCitations, turnCitations, type CitationSource } from "@/invest/citations";
+import { citedIn, numberCitations, type CitationSource } from "@/invest/citations";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { EditDiff } from "./EditDiff";
 import { lineDiff } from "./fileDiff";
@@ -315,6 +315,54 @@ export const ToolCard = memo(function ToolCard({
 });
 
 /**
+ * One completed thinking block: its slice is computed once, and the memo
+ * bails on later deltas of the turn because start/end/seconds stay identical.
+ * Without this every live delta re-sliced every block (and re-rendered its
+ * summary line) across the whole turn — O(turn text) per frame.
+ */
+const ThinkingStep = memo(function ThinkingStep({
+  turn,
+  start,
+  end,
+  seconds,
+  streaming,
+  disclosureKey,
+}: {
+  turn: Turn;
+  start: number;
+  end: number;
+  seconds: number | null;
+  streaming: boolean;
+  disclosureKey: string;
+}) {
+  const thinking = useMemo(() => turn.thinking.slice(start, end), [turn.thinking, start, end]);
+  return (
+    <ThinkingBlock
+      disclosureKey={disclosureKey}
+      thinking={thinking}
+      streaming={streaming}
+      seconds={seconds}
+    />
+  );
+});
+
+/** One completed prose row, memoized on its fixed range like ThinkingStep. */
+const TextStep = memo(function TextStep({
+  turn,
+  start,
+  end,
+  citations,
+}: {
+  turn: Turn;
+  start: number;
+  end: number;
+  citations: readonly CitationSource[];
+}) {
+  const text = useMemo(() => turn.text.slice(start, end), [turn.text, start, end]);
+  return <AssistantText text={text} citations={citations} />;
+});
+
+/**
  * The work rows in the order the provider streamed them: each thinking block
  * and each piece of assistant prose sits between the tool calls that ran
  * before and after it, so the section reads like the turn actually went
@@ -327,6 +375,7 @@ export function TurnSteps({
   steps,
   streaming,
   rowKey,
+  citations,
   agents,
   onOpenAgent,
   onStopAgent,
@@ -336,30 +385,24 @@ export function TurnSteps({
   streaming: boolean;
   /** The entry row's stable identity; scopes the rows' disclosure state. */
   rowKey: string;
+  /** The turn's numbered sources, computed once per row for every text step. */
+  citations: readonly CitationSource[];
   agents: AgentCards;
   onOpenAgent: (convKey: string) => void;
   onStopAgent: (run: SubagentRun) => void;
 }) {
   const tools = new Map(turn.tools.map((tool) => [tool.id, tool]));
-  // The turn's evidence list, numbered once: every text row and the final
-  // answer cite the same numbers while the answer streams.
-  const citations = useMemo(
-    () =>
-      turnCitations(
-        turn.text,
-        turn.tools.map((tool) => tool.output),
-      ),
-    [turn.text, turn.tools],
-  );
   return (
     <>
       {steps.map((step, i) => {
         if (step.kind === "thinking") {
           return (
-            <ThinkingBlock
+            <ThinkingStep
               key={i}
               disclosureKey={`${rowKey}:think:${i}`}
-              thinking={turn.thinking.slice(step.start, step.end)}
+              turn={turn}
+              start={step.start}
+              end={step.end}
               streaming={streaming && step.seconds === null}
               seconds={step.seconds}
             />
@@ -367,11 +410,7 @@ export function TurnSteps({
         }
         if (step.kind === "text") {
           return (
-            <AssistantText
-              key={i}
-              text={turn.text.slice(step.start, step.end)}
-              citations={citations}
-            />
+            <TextStep key={i} turn={turn} start={step.start} end={step.end} citations={citations} />
           );
         }
         const tool = tools.get(step.id);
