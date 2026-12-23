@@ -94,6 +94,10 @@ pub async fn invest_forecasts(
 ) -> CmdResult<Vec<crate::invest::model::Forecast>> {
     let limit = limit.unwrap_or(100);
     db_task(state.invest_db.clone(), move |conn| {
+        // Reading the ledger settles every prediction whose target bars have
+        // arrived, so the list and the accuracy figures stay current without a
+        // manual sweep (the target_date stored with each row names its day).
+        invest::forecast::settle_pending(conn, &scope)?;
         invest::forecast::list(conn, &scope, limit)
     })
     .await
@@ -105,6 +109,7 @@ pub async fn invest_forecast_accuracy(
     scope: String,
 ) -> CmdResult<Option<(i64, f64, f64)>> {
     db_task(state.invest_db.clone(), move |conn| {
+        invest::forecast::settle_pending(conn, &scope)?;
         invest::forecast::accuracy(conn, &scope)
     })
     .await

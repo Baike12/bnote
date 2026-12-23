@@ -1,6 +1,7 @@
 pub mod agent;
 mod code;
 mod commands;
+pub mod computer_use;
 pub mod daily_sync;
 /// Browser-preview bridge; debug builds only (see the module docs).
 #[cfg(debug_assertions)]
@@ -436,6 +437,12 @@ pub fn run() {
             commands::agent::session::agent_set_permission_mode,
             commands::agent::session::agent_permission_reply,
             commands::agent::session::agent_question_reply,
+            commands::computer_use::computer_use_status,
+            commands::computer_use::computer_use_set_enabled,
+            commands::computer_use::computer_use_set_allow_system_input,
+            commands::computer_use::computer_use_set_app_decision,
+            commands::computer_use::computer_use_revoke_app,
+            commands::computer_use::computer_use_request_permission,
             commands::remote::remote_status,
             commands::remote::remote_set_enabled,
             commands::remote::remote_set_base_url,

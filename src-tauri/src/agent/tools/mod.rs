@@ -101,10 +101,16 @@ pub struct ToolContext {
     /// `invest::skill::read` — scope isolation lives in the model, not in the
     /// prompt: the tool has no path parameter to misuse.
     pub invest_scope: Option<String>,
-    /// The shared invest SQLite handle (`AppState::invest_db`). Tools prefer
-    /// their own read-only connection on the on-disk library and use this
-    /// handle when no file exists (in-memory tests).
+    /// The invest database handle the research tools read. Only invest
+    /// sessions carry one; a subagent inherits its parent's handle.
     pub invest_db: Option<crate::invest::db::Db>,
+    /// The session's evidence store (`e1`, `e2`, ...): invest tools record their
+    /// answers here so the model cites `[eN]` and the transcript builds the
+    /// source list. Shared with subagents so ids stay unique per conversation.
+    pub invest_evidence: Option<crate::invest::evidence::SharedEvidence>,
+    /// Per-session Computer Use grants and snapshot frames. `None` for
+    /// subagents: computer control is never inherited by a child agent.
+    pub computer_use: Option<Arc<crate::computer_use::SessionState>>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -358,6 +364,7 @@ pub fn canonical(name: &str) -> &str {
         "ask_user_question" => "AskUserQuestion",
         "read_url" => "WebFetch",
         "skill" => "Skill",
+        "computer" | "computer_use" => "Computer",
         _ => name,
     }
 }
@@ -365,9 +372,9 @@ pub fn canonical(name: &str) -> &str {
 mod edit_match;
 mod execute;
 mod file_io;
-pub(crate) mod invest;
+mod invest;
 mod pdf;
-mod read;
+pub(crate) mod read;
 mod schemas;
 #[cfg(test)]
 mod tests;

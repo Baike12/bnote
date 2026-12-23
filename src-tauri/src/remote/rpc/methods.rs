@@ -275,10 +275,18 @@ pub async fn dispatch(
                 .and_then(Value::as_str)
                 .map(str::to_string);
             let session = live(&state, live_id)?;
+            let remember = params
+                .get("remember")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             session
                 .resolve_permission(
                     request_id,
-                    crate::agent::session::PermissionAnswer { allow, feedback },
+                    crate::agent::session::PermissionAnswer {
+                        allow,
+                        feedback,
+                        remember,
+                    },
                 )
                 .map_err(from_cmd)?;
             audit::append(

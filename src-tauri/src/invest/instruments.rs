@@ -125,35 +125,6 @@ pub fn set_watch(conn: &Connection, market: &str, code: &str, watch: bool) -> Re
     Ok(watch)
 }
 
-/// Instruments sharing one industry, optionally skipping one (market, code)
-/// pair (the peer query for a stock whose sector_code is unset). Read-only and
-/// bounded.
-pub fn same_industry(
-    conn: &Connection,
-    industry: &str,
-    exclude: Option<(&str, &str)>,
-    limit: usize,
-) -> Result<Vec<Instrument>, String> {
-    let sql = format!(
-        "{SELECT_INSTRUMENT} WHERE industry=?1 AND NOT (market=?2 AND code=?3) ORDER BY code LIMIT ?4"
-    );
-    let (market, code) = exclude.unwrap_or(("", ""));
-    let mut stmt = conn
-        .prepare(&sql)
-        .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
-    let rows = stmt
-        .query_map(
-            rusqlite::params![industry, market, code, limit.clamp(1, 200)],
-            row_instrument,
-        )
-        .map_err(|e| format!("DB_QUERY_FAILED: {}", e))?;
-    let mut out = Vec::new();
-    for row in rows {
-        out.push(row.map_err(|e| format!("DB_READ_FAILED: {}", e))?);
-    }
-    Ok(out)
-}
-
 /// H1: the market of a code is the instrument master's fact, not the payload
 /// default. Resolution order: THIS import's instrument rows, then the DB's
 /// listed rows, then the explicit fallback (a data-only import for an

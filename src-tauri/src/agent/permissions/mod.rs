@@ -144,6 +144,13 @@ pub fn decide_with_rules(
                     } else {
                         Decision::Deny
                     }
+                } else if tool == "Computer"
+                    && !matches!(
+                        input["action"].as_str(),
+                        Some("list_apps") | Some("list_windows") | Some("snapshot")
+                    )
+                {
+                    Decision::Deny
                 } else if tool == "Bash"
                     && !read_only_command(input["command"].as_str().unwrap_or(""))
                 {

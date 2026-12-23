@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { workIcon, workStats, workStatsLabel } from "./turnStats";
 import { applySectionToggle, openWhenSettled, openWhileStreaming } from "./turnWork";
 import { useDisclosure } from "./transcriptDisclosure";
@@ -8,6 +8,7 @@ import { writeClipboardText } from "@/lib/clipboard";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
 import { AssistantText, SettlingImage, TurnSteps } from "./transcriptCards";
+import { turnCitations } from "@/invest/citations";
 import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 
 /**
@@ -436,6 +437,20 @@ export const EntryRow = memo(function EntryRow({
   const answer = turn ? answerStepIndex(turn) : -1;
   const processSteps = turn ? (answer >= 0 ? turn.steps.slice(0, answer) : turn.steps) : [];
   const answerText = !turn ? entry.text : finalText(turn);
+  // The turn's sources, numbered by the full turn text so process prose and
+  // the answer cite the same numbers; the answer lists only those it cites.
+  const turnText = turn?.text;
+  const turnTools = turn?.tools;
+  const citations = useMemo(
+    () =>
+      turnText !== undefined && turnTools
+        ? turnCitations(
+            turnText,
+            turnTools.map((tool) => tool.output),
+          )
+        : [],
+    [turnText, turnTools],
+  );
   return (
     <div
       className={`agent-msg-row${entry.role === "user" ? " is-user" : ""}${entry.role === "compact" ? " is-compact" : ""}`}
@@ -484,7 +499,7 @@ export const EntryRow = memo(function EntryRow({
               tools has no such row — its prose stays inside the section, in
               position (an empty container would render as a blank bubble, so
               nothing is drawn when there is no text). */}
-          {answerText && <AssistantText text={answerText} />}
+          {answerText && <AssistantText text={answerText} citations={citations} showSources />}
           {actions && !streaming && entry.text.trim() !== "" && (
             <EntryFooter
               at={entry.at}

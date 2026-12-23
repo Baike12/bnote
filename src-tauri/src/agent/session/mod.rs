@@ -170,6 +170,9 @@ pub struct PermissionAnswer {
     pub allow: bool,
     /// The optional note typed next to "reject".
     pub feedback: Option<String>,
+    /// Computer Use: persist the target app's allow decision across sessions.
+    /// Ignored for system-input approval, which is session-scoped only.
+    pub remember: bool,
 }
 
 /// The attachment state of one session: what changed since the last request.
@@ -648,6 +651,14 @@ pub fn create_session(seed: SessionSeed) -> Session {
         settings_project,
         loaded_settings.settings.output_style.as_deref(),
     );
+    let invest_context = if seed.mode == SessionMode::Invest {
+        crate::invest::research::session_context(
+            seed.ctx.invest_db.as_ref(),
+            seed.ctx.invest_scope.as_deref(),
+        )
+    } else {
+        None
+    };
     let input = AssembleInput {
         def: &seed.def,
         vault_name: &seed.vault_name,
@@ -656,6 +667,7 @@ pub fn create_session(seed: SessionSeed) -> Session {
         study: study.as_ref(),
         mcp_names: &seed.mcp_names,
         output_style: Some(&style),
+        invest_context: invest_context.as_deref(),
     };
     let log_key = task_list_id.clone();
     Session {

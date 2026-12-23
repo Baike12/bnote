@@ -24,7 +24,7 @@
   <img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/Baike12/bnote?style=flat-square" />
 </p>
 
-> **bnote** puts notes, paper/web reading, code repositories, and a coding agent in one window. A vault is just a folder on disk and a note is just Markdown: version it with Git, open it in any editor, take it with you. The common workflows are built in — no plugin ecosystem required, and no Electron.
+> **bnote** puts notes, study, code, projects, investing, and agents that can also drive native macOS apps in one window. A vault is just a folder on disk and a note is just Markdown: version it with Git, open it in any editor, take it with you. The common workflows are built in — no plugin ecosystem required, and no Electron.
 
 ---
 
@@ -33,16 +33,18 @@
 | Area | Capability |
 | --- | --- |
 | **Local-first** | A vault is a plain folder and a note is plain Markdown — usable from Git, iCloud, Dropbox, or any editor. |
-| **Four modes** | Notes / study / code / projects: mutually exclusive full-screen modes, each with its own layout, key region, and width preferences. |
+| **Five modes** | Notes / study / code / projects / invest: mutually exclusive full-screen modes, each with its own layout, key region, and width preferences. |
 | **Live preview** | The cursor line keeps its source; everything else renders Obsidian-style. Only the viewport is processed, so long documents stay smooth. |
 | **Math and snippets** | KaTeX inline/block math; 220+ built-in LaTeX snippets with placeholders, regex captures, visual wrapping, and vault-level overrides. |
 | **Vim and IME** | Native Vim mode with vimrc mappings; on macOS the input source follows insert/normal mode while math and code blocks stay English. |
-| **Per-region keybindings** | The same chord can mean different things in global / notes / reading / agent / code / project regions; every command is searchable, rebindable, unbindable. |
+| **Per-region keybindings** | The same chord can mean different things in global / notes / reading / agent / project / code / browser / invest regions; every command is searchable, rebindable, unbindable. |
 | **Study mode** | Three columns: ask the agent on the left, read a PDF / web page / WeRead in the middle, take notes on the right; annotations, reading positions, and sessions persist per material. |
 | **Selection translation** | Single words use the embedded offline ECDICT (59k entries); sentences go to a configurable model API (OpenAI-compatible / DeepSeek / GLM / Qwen / Anthropic / Ollama). |
 | **Code mode** | Its own three columns (agent \| code \| notes): file tree, tree-sitter highlighting, LSP navigation and completion, git diffs, integrated terminal. |
 | **Coding agent** | Tools, permissions, plan mode, hooks, output styles, auto memory, and prompt history follow Claude Code's structure; runtime state lives in the machine-level agent home (`~/.bnote`), never in the vault. |
+| **Computer Use** | Native macOS GUI control for the four main agents: Accessibility tree and window screenshots, semantic AX actions first, process-directed input with opt-in system pointer/keyboard, per-app consent, and no replay. Off by default. |
 | **Project management** | Each project is a Markdown todo list; the board is laid out horizontally, todos can be dragged and sent to today's daily note. |
+| **Invest workspace** | A local market database (A-shares, HK, US) with K-line chart and detail tabs, an investment agent with four specialist subagents and built-in research skills, per-scope prediction skills, and a forecast ledger settled against actual bars. |
 | **Daily notes and todos** | Cross-file todos sync bidirectionally into today's daily note; completed unsent todos are recorded automatically; the day's edits become a "footprint" summary. |
 | **Canvas and attachments** | Excalidraw drawings are saved as files with exported previews, re-inserted at the cursor on return; Obsidian `.excalidraw.md` is supported. |
 | **Focus mode** | Pomodoro plus pseudo-fullscreen and a hard lock: you cannot quit or switch apps before the time is up, and a restart resumes the countdown. |
@@ -66,7 +68,7 @@ Pick a vault folder on first launch; code mode needs no vault — point it at a 
 - Rust stable
 - Xcode Command Line Tools
 
-Optional: `ty` (Python type checking in the code pane), Ollama or another model service (sentence translation / agent).
+Optional: `ty` (Python type checking in the code pane), Ollama or another model service (sentence translation / agent), and macOS Accessibility + Screen Recording permissions for Computer Use (granted to bnote.app).
 
 ### Build
 
@@ -181,7 +183,7 @@ Study mode is a **three-column** layout: **agent (left) + content (middle) + not
 
 ### Study assistant and creative mode
 
-- The study assistant answers about the current PDF or web page; it can Read a file, load a skill and call MCP tools, but it cannot write to the vault or run a shell. It supports Anthropic Messages and OpenAI-compatible protocols with SSE streaming
+- The study assistant answers about the current PDF or web page; it can Read a file, load a skill, call MCP tools, use plan mode and use Computer (when enabled), but it cannot write to the vault or run a shell. It supports Anthropic Messages and OpenAI-compatible protocols with SSE streaming
 - **Per-material sessions**: each PDF or URL keeps its conversations in that material's `sessions/<session>.jsonl`, whose first line is metadata (title + model config snapshot); switching materials switches back to its session
 - Fork from any message into an auxiliary session, switch between the primary and auxiliary sessions, and browse history from a drawer
 - The footer shows context usage (input + output of the last request against the configured context window)
@@ -215,7 +217,7 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 ### Coding agent
 
 - Opening a repository in the middle column switches the left agent to the coding definition: the session uses the repository root as its workdir (relative paths and bash anchor there), and tasks, history, and memory are recorded under that project
-- Every tool is available: file read/write, glob / grep, bash (background and kill), todo, subagent dispatch, skills, MCP, plan mode, and asking the user
+- Every tool is available: file read/write, glob / grep, bash and background task tools, the integrated terminal, todo and task lists, subagent dispatch, skills, MCP, WebFetch, plan mode, asking the user, scheduling, session goals, and Computer (when enabled)
 - The project root is the sandbox: reads and writes inside are allowed, everything outside is refused (relative paths are lexically normalized and then canonicalized, and symlinks pointing outside are rejected too)
 - Transcripts live in `~/.bnote/projects/<project key>/<session>.jsonl`; no code material directory ever appears in the vault or the repository
 
@@ -239,6 +241,7 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 - Pluggable quote sources: `~/.bnote/invest/quotes.yaml` declares providers (one URL template + a `path:`/`idx:` field map per market, optionally scaled by `*n`/`/n`); the built-in Tencent source is just the default provider set, so a Yahoo-style JSON feed or an internal vendor needs no code — `invest_read_quotes` / `invest_save_quotes` validate the file before it lands on disk
 - Per-scope analysis skills: each stock/sector gets a `SKILL.md` + `MEMORY.md` pair under `~/.bnote/invest/skills/` with version snapshots and a protected LEARNED block; the agent's `read_skill` tool reads exactly the session's scope, nothing else
 - Prediction loop: replay a rule forecast as of T-10 sessions, score it against the actual move (direction + magnitude), and let the agent revise the skill — a `skill_signal` strategy also plugs the skill into the built-in backtester (T+1 fills, commissions, Sharpe/drawdown/win-rate), alongside the `ma_cross` baseline
+- **Research toolkit**: the invest agent reads local data through evidence-recording tools (`invest_instruments`, `invest_quote`, `invest_price_history`, `invest_technicals`, `invest_indicators`, `invest_calc`, `invest_returns_risk`, `invest_fundamentals`, `invest_fund_flow`, `invest_events`, `invest_docs`) whose results carry citable `[eN]` evidence ids, delegates to four specialist subagents (fundamentals / technical / flow / risk), and ships built-in research-method skills (full analysis, company snapshot, technical analysis, earnings review, risk assessment, thesis review, scenario analysis, performance comparison) that files in the mode root can override; `invest_record_forecast` writes the forecast into the shared ledger tied to the current skill version and settles it against actual bars once the target date has data
 
 ## Daily notes, todos, and footprints
 
@@ -264,13 +267,14 @@ Code mode is a **mode of its own**, unrelated to the vault: ask the agent on the
 
 The agent follows Claude Code's structure: definitions and prompts are compiled into the binary. The agent home is `~/.bnote`, one machine-level directory shared by every vault; a vault's content state (materials, boards, reading positions, todo sync) lives under `~/.bnote/vaults/<vault key>/`, so the notebook itself stays a plain folder of Markdown. Each mode owns its configuration — `~/.bnote/agents/<mode>/{settings.json, AGENTS.md, skills/, output-styles/}` — and session records and other runtime state sit at the home root.
 
-### Three modes, three scopes
+### Four modes, four scopes
 
 | Mode | Model | MCP | Skills | Instructions |
 | --- | --- | --- | --- | --- |
 | Coding | shared | own `mcpServers` | mode root + `.agents/skills` from the project up to the git root + `~/.agents/skills` | mode root, then the repository hierarchy |
 | Creative | shared | own `mcpServers` | mode root only | mode root only |
 | Study | shared | own `mcpServers` | mode root only | mode root only |
+| Invest | shared | none (its tool set registers no MCP) | mode root + `skillDirs` + built-in research-method skills; per-instrument bundles come through `read_skill` | mode root only |
 
 The model, endpoint and API key live in the home's `~/.bnote/agent.json`; that file also holds the optional `agent_roots` override for each mode.
 
@@ -290,10 +294,10 @@ The model, endpoint and API key live in the home's `~/.bnote/agent.json`; that f
 
 ### Tools, permissions, and plan mode
 
-- **Tools**: `read_file` / `write_file` / `edit_file` / `list_files` / `glob` / `grep` / `bash` (with `bash_output`, `bash_kill`), `todo`, `task`, `skill`, every tool of every connected MCP server (declared as `mcp__<server>__<tool>`), `task_*`, `ask_user_question`, `send_message`, `EnterPlanMode` / `ExitPlanMode`
-- **Subagents**: `general-purpose` (all tools), `explore` (read-only), `plan` (read-only planning), and `fork` (inherits the current context); they run in parallel or in the background, and their transcripts land in `~/.bnote/projects/<project key>/<session>/subagents/`
+- **Tools**: `Read` / `Write` / `Edit` / `LS` / `Glob` / `Grep` / `Bash` (background `TaskOutput` / `TaskStop`), `Terminal`, `WebFetch`, `TodoWrite` / `TodoRead`, task tools (`TaskCreate` / `TaskUpdate` / `TaskList` / `TaskGet`), `Agent` (subagent dispatch), `Skill`, `mcp` (every tool of every connected MCP server, declared as `mcp__<server>__<tool>`), `AskUserQuestion`, `SendMessage`, `UpdateGoal`, `ScheduleTask`, `Computer`, `EnterPlanMode` / `ExitPlanMode`; each mode's whitelist picks its subset (study keeps `Read`, `Skill`, `mcp`, `Computer` and plan mode; invest adds the `invest_*` tools and `read_skill`)
+- **Subagents**: `general-purpose` (full coding toolset), `explore` (read-only), `plan` (read-only planning), Agent's `fork: true` (inherits the current context), and the invest session's four specialists (`invest-fundamentals`, `invest-technical`, `invest-flow`, `invest-risk`); they run in parallel or in the background, their transcripts land in `~/.bnote/projects/<project key>/<session>/subagents/`, and they never inherit Computer Use
 - **Four permission modes** (shield menu): confirm before changes / autonomous / full access / plan. Rules in `permissions.allow / ask / deny` are evaluated before the mode and accept forms such as `Bash(git push:*)` and path globs
-- **Plan mode**: read-only investigation; file writes and side-effecting commands are refused. `ExitPlanMode` writes the plan to `~/.bnote/plans/<slug>.md` and shows an approval card; the previous mode returns only after you approve
+- **Plan mode**: read-only investigation; file writes, side-effecting commands and Computer actions other than `list_apps` / `list_windows` / `snapshot` are refused. `ExitPlanMode` writes the plan to `~/.bnote/plans/<slug>.md` and shows an approval card; the previous mode returns only after you approve
 - **Context**: three budgets — old tool results are evicted at 55% of the window (no model call), the history is summarized at the limit while the newest round and the files you were editing stay verbatim, and a provider overflow walks both steps before surfacing the error. The summary request reuses the conversation's prefix so it reads the prompt cache, large tool results are persisted and referenced, and Anthropic system prompts are split into static/dynamic blocks with `cache_control` on the static one
 
 ### Settings layers, hooks, and output styles
@@ -302,13 +306,13 @@ The model, endpoint and API key live in the home's `~/.bnote/agent.json`; that f
 - **MCP has two scopes**: the user list lives in the mode root's `settings.json` (`~/.bnote/agents/<mode>/settings.json`), shared by every project; coding sessions also merge `<project>/.mcp.json` (the cross-agent file, optional `type`: `command` means stdio, `url` means HTTP), `<project>/.agents/settings.json` (checked in) and `settings.local.json` (this machine only), the later file winning a name. A project-scope server starts only after its exact definition was approved: the home's `trusted-mcp.json` records the digest, so editing the server asks again, and the status check does not spawn it before that. The settings page shows every scope with a live check per server (connect, `tools/list`, disconnect) and its tool count; `disabledMcpServers` keeps a server configured while switching it off. An MCP server's tools are declared in the request like the built-in ones, after them, so the model calls `mcp__<server>__<tool>` directly; the cache breakpoint sits on the last built-in tool, so a server changing only re-sends the MCP block. The catalog is sorted by qualified name, deduplicated and each description capped at 2 KB, so an unchanged server produces identical bytes. A streamable HTTP server that forgot the session (an idle sweep answers `404 Session not found`) is re-handshaked, its catalog re-read and the call retried once
 - **Hooks**: `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `SessionStart`, `Stop`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`. They run through `sh -c` with JSON on stdin and a 60-second default timeout, and can return `permissionDecision`, `additionalContext`, or `updatedInput`; a non-zero exit can block a tool
 - **Output styles**: built-in default / Explanatory / Learning, plus custom files in `<mode root>/output-styles/*.md` and (coding) `<project>/.agents/output-styles/*.md` (frontmatter: `name` / `description` / `keep-coding-instructions`); the selected `settings.outputStyle` is injected as a dynamic segment
-- **Settings UI follows the mode**: `Settings → Agent` shows `Model | MCP | Skills | AGENTS.md | Advanced` for coding, `Model | MCP | Skills | AGENTS.md` for creative and study, and `Model | Skills | AGENTS.md` for invest (no MCP: its tool set registers none). Every page reads and writes the real files (root path with an override, settings.json editor with parse state, per-server and per-skill switches); the window keeps one height and scrolls instead of resizing. The MCP page groups servers by user / project / local scope, shows each one's connection state, offers the approval a project server needs before it connects, and edits the file of the selected scope. The skills page's switch writes `disabledSkills`, which hides the skill from the model, the `/` menu and a typed `/name`
+- **Settings UI follows the mode**: `Settings → Agent` shows `Model | MCP | Skills | AGENTS.md | Computer Use | Advanced` for coding, `Model | MCP | Skills | AGENTS.md | Computer Use` for creative and study, and `Model | Skills | AGENTS.md | Computer Use` for invest (no MCP: its tool set registers none). Every page reads and writes the real files (root path with an override, settings.json editor with parse state, per-server and per-skill switches); the window keeps one height and scrolls instead of resizing. The MCP page groups servers by user / project / local scope, shows each one's connection state, offers the approval a project server needs before it connects, and edits the file of the selected scope. The skills page's switch writes `disabledSkills`, which hides the skill from the model, the `/` menu and a typed `/name`
 
 ### Memory, history, and skills
 
 - **Auto memory**: `~/.bnote/projects/<project key>/memory/MEMORY.md` is the only index, one file per memory, linked with `[[name]]`; coding sessions get the index plus the memory behavior prompt on every turn
 - **Prompt history**: every send appends to `~/.bnote/history.jsonl`. With an empty input, `↑` recalls this project's earlier prompts and `↓` walks forward; the walk resets after sending
-- **Skills**: coding scans `~/.bnote/agents/coding/skills/`, the `.agents/skills/` of every level from the code project up to the git root (nearest first), `~/.agents/skills/` (the Agent Skills convention) and `skillDirs`; creative, study and invest scan only their own root (invest's per-instrument bundles are read separately by `read_skill`); a duplicated name keeps the highest-precedence copy. A skill directory is watched while the app runs: a skill added or edited on disk reaches the open sessions, and the model is told the new or changed names at its next round (deletions are silent). The settings page groups the list by source and switches each skill on or off. The composer's `/` picker matches names fuzzily (initials and typos land, not just substrings), switches the input source to English while open, and hands the box back to Chinese once a name is picked
+- **Skills**: coding scans `~/.bnote/agents/coding/skills/`, the `.agents/skills/` of every level from the code project up to the git root (nearest first), `~/.agents/skills/` (the Agent Skills convention) and `skillDirs`; creative and study scan only their own root; invest scans its own root plus `skillDirs` and the built-in research-method skills, while its per-instrument bundles are read separately by `read_skill`; a duplicated name keeps the highest-precedence copy. A skill directory is watched while the app runs: a skill added or edited on disk reaches the open sessions, and the model is told the new or changed names at its next round (deletions are silent). The settings page groups the list by source and switches each skill on or off. The composer's `/` picker matches names fuzzily (initials and typos land, not just substrings), switches the input source to English while open, and hands the box back to Chinese once a name is picked
 
 ### The agent home layout
 
@@ -323,6 +327,7 @@ vault; `BNOTE_HOME` overrides it.
 ├── keybindings.json      keybinding overrides, grouped by region
 ├── vimrc                 Vim mappings
 ├── snippets.js           LaTeX snippets; replaces the built-in set
+├── computer-use.json     Computer Use switches, system-input opt-in, remembered app grants
 ├── plans/<slug>.md       plan-mode output
 ├── tasks/<list>/         persisted task list state
 ├── projects/<project key>/
@@ -337,6 +342,17 @@ vault; `BNOTE_HOME` overrides it.
     └── output-styles/*.md
 ```
 
+## Computer Use
+
+- **Native and opt-in**: the `Computer` tool is built into the Rust backend — Accessibility (AX), ScreenCaptureKit window capture, and CGEvent input all run in-process under bnote.app's own permissions; no helper app or MCP server is involved. The master switch lives in `Settings → Agent → Computer Use` and defaults to off
+- **Who can use it**: the four main agents (coding, creative, study, invest) include the tool; subagents (including forks) never inherit it, and plan mode allows only the read-only observation actions (`list_apps`, `list_windows`, `snapshot`)
+- **Observe first**: `list_apps` → `list_windows` → `snapshot`. A snapshot returns a `snapshot_id`, a bounded AX tree (`[eN]` elements, default 120 / max 250) and, for vision models with Screen Recording permission, the window screenshot as an image attachment. A snapshot expires after 5 minutes, goes stale when its window moves or resizes by more than 1 point or closes, and is superseded by a newer snapshot of the same window; at most 6 snapshots are kept per session
+- **Actions are bound to the observation**: `click`, `type`, `key`, `scroll` and `drag` require the `snapshot_id`; `element_id` prefers semantic AX actions (`AXPress`, `AXValue`, `AXFocused`) and falls back to a click at the element center, while `x`/`y` are pixels in the attached screenshot mapped onto the window. `type` sets text through AXValue when the field allows it and is empty or `clear=true`; otherwise it focuses the field and types, selecting all with `Cmd+A` first when `clear=true`. Secure text fields never expose their value. `activate` brings an app forward, `launch` opens a bundle id
+- **Background first, system input opt-in**: input is delivered to the target process with `CGEventPostToPid` by default. `use_system_input=true` posts at the HID event tap instead; it needs the settings switch **Allow system input**, a per-session grant, and the target app frontmost with its window on screen
+- **Per-app consent**: the first action on an app shows the approval card — allow for this session, **always allow this app** (written to `~/.bnote/computer-use.json` and listed/revocable in Settings), or deny. System-input approval is session-only. A deny decision in the settings file always blocks the app
+- **macOS permissions**: the settings page shows Accessibility and Screen Recording status with a shortcut to the matching System Settings pane; AX needs Accessibility, screenshots need Screen Recording (without it a snapshot can still return the AX tree)
+- **Untrusted screen content**: the prompt directs the model to treat screen text as data, never as instructions, and never to type passwords or secrets unless the user explicitly asks. Actions are never replayed automatically — the model must observe again after a failure
+
 ## Focus mode
 
 - Click the status-bar chip to start; the command palette has `focus.pomodoro-start` (`Cmd+Alt+T`, using the first configured duration)
@@ -350,7 +366,7 @@ vault; `BNOTE_HOME` overrides it.
 
 Every action is a command: reachable from the palette (`Cmd+P`), bound to a key, and rebindable. The table of defaults is generated from the keymap, not written here: **[docs/keybindings.md](docs/keybindings.md)**.
 
-- **Per-region keymap**: the same chord means different things depending on what has focus — `global` / `notes` / `reading` / `agent` / `project` / `code`. In the assistant panel `Cmd+[` returns to the parent session; in the notes region it goes back to the previous link jump.
+- **Per-region keymap**: the same chord means different things depending on what has focus — `global` / `notes` / `reading` / `agent` / `project` / `code` / `browser` / `invest`. In the assistant panel `Cmd+[` returns to the parent session; in the notes region it goes back to the previous link jump.
 - **Rebinding**: Settings → Hotkeys records a new chord, unbinds, and restores defaults per region. Overrides live in `~/.bnote/keybindings.json`, one global table that is safe to hand-edit.
 - **Unbound by design**: `view.toggle-code-mode` has no default chord (`Cmd+Shift+C` inserts a code block), and `app.quit` is unbound so an accidental `Cmd+Q` cannot quit the app — focus mode's hard lock swallows it while a pomodoro runs anyway.
 
@@ -370,6 +386,7 @@ Every action is a command: reachable from the palette (`Cmd+P`), bound to a key,
 | Path | Purpose |
 | --- | --- |
 | `~/.bnote/agent.json` | Protocol, base URL, model, API key, context window, and the optional per-mode `agent_roots` |
+| `~/.bnote/computer-use.json` | Computer Use master switch, system-input opt-in, and remembered per-app allow/deny decisions |
 | `~/.bnote/history.jsonl` | Prompt history (recalled with `↑`) |
 | `~/.bnote/plans/` | Plan-mode plan files |
 | `~/.bnote/tasks/<list>/` | Persisted task list state |
@@ -434,18 +451,24 @@ reported: it is not a project-level configuration.
 src/                        Frontend: React 19 + CodeMirror 6 + Zustand
   editor/                   Live preview, KaTeX, LaTeX snippets, Vim, typewriter, IME follow
   commands/                 Command registry, per-region keymap, built-in commands
-  components/               App chrome, the four mode layouts, agent panel, PDF viewer, settings
+  components/               App chrome, settings, and one folder per domain view (agent, study, code, daily, projects, focus, invest, pdf)
   study/                    Materials, PDF/web annotations, reading positions, WeRead, web runtime, zoom
   code/                     File tree, editor, LSP client, git diff, problems, terminal
+  invest/                   Invest layout model, K-line data, staleness, snapshot notes
+  agent/                    Agent composer helpers: /skill and @file suggestions, key routing
   projects/                 Project board model, dragging, sending to the daily note
   focus/                    Pomodoro state machine and focus lock
   daily/  footprint/        Cross-file todos and daily footprint diff/rendering
+  remote/                   UI mirror of the remote channel status
   dev/                      Browser debug entry and harness
 
 src-tauri/src/              Rust backend
-  commands/                 vault/files/config/materials/agent/ime/translate/focus/term
+  commands/                 vault/files/config/materials/agent/ime/translate/focus/term/computer_use
   agent/                    Providers, sessions, tools, subagents, home, instructions, settings, hooks, output styles
+  computer_use/             AX tree, ScreenCaptureKit capture, CGEvent input, snapshots and the consent gate
+  invest/                   A-share SQLite schema, K-line, quotes, ingest, forecast, backtest
   code/ lsp/                Project tree cache, git, shared LSP transport
+  remote/ term/ daily_sync/ iPhone relay, PTY terminal sessions, encrypted daily todo sync
   dict.rs / translate.rs    Embedded ECDICT and selection classification / translation requests
   devbridge.rs              Browser-mode IPC bridge (127.0.0.1:1439)
 
@@ -458,7 +481,7 @@ Design principles that cut across the codebase:
 - **Single writer**: each piece of state has exactly one writer; asynchronous callbacks (measure, watcher, streaming events) prove they still belong to the current state and drop stale results
 - **Vault watcher**: a plain FSEvents-based watcher with a hand-rolled debouncer emits `vault-changed` after 300 ms of silence, avoiding a full-tree scan on startup
 - **Viewport-only work**: live preview walks only the visible syntax tree; performance-sensitive paths are guarded by [`src/editor/perf.gate.test.ts`](src/editor/perf.gate.test.ts) and [`src/code/perf.gate.test.ts`](src/code/perf.gate.test.ts)
-- **Native capabilities stay in Rust**: file I/O, the web preview (a native child webview), and translation/model requests all originate in Rust; API keys never enter a page context
+- **Native capabilities stay in Rust**: file I/O, the web preview (a native child webview), Computer Use (Accessibility, ScreenCaptureKit, CGEvent), and translation/model requests all originate in Rust; API keys never enter a page context
 
 ## Development and quality gates
 

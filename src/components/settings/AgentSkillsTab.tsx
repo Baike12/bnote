@@ -29,7 +29,8 @@ const VISIBILITY_BADGE: Record<
  * Agent / skills: grouped by where each skill comes from. Coding scans the
  * vault's mode root, the code project's `.agents/skills` and the shared
  * `~/.agents/skills`; creative and study read only their own root (a mode must
- * not inherit another mode's skills).
+ * not inherit another mode's skills); invest also lists the research methods
+ * bundled with the app as its lowest-precedence root.
  *
  * Each row carries the switch MCP servers have: off writes the name into
  * `disabledSkills`, which hides it from the model, the `/` menu and a typed
@@ -43,9 +44,8 @@ export function AgentSkillsTab({ mode, workdir }: { mode: AgentMode; workdir: st
   const showToast = useAppStore((s) => s.showToast);
   const { paths, error, reload } = useModePaths(mode, workdir);
   const project = mode === "coding" && workdir ? workdir : null;
-  // Invest registers no Skill tool: there the model dimension does not exist,
-  // so only the `/` menu gate can hide a row.
-  const modelHasSkillTool = mode !== "invest";
+  // Every mode registers the Skill tool, so both frontmatter gates apply.
+  const modelHasSkillTool = true;
   const scopes: McpScope[] = project ? ["user", "project", "local"] : ["user"];
   const [skills, setSkills] = useState<SkillInfo[] | null>(null);
   const [raw, setRaw] = useState<Partial<Record<McpScope, string>>>({});
@@ -122,7 +122,7 @@ export function AgentSkillsTab({ mode, workdir }: { mode: AgentMode; workdir: st
     mode === "coding"
       ? "每个技能是一个目录下的 SKILL.md(frontmatter 提供 name 与 description)。按仓库、项目、家目录的顺序扫描,同名技能以仓库优先;额外目录写进 settings.json 的 skillDirs。开关写 disabledSkills,停用后在模型、/ 菜单和 /name 里都不可用。行内标签来自 frontmatter,开关只控制启用/停用。"
       : mode === "invest"
-        ? "每个技能是一个目录下的 SKILL.md,只读取本模式的 skills 目录。按标的的技能不在这里:它们在 ~/.bnote/invest/skills/<市场>/<代码>/ 下,由 read_skill 读取。开关写 disabledSkills,停用后在 / 菜单和 /name 里都不可用。行内标签来自 frontmatter,开关只控制启用/停用。"
+        ? "内置研究方法随应用提供,也可在 ~/.bnote/agents/invest/skills 下放置自定义 SKILL.md。按标的的技能不在这里:它们在 ~/.bnote/invest/skills/<类别>/<代码>/ 下,由 read_skill 读取。开关写 disabledSkills,停用后在模型、/ 菜单和 /name 里都不可用。行内标签来自 frontmatter,开关只控制启用/停用。"
         : "每个技能是一个目录下的 SKILL.md(frontmatter 提供 name 与 description),只读取本模式的 skills 目录。开关写本模式 settings.json 的 disabledSkills,停用后在模型、/ 菜单和 /name 里都不可用。行内标签来自 frontmatter,开关只控制启用/停用。";
 
   return (
@@ -159,7 +159,9 @@ export function AgentSkillsTab({ mode, workdir }: { mode: AgentMode; workdir: st
                         {SOURCE_LABEL[root.source]}
                       </span>
                       <code className="skill-group-path" title={root.path}>
-                        {displayPath(root.path, vaultPath)}
+                        {root.source === "builtin"
+                          ? "随应用提供"
+                          : displayPath(root.path, vaultPath)}
                       </code>
                       <span className="skill-group-count">{list.length}</span>
                     </header>

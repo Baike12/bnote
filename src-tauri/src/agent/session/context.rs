@@ -654,14 +654,6 @@ impl Session {
                 sections.push('\n');
             }
         }
-        // The invest scope card rides at the tail of the opening context: the
-        // scope is data for this session, not a rule of the system prompt, so
-        // it travels in the user context message (rebuilt only for a new
-        // session).
-        if let Some(card) = crate::agent::tools::invest::context_card(&self.ctx) {
-            sections.push_str(card.trim_end());
-            sections.push_str("\n\n");
-        }
         if sections.trim().is_empty() {
             return None;
         }

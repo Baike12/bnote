@@ -20,6 +20,54 @@ mod catalog;
 
 pub use catalog::{shared_catalog, SeenSkills, SkillCatalog, SkillChangeHook, SkillWatch};
 
+/// Virtual root of the research-method skills bundled into the invest mode.
+/// The settings page lists it like any other root; nothing is read from disk.
+pub const INVEST_BUILTIN_ROOT: &str = "builtin:invest";
+
+/// The built-in invest skills (name, SKILL.md source), compiled into the
+/// binary so the app ships its research methods without writing files.
+pub const INVEST_BUILTIN_SKILLS: &[(&str, &str)] = &[
+    (
+        "full-analysis",
+        include_str!("../../../resources/agents/invest/skills/full-analysis/SKILL.md"),
+    ),
+    (
+        "company-snapshot",
+        include_str!("../../../resources/agents/invest/skills/company-snapshot/SKILL.md"),
+    ),
+    (
+        "technical-analysis",
+        include_str!("../../../resources/agents/invest/skills/technical-analysis/SKILL.md"),
+    ),
+    (
+        "earnings-review",
+        include_str!("../../../resources/agents/invest/skills/earnings-review/SKILL.md"),
+    ),
+    (
+        "risk-assessment",
+        include_str!("../../../resources/agents/invest/skills/risk-assessment/SKILL.md"),
+    ),
+    (
+        "thesis-review",
+        include_str!("../../../resources/agents/invest/skills/thesis-review/SKILL.md"),
+    ),
+    (
+        "scenario-analysis",
+        include_str!("../../../resources/agents/invest/skills/scenario-analysis/SKILL.md"),
+    ),
+    (
+        "performance-comparison",
+        include_str!("../../../resources/agents/invest/skills/performance-comparison/SKILL.md"),
+    ),
+];
+
+fn builtin_content(name: &str) -> Option<&'static str> {
+    INVEST_BUILTIN_SKILLS
+        .iter()
+        .find(|(builtin_name, _)| *builtin_name == name)
+        .map(|(_, content)| *content)
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -150,6 +198,12 @@ pub fn roots_for(
                 path: PathBuf::from(dir),
                 source: "custom",
             }));
+            // Research-method skills ship with the app, lowest precedence: a
+            // same-named file skill in a scanned directory wins.
+            roots.push(SkillRoot {
+                path: PathBuf::from(INVEST_BUILTIN_ROOT),
+                source: "builtin",
+            });
             roots
         }
     }
@@ -176,6 +230,30 @@ impl SkillRegistry {
     pub fn scan(roots: &[SkillRoot], disabled: &[String]) -> SkillRegistry {
         let mut skills: Vec<SkillInfo> = Vec::new();
         for root in roots {
+            if root.path.to_string_lossy() == INVEST_BUILTIN_ROOT {
+                for (fallback, content) in INVEST_BUILTIN_SKILLS {
+                    let (block, _) = split_frontmatter(content);
+                    let front = parse_frontmatter(block);
+                    let name = front.name.unwrap_or_else(|| (*fallback).to_string());
+                    if skills.iter().any(|s| s.name == name) {
+                        continue;
+                    }
+                    let is_disabled = disabled.iter().any(|d| d == &name);
+                    skills.push(SkillInfo {
+                        description: front.description.unwrap_or_default(),
+                        argument_hint: front.argument_hint.unwrap_or_default(),
+                        argument_names: front.arguments,
+                        path: format!("{INVEST_BUILTIN_ROOT}/{name}/SKILL.md"),
+                        source: root.source.to_string(),
+                        root: root.path.to_string_lossy().to_string(),
+                        user_invocable: front.user_invocable.unwrap_or(true),
+                        disable_model_invocation: front.disable_model_invocation.unwrap_or(false),
+                        disabled: is_disabled,
+                        name,
+                    });
+                }
+                continue;
+            }
             let Ok(rd) = std::fs::read_dir(&root.path) else {
                 continue;
             };
@@ -234,31 +312,46 @@ impl SkillRegistry {
         if info.disabled {
             return None;
         }
-        let content = std::fs::read_to_string(&info.path).ok()?;
+        let builtin = info.source == "builtin";
+        let content = if builtin {
+            builtin_content(&info.name)?.to_string()
+        } else {
+            std::fs::read_to_string(&info.path).ok()?
+        };
         // The frontmatter is the registry's input, not the reader's: only the
         // body is instructions.
         let (_, body) = split_frontmatter(&content);
         let dir = Path::new(&info.path).parent();
-        let mut out = format!(
-            "# Skill: {}\n\nBase directory for this skill: {}\nRelative paths in this skill resolve against that directory.\n\n{}",
-            info.name,
-            dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default(),
-            substitute_args(body.trim(), args, &info.argument_names)
-        );
+        let mut out = if builtin {
+            format!(
+                "# Skill: {}\n\nBuilt-in research method bundled with bnote (no files on disk; follow it as written).\n\n{}",
+                info.name,
+                substitute_args(body.trim(), args, &info.argument_names)
+            )
+        } else {
+            format!(
+                "# Skill: {}\n\nBase directory for this skill: {}\nRelative paths in this skill resolve against that directory.\n\n{}",
+                info.name,
+                dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default(),
+                substitute_args(body.trim(), args, &info.argument_names)
+            )
+        };
         // mention sibling files so the model can read_file them
-        if let Some(dir) = dir {
-            if let Ok(rd) = std::fs::read_dir(dir) {
-                let mut files = Vec::new();
-                for e in rd.flatten() {
-                    if e.file_name().to_string_lossy() != "SKILL.md" {
-                        files.push(e.file_name().to_string_lossy().to_string());
+        if !builtin {
+            if let Some(dir) = dir {
+                if let Ok(rd) = std::fs::read_dir(dir) {
+                    let mut files = Vec::new();
+                    for e in rd.flatten() {
+                        if e.file_name().to_string_lossy() != "SKILL.md" {
+                            files.push(e.file_name().to_string_lossy().to_string());
+                        }
                     }
-                }
-                if !files.is_empty() {
-                    out.push_str(&format!(
-                        "\nSupporting files in this skill directory: {}\n",
-                        files.join(", ")
-                    ));
+                    if !files.is_empty() {
+                        out.push_str(&format!(
+                            "\nSupporting files in this skill directory: {}\n",
+                            files.join(", ")
+                        ));
+                    }
                 }
             }
         }

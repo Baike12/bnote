@@ -104,7 +104,8 @@ fn mcp_tools_stay_deferred_until_loaded_and_tool_search_is_always_declared() {
             "EnterPlanMode",
             "ExitPlanMode",
             "Skill",
-            "ToolSearch"
+            "ToolSearch",
+            "Computer"
         ]
     );
     assert_eq!(with_mcp.len(), builtins.len() + 1);
@@ -117,7 +118,8 @@ fn mcp_tools_stay_deferred_until_loaded_and_tool_search_is_always_declared() {
             "EnterPlanMode",
             "ExitPlanMode",
             "Skill",
-            "ToolSearch"
+            "ToolSearch",
+            "Computer"
         ]
     );
 }

@@ -13,6 +13,7 @@ export const SOURCE_LABEL: Record<SkillSource, string> = {
   project: "项目",
   home: "家目录",
   custom: "自定义",
+  builtin: "内置",
 };
 
 /** A path as the page shows it: vault-relative when inside the vault, `~` for home. */

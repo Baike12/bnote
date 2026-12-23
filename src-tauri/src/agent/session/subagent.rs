@@ -210,6 +210,9 @@ impl Session {
             extra_roots: Vec::new(),
             invest_scope: self.ctx.invest_scope.clone(),
             invest_db: self.ctx.invest_db.clone(),
+            invest_evidence: self.ctx.invest_evidence.clone(),
+            // Computer control is never inherited by a subagent.
+            computer_use: None,
         });
         let workdir_s = self
             .ctx
@@ -224,6 +227,14 @@ impl Session {
             .lock()
             .map(|s| s.clone())
             .unwrap_or_else(|_| crate::agent::output_style::builtin_default());
+        let invest_context = if self.mode == SessionMode::Invest {
+            crate::invest::research::session_context(
+                self.ctx.invest_db.as_ref(),
+                self.ctx.invest_scope.as_deref(),
+            )
+        } else {
+            None
+        };
         let assemble_input = AssembleInput {
             def: &child_def,
             vault_name: &self.vault_name,
@@ -232,6 +243,7 @@ impl Session {
             study: study.as_ref(),
             mcp_names: &self.mcp_names,
             output_style: Some(&style),
+            invest_context: invest_context.as_deref(),
         };
         // The initial history: the fork inherits the parent transcript (minus
         // incomplete tool calls); a normal subagent starts from one user turn.
@@ -526,6 +538,14 @@ impl Session {
                 };
             }
             let usage = runner_child.last_usage.lock().map(|g| *g).unwrap_or(None);
+            // An invest specialist's report is evidence `[eN]`; the parent sees
+            // its header and the headers of the evidence it cites, so the main
+            // answer can resolve citations that were made inside the child.
+            let report_for_parent = if ok && !stopped {
+                decorate_invest_report(&runner_child, &report)
+            } else {
+                report.clone()
+            };
             // The end of the run: the panel closes the row here (the child's
             // transcript stays readable), and the report it already streamed
             // is the same text the tool result carries.
@@ -539,7 +559,7 @@ impl Session {
             });
             // The run is over: its shell jobs go with it, and the settled job
             // carries the report so TaskOutput (or the wake notice) reads it.
-            job_for_run.push_text(&report);
+            job_for_run.push_text(&report_for_parent);
             runner_child.run.mute();
             jobs_for_run.kill_owner(&runner_child.id);
             let status = if stopped {
@@ -550,7 +570,7 @@ impl Session {
                 JobStatus::Done { ok: false, code: 1 }
             };
             jobs_for_run.finish(&job_for_run, status);
-            (report, usage, ok, stopped)
+            (report_for_parent, usage, ok, stopped)
         });
         if background {
             // Background subagent: answer immediately; the job's completion
@@ -665,4 +685,20 @@ impl Session {
             eprintln!("[bnote] subagent metadata: {e}");
         }
     }
+}
+
+/// Records an invest subagent's report as evidence and appends the headers of
+/// the evidence records it cites. Outside invest sessions the report passes
+/// through unchanged.
+fn decorate_invest_report(session: &Session, report: &str) -> String {
+    if session.mode != SessionMode::Invest {
+        return report.to_string();
+    }
+    let Some(shared) = session.ctx.invest_evidence.as_ref() else {
+        return report.to_string();
+    };
+    let Ok(mut store) = shared.lock() else {
+        return report.to_string();
+    };
+    crate::invest::evidence::record_report(&mut store, session.def.display_name(), report)
 }

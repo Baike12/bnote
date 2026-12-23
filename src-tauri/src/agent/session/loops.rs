@@ -439,7 +439,7 @@ impl Session {
                 ask: &settings.permissions.ask,
                 deny: &settings.permissions.deny,
             };
-            let decision = match pre.decision {
+            let generic_decision = match pre.decision {
                 // Hook `ask` forces the prompt; `allow` only skips the mode's
                 // default prompt, the rules still run.
                 Some(Decision::Ask) => Decision::Ask,
@@ -451,15 +451,39 @@ impl Session {
                     &call.input,
                 ),
             };
+            let is_computer = crate::agent::tools::canonical(&call.name) == "Computer";
+            let gate = is_computer
+                .then(|| crate::computer_use::gate(self.ctx.computer_use.as_ref(), &call.input));
+            let (decision, deny_reason) = match (generic_decision, gate) {
+                (Decision::Deny, _) => (Decision::Deny, permissions::denial_message(&call.name)),
+                (_, Some(crate::computer_use::GateDecision::Deny(reason))) => {
+                    (Decision::Deny, reason)
+                }
+                (Decision::Ask, _) => (Decision::Ask, String::new()),
+                (_, Some(crate::computer_use::GateDecision::Ask { .. })) => {
+                    (Decision::Ask, String::new())
+                }
+                (Decision::Allow, _) => (Decision::Allow, String::new()),
+            };
             match decision {
                 Decision::Deny => {
-                    outputs[index] = Some(ToolOutput::text(
-                        false,
-                        tool_use_error(permissions::denial_message(&call.name)),
-                    ));
+                    outputs[index] = Some(ToolOutput::text(false, tool_use_error(&deny_reason)));
                 }
                 Decision::Ask => match self.ask_permission(&call.name, &call.input).await {
-                    PermissionAnswer { allow: true, .. } => ready.push(index),
+                    PermissionAnswer {
+                        allow: true,
+                        remember,
+                        ..
+                    } => {
+                        if is_computer {
+                            crate::computer_use::confirm(
+                                self.ctx.computer_use.as_ref(),
+                                &call.input,
+                                remember,
+                            );
+                        }
+                        ready.push(index);
+                    }
                     PermissionAnswer { feedback, .. } => {
                         outputs[index] = Some(ToolOutput::text(
                             false,

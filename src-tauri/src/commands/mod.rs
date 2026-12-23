@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod bblog;
 pub mod code;
+pub mod computer_use;
 pub mod config;
 pub mod cursor;
 pub mod daily_sync;

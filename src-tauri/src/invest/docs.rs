@@ -115,27 +115,6 @@ pub fn list_by_scope(conn: &Connection, scope: &str) -> Result<Vec<DocInfo>, Str
 /// Full-text search over the whole vault's invest corpus. Returns matches
 /// newest-first within the same rank band (rowid desc), capped at `limit`.
 pub fn search(conn: &Connection, query: &str, limit: usize) -> Result<Vec<DocInfo>, String> {
-    search_with_scope(conn, query, None, limit)
-}
-
-/// Full-text search restricted to one scope's documents. Filtering in SQL
-/// (not after a global top-`limit` query) means a scoped search never misses
-/// a match just because other scopes ranked higher.
-pub fn search_scoped(
-    conn: &Connection,
-    query: &str,
-    scope: &str,
-    limit: usize,
-) -> Result<Vec<DocInfo>, String> {
-    search_with_scope(conn, query, Some(scope), limit)
-}
-
-fn search_with_scope(
-    conn: &Connection,
-    query: &str,
-    scope: Option<&str>,
-    limit: usize,
-) -> Result<Vec<DocInfo>, String> {
     let q = bigram(query);
     if q.trim().is_empty() {
         return Ok(Vec::new());
@@ -143,41 +122,25 @@ fn search_with_scope(
     // Phrase-quoted tokens: the bigram text of the user query is matched as a
     // phrase so multi-char CJK queries behave like a substring search.
     let phrase = format!("\"{}\"", q.replace('"', "\"\""));
-    let (sql, bind_scope) = match scope {
-        Some(_) => (
-            "SELECT d.rel_path, d.scope, d.kind, d.title, d.mtime
-             FROM docs_fts f JOIN docs d ON d.id = f.rowid
-             WHERE docs_fts MATCH ?1 AND d.scope = ?2
-             ORDER BY rank, d.mtime DESC LIMIT ?3",
-            true,
-        ),
-        None => (
+    let mut stmt = conn
+        .prepare(
             "SELECT d.rel_path, d.scope, d.kind, d.title, d.mtime
              FROM docs_fts f JOIN docs d ON d.id = f.rowid
              WHERE docs_fts MATCH ?1
              ORDER BY rank, d.mtime DESC LIMIT ?2",
-            false,
-        ),
-    };
-    let mut stmt = conn
-        .prepare(sql)
+        )
         .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
-    let map = |r: &rusqlite::Row| -> rusqlite::Result<DocInfo> {
-        Ok(DocInfo {
-            rel_path: r.get(0)?,
-            scope: r.get(1)?,
-            kind: r.get(2)?,
-            title: r.get(3)?,
-            mtime: r.get(4)?,
+    let rows = stmt
+        .query_map(rusqlite::params![phrase, limit.clamp(1, 100)], |r| {
+            Ok(DocInfo {
+                rel_path: r.get(0)?,
+                scope: r.get(1)?,
+                kind: r.get(2)?,
+                title: r.get(3)?,
+                mtime: r.get(4)?,
+            })
         })
-    };
-    let limit = limit.clamp(1, 100);
-    let rows = if bind_scope {
-        stmt.query_map(rusqlite::params![phrase, scope.unwrap_or(""), limit], map)
-    } else {
-        stmt.query_map(rusqlite::params![phrase, limit], map)
-    }
-    .map_err(|e| format!("DB_QUERY_FAILED: {}", e))?;
+        .map_err(|e| format!("DB_QUERY_FAILED: {}", e))?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row.map_err(|e| format!("DB_READ_FAILED: {}", e))?);

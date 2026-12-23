@@ -69,6 +69,13 @@ export async function openVault(path: string): Promise<boolean> {
       if (rewritten !== snapshot) {
         setConfigSnapshot(rewritten);
         persistConfig(rewritten);
+        // Startup seeded these store mirrors from the config before the vault
+        // opened; a later openFile/study write persists whatever the store
+        // holds, so leaving them stale would put the old paths back.
+        useAppStore.setState({
+          ...(rewritten.recentFiles ? { recentFiles: rewritten.recentFiles } : {}),
+          ...(rewritten.studyHistory ? { studyHistory: rewritten.studyHistory } : {}),
+        });
       }
       await migrateVaultStateRefs(info.path, info.stateDir, homePath).catch((e) =>
         console.warn("migrate state refs failed", e),

@@ -21,6 +21,7 @@ export type Tab =
   | "agent-mcp"
   | "agent-skills"
   | "agent-instructions"
+  | "agent-computer-use"
   | "agent-advanced";
 
 export interface NavItem {
@@ -117,6 +118,7 @@ export function agentNavGroup(mode: AgentMode): NavGroup {
   items.push(
     { id: "agent-skills", label: "技能" },
     { id: "agent-instructions", label: "AGENTS.md" },
+    { id: "agent-computer-use", label: "电脑操作" },
   );
   if (mode === "coding") items.push({ id: "agent-advanced", label: "高级" });
   return { label: AGENT_LABEL[mode], items };

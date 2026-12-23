@@ -74,7 +74,7 @@ fn mode_paths(
         crate::agent::skills::roots_for(mode, root, project, &loaded.settings.skill_dirs)
             .into_iter()
             .map(|r| SkillRootInfo {
-                exists: r.path.is_dir(),
+                exists: r.source == "builtin" || r.path.is_dir(),
                 path: r.path.to_string_lossy().to_string(),
                 source: r.source.to_string(),
             })

@@ -20,6 +20,7 @@ pub async fn execute(
             return preview_html(ctx, path).await;
         }
         "Read" => return read_tool(ctx, input).await,
+        "Computer" => return crate::computer_use::execute(ctx, canonical(name), input).await,
         "Write" => {
             let path = input["file_path"]
                 .as_str()
@@ -44,6 +45,9 @@ pub async fn execute(
             return edit_file(ctx, path, old, new, replace_all, mode).await;
         }
         _ => {}
+    }
+    if super::invest::is_invest_tool(canonical(name)) {
+        return super::invest::execute(ctx, canonical(name), input);
     }
     let (ok, text) = execute_text(ctx, skills, name, input).await;
     ToolOutput::text(ok, text)
@@ -489,8 +493,10 @@ async fn execute_text(
                     "no invest scope: this session is not scoped to an instrument".into(),
                 );
             };
-            let root = crate::invest::root_dir();
             let part = input["part"].as_str().unwrap_or("all");
+            // Scope bundles live under the invest root (`~/.bnote/invest`),
+            // the same root `skill::read` uses — not inside the vault.
+            let root = crate::invest::root_dir();
             match crate::invest::skill::read_bundle(&root, scope) {
                 Ok(bundle) => {
                     let text = match part {
@@ -574,10 +580,8 @@ async fn execute_text(
             }
         }
         name if super::invest::is_invest_tool(name) => {
-            match super::invest::run(ctx, name, input).await {
-                Ok(out) => (out.ok, out.text),
-                Err(e) => (false, e),
-            }
+            let out = super::invest::execute(ctx, name, input);
+            (out.ok, out.text)
         }
         _ => (false, format!("unknown tool: {}", name)),
     }

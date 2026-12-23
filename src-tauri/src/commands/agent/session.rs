@@ -208,6 +208,7 @@ pub(crate) async fn start_session(
     // high-water mark keeps new ids from colliding with ones it already saw.
     let task_list_id = task_list_id.unwrap_or_else(|| id.clone());
     let jobs = jobs_for(&task_list_id);
+    let invest_mode = session_mode == SessionMode::Invest;
     let ctx = Arc::new(ToolContext {
         vault: vault.clone(),
         data_dir: state.data_dir(),
@@ -224,7 +225,13 @@ pub(crate) async fn start_session(
         vision: std::sync::atomic::AtomicBool::new(resolved.vision),
         extra_roots,
         invest_scope: invest_scope.clone(),
-        invest_db: Some(state.invest_db.clone()),
+        invest_db: invest_mode.then(|| state.invest_db.clone()),
+        invest_evidence: invest_mode.then(|| {
+            Arc::new(std::sync::Mutex::new(
+                crate::invest::evidence::EvidenceStore::new(),
+            ))
+        }),
+        computer_use: Some(Arc::new(crate::computer_use::SessionState::new())),
     });
     let session = Arc::new(create_session(SessionSeed {
         id: id.clone(),
@@ -704,6 +711,7 @@ pub fn agent_permission_reply(
     request_id: String,
     allow: bool,
     feedback: Option<String>,
+    remember: Option<bool>,
 ) -> CmdResult<()> {
     let session = {
         let registry = state.sessions.lock().map_err(|e| e.to_string())?;
@@ -714,7 +722,11 @@ pub fn agent_permission_reply(
     };
     session.resolve_permission(
         &request_id,
-        crate::agent::session::PermissionAnswer { allow, feedback },
+        crate::agent::session::PermissionAnswer {
+            allow,
+            feedback,
+            remember: remember.unwrap_or(false),
+        },
     )
 }
 

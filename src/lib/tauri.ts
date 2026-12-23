@@ -244,8 +244,8 @@ export interface TranslateConfig {
   extra_body: Record<string, unknown>;
 }
 
-/** Where a skill was found: the mode root, the code project, the shared `~/.agents`, or a configured extra directory. */
-export type SkillSource = "vault" | "project" | "home" | "custom";
+/** Where a skill was found: the mode root, the code project, the shared `~/.agents`, a configured extra directory, or bundled with the app. */
+export type SkillSource = "vault" | "project" | "home" | "custom" | "builtin";
 
 export interface SkillInfo {
   name: string;
@@ -741,8 +741,20 @@ export const agentApi = {
   setPermissionMode: (sessionId: string, mode: "confirm" | "auto" | "full" | "plan") =>
     invoke<void>("agent_set_permission_mode", { sessionId, mode }),
   /** Answers a pending tool-approval request (a definition marked the tool `ask`). */
-  permissionReply: (sessionId: string, requestId: string, allow: boolean, feedback?: string) =>
-    invoke<void>("agent_permission_reply", { sessionId, requestId, allow, feedback }),
+  permissionReply: (
+    sessionId: string,
+    requestId: string,
+    allow: boolean,
+    feedback?: string,
+    remember?: boolean,
+  ) =>
+    invoke<void>("agent_permission_reply", {
+      sessionId,
+      requestId,
+      allow,
+      feedback,
+      remember,
+    }),
   /** Answers a pending ask_user_question call. */
   questionReply: (sessionId: string, requestId: string, answer: string) =>
     invoke<void>("agent_question_reply", { sessionId, requestId, answer }),
@@ -1514,4 +1526,34 @@ export const investApi = {
   backtestList: (scope: InvestScope, limit?: number) =>
     invoke<InvestBacktestRun[]>("invest_backtest_list", { scope, limit: limit ?? null }),
   backtestDelete: (id: number) => invoke<boolean>("invest_backtest_delete", { id }),
+};
+
+export interface ComputerUseApp {
+  bundleId: string;
+  name: string;
+  decision: "allow" | "deny";
+}
+
+export interface ComputerUseStatus {
+  enabled: boolean;
+  allowSystemInput: boolean;
+  apps: ComputerUseApp[];
+  accessibility: boolean;
+  screenRecording: boolean;
+  platform: string;
+  configError: string | null;
+}
+
+export const computerUseApi = {
+  status: () => invoke<ComputerUseStatus>("computer_use_status"),
+  setEnabled: (enabled: boolean) =>
+    invoke<ComputerUseStatus>("computer_use_set_enabled", { enabled }),
+  setAllowSystemInput: (enabled: boolean) =>
+    invoke<ComputerUseStatus>("computer_use_set_allow_system_input", { enabled }),
+  setAppDecision: (bundleId: string, name: string, decision: "allow" | "deny" | "revoke") =>
+    invoke<ComputerUseStatus>("computer_use_set_app_decision", { bundleId, name, decision }),
+  revokeApp: (bundleId: string) =>
+    invoke<ComputerUseStatus>("computer_use_revoke_app", { bundleId }),
+  requestPermission: (kind: "accessibility" | "screenRecording") =>
+    invoke<ComputerUseStatus>("computer_use_request_permission", { kind }),
 };

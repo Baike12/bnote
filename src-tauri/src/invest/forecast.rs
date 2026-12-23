@@ -209,13 +209,34 @@ pub fn settle(
         )?,
         _ => kline::query_bars(conn, market, code, "", "", 5000)?,
     };
-    // The stored target_date wins (a live forecast named its day); the replay
-    // recomputes from as_of when the target is absent from the data.
-    let realized = actual_move(&bars, &as_of, horizon);
+    // The stored target_date wins: the first bar on or after it (so a holiday
+    // or an estimated weekend-free date still settles on the next session).
+    // Without one, the replay recomputes from as_of + horizon.
+    let realized = match bars.iter().position(|b| b.ts == as_of) {
+        Some(base) if !target_date.is_empty() => {
+            let target = bars.iter().position(|b| {
+                b.ts.as_str() > as_of.as_str() && b.ts.as_str() >= target_date.as_str()
+            });
+            match target {
+                Some(at) => {
+                    let base_close = bars[base].close;
+                    if base_close == 0.0 {
+                        None
+                    } else {
+                        Some((
+                            bars[at].ts.clone(),
+                            (bars[at].close - base_close) / base_close,
+                        ))
+                    }
+                }
+                None => actual_move(&bars, &as_of, horizon),
+            }
+        }
+        _ => actual_move(&bars, &as_of, horizon),
+    };
     let Some((actual_target, actual)) = realized else {
         return Ok(None);
     };
-    let _ = target_date; // informational: the replay records both
     let s = score(&direction, expected, actual);
     conn.execute(
         "UPDATE forecasts SET actual_direction=?1, actual_move=?2, score=?3, target_date=?4 WHERE id=?5",
@@ -237,6 +258,24 @@ fn actual_direction_of(actual: f64) -> String {
     .to_string()
 }
 
+fn row_forecast(r: &rusqlite::Row) -> rusqlite::Result<Forecast> {
+    Ok(Forecast {
+        id: r.get(0)?,
+        scope: r.get(1)?,
+        skill_version: r.get(2)?,
+        as_of: r.get(3)?,
+        target_date: r.get(4)?,
+        direction: r.get(5)?,
+        expected_move: r.get(6)?,
+        confidence: r.get(7)?,
+        rationale: r.get(8)?,
+        actual_direction: r.get(9)?,
+        actual_move: r.get(10)?,
+        score: r.get(11)?,
+        mode: r.get(12)?,
+    })
+}
+
 /// The forecast history of one scope, newest target first.
 pub fn list(conn: &Connection, scope: &str, limit: usize) -> Result<Vec<Forecast>, String> {
     let mut stmt = conn
@@ -247,29 +286,56 @@ pub fn list(conn: &Connection, scope: &str, limit: usize) -> Result<Vec<Forecast
         )
         .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
     let rows = stmt
-        .query_map(rusqlite::params![scope, limit.clamp(1, 500)], |r| {
-            Ok(Forecast {
-                id: r.get(0)?,
-                scope: r.get(1)?,
-                skill_version: r.get(2)?,
-                as_of: r.get(3)?,
-                target_date: r.get(4)?,
-                direction: r.get(5)?,
-                expected_move: r.get(6)?,
-                confidence: r.get(7)?,
-                rationale: r.get(8)?,
-                actual_direction: r.get(9)?,
-                actual_move: r.get(10)?,
-                score: r.get(11)?,
-                mode: r.get(12)?,
-            })
-        })
+        .query_map(rusqlite::params![scope, limit.clamp(1, 500)], row_forecast)
         .map_err(|e| format!("DB_QUERY_FAILED: {}", e))?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row.map_err(|e| format!("DB_READ_FAILED: {}", e))?);
     }
     Ok(out)
+}
+
+/// One forecast row by id.
+pub fn get(conn: &Connection, id: i64) -> Result<Option<Forecast>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, scope, skill_version, as_of, target_date, direction, expected_move,
+                    confidence, rationale, actual_direction, actual_move, score, mode
+             FROM forecasts WHERE id=?1",
+        )
+        .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
+    let mut rows = stmt
+        .query_map(rusqlite::params![id], row_forecast)
+        .map_err(|e| format!("DB_QUERY_FAILED: {}", e))?;
+    match rows.next() {
+        Some(row) => Ok(Some(row.map_err(|e| format!("DB_READ_FAILED: {}", e))?)),
+        None => Ok(None),
+    }
+}
+
+/// Settles every pending forecast of a scope whose target bars now exist.
+/// The market of a stock scope is resolved from the instrument master, so a
+/// caller needs only the scope (the UI reads the ledger through this path).
+pub fn settle_pending(conn: &Connection, scope: &str) -> Result<usize, String> {
+    let pending = list(conn, scope, 500)?;
+    if pending.iter().all(|f| f.score.is_some()) {
+        return Ok(0);
+    }
+    let (market, code) = match crate::invest::model::parse_scope(scope) {
+        Some(("stock", code)) => (
+            crate::invest::instruments::market_for(conn, None, code, "cn")?,
+            code.to_string(),
+        ),
+        Some(("sector", code)) => (String::new(), code.to_string()),
+        _ => return Ok(0),
+    };
+    let mut settled = 0usize;
+    for forecast in &pending {
+        if forecast.score.is_none() && settle(conn, &market, &code, forecast.id, 5)?.is_some() {
+            settled += 1;
+        }
+    }
+    Ok(settled)
 }
 
 /// Aggregate accuracy over settled forecasts (the gate's baseline number).
@@ -422,6 +488,56 @@ mod tests {
     /// D21 (blind test Q-P1-10): replaying the same window must not double
     /// count — the second record() overwrites the first row in place, and
     /// the settled score is reset (it belongs to the previous prediction).
+    #[test]
+    fn settlement_uses_the_stored_target_date_and_pending_sweep() {
+        use crate::invest::db;
+        let conn = Connection::open_in_memory().unwrap();
+        db::migrate(&conn).unwrap();
+        let bars: Vec<Bar> = (1..=10)
+            .map(|i| bar(&format!("2026-03-{:02}", i), 100.0 + i as f64, 1000.0))
+            .collect();
+        kline::upsert_bars(&conn, "cn", "600519", &bars).unwrap();
+        let p = Prediction {
+            direction: "up",
+            expected_move: 0.05,
+            confidence: 0.6,
+            rationale: "test".into(),
+        };
+        // A target date on a session (2026-03-09) settles even when the caller's
+        // horizon (1) would name another bar.
+        let id = record(
+            &conn,
+            "stock:600519",
+            "v1",
+            "2026-03-05",
+            "2026-03-09",
+            &p,
+            "agent",
+        )
+        .unwrap();
+        let score = settle(&conn, "cn", "600519", id, 1).unwrap().unwrap();
+        let stored = get(&conn, id).unwrap().unwrap();
+        assert_eq!(stored.target_date, "2026-03-09");
+        assert!((stored.actual_move.unwrap() - (109.0 - 105.0) / 105.0).abs() < 1e-9);
+        assert!(score > 0.0);
+
+        // A pending forecast whose target bar later exists is settled by the
+        // scope sweep without knowing a horizon.
+        let pending = record(
+            &conn,
+            "stock:600519",
+            "v1",
+            "2026-03-07",
+            "2026-03-10",
+            &p,
+            "agent",
+        )
+        .unwrap();
+        assert_eq!(settle_pending(&conn, "stock:600519").unwrap(), 1);
+        assert!(get(&conn, pending).unwrap().unwrap().score.is_some());
+        assert_eq!(settle_pending(&conn, "stock:600519").unwrap(), 0);
+    }
+
     #[test]
     fn record_is_an_upsert_per_window() {
         use crate::invest::db;

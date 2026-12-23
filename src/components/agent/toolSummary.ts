@@ -61,6 +61,14 @@ function pathOf(input: Record<string, unknown>): string {
   return str(input.file_path) || str(input.path) || str(input.notebook_path);
 }
 
+/** One entry of an `invest_indicators` request: its indicator name, upper-cased for the row. */
+function indicatorName(item: unknown): string {
+  if (typeof item !== "object" || item === null || !("name" in item)) return "";
+  return typeof item.name === "string" ? item.name.toUpperCase() : "";
+}
+
+const PERIOD_LABEL: Record<string, string> = { week: "周线", month: "月线" };
+
 /** The chip text of a path: the last segment (the tooltip carries the rest). */
 function fileNameOf(path: string): string | null {
   if (!path) return null;
@@ -312,6 +320,101 @@ export function toolSummary(
       return fileRow("正在预览", "预览", pathOf(inp));
     case "read_study_content":
       return { kind: kind("正在读取", "已读取"), primary: "当前材料", file: null, diff: null };
+    case "read_skill":
+      return { kind: kind("正在读取技能", "技能"), primary: "当前标的", file: null, diff: null };
+    case "invest_instruments":
+      return {
+        kind: kind("正在查找标的", "标的"),
+        primary:
+          str(inp.query) ||
+          (str(inp.sector) ? `板块 ${str(inp.sector)}` : "") ||
+          (inp.watch === true ? "自选" : "全部"),
+        file: null,
+        diff: null,
+      };
+    case "invest_quote":
+      return {
+        kind: kind("正在读取行情", "行情"),
+        primary: str(inp.scope) || "当前标的",
+        file: null,
+        diff: null,
+      };
+    case "invest_price_history":
+      return {
+        kind: kind("正在读取K线", "K线"),
+        primary: [str(inp.scope) || "当前标的", PERIOD_LABEL[str(inp.period)]]
+          .filter(Boolean)
+          .join(" · "),
+        file: null,
+        diff: null,
+      };
+    case "invest_technicals":
+      return {
+        kind: kind("正在计算技术面", "技术面"),
+        primary: str(inp.scope) || "当前标的",
+        file: null,
+        diff: null,
+      };
+    case "invest_indicators": {
+      const names = Array.isArray(inp.indicators)
+        ? inp.indicators.map(indicatorName).filter(Boolean).join(", ")
+        : "";
+      return {
+        kind: kind("正在计算指标", "技术指标"),
+        primary: names,
+        file: null,
+        diff: null,
+      };
+    }
+    case "invest_calc":
+      return {
+        kind: kind("正在计算", "计算"),
+        primary: str(inp.expression),
+        file: null,
+        diff: null,
+      };
+    case "invest_returns_risk":
+      return {
+        kind: kind("正在计算风险收益", "风险收益"),
+        primary: str(inp.scope) || "当前标的",
+        file: null,
+        diff: null,
+      };
+    case "invest_fundamentals":
+      return {
+        kind: kind("正在读取财务", "财务数据"),
+        primary: str(inp.scope) || "当前标的",
+        file: null,
+        diff: null,
+      };
+    case "invest_fund_flow":
+      return {
+        kind: kind("正在读取资金流", "资金流向"),
+        primary: str(inp.scope) || "当前标的",
+        file: null,
+        diff: null,
+      };
+    case "invest_events":
+      return {
+        kind: kind("正在读取事件", "事件"),
+        primary: str(inp.scope) || "当前标的",
+        file: null,
+        diff: null,
+      };
+    case "invest_docs":
+      return {
+        kind: kind("正在查阅文档", "本地文档"),
+        primary: str(inp.path) || str(inp.query) || str(inp.scope) || "本地文档",
+        file: null,
+        diff: null,
+      };
+    case "invest_record_forecast":
+      return {
+        kind: kind("正在记录预测", "预测"),
+        primary: str(inp.direction),
+        file: null,
+        diff: null,
+      };
     default:
       return { kind: kind("正在调用", canonical), primary: "", file: null, diff: null };
   }

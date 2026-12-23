@@ -471,11 +471,11 @@ function ConversationBody({
         <AgentApprovalCard
           key={activeInteraction.approval.id}
           approval={activeInteraction.approval}
-          onReply={(allow, feedback) => {
+          onReply={(allow, feedback, remember) => {
             const pending = activeInteraction.approval;
             resolveInteraction(pending.id);
             void agentApi
-              .permissionReply(pending.sessionId, pending.id, allow, feedback)
+              .permissionReply(pending.sessionId, pending.id, allow, feedback, remember)
               .catch((e) => showToast(String(e).replace(/^[A-Z_]+:\s*/, "")));
           }}
         />

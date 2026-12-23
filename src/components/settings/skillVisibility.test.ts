@@ -28,8 +28,8 @@ describe("skillVisibility", () => {
   });
 
   it("drops the model dimension where the mode has no Skill tool", () => {
-    // Invest registers no Skill tool: `disable-model-invocation` changes
-    // nothing there, and only the `/` menu gate can hide an entry.
+    // A mode with no Skill tool: `disable-model-invocation` changes nothing
+    // there, and only the `/` menu gate can hide an entry.
     expect(skillVisibility(skill(true, true), false)).toBe("auto");
     expect(skillVisibility(skill(true, false), false)).toBe("auto");
     expect(skillVisibility(skill(false, true), false)).toBe("command-only");

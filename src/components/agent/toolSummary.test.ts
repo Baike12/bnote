@@ -379,3 +379,48 @@ describe("MCP tool calls", () => {
     expect(noop.diff).toBeNull();
   });
 });
+
+describe("invest research tools", () => {
+  it("labels each research call with what it touched", () => {
+    expect(toolSummary("invest_quote", { scope: "stock:600519" }, false)).toEqual({
+      kind: "行情",
+      primary: "stock:600519",
+      file: null,
+      diff: null,
+    });
+    expect(toolSummary("invest_price_history", { period: "week" }, true)).toEqual({
+      kind: "正在读取K线",
+      primary: "当前标的 · 周线",
+      file: null,
+      diff: null,
+    });
+    expect(
+      toolSummary("invest_indicators", { indicators: [{ name: "rsi" }, { name: "macd" }] }, false),
+    ).toEqual({ kind: "技术指标", primary: "RSI, MACD", file: null, diff: null });
+    expect(toolSummary("invest_calc", { expression: "closes[-1]" }, false).primary).toBe(
+      "closes[-1]",
+    );
+    expect(toolSummary("invest_instruments", { sector: "801120" }, false).primary).toBe(
+      "板块 801120",
+    );
+    expect(toolSummary("invest_instruments", { watch: true }, false).primary).toBe("自选");
+    expect(toolSummary("invest_docs", { query: "茅台" }, false)).toEqual({
+      kind: "本地文档",
+      primary: "茅台",
+      file: null,
+      diff: null,
+    });
+    expect(toolSummary("invest_record_forecast", { direction: "up" }, true)).toEqual({
+      kind: "正在记录预测",
+      primary: "up",
+      file: null,
+      diff: null,
+    });
+    expect(toolSummary("invest_returns_risk", {}, false).primary).toBe("当前标的");
+    expect(toolSummary("invest_technicals", { scope: "sector:801120" }, false).kind).toBe("技术面");
+    expect(toolSummary("invest_fundamentals", {}, false).kind).toBe("财务数据");
+    expect(toolSummary("invest_fund_flow", {}, false).kind).toBe("资金流向");
+    expect(toolSummary("invest_events", {}, false).kind).toBe("事件");
+    expect(toolSummary("read_skill", {}, false).kind).toBe("技能");
+  });
+});
