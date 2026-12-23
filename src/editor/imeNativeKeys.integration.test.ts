@@ -17,7 +17,10 @@ const tauri = vi.hoisted(() => ({
 
 vi.mock("@/lib/tauri", () => ({ api: tauri }));
 
-import { dispatchNativeKey } from "./imeSwitch";
+import { dispatchNativeKey } from "./imeNativeKeys";
+import { imeYield } from "./imeSwitch";
+
+const ABC = "com.apple.keylayout.ABC";
 
 const hosts: HTMLElement[] = [];
 
@@ -34,6 +37,14 @@ let execCommand: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  tauri.getCurrentInputSource.mockResolvedValue(ABC);
+  tauri.listInputSources.mockResolvedValue([]);
+  tauri.setInputSource.mockResolvedValue({
+    switched: true,
+    tisMs: 1,
+    contextApplied: true,
+    contextMs: 0,
+  });
   execCommand = vi.fn(() => true);
   Object.defineProperty(document, "execCommand", {
     configurable: true,
@@ -41,7 +52,14 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Focus on a plain host switches the source away from the writing one (the
+  // focus reconciliation runs the real policy); settle that intent before the
+  // next test.
+  imeYield();
+  await new Promise((r) => setTimeout(r, 0));
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
   for (const host of hosts.splice(0)) host.remove();
   // Remove the own property so another test file sees jsdom's original shape.
   Reflect.deleteProperty(document, "execCommand");

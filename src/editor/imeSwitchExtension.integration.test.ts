@@ -37,6 +37,7 @@ import {
   imeEndSkillSearch,
   imeOnContextReady,
   imeOnEditorFocus,
+  imeSyncToEditor,
   imeSwitchExtension,
   imeYield,
 } from "./imeSwitch";
@@ -320,5 +321,62 @@ describe("the editor-level switch chain", () => {
     } finally {
       unregisterSurface();
     }
+  });
+});
+
+describe("a non-text element holding the keyboard", () => {
+  /** Stands in for the file tree / session list: focusable container, plain
+   *  letter keys are navigation. */
+  function mountList(): HTMLDivElement {
+    const list = document.createElement("div");
+    list.tabIndex = -1;
+    list.textContent = "row";
+    document.body.appendChild(list);
+    return list;
+  }
+
+  it("focus on a list leaves the writing source for the normal one, with raw capture off", async () => {
+    const view = mount();
+    resetListener(view);
+    vimMode.current = "normal"; // the notes editor keeps vim normal mode
+    view.contentDOM.focus();
+    view.dispatch({});
+    await tick();
+    expect(tauri.setInputSource).toHaveBeenLastCalledWith(SOGOU);
+
+    tauri.setInputSource.mockClear();
+    tauri.setImeKeyCapture.mockClear();
+
+    const list = mountList();
+    try {
+      list.focus();
+      imeSyncToEditor();
+      await tick();
+      // The keys now belong to the list: a CJK writing source would consume
+      // `j`/`k` as composition before the DOM ever sees them.
+      expect(tauri.setInputSource).toHaveBeenCalledWith(ABC);
+      expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(false);
+    } finally {
+      list.remove();
+    }
+  });
+
+  it("the blur gap before the next focus target sends no source change", async () => {
+    const view = mount();
+    resetListener(view);
+    vimMode.current = "normal";
+    view.contentDOM.focus();
+    view.dispatch({});
+    await tick();
+    tauri.setInputSource.mockClear();
+    tauri.setImeKeyCapture.mockClear();
+
+    // A focusout with no new target yet: activeElement is the body. Reading the
+    // notes editor's mode keeps an editor-to-editor move on one source change.
+    (document.activeElement as HTMLElement | null)?.blur();
+    imeSyncToEditor();
+    await tick();
+    expect(tauri.setInputSource).not.toHaveBeenCalled();
+    expect(tauri.setImeKeyCapture).toHaveBeenLastCalledWith(false);
   });
 });

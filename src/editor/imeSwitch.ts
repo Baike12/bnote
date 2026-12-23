@@ -4,6 +4,7 @@ import { currentVimMode } from "./vim/vim";
 import { focusedVimSurface, surfaceVimEnabled } from "./vim/surfaces";
 import { caretInMathBody, insideFencedCode, mathRegions } from "./context";
 import { getView } from "./api";
+import { activeElement, installNativeKeyBridge, isLineInput } from "./imeNativeKeys";
 import { api } from "@/lib/tauri";
 import { useAppStore, type ModalKind, type Settings } from "@/state/appStore";
 import { perfEnd, perfFields, perfStart } from "@/perf/trace";
@@ -479,31 +480,6 @@ export function imeYield(): void {
  */
 const CHINESE_FIELD_ATTR = "data-ime-chinese";
 
-/** The DOM shape of the inputs that own their own text editing. */
-interface LineInput extends Element {
-  readOnly: boolean;
-  disabled: boolean;
-  value: string;
-  selectionStart: number | null;
-  selectionEnd: number | null;
-  setRangeText(
-    replacement: string,
-    start?: number,
-    end?: number,
-    selectionMode?: SelectionMode,
-  ): void;
-}
-
-function activeElement(): Element | null {
-  if (typeof document === "undefined") return null;
-  return document.activeElement as Element | null;
-}
-
-function isLineInput(active: Element | null): active is LineInput {
-  const tag = active?.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA";
-}
-
 function focusInChineseField(active: Element | null = activeElement()): boolean {
   return typeof active?.hasAttribute === "function" && active.hasAttribute(CHINESE_FIELD_ATTR);
 }
@@ -551,6 +527,15 @@ function imePolicy(settings: Settings, modal: ModalKind): ImePolicy {
     // A Chinese writing field owns the source and types through the IME.
     return { target: settings.ime.insertSource, capture: false, chineseField: true };
   }
+  if (pageOwnsKeys(active, focused)) {
+    // A non-text element holds the keyboard (the file tree, the session list,
+    // the history drawer, a button): its plain keys are commands, so the IME
+    // must not keep the writing source — CJK composition consumes `j`/`k`
+    // before the list ever sees a key. The body is excluded: it is the gap
+    // between two focus targets, where the view-based answer below keeps an
+    // editor-to-editor move on one source change.
+    return { target: settings.ime.normalSource, capture: false, chineseField: false };
+  }
   // Vim is per surface: the code editor has its own switch (`settings.codeVim`)
   // and may run vim while the notes switch is off (or vice versa).
   if (!vimEnabledFor(settings, focused)) {
@@ -583,6 +568,15 @@ function imePolicy(settings: Settings, modal: ModalKind): ImePolicy {
     capture: focused !== null && ownsEditorTextFocus(focused, active),
     chineseField: false,
   };
+}
+
+/** The page's own command keyboard holds focus: a real, non-text element that
+ *  is not one of the vim surfaces (a keyboard list, a button). */
+function pageOwnsKeys(active: Element | null, focused: EditorView | null): boolean {
+  if (focused || !active) return false;
+  const body = active.ownerDocument?.body;
+  if (!body || active === body || active === active.ownerDocument?.documentElement) return false;
+  return !isLineInput(active);
 }
 
 /** Whether vim runs on the focused surface: code editor answers through its
@@ -727,72 +721,10 @@ export function imeSwitchExtension(): Extension {
   });
 }
 
-/** A native key forwarded by the capture monitor: dispatch it on the focused
- *  element as a real DOM KeyboardEvent, and let the browser's editing pipeline
- *  have printable characters no handler took (synthetic events have no default
- *  action of their own). */
-export interface NativeKeyPayload {
-  key: string;
-  shiftKey?: boolean;
-  ctrlKey?: boolean;
-  altKey?: boolean;
-  metaKey?: boolean;
-  repeat?: boolean;
-}
-
-export function dispatchNativeKey(payload: NativeKeyPayload): void {
-  const target = activeElement();
-  if (!target || typeof target.dispatchEvent !== "function") return;
-  const event = new KeyboardEvent("keydown", {
-    key: payload.key,
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-    shiftKey: payload.shiftKey === true,
-    ctrlKey: payload.ctrlKey === true,
-    altKey: payload.altKey === true,
-    metaKey: payload.metaKey === true,
-    repeat: payload.repeat === true,
-  });
-  target.dispatchEvent(event);
-  if (!event.defaultPrevented && !payload.ctrlKey && !payload.altKey && !payload.metaKey) {
-    if (payload.key.length === 1) insertPrintable(target, payload.key);
-  }
-  // A vim command can move focus into its prompt input during the dispatch;
-  // reconcile capture/source immediately instead of waiting for a DOM focus
-  // event round trip through the next task.
-  if (activeElement() !== target) imeSyncToEditor();
-}
-
-function insertPrintable(target: Element, text: string): void {
-  if (isLineInput(target)) {
-    if (target.readOnly || target.disabled) return;
-    const start = target.selectionStart ?? target.value.length;
-    const end = target.selectionEnd ?? start;
-    target.setRangeText(text, start, end, "end");
-    target.dispatchEvent(new Event("input", { bubbles: true }));
-    return;
-  }
-  if (typeof document.execCommand === "function") {
-    document.execCommand("insertText", false, text);
-  }
-}
-
-/** The native monitor calls this global by name (see ime_keys.rs). It is a
- *  plain window function because the native side evaluates JS directly on the
- *  page without going through an event emitter. */
-function installNativeKeyBridge(): void {
-  if (typeof window === "undefined" || typeof document === "undefined") return;
-  (window as Window & { __bnoteNativeKey?: typeof dispatchNativeKey }).__bnoteNativeKey =
-    dispatchNativeKey;
-  // A freshly loaded page starts with capture off: the native flag belongs to
-  // the previous page and would otherwise keep consuming keys after a reload.
-  setNativeCapture(false);
-  if (typeof document.addEventListener !== "function") return;
-  // Focus leaving the editor content (a vim dialog input, a modal input, a
-  // button or the window body) must turn capture off before the next key.
-  document.addEventListener("focusin", () => imeSyncToEditor());
-  document.addEventListener("focusout", () => imeSyncToEditor());
-}
-
-installNativeKeyBridge();
+/** The native monitor calls `window.__bnoteNativeKey` by name and reconciles
+ *  capture on focus moves: both halves live in imeNativeKeys.ts, wired to this
+ *  module's source intents here. */
+installNativeKeyBridge({
+  onFocusChanged: () => imeSyncToEditor(),
+  resetCapture: () => setNativeCapture(false),
+});

@@ -180,14 +180,35 @@ describe("the typing context follows a real switch", () => {
     expect(resolver).not.toContain("normalSource;\n  }");
   });
 
+  it("a non-text element holding the keyboard gets the normal source, not the writing source", () => {
+    // A keyboard list (the file tree, the session list) takes focus without
+    // being a vim surface. Keeping the writing source active there leaves a
+    // CJK IME consuming its plain keys before the DOM sees them, so the
+    // resolver must leave the vim branch before it reads a mode.
+    const source = read("src/editor/imeSwitch.ts");
+    const resolver = source.slice(
+      source.indexOf("function imePolicy"),
+      source.indexOf("export function insertRegionWantsEnglishAt"),
+    );
+    const neutral = resolver.indexOf("pageOwnsKeys");
+    expect(neutral).toBeGreaterThan(-1);
+    const vimBranch = resolver.indexOf("vimEnabledFor");
+    expect(neutral).toBeLessThan(vimBranch);
+    const branch = resolver.slice(neutral, vimBranch);
+    expect(branch).toContain("target: settings.ime.normalSource");
+    expect(branch).toContain("capture: false");
+  });
+
   it("capture is toggled through one command, the global bridge, and focus reconciliation", () => {
     const source = read("src/editor/imeSwitch.ts");
+    const keys = read("src/editor/imeNativeKeys.ts");
     expect(source).toContain(".setImeKeyCapture(enabled)");
-    expect(source).toContain("__bnoteNativeKey");
-    expect(source).toContain('document.addEventListener("focusin"');
-    expect(source).toContain('document.addEventListener("focusout"');
-    expect(source).toContain('document.execCommand("insertText"');
+    expect(keys).toContain("__bnoteNativeKey");
+    expect(keys).toContain('document.addEventListener("focusin"');
+    expect(keys).toContain('document.addEventListener("focusout"');
+    expect(keys).toContain('document.execCommand("insertText"');
     expect(source).toContain("setNativeCapture(false)");
+    expect(source).toContain("installNativeKeyBridge(");
     expect(read("src/lib/tauri.ts")).toContain('invoke<void>("set_ime_key_capture"');
     expect(read("src-tauri/src/lib.rs")).toContain("commands::ime::set_ime_key_capture");
     const native = read("src-tauri/src/ime_keys.rs");
