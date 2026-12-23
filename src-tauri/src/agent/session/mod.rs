@@ -560,9 +560,22 @@ impl Session {
         Ok(kept)
     }
 
+    /// Whether the session may expose the `Computer` tool: only a session that
+    /// owns Computer Use state (never a subagent) and only while the global
+    /// switch is on. Read per request so a settings toggle applies to open
+    /// sessions on their next round.
+    fn computer_use_available(&self) -> bool {
+        self.ctx.computer_use.is_some() && crate::computer_use::is_enabled()
+    }
+
     fn tool_defs(&self) -> Vec<ToolDef> {
         let loaded = self.loaded_mcp_names();
-        let mut defs = mcp_catalog::tool_defs_for(&self.def, &self.mcp, &loaded);
+        let mut defs = mcp_catalog::tool_defs_for(
+            &self.def,
+            &self.mcp,
+            &loaded,
+            self.computer_use_available(),
+        );
         // A session without the terminal manager (a subagent has no window to
         // show one in) must not advertise a tool that can only fail.
         if self.ctx.terminals.is_none() {

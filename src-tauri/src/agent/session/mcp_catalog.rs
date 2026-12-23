@@ -18,12 +18,21 @@ use std::collections::BTreeSet;
 /// MCP tools the session has actually loaded. MCP rows stay after the
 /// built-ins so the cache breakpoint on the last built-in keeps that prefix
 /// cached when the loaded set changes.
+///
+/// `computer_use` is whether the session may advertise `Computer`: while the
+/// settings switch is off the tool must be absent from the request entirely,
+/// not merely denied at execution.
 pub(super) fn tool_defs_for(
     def: &crate::agent::defs::AgentDefinition,
     mcp: &McpManager,
     loaded: &BTreeSet<String>,
+    computer_use: bool,
 ) -> Vec<ToolDef> {
-    let tools = def.effective_tools();
+    let tools: Vec<String> = def
+        .effective_tools()
+        .into_iter()
+        .filter(|t| t != "Computer" || computer_use)
+        .collect();
     if tools.is_empty() {
         return Vec::new();
     }

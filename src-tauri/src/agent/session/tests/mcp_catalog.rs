@@ -33,7 +33,7 @@ fn defs_with(
     loaded: &[&str],
 ) -> Vec<ToolDef> {
     let loaded: BTreeSet<String> = loaded.iter().map(|s| s.to_string()).collect();
-    super::super::mcp_catalog::tool_defs_for(def, mcp, &loaded)
+    super::super::mcp_catalog::tool_defs_for(def, mcp, &loaded, true)
 }
 
 fn function_names(text: &str) -> Vec<String> {
@@ -122,6 +122,29 @@ fn mcp_tools_stay_deferred_until_loaded_and_tool_search_is_always_declared() {
             "Computer"
         ]
     );
+}
+
+#[test]
+fn computer_is_absent_from_the_request_while_the_switch_is_off() {
+    let empty = McpManager::empty();
+    let loaded = BTreeSet::new();
+    for id in ["coding", "creative", "invest", "study"] {
+        let def = crate::agent::defs::definition(id).expect(id);
+        let on = super::super::mcp_catalog::tool_defs_for(&def, &empty, &loaded, true);
+        let off = super::super::mcp_catalog::tool_defs_for(&def, &empty, &loaded, false);
+        assert!(
+            on.iter().any(|d| d.name == "Computer"),
+            "{id} should advertise Computer when enabled"
+        );
+        assert!(
+            off.iter().all(|d| d.name != "Computer"),
+            "{id} must not advertise Computer when disabled"
+        );
+        assert_eq!(off.len() + 1, on.len(), "{id} lost more than Computer");
+    }
+    // A subagent owns no Computer Use state, so it never sees the tool either.
+    let session = dispatch_session("s-computer-off");
+    assert!(session.tool_defs().iter().all(|d| d.name != "Computer"));
 }
 
 #[tokio::test]

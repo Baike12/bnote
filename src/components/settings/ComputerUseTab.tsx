@@ -91,7 +91,7 @@ export function ComputerUseTab() {
         )}
         <Toggle
           label="启用电脑操作"
-          desc="首次操作某个应用会弹出授权卡片；可以选择仅本会话允许或始终允许。"
+          desc="关闭时 Computer 工具不会出现在模型的工具列表中。开启后首次操作某个应用会弹出授权卡片；可以选择仅本会话允许或始终允许。"
           checked={status.enabled}
           disabled={busy}
           onChange={(v) => void apply(computerUseApi.setEnabled(v))}

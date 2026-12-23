@@ -11,8 +11,8 @@ mod tests;
 
 pub use actions::execute;
 pub use config::{
-    config_path, load_config, load_config_at, load_config_report, save_config, save_config_at,
-    Access, AppGrant, AppIdentity, Config,
+    config_path, is_enabled, load_config, load_config_at, load_config_report, save_config,
+    save_config_at, Access, AppGrant, AppIdentity, Config,
 };
 pub use state::{confirm, gate, GateDecision, SessionState};
 

@@ -69,6 +69,12 @@ pub fn load_config() -> Result<Config, String> {
     load_config_at(&config_path())
 }
 
+/// Whether the Computer tool should exist at all for the next request. A
+/// malformed file behaves as off, matching the gate's safe default.
+pub fn is_enabled() -> bool {
+    load_config_report().0.enabled
+}
+
 pub fn save_config(config: &Config) -> Result<(), String> {
     save_config_at(&config_path(), config)
 }
