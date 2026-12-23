@@ -409,10 +409,17 @@
   color: var(--text-dim);
 }
 
+.cp-more-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 6px 0 30px;
+}
+
 .cp-more {
   display: block;
   height: 26px;
-  margin: 0 6px 0 30px;
+  margin: 0;
   padding: 0 6px;
   border: none;
   border-radius: 6px;
@@ -420,6 +427,10 @@
   color: var(--text-dim);
   font-size: 0.92em;
   cursor: pointer;
+}
+
+.cp-more-less {
+  margin-left: auto;
 }
 
 .cp-more:hover {

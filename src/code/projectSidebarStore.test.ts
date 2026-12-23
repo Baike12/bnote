@@ -453,6 +453,17 @@ describe("how many sessions a group shows", () => {
     useProjectSidebarStore.getState().showMore("/missing");
     expect(useProjectSidebarStore.getState().shown["/missing"]).toBe(10);
   });
+
+  it("show less returns the group to the default limit and leaves others alone", () => {
+    useProjectSidebarStore.setState({ groups: [many(20)], shown: { "/a": 20, "/b": 15 } });
+    useProjectSidebarStore.getState().showLess("/a");
+    const state = useProjectSidebarStore.getState();
+    expect(state.shown).toEqual({ "/b": 15 });
+    expect(visibleSessions(state.groups[0]!, state.shown)).toHaveLength(5);
+    // Collapsing an untouched group is a no-op (the state keeps its identity).
+    useProjectSidebarStore.getState().showLess("/c");
+    expect(useProjectSidebarStore.getState()).toBe(state);
+  });
 });
 
 describe("the highlighted and streaming rows", () => {

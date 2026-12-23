@@ -1,7 +1,7 @@
 import { runCommand } from "@/commands/registry";
 import { useAppStore } from "@/state/appStore";
 import { openProjectDialog } from "../commands";
-import type { ProjectSessionItem } from "../projectGroups";
+import { PROJECT_SESSION_LIMIT, type ProjectSessionItem } from "../projectGroups";
 import { ArchiveModal } from "./ArchiveModal";
 import {
   IconArchive,
@@ -96,7 +96,9 @@ export function ProjectsSidebar() {
     loading,
     recent,
     refresh,
+    shown,
     showMore,
+    showLess,
     togglePin,
     pinned,
     activeSession,
@@ -240,6 +242,7 @@ export function ProjectsSidebar() {
             if (next.kind === "session") visible.push(next.item);
           }
           const current = group.checkouts.some((checkout) => checkout.path === data.currentRoot);
+          const showingMore = (shown[group.key] ?? PROJECT_SESSION_LIMIT) > PROJECT_SESSION_LIMIT;
           return (
             <div key={group.key} className="cp-project">
               <SidebarProjectRow
@@ -272,10 +275,24 @@ export function ProjectsSidebar() {
                     onArchive={() => void actions.archiveSession(item)}
                   />
                 ))}
-              {open && !filtering && group.sessions.length > visible.length && (
-                <button type="button" className="cp-more" onClick={() => showMore(group.key)}>
-                  显示更多
-                </button>
+              {open && !filtering && (group.sessions.length > visible.length || showingMore) && (
+                <div className="cp-more-row">
+                  {group.sessions.length > visible.length && (
+                    <button type="button" className="cp-more" onClick={() => showMore(group.key)}>
+                      显示更多
+                    </button>
+                  )}
+                  {showingMore && (
+                    <button
+                      type="button"
+                      className="cp-more cp-more-less"
+                      title={`收起到 ${PROJECT_SESSION_LIMIT} 个会话`}
+                      onClick={() => showLess(group.key)}
+                    >
+                      收起
+                    </button>
+                  )}
+                </div>
               )}
               {open && !filtering && current && group.sessions.length === 0 && (
                 <p className="cp-empty">这个项目还没有会话</p>

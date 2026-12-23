@@ -100,6 +100,8 @@ interface ProjectSidebarState {
   /** Ask the mounted sidebar to take the keyboard and land on the active session. */
   requestSessionsFocus: () => void;
   showMore: (key: string) => void;
+  /** Return a group to the shared default limit. */
+  showLess: (key: string) => void;
   setActiveSession: (workdir: string, id: string | null) => void;
   setRunningSession: (session: RunningSession | null) => void;
   /**
@@ -362,6 +364,15 @@ export const useProjectSidebarStore = create<ProjectSidebarState>((set, get) => 
         : before + SHOW_MORE_STEP;
       return { shown: { ...state.shown, [key]: capped } };
     }),
+
+  showLess: (key) => {
+    if (!(key in get().shown)) return;
+    set((state) => {
+      const shown = { ...state.shown };
+      delete shown[key];
+      return { shown };
+    });
+  },
 
   setActiveSession: (workdir, id) => {
     const current = get().activeSession;

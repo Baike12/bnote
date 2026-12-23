@@ -34,6 +34,7 @@ export function useProjectSidebarData() {
   const refresh = useProjectSidebarStore((s) => s.refresh);
   const refreshGroup = useProjectSidebarStore((s) => s.refreshGroup);
   const showMore = useProjectSidebarStore((s) => s.showMore);
+  const showLess = useProjectSidebarStore((s) => s.showLess);
   const toggleGroup = useProjectSidebarStore((s) => s.toggleGroup);
   const expandGroup = useProjectSidebarStore((s) => s.expandGroup);
   const foldGroup = useProjectSidebarStore((s) => s.foldGroup);
@@ -171,6 +172,7 @@ export function useProjectSidebarData() {
     refresh,
     refreshGroup,
     showMore,
+    showLess,
     toggleGroup,
     expandGroup,
     foldGroup,
