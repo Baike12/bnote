@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { agentApi, type ProviderQuota } from "@/lib/tauri";
 import {
   cacheHitRate,
@@ -15,6 +15,7 @@ import {
   type UsageRequest,
 } from "@/study/agentUsage";
 import { PERMISSION_MODES, ShieldIcon } from "./permissionModes";
+import { collapsedCount } from "./metaOverflow";
 
 export type PermissionMode = (typeof PERMISSION_MODES)[number]["id"];
 
@@ -410,6 +411,15 @@ function AgentContextBadge({
   );
 }
 
+/** One footnote entry: its key orders the collapse, its node is what the row or the overflow panel shows. */
+interface MetaItem {
+  key: string;
+  node: ReactNode;
+}
+
+/** What the fit observer follows: the row, and every child whose natural width feeds the fit. */
+const META_MEASURE_SELECTOR = ".agent-meta-item, .agent-meta-more-btn, .agent-send";
+
 /**
  * The session footnote (ZCode's composer layout): on the left the context
  * ring + the model picker, on the right the send/stop circle. The model chip
@@ -456,26 +466,154 @@ export function AgentMeta({
     : liveSpeed !== null
       ? `${formatTokensPerSecond(liveSpeed)} tok/s`
       : speedLabel(usage);
-  return (
-    <span className="agent-meta">
-      {speed !== null && <span className="agent-meta-speed">{speed}</span>}
-      {quota && <ProviderQuotaBadge quota={quota} />}
-      {/* Generating replaces the ring with a spinner: the ring would read as
-          "idle" while the usage is a turn behind anyway. */}
-      {busy ? (
-        <span className="agent-meta-spinner" aria-hidden="true" />
-      ) : (
-        <AgentContextBadge
-          usage={usage}
-          contextLimit={contextLimit}
-          sessionId={sessionId}
-          requests={usageRequests}
-        />
-      )}
+
+  const items: MetaItem[] = [];
+  if (speed !== null) {
+    items.push({ key: "speed", node: <span className="agent-meta-speed">{speed}</span> });
+  }
+  if (quota) items.push({ key: "quota", node: <ProviderQuotaBadge quota={quota} /> });
+  items.push({
+    key: "context",
+    // Generating replaces the ring with a spinner: the ring would read as
+    // "idle" while the usage is a turn behind anyway.
+    node: busy ? (
+      <span className="agent-meta-spinner" aria-hidden="true" />
+    ) : (
+      <AgentContextBadge
+        usage={usage}
+        contextLimit={contextLimit}
+        sessionId={sessionId}
+        requests={usageRequests}
+      />
+    ),
+  });
+  items.push({
+    key: "tokens",
+    node: (
       <span className={`agent-meta-ctx${compacting ? " is-compacting" : ""}`}>
         {compacting ? "正在压缩上下文…" : contextLabel(usage, contextLimit)}
       </span>
-      {modelControl}
+    ),
+  });
+  if (modelControl) items.push({ key: "model", node: modelControl });
+
+  // Items that do not fit collapse from the left into the overflow trigger;
+  // the collapsed prefix stays mounted inside its (closed) panel so its
+  // natural width is always measurable and widening the panel brings it back.
+  const [collapsed, setCollapsed] = useState(0);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const metaRef = useRef<HTMLSpanElement | null>(null);
+  const moreRef = useRef<HTMLSpanElement | null>(null);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const observedRef = useRef(new WeakSet<Element>());
+  const keysRef = useRef<string[]>([]);
+  keysRef.current = items.map((item) => item.key);
+
+  const measureRef = useRef<() => void>(() => {});
+  measureRef.current = () => {
+    const meta = metaRef.current;
+    if (!meta) return;
+    const widthOf = (el: Element | null): number => el?.getBoundingClientRect().width ?? 0;
+    const columnGap = Number.parseFloat(getComputedStyle(meta).columnGap);
+    const next = collapsedCount({
+      widths: keysRef.current.map((key) => widthOf(meta.querySelector(`[data-meta-key="${key}"]`))),
+      available: meta.getBoundingClientRect().width,
+      gap: Number.isFinite(columnGap) ? columnGap : 0,
+      overflowWidth: widthOf(meta.querySelector(".agent-meta-more-btn")),
+      tailWidth: widthOf(meta.querySelector(".agent-send")),
+    });
+    setCollapsed((prev) => (prev === next ? prev : next));
+  };
+
+  // Every box whose width feeds the fit is observed: the row itself, and the
+  // items, trigger and send button (they remount when they cross between the
+  // row and the overflow panel). Their initial observation reports their size.
+  useLayoutEffect(() => {
+    const meta = metaRef.current;
+    if (!meta) return;
+    let observer = observerRef.current;
+    if (!observer && typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(() => measureRef.current());
+      observerRef.current = observer;
+    }
+    observer?.observe(meta);
+    for (const el of meta.querySelectorAll(META_MEASURE_SELECTOR)) {
+      if (observedRef.current.has(el)) continue;
+      observedRef.current.add(el);
+      observer?.observe(el);
+    }
+  });
+
+  // Fit on the first commit before paint, so a narrow panel never shows the
+  // footnote overlapping its neighbour for a frame.
+  useLayoutEffect(() => {
+    measureRef.current();
+    return () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+      observedRef.current = new WeakSet();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(event.target as Node)) setMoreOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
+  // Nothing collapsed (the panel widened): there is no panel to stay open for.
+  useEffect(() => {
+    if (collapsed === 0 && moreOpen) setMoreOpen(false);
+  }, [collapsed, moreOpen]);
+
+  const hasCollapsed = collapsed > 0;
+  const renderItem = (item: MetaItem) => (
+    <span key={item.key} className="agent-meta-item" data-meta-key={item.key}>
+      {item.node}
+    </span>
+  );
+
+  return (
+    <span className="agent-meta" ref={metaRef}>
+      {items.slice(collapsed).map(renderItem)}
+      <span
+        className="agent-meta-more"
+        ref={moreRef}
+        data-collapsed={hasCollapsed ? "true" : "false"}
+        data-open={moreOpen ? "true" : "false"}
+      >
+        <button
+          type="button"
+          className="agent-meta-more-btn"
+          title="更多状态"
+          aria-label="更多状态"
+          aria-expanded={moreOpen}
+          aria-hidden={!hasCollapsed}
+          tabIndex={hasCollapsed ? undefined : -1}
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="1.7" />
+            <circle cx="12" cy="12" r="1.7" />
+            <circle cx="19" cy="12" r="1.7" />
+          </svg>
+        </button>
+        {hasCollapsed && (
+          <span className="agent-meta-more-pop" role="group" aria-label="已收起的状态">
+            {items.slice(0, collapsed).map(renderItem)}
+          </span>
+        )}
+      </span>
       {busy ? (
         <button className="agent-send stop" onClick={onStop} title="停止生成">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

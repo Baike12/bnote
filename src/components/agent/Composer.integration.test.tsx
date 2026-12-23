@@ -87,13 +87,12 @@ describe("AgentMeta's speed reading", () => {
     const model = createElement("span", { className: "test-model" }, "deepseek");
     const { host, unmount } = await mount(usage(10_000), null, false, model);
     const meta = host.querySelector(".agent-meta");
-    expect(Array.from(meta?.children ?? []).map((child) => child.className)).toEqual([
-      "agent-meta-speed",
-      "agent-ctx",
-      "agent-meta-ctx",
-      "test-model",
-      "agent-send",
-    ]);
+    expect(
+      Array.from(meta?.querySelectorAll("[data-meta-key]") ?? []).map((el) =>
+        el.getAttribute("data-meta-key"),
+      ),
+    ).toEqual(["speed", "context", "tokens", "model"]);
+    expect(meta?.lastElementChild?.className).toBe("agent-send");
     await unmount();
   });
 
@@ -130,13 +129,12 @@ describe("AgentMeta's speed reading", () => {
     };
     const { host, unmount } = await mount(usage(10_000), null, false, null, quota);
     const meta = host.querySelector(".agent-meta");
-    expect(Array.from(meta?.children ?? []).map((child) => child.className)).toEqual([
-      "agent-meta-speed",
-      "agent-meta-quota",
-      "agent-ctx",
-      "agent-meta-ctx",
-      "agent-send",
-    ]);
+    expect(
+      Array.from(meta?.querySelectorAll("[data-meta-key]") ?? []).map((el) =>
+        el.getAttribute("data-meta-key"),
+      ),
+    ).toEqual(["speed", "quota", "context", "tokens"]);
+    expect(meta?.lastElementChild?.className).toBe("agent-send");
     const badge = host.querySelector(".agent-meta-quota");
     expect(badge?.textContent).toBe("62.5%");
     expect(badge?.getAttribute("title")).toBe(

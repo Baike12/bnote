@@ -1,7 +1,7 @@
 import type { ScenarioContext } from "./context";
 import type { BoxScenario } from "./runner";
 import type { Box } from "./geometry";
-import { agentCacheRequests, agentMetaFooter } from "./scenariosAgentMeta";
+import { agentCacheRequests, agentMetaCollapse, agentMetaFooter } from "./scenariosAgentMeta";
 import { investLayout } from "./scenariosInvest";
 import { quiet, waitMounted } from "./scenariosHelpers";
 import {
@@ -685,6 +685,7 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
   agentComposer(),
   agentSkillHint(),
   agentMetaFooter(),
+  agentMetaCollapse(),
   agentCacheRequests(),
   agentTodos(),
   agentTranscript(),
