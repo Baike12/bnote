@@ -547,6 +547,9 @@ export function entriesFromLines(lines: readonly TranscriptLine[]): ChatEntry[] 
       entries.push(line.type === "compact" ? compactEntry(line) : userEntry(line));
       continue;
     }
+    // A line that opens a turn is never a round of the previous turn: a wake
+    // turn has no user line, and merging it folded the previous turn's answer.
+    if (line.turnStart) flushTurn();
     if (!turn) {
       turn = newTurn(null);
       at = line.at;
@@ -657,19 +660,30 @@ function assistantRoundLines(entry: ChatEntry): TranscriptAssistantLine[] {
 /** UI messages turned into session record lines (when forking, the prefix of the parent session is written into the new file). */
 export function entriesToLines(entries: ChatEntry[]): TranscriptLine[] {
   const lines: TranscriptLine[] = [];
+  let previous: "assistant" | "other" = "other";
   for (const entry of entries) {
     // Notice entries are display-only status lines, never transcript content.
     if (entry.role === "notice") continue;
     if (entry.role === "compact") {
       const info = entry.compact ?? { auto: false, before: 0, after: 0 };
       lines.push(compactLine({ at: entry.at, ...info, summary: entry.text }));
+      previous = "other";
       continue;
     }
     if (entry.role === "user") {
       lines.push({ type: "user", at: entry.at, text: entry.text, images: entry.images });
+      previous = "other";
       continue;
     }
-    lines.push(...assistantRoundLines(entry));
+    // Two assistant entries back to back are two turns (a wake turn does not
+    // write a user line): mark the first round so a restore does not merge
+    // them into one turn and fold the earlier answer.
+    const roundLines = assistantRoundLines(entry);
+    if (previous === "assistant" && roundLines[0]) {
+      roundLines[0] = { ...roundLines[0], turnStart: true };
+    }
+    lines.push(...roundLines);
+    previous = "assistant";
   }
   return lines;
 }

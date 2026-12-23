@@ -83,6 +83,7 @@ export function usePanelStream(args: {
     patchConvs: setConvs,
     updateConv,
     persistTurn: writer.persistTurn,
+    persistTurnBoundary: writer.persistTurnBoundary,
     persistCompact: writer.persistCompact,
     persistUsage: writer.persistUsageLine,
     clearBusy: (sessionId) => {

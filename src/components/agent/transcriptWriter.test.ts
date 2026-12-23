@@ -537,3 +537,27 @@ describe("transcript writer: the compaction boundary", () => {
     expect(sink.appended).toHaveLength(0);
   });
 });
+
+describe("transcript writer: a turn boundary rides on its first assistant line", () => {
+  it("marks only the first written line of each turn, so a restore keeps wake turns apart", async () => {
+    const writer = makeWriter();
+    writer.persistUserLine("c1", { type: "user", at: 1, text: "问" });
+    writer.persistTurnBoundary("c1");
+    const answered = newTurn(2);
+    appendText(answered, "估算如下");
+    writer.persistTurn("c1", answered);
+
+    // A wake turn: no user line, a boundary of its own.
+    writer.persistTurnBoundary("c1");
+    const wake = newTurn(3);
+    pushToolStep(wake, "t1", 4);
+    wake.tools = [{ id: "t1", name: "Bash", input: {}, output: "ok", ok: true }];
+    writer.persistTurn("c1", wake, undefined, false);
+    appendText(wake, "已清理");
+    writer.persistTurn("c1", wake);
+
+    await vi.waitFor(() => expect(sink.appended).toHaveLength(4));
+    const assistantLines = sink.appended.slice(1).map((a) => lines(a.data)[0]);
+    expect(assistantLines.map((line) => line.turnStart)).toEqual([true, true, undefined]);
+  });
+});

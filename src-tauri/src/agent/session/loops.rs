@@ -295,12 +295,12 @@ impl Session {
                         }),
                     }
                 }
-                // The model is done — but a background task may have finished
-                // while it was writing: drain the wakeups and keep the turn
-                // alive so the model sees them (the wake-on-event path).
-                if self.inject_pending_wakeups() {
-                    continue;
-                }
+                // A response with no tool calls ends the turn. A background
+                // notice that arrived while this answer streamed must NOT
+                // extend it: the queue's release hands that notice to its own
+                // wake turn. Extending a finished turn behind its answer made
+                // the UI (whose answer is the turn's trailing text) fold the
+                // answer into the collapsed work section.
                 let stop = self
                     .run_hook(
                         "Stop",

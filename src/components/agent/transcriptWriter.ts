@@ -51,6 +51,8 @@ export interface TranscriptWriter {
   persistUserLine(convKey: string, user: TranscriptUserLine): void;
   /** Flush the turn's finished tail (one line per provider round). */
   persistTurn(convKey: string, turn: Turn, pathOverride?: string, force?: boolean): void;
+  /** Mark the start of a new turn in the record (a wake turn writes no user line). */
+  persistTurnBoundary(convKey: string): void;
   /**
    * Append the model a session switched to. The record stays append-only; a
    * restore takes the last such line, so the session continues on the model it
@@ -79,6 +81,8 @@ export function createTranscriptWriter(deps: TranscriptWriterDeps): TranscriptWr
   const chains = new Map<string, Promise<void>>();
   /** convKey -> whether the metadata line (title + model snapshot) is already on disk. */
   const metaWritten = new Map<string, boolean>();
+  /** convKey -> a turn started; its first written assistant line carries `turnStart`. */
+  const pendingTurnStart = new Set<string>();
 
   function enqueue(convKey: string, op: () => Promise<unknown>, warn: string): void {
     const prev = chains.get(convKey) ?? Promise.resolve();
@@ -142,11 +146,13 @@ export function createTranscriptWriter(deps: TranscriptWriterDeps): TranscriptWr
     turn.persistedSealCount = turn.thinkingSeals.length;
     const firstWrite = !metaWritten.get(convKey);
     if (firstWrite) markMetaWritten(convKey, true);
+    const turnStart = pendingTurnStart.delete(convKey);
     const line = assistantRoundLine({
       at: Date.now(),
       text,
       thinking: thinking || undefined,
       thinkingSignature,
+      turnStart,
       // The flushed slice is exactly one thinking block: its own duration goes
       // into the line, so a restored round shows the real "持续了 N 秒".
       thinkSeconds: thinking ? thinkingSecondsAt(turn, startThink) : null,
@@ -155,6 +161,11 @@ export function createTranscriptWriter(deps: TranscriptWriterDeps): TranscriptWr
       error: turn.error,
     });
     append(convKey, path, serializeTranscript([line]));
+  }
+
+  function persistTurnBoundary(convKey: string): void {
+    if (deps.originOf(convKey) === "remote") return;
+    pendingTurnStart.add(convKey);
   }
 
   function persistModelLine(convKey: string, model: SessionModelConfig): void {
@@ -201,6 +212,7 @@ export function createTranscriptWriter(deps: TranscriptWriterDeps): TranscriptWr
     enqueue,
     persistUserLine,
     persistTurn,
+    persistTurnBoundary,
     persistModelLine,
     persistRewind,
     persistCompact,

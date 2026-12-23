@@ -61,6 +61,12 @@ export interface TranscriptAssistantLine {
   turnMs?: number | null;
   tools?: StoredTool[];
   error?: string;
+  /**
+   * This line opens a new turn (the first round of a turn that no user line
+   * opened, such as a wake turn). Display-only: history replay ignores it; the
+   * transcript restore uses it so a wake turn never merges into the turn above.
+   */
+  turnStart?: boolean;
 }
 
 export type TranscriptLine = TranscriptUserLine | TranscriptAssistantLine | TranscriptCompactLine;
@@ -476,6 +482,7 @@ export function assistantRoundLine(input: {
   turnMs?: number | null;
   tools: StoredTool[];
   error?: string;
+  turnStart?: boolean;
 }): TranscriptAssistantLine {
   const line: TranscriptAssistantLine = {
     type: "assistant",
@@ -485,6 +492,7 @@ export function assistantRoundLine(input: {
     tools: input.tools,
   };
   if (input.thinkingSignature) line.thinkingSignature = input.thinkingSignature;
+  if (input.turnStart) line.turnStart = true;
   if (input.thinkSeconds != null) line.thinkSeconds = input.thinkSeconds;
   if (input.turnMs != null) line.turnMs = input.turnMs;
   if (input.error) line.error = input.error;
@@ -615,6 +623,7 @@ export function parseTranscript(raw: string | null): TranscriptLine[] {
         turnMs: typeof v.turnMs === "number" && Number.isFinite(v.turnMs) ? v.turnMs : undefined,
         tools: tools(v.tools),
         error: typeof v.error === "string" && v.error ? v.error : undefined,
+        ...(v.turnStart === true ? { turnStart: true } : {}),
       });
     } else if (v.type === "compact") {
       const before = typeof v.before === "number" && Number.isFinite(v.before) ? v.before : 0;

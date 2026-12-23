@@ -223,6 +223,34 @@ describe("restored turns: one entry per turn, so the work section can collapse",
     });
   });
 
+  it("a turn boundary keeps a wake turn separate, so the earlier answer stays the answer", () => {
+    // A background notice that lands after the answer must not fold the
+    // answer into the next turn's work section after a restore (2026-12-23:
+    // the estimate reply disappeared into the collapsed commands).
+    const lines: TranscriptLine[] = [
+      { type: "user", at: 1, text: "只是估计一下" },
+      { type: "assistant", at: 2, text: "估算如下", tools: [] },
+      {
+        type: "assistant",
+        at: 3,
+        text: "",
+        tools: [{ id: "t1", name: "Bash", input: { command: "ps" }, output: "ok", ok: true }],
+        turnStart: true,
+      },
+      { type: "assistant", at: 3, text: "已清理完毕", tools: [], turnMs: 100 },
+    ];
+    const entries = entriesFromLines(lines);
+    expect(entries.map((entry) => entry.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(entries[1]?.turn && finalText(entries[1].turn)).toBe("估算如下");
+    expect(entries[2]?.turn && finalText(entries[2].turn)).toBe("已清理完毕");
+    expect(entriesToLines(entries)).toEqual(lines);
+    // History replay ignores the display-only boundary line.
+    const history = historyFromTranscript(lines);
+    expect(
+      history.filter((item) => item.type === "message" && item.role === "assistant"),
+    ).toHaveLength(3);
+  });
+
   it("a restored turn that ended on work collapses like a live one", () => {
     // The work stats on the summary are the record; the section opens on a
     // click. A section left open here filled the transcript on every restore.

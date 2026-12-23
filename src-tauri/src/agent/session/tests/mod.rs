@@ -15,6 +15,7 @@ mod mcp_catalog;
 mod plan;
 mod todo;
 mod turn;
+mod wake;
 
 fn tool_result(id: &str, content: &str) -> Content {
     Content::ToolResult {
@@ -425,13 +426,17 @@ fn dispatch_session(id: &str) -> Session {
 }
 
 fn dispatch_session_with_mcp(id: &str, mcp: Arc<McpManager>) -> Session {
+    dispatch_session_at(id, mcp, "http://127.0.0.1:9")
+}
+
+fn dispatch_session_at(id: &str, mcp: Arc<McpManager>, base_url: &str) -> Session {
     let resolved = crate::agent::models::ResolvedModel {
         provider_id: "test".into(),
         provider_name: "test".into(),
         model_id: "test".into(),
         model_name: "test".into(),
         protocol: "anthropic".into(),
-        base_url: "http://127.0.0.1:9".into(),
+        base_url: base_url.into(),
         api_key: String::new(),
         model: "test".into(),
         max_tokens: 1,

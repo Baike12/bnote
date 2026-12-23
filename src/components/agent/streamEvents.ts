@@ -38,6 +38,8 @@ export interface StreamContext {
   updateConv(key: string, patch: (c: Conv) => Conv): void;
   /** The single record writer (`transcriptWriter`). */
   persistTurn(convKey: string, turn: Turn, pathOverride?: string, force?: boolean): void;
+  /** Mark a new turn in the record, so a wake turn never merges into the turn above it. */
+  persistTurnBoundary?(convKey: string): void;
   /** Append the compaction boundary to the record (a local session; the backend records a remote one). */
   persistCompact?(convKey: string, boundary: CompactBoundary): void;
   /** Append the latest request's usage marker to the record (null clears it after a compaction), with the model that served it. */
@@ -233,6 +235,10 @@ export function createStreamHandler(
         // draft, so the first delta has somewhere to land. A wake turn (a
         // background job finished) arrives this way too, and the panel has to
         // show the busy state and the stop button exactly like a user send.
+        // The record keeps the boundary: a wake turn has no user line, so
+        // without it a restore would merge it into the turn above and fold
+        // that turn's answer as process prose.
+        ctx.persistTurnBoundary?.(conv.key);
         ensureTurn(conv.key);
         ctx.markBusy?.(sessionId);
         if (conv.error) ctx.updateConv(conv.key, (c) => ({ ...c, error: undefined }));
