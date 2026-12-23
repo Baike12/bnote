@@ -213,16 +213,24 @@ fn the_key_gate_holds_input_until_the_hand_off_confirms_the_context() {
     let body = &commands[start..end];
     let arm = index_of(body, "ime_keys::arm");
     assert!(
-        arm < index_of(body, "hand_off_context"),
-        "the gate must be armed before the asynchronous hand-off is dispatched"
+        index_of(body, "system_source_matches") < arm && arm < index_of(body, "hand_off_context"),
+        "the system source probe must run before the pre-emptive arm, and the gate \
+         must be armed before the asynchronous hand-off is dispatched when a real \
+         system change is needed"
     );
     assert!(
         body.contains("release_keys(") && commands.contains("ime_keys::release_for"),
         "every give-up path of set_input_source must release the held keys"
     );
     let handoff = &commands[index_of(&commands, "async fn hand_off_context")..];
+    let late_arm = index_of(handoff, "ime_keys::arm");
     let apply = index_of(handoff, "apply_context_source");
     let flush = index_of(handoff, "ime_keys::flush_for");
+    assert!(
+        late_arm < apply,
+        "a command whose system source already matches must arm only inside the \
+         hand-off, right before a real context transition"
+    );
     assert!(
         apply < flush && handoff[flush..].contains("tx.send("),
         "held keys must replay on the main thread right after the context write, \

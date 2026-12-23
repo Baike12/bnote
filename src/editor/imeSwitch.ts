@@ -294,6 +294,42 @@ export function imeOnComposerFocus(force = false): void {
 }
 
 /**
+ * A press inside the already-focused composer: re-assert the mode only when
+ * the user changed the input source by hand since the last intent. The forced
+ * path exists for that hand switch (Ctrl+Space), not for every caret
+ * placement: sending a switch command on every click made the native key gate
+ * hold the next keystrokes behind the main thread's streaming event queue.
+ * Reading the system source first turns an ordinary click into no IPC at all.
+ */
+export function imeOnComposerPointerDown(): void {
+  if (skillSearch) {
+    imeSyncToEditor(false);
+    return;
+  }
+  const { settings, modal } = useAppStore.getState();
+  if (!settings.ime.enabled) return;
+  let target: string | null;
+  if (settings.vim) {
+    target = imePolicy(settings, modal).target;
+  } else {
+    if (!settings.ime.chineseFields) return;
+    target = settings.ime.insertSource;
+  }
+  if (!target) return;
+  const wanted = target;
+  const seq = focusVerifySeq;
+  const desiredBefore = desired;
+  void api
+    .getCurrentInputSource()
+    .then((current) => {
+      if (seq !== focusVerifySeq || desired !== desiredBefore) return;
+      if (skillSearch || current === wanted) return;
+      imeOnComposerFocus(true);
+    })
+    .catch(() => {});
+}
+
+/**
  * Re-checks the system input source once the focus has settled.
  *
  * With "remember input source per context" enabled

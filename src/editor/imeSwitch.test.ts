@@ -39,6 +39,7 @@ import {
   imeEndTransientChinese,
   imeOnChineseFocus,
   imeOnComposerFocus,
+  imeOnComposerPointerDown,
   imeOnWindowBlur,
   imeOnWindowFocus,
   imeSyncToEditor,
@@ -282,6 +283,38 @@ describe("imeApply launch timing and in-flight merging", () => {
       },
     });
     imeApply("A");
+    await drain();
+    expect(setInputSource).not.toHaveBeenCalled();
+  });
+});
+
+describe("composer pointer re-assert", () => {
+  it("a click with the source already on the target sends no IPC", async () => {
+    getCurrentInputSource.mockResolvedValue("com.apple.inputmethod.SCIM");
+    imeOnComposerPointerDown();
+    await drain();
+    expect(setInputSource).not.toHaveBeenCalled();
+  });
+
+  it("a click after the user switched to English by hand re-sends the target once", async () => {
+    imeOnComposerPointerDown();
+    await drain();
+    expect(setInputSource).toHaveBeenCalledTimes(1);
+    expect(setInputSource).toHaveBeenLastCalledWith("com.apple.inputmethod.SCIM");
+  });
+
+  it("nothing is sent when the Chinese-field switch is off", async () => {
+    useAppStore.getState().patchSettings({
+      ime: {
+        enabled: true,
+        chineseFields: false,
+        insertSource: "ZH",
+        normalSource: "EN",
+        mathKeepsEnglish: true,
+        codeKeepsEnglish: true,
+      },
+    });
+    imeOnComposerPointerDown();
     await drain();
     expect(setInputSource).not.toHaveBeenCalled();
   });

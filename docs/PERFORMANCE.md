@@ -338,7 +338,14 @@ Two things this leg deliberately does **not** do:
   the held keys in order as soon as the context reports the target — before the
   helper leg updates the menu bar, because typing readiness is the context.
   A missed or failed intent releases its held keys, and a newer generation
-  keeps the queue armed for its own hand-off.
+  keeps the queue armed for its own hand-off. A redundant forced focus/click
+  (the target system source is already active) is probed through the helper
+  before arming, and the main-thread hand-off arms only for a real context
+  write; otherwise the gate would hold the first typed keys behind the main
+  thread's streaming event queue (measured 144–284 ms during long turns on
+  2026-12-23). The composer's pointerdown check reads the current source and
+  sends no command when it already matches, and the composer is wired to
+  `editorPerfProbe` so key latency there reaches the perf log.
 - **Normal/visual vim mode and the skill picker never switch the source at all
   (`src-tauri/src/ime_keys.rs`, `src/editor/imeSwitch.ts`).** Real traces after
   the key gate (2026-12-17, 11:39–11:45) still showed 26–34 ms on every

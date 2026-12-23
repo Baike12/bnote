@@ -34,7 +34,12 @@ import type { VimMapping, VimMode } from "@/editor/vim/vimrc";
 import { ensureVimrcLoaded, onVimMappingsChanged, vimMappings } from "@/editor/vim/loader";
 import { registerVimSurface } from "@/editor/vim/surfaces";
 import { vimCursorFlushExtension } from "@/editor/vim/cursorFlush";
-import { imeOnComposerFocus, imeSwitchExtension } from "@/editor/imeSwitch";
+import {
+  imeOnComposerFocus,
+  imeOnComposerPointerDown,
+  imeSwitchExtension,
+} from "@/editor/imeSwitch";
+import { editorPerfProbe } from "@/perf/editorProbe";
 import { useAppStore } from "@/state/appStore";
 import { skillChipExtension, type SkillHint } from "@/agent/skillChip";
 import type { AgentImage } from "@/study/agentImages";
@@ -359,6 +364,7 @@ export function AgentComposer({
           compartments.contentAttributes.of([]),
           compartments.skillChips.of(skillChipExtension(skillsRef.current)),
           imeSwitchExtension(),
+          editorPerfProbe(),
           EditorView.updateListener.of((update) => {
             // A selection-only transaction (a vim normal-mode motion) must not
             // copy the document: the mirror and the completion trigger change
@@ -541,12 +547,13 @@ export function AgentComposer({
       onPasteCapture={onPasteCapture}
       onFocus={() => imeOnComposerFocus(true)}
       // A click must re-assert the mode even when the box already has the
-      // focus (the focus event does not fire twice). While the box is
-      // unfocused the press only starts the gesture: the focus event that
-      // follows owns the single intent, and reading the mode before the focus
-      // has moved would read the previous surface (the notes editor).
+      // focus (the focus event does not fire twice), but only after checking
+      // that the source really differs: an ordinary caret click sends no IPC.
+      // While the box is unfocused the press only starts the gesture: the
+      // focus event that follows owns the single intent, and reading the mode
+      // before the focus has moved would read the previous surface.
       onPointerDown={() => {
-        if (hostRef.current?.contains(document.activeElement)) imeOnComposerFocus(true);
+        if (hostRef.current?.contains(document.activeElement)) imeOnComposerPointerDown();
       }}
       onBlur={onBlur}
       onCompositionStart={() => {

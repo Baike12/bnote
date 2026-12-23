@@ -161,6 +161,33 @@ fn system_select_allowed(applied: Option<bool>) -> bool {
     applied == Some(true)
 }
 
+/// Whether the command must arm the key gate before dispatching the
+/// hand-off: only a pending change of the system source can race a key into
+/// the old input method. An already-active system source still needs its
+/// WebView context checked (AppKit restores a source per context on focus),
+/// but a no-op check must not hold the keyboard while the main thread is busy.
+#[cfg(target_os = "macos")]
+fn arms_before_handoff(system_already: bool) -> bool {
+    !system_already
+}
+
+/// Whether the main-thread hand-off arms the gate itself: only a real context
+/// transition must hold plain keys; when the context already selects the
+/// target the hand-off is a no-op and typing stays live.
+#[cfg(target_os = "macos")]
+fn arms_for_context_write(prearmed: bool, already_selected: bool, rebuild: bool) -> bool {
+    !prearmed && (rebuild || !already_selected)
+}
+
+/// Whether the helper's system source already equals `id`. A failure reads as
+/// "not on target", sending the command down the ordinary switch path.
+#[cfg(target_os = "macos")]
+async fn system_source_matches(id: &str) -> bool {
+    let target = id.to_string();
+    let probe = spawn_blocking(move || ime_daemon::with_client(|client| client.current())).await;
+    matches!(probe, Ok(Ok(Some(current))) if current == target)
+}
+
 #[cfg(target_os = "macos")]
 fn release_keys(app: &tauri::AppHandle, generation: u64) {
     if let Err(error) = app.run_on_main_thread(move || crate::ime_keys::release_for(generation)) {
@@ -173,11 +200,19 @@ fn release_keys(app: &tauri::AppHandle, generation: u64) {
 pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<SetImeOutcome> {
     let intent = crate::ime_tis::begin_intent(id.clone())?;
     let generation = intent.generation();
-    // From here until the context is confirmed (or this intent gives up),
-    // plain key events are held at the event pump: a key pressed right after
-    // the mode change must not enter AppKit while the WebView still carries
-    // the old input method.
-    crate::ime_keys::arm(generation);
+    // The forced focus/click reconcile sends the already-active source on
+    // every entry into the box. Probing the system source before arming keeps
+    // that no-op from holding the keyboard behind the main thread's event
+    // queue: only a real system change arms the gate before dispatch, and a
+    // context-only write arms inside the hand-off when it is actually needed.
+    let system_already = system_source_matches(&id).await;
+    if !crate::ime_tis::intent_is_current(&intent) {
+        return Ok(superseded_outcome(0.0));
+    }
+    let prearmed = arms_before_handoff(system_already);
+    if prearmed {
+        crate::ime_keys::arm(generation);
+    }
 
     // Context first: the property is still different while the system source
     // has not moved, so AppKit performs one real context transition. A pass
@@ -185,24 +220,8 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
     // watcher, or the app simply had no context yet) writes the same way; the
     // destructive rebuild is only the retry for a present context whose
     // property transition did not stick.
-    let mut handoff = match hand_off_context(app.clone(), id.clone(), intent.clone(), false).await {
-        Ok(handoff) => handoff,
-        Err(error) => {
-            if let Err(coordinator) = crate::ime_tis::abandon_intent(&intent) {
-                eprintln!("[bnote] ime intent abandon failed: {coordinator}");
-            }
-            release_keys(&app, generation);
-            return Err(error);
-        }
-    };
-    if handoff.superseded {
-        return Ok(superseded_outcome(handoff.ms));
-    }
-    if handoff.applied == Some(false) {
-        // The property did not stick. Retry once before exposing the system
-        // source; it is a destructive rebuild only when the property already
-        // reads the target (the stale-session case).
-        handoff = match hand_off_context(app.clone(), id.clone(), intent.clone(), true).await {
+    let mut handoff =
+        match hand_off_context(app.clone(), id.clone(), intent.clone(), false, prearmed).await {
             Ok(handoff) => handoff,
             Err(error) => {
                 if let Err(coordinator) = crate::ime_tis::abandon_intent(&intent) {
@@ -212,7 +231,27 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
                 return Err(error);
             }
         };
+    if handoff.superseded {
+        release_keys(&app, generation);
+        return Ok(superseded_outcome(handoff.ms));
+    }
+    if handoff.applied == Some(false) {
+        // The property did not stick. Retry once before exposing the system
+        // source; it is a destructive rebuild only when the property already
+        // reads the target (the stale-session case).
+        handoff =
+            match hand_off_context(app.clone(), id.clone(), intent.clone(), true, prearmed).await {
+                Ok(handoff) => handoff,
+                Err(error) => {
+                    if let Err(coordinator) = crate::ime_tis::abandon_intent(&intent) {
+                        eprintln!("[bnote] ime intent abandon failed: {coordinator}");
+                    }
+                    release_keys(&app, generation);
+                    return Err(error);
+                }
+            };
         if handoff.superseded {
+            release_keys(&app, generation);
             return Ok(superseded_outcome(handoff.ms));
         }
     }
@@ -246,6 +285,30 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
         });
     }
 
+    if system_already {
+        // The system menu bar is already on the target: no helper select is
+        // needed and the gate was never armed for this no-op. The context was
+        // still verified/reconciled above, which is the part typing depends on.
+        if let Err(coordinator) = crate::ime_tis::settle_intent(&intent) {
+            release_keys(&app, generation);
+            return Err(coordinator);
+        }
+        release_keys(&app, generation);
+        eprintln!(
+            "[bnote] set_input_source({id}) -> already active ctx={:?} {} {:.2}ms",
+            handoff.applied,
+            handoff.source.as_deref().unwrap_or("<no context>"),
+            handoff.ms,
+        );
+        return Ok(SetImeOutcome {
+            switched: false,
+            tis_ms: 0.0,
+            context_applied: handoff.applied,
+            context_ms: handoff.ms,
+            context_source: handoff.source,
+        });
+    }
+
     let select_intent = intent.clone();
     let selected = match spawn_blocking(move || {
         let _guard = select_guard();
@@ -262,7 +325,10 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
     };
     let (switched, tis_ms) = match selected {
         Ok(Some(outcome)) => outcome,
-        Ok(None) => return Ok(superseded_outcome(handoff.ms)),
+        Ok(None) => {
+            release_keys(&app, generation);
+            return Ok(superseded_outcome(handoff.ms));
+        }
         Err(error) => {
             // The system select never completed. Put the WebView back on its
             // previous source so it cannot be left ahead of the menu bar —
@@ -270,7 +336,7 @@ pub async fn set_input_source(app: tauri::AppHandle, id: String) -> CmdResult<Se
             if crate::ime_tis::intent_is_current(&intent) {
                 if let Some(previous) = handoff.previous.clone() {
                     let rollback =
-                        hand_off_context(app.clone(), previous, intent.clone(), false).await;
+                        hand_off_context(app.clone(), previous, intent.clone(), false, false).await;
                     match rollback {
                         Ok(handoff) if handoff.superseded => {}
                         Ok(_) => {}
@@ -346,6 +412,7 @@ async fn hand_off_context(
     id: String,
     intent: crate::ime_tis::ImeIntent,
     rebuild: bool,
+    prearmed: bool,
 ) -> CmdResult<ContextHandoff> {
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
@@ -361,6 +428,14 @@ async fn hand_off_context(
         }
         let started = std::time::Instant::now();
         let previous = crate::ime_tis::context_source_id();
+        let already_selected = previous.as_deref() == Some(id.as_str());
+        // An unarmed command arms here only for a real context transition:
+        // arming on the main thread, immediately before the write, closes the
+        // race without holding keys during a no-op context check.
+        let context_present = previous.is_some();
+        if context_present && arms_for_context_write(prearmed, already_selected, rebuild) {
+            crate::ime_keys::arm(intent.generation());
+        }
         let applied = crate::ime_tis::apply_context_source(&id, rebuild);
         // Read it back for the trace: "no context" and "context disagrees" are
         // different failures with different owners (retry vs the switch).
@@ -398,7 +473,7 @@ pub async fn set_input_source(_id: String) -> CmdResult<SetImeOutcome> {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use super::system_select_allowed;
+    use super::{arms_before_handoff, arms_for_context_write, system_select_allowed};
 
     /// Gate: the system source follows only a context that took the target.
     /// A miss (`None`/`Some(false)`) must leave the menu bar on the previous
@@ -408,5 +483,18 @@ mod tests {
         assert!(system_select_allowed(Some(true)));
         assert!(!system_select_allowed(Some(false)));
         assert!(!system_select_allowed(None));
+    }
+
+    /// Gate: a redundant forced focus/click (target already active) must not
+    /// hold the keyboard while the main thread is busy; only a real system or
+    /// context change arms the key gate.
+    #[test]
+    fn a_no_op_switch_never_holds_keys() {
+        assert!(!arms_before_handoff(true));
+        assert!(arms_before_handoff(false));
+        assert!(!arms_for_context_write(true, false, false));
+        assert!(!arms_for_context_write(false, true, false));
+        assert!(arms_for_context_write(false, false, false));
+        assert!(arms_for_context_write(false, true, true));
     }
 }

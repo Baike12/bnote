@@ -281,6 +281,10 @@ describe("the agent composer runs the shared vim engine", () => {
     // then, and the marker would pin the field to Chinese.
     expect(composer).toContain('...(vim ? {} : { "data-ime-chinese": "true" }),');
     expect(panelSrc).toContain("imeOnComposerFocus(true)");
+    // A caret click re-asserts only after checking the current source; the
+    // composer is also measured by the editor key-latency probe.
+    expect(composer).toContain("imeOnComposerPointerDown()");
+    expect(composer).toContain("editorPerfProbe()");
   });
 });
 
