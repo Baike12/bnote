@@ -5,7 +5,7 @@ import { parseTranscript, type TranscriptLine } from "@/study/transcript";
 import { createStreamHandler, type StreamContext } from "./streamEvents";
 import { createTranscriptWriter } from "./transcriptWriter";
 import { createStreamPacer } from "./streamPacer";
-import { finalText, findConvBySession, type ChatEntry, type Conv, type Turn } from "./model";
+import { findConvBySession, lastText, type ChatEntry, type Conv, type Turn } from "./model";
 
 /**
  * The stream reducer and the record writer together, through the real
@@ -119,13 +119,13 @@ describe("one streamed turn through the record writer", () => {
       thinking: "先看看结构",
       tools: [{ id: "t1", name: "Read", output: "内容", ok: true }],
     });
-    // Round two is the answer.
+    // Round two is the closing message.
     expect(lines[1]).toMatchObject({ text: "读完了", tools: [] });
 
-    // The screen and the disk agree about the answer.
+    // The screen and the disk agree about the closing text.
     const turn = h.entries()[0]?.turn;
-    expect(turn ? finalText(turn) : null).toBe("读完了");
-    expect(lines[1]?.text).toBe(finalText(turn!));
+    expect(turn ? lastText(turn) : null).toBe("读完了");
+    expect(lines[1]?.text).toBe(lastText(turn!));
     // The list was refreshed after each write, so the drawer sees the record.
     await until(() => expect(h.refreshed.count).toBe(3));
   });

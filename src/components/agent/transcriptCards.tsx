@@ -347,19 +347,22 @@ const ThinkingStep = memo(function ThinkingStep({
 });
 
 /** One completed prose row, memoized on its fixed range like ThinkingStep. */
-const TextStep = memo(function TextStep({
+export const TextStep = memo(function TextStep({
   turn,
   start,
   end,
   citations,
+  showSources = false,
 }: {
   turn: Turn;
   start: number;
   end: number;
   citations: readonly CitationSource[];
+  /** Draw the source list under the text (the turn's last message carries it). */
+  showSources?: boolean;
 }) {
   const text = useMemo(() => turn.text.slice(start, end), [turn.text, start, end]);
-  return <AssistantText text={text} citations={citations} />;
+  return <AssistantText text={text} citations={citations} showSources={showSources} />;
 });
 
 /**
@@ -373,6 +376,7 @@ const TextStep = memo(function TextStep({
 export function TurnSteps({
   turn,
   steps,
+  stepOffset = 0,
   streaming,
   rowKey,
   citations,
@@ -382,6 +386,8 @@ export function TurnSteps({
 }: {
   turn: Turn;
   steps: TurnStep[];
+  /** Index of the first step in `Turn.steps`; keeps thinking keys unique across blocks. */
+  stepOffset?: number;
   streaming: boolean;
   /** The entry row's stable identity; scopes the rows' disclosure state. */
   rowKey: string;
@@ -395,11 +401,12 @@ export function TurnSteps({
   return (
     <>
       {steps.map((step, i) => {
+        const index = stepOffset + i;
         if (step.kind === "thinking") {
           return (
             <ThinkingStep
-              key={i}
-              disclosureKey={`${rowKey}:think:${i}`}
+              key={index}
+              disclosureKey={`${rowKey}:think:${index}`}
               turn={turn}
               start={step.start}
               end={step.end}
@@ -410,14 +417,20 @@ export function TurnSteps({
         }
         if (step.kind === "text") {
           return (
-            <TextStep key={i} turn={turn} start={step.start} end={step.end} citations={citations} />
+            <TextStep
+              key={index}
+              turn={turn}
+              start={step.start}
+              end={step.end}
+              citations={citations}
+            />
           );
         }
         const tool = tools.get(step.id);
         if (tool && isSilentTool(tool.name)) return null;
         return tool ? (
           <ToolRow
-            key={i}
+            key={index}
             disclosureKey={`${rowKey}:tool:${tool.id}`}
             tool={tool}
             agents={agents}

@@ -1,8 +1,9 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { newTurn, pushToolStep, type ChatEntry } from "./model";
-import { TurnWork } from "./transcriptTurn";
+import { createAgentCards } from "./agentCards";
+import { appendText, appendThinking, newTurn, pushToolStep, type ChatEntry } from "./model";
+import { EntryRow, TurnWork } from "./transcriptTurn";
 
 /**
  * The work section in the real DOM, driven through the streaming → done edge.
@@ -45,7 +46,7 @@ function mount(entry: ChatEntry, streaming: boolean, children?: ReactNode) {
         createElement(TurnWork, {
           entry,
           streaming: live,
-          answer: false,
+          steps: entry.turn?.steps ?? [],
           disclosureKey: "test:1",
           children: children ?? createElement("p", null, "工具输出"),
         }),
@@ -122,7 +123,7 @@ describe("the work section at the streaming → done edge", () => {
         createElement(TurnWork, {
           entry,
           streaming: false,
-          answer: true,
+          steps: entry.turn?.steps ?? [],
           disclosureKey: "test:silent",
           children: createElement("p", null, "回答正文"),
         }),
@@ -144,5 +145,59 @@ describe("the work section at the streaming → done edge", () => {
     expect(section().open).toBe(false);
     render(false);
     expect(section().open).toBe(false);
+  });
+
+  it("assistant text stays outside the work section even when a tool call follows it", () => {
+    // 2026-12-23: the model wrote the plan, then TodoWrite ran, then a short
+    // note followed. The plan was not the trailing text and disappeared into
+    // the collapsed work section. Text rows are messages; only work folds.
+    const turn = newTurn(1_000);
+    appendThinking(turn, "停止下载后给方案", 1_100);
+    appendText(turn, "已停止下载。下面只给方案。");
+    pushToolStep(turn, "t1", 1_200);
+    turn.tools.push({ id: "t1", name: "TodoWrite", input: {}, ok: true });
+    appendText(turn, "待办已清理：方案见上一条消息。");
+    turn.turnMs = 4_000;
+    const entry: ChatEntry = {
+      role: "assistant",
+      text: turn.text,
+      at: 1_000,
+      items: null,
+      turn,
+    };
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const noop = () => {};
+    act(() => {
+      root?.render(
+        createElement(EntryRow, {
+          entry,
+          index: 0,
+          rowKey: "row:0",
+          streaming: false,
+          forkable: false,
+          actions: false,
+          onFork: noop,
+          editable: false,
+          editing: false,
+          onEdit: noop,
+          agents: createAgentCards(),
+          onOpenAgent: noop,
+          onStopAgent: noop,
+        }),
+      );
+    });
+    const sections = [
+      ...(host.querySelectorAll<HTMLDetailsElement>("details.agent-turn-work") ?? []),
+    ];
+    expect(sections.length).toBeGreaterThan(0);
+    for (const section of sections) {
+      expect(section.open).toBe(false);
+      expect(section.textContent ?? "").not.toContain("已停止下载。下面只给方案。");
+    }
+    const row = host.querySelector(".agent-msg-assistant");
+    expect(row?.textContent ?? "").toContain("已停止下载。下面只给方案。");
+    expect(row?.textContent ?? "").toContain("待办已清理：方案见上一条消息。");
   });
 });

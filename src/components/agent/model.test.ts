@@ -3,15 +3,14 @@ import { historyFromTranscript, type TranscriptLine } from "@/study/transcript";
 import {
   appendText,
   appendThinking,
-  answerStepIndex,
   cloneEntry,
   closeThinking,
   entriesFromLines,
   entriesToLines,
   entryFromLine,
   errorTurn,
-  finalText,
   formatSessionTime,
+  lastText,
   newTurn,
   nextConvKey,
   pushToolStep,
@@ -20,6 +19,7 @@ import {
   thinkingSecondsAt,
   thinkingSummaryLine,
   toSessionNode,
+  turnBlocks,
   type ChatEntry,
   type Turn,
 } from "./model";
@@ -196,8 +196,8 @@ describe("restored turns: one entry per turn, so the work section can collapse",
     const assistant = entriesFromLines(record).filter((entry) => entry.role === "assistant");
     expect(assistant).toHaveLength(1);
     for (const entry of assistant) {
-      const hasAnswer = entry.turn ? finalText(entry.turn) !== "" : entry.text !== "";
-      expect(hasAnswer).toBe(true);
+      const hasText = entry.turn ? lastText(entry.turn) !== "" : entry.text !== "";
+      expect(hasText).toBe(true);
       expect(openWhenSettled({ open: false, touched: false }, entry.turn ?? {})).toBe(false);
     }
   });
@@ -241,8 +241,8 @@ describe("restored turns: one entry per turn, so the work section can collapse",
     ];
     const entries = entriesFromLines(lines);
     expect(entries.map((entry) => entry.role)).toEqual(["user", "assistant", "assistant"]);
-    expect(entries[1]?.turn && finalText(entries[1].turn)).toBe("估算如下");
-    expect(entries[2]?.turn && finalText(entries[2].turn)).toBe("已清理完毕");
+    expect(entries[1]?.turn && lastText(entries[1].turn)).toBe("估算如下");
+    expect(entries[2]?.turn && lastText(entries[2].turn)).toBe("已清理完毕");
     expect(entriesToLines(entries)).toEqual(lines);
     // History replay ignores the display-only boundary line.
     const history = historyFromTranscript(lines);
@@ -264,7 +264,7 @@ describe("restored turns: one entry per turn, so the work section can collapse",
       },
     ]);
     const turn = entries[1]?.turn;
-    expect(turn && finalText(turn)).toBe("");
+    expect(turn && lastText(turn)).toBe("");
     expect(openWhenSettled({ open: false, touched: false }, turn ?? {})).toBe(false);
   });
 });
@@ -440,16 +440,20 @@ describe("turn steps keep the stream order", () => {
       { kind: "tool", id: "t1" },
       { kind: "tool", id: "t2" },
     ]);
-    // This round ended on a tool call: the text was the preamble, not the answer.
-    expect(entry.turn ? finalText(entry.turn) : null).toBe("");
-    expect(entry.turn && answerStepIndex(entry.turn)).toBe(-1);
+    // A tool after the text does not hide it: text is a message, work folds.
+    expect(entry.turn ? lastText(entry.turn) : null).toBe("答");
+    expect(entry.turn ? turnBlocks(entry.turn).map((b) => b.kind) : []).toEqual([
+      "work",
+      "text",
+      "work",
+    ]);
   });
 
-  it("a pure text round is the answer and stays outside the work rows", () => {
+  it("a pure text round renders as one message and no work section", () => {
     const entry = entryFromLine({ type: "assistant", at: 2, text: "答", tools: [] });
     expect(entry.turn?.steps).toEqual([{ kind: "text", start: 0, end: 1 }]);
-    expect(entry.turn ? answerStepIndex(entry.turn) : -2).toBe(0);
-    expect(entry.turn ? finalText(entry.turn) : null).toBe("答");
+    expect(entry.turn ? turnBlocks(entry.turn).map((b) => b.kind) : []).toEqual(["text"]);
+    expect(entry.turn ? lastText(entry.turn) : null).toBe("答");
   });
 
   it("a text delta extends its row, and a tool call in between starts the next one", () => {
@@ -464,8 +468,9 @@ describe("turn steps keep the stream order", () => {
       { kind: "text", start: 5, end: 7 },
     ]);
     expect(turn.text).toBe("先定位落点结论");
-    // The trailing stretch is what the panel draws as the answer.
-    expect(finalText(turn)).toBe("结论");
+    // Both stretches stay visible in stream order; the last one is the closing text.
+    expect(turnBlocks(turn).map((b) => b.kind)).toEqual(["text", "work", "text"]);
+    expect(lastText(turn)).toBe("结论");
   });
 
   it("an empty delta adds no row (a gateway may announce an empty text block)", () => {

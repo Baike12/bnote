@@ -1,13 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { workIcon, workStats, workStatsLabel } from "./turnStats";
-import { applySectionToggle, openWhenSettled, openWhileStreaming } from "./turnWork";
+import { applySectionToggle, openWhenSettled } from "./turnWork";
 import { useDisclosure } from "./transcriptDisclosure";
 import { isSilentTool, workDurationLabel } from "./toolSummary";
-import { answerStepIndex, finalText, formatSessionTime, type ChatEntry } from "./model";
+import { formatSessionTime, lastText, turnBlocks, type ChatEntry, type TurnStep } from "./model";
 import { writeClipboardText } from "@/lib/clipboard";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
-import { AssistantText, SettlingImage, TurnSteps } from "./transcriptCards";
+import { AssistantText, SettlingImage, TextStep, TurnSteps } from "./transcriptCards";
 import { turnCitations } from "@/invest/citations";
 import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 
@@ -80,33 +80,42 @@ function CompactRow({ entry }: { entry: ChatEntry }) {
 }
 
 /**
- * The collapsible around a turn's working process (ZCode's
- * ConversationWorkSegmentFlow): thinking, prose and tool cards live inside in
- * stream order, the final markdown stays outside and is always visible. While
- * the turn streams it is open ("工作中", ticking); when the turn ends it
- * auto-collapses to "已工作 N 秒" unless the user toggled the section by hand
- * — their choice wins, the same rule as ThinkingBlock. A turn that failed or
- * that the user stopped stays open to show why. The rules live in
- * `./turnWork.ts`; this component only feeds them the DOM events.
+ * The collapsible around one run of a turn's work (ZCode's
+ * ConversationWorkSegmentFlow): thinking and tool cards live inside in stream
+ * order; assistant text rows sit between runs outside and are always visible.
+ * While the run is the live tail of a streaming turn it is open ("工作中",
+ * ticking); once a text row or the next run starts after it, or the turn ends,
+ * it auto-collapses to its statistics summary unless the user toggled the
+ * section by hand — their choice wins, the same rule as ThinkingBlock. A turn
+ * that failed or that the user stopped stays open to show why. The rules live
+ * in `./turnWork.ts`; this component only feeds them the DOM events.
  */
 export function TurnWork({
   entry,
   streaming,
-  answer,
+  steps,
+  showTime = true,
   disclosureKey,
   children,
 }: {
   entry: ChatEntry;
+  /** This work run is the live tail of the turn (no later row has started). */
   streaming: boolean;
-  /** Whether the turn ends on an answer drawn outside this section (nothing is lost when it collapses). */
-  answer: boolean;
+  /** The work rows of this run (thinking and tool steps, in stream order). */
+  steps: TurnStep[];
+  /** Show the turn's clock on the summary (only a turn with one work run owns it). */
+  showTime?: boolean;
   /** The row's stable identity inside the transcript (see transcriptDisclosure). */
   disclosureKey: string;
   children: ReactNode;
 }) {
   const turn = entry.turn;
-  const visibleTools = turn ? turn.tools.filter((tool) => !isSilentTool(tool.name)) : [];
-  const hasWork = Boolean(turn && (visibleTools.length > 0 || turn.thinking));
+  const toolIds = new Set(steps.flatMap((step) => (step.kind === "tool" ? [step.id] : [])));
+  const visibleTools = turn
+    ? turn.tools.filter((tool) => toolIds.has(tool.id) && !isSilentTool(tool.name))
+    : [];
+  const hasThinking = steps.some((step) => step.kind === "thinking");
+  const hasWork = Boolean(turn && (visibleTools.length > 0 || hasThinking));
   const { open, touched, update } = useDisclosure(disclosureKey, streaming);
   const sectionRef = useRef<HTMLDetailsElement | null>(null);
   // The state the DOM was last rendered with. A `toggle` that reproduces it is
@@ -115,33 +124,22 @@ export function TurnWork({
   renderedOpen.current = open;
   const [now, setNow] = useState(() => Date.now());
 
-  // The tick only runs while a live turn is collapsed-irrelevant (streaming):
-  // one second of interval for at most the last turn, instead of one per card.
+  // The tick only runs while this run is the live tail of the turn: one
+  // second of interval for at most the last run, instead of one per card.
   useEffect(() => {
-    if (!streaming) return;
+    if (!streaming || !showTime) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [streaming]);
+  }, [streaming, showTime]);
 
-  // While streaming the section follows the answer row: it collapses as soon
-  // as the trailing text starts streaming below it, so the end of the turn
-  // does not shrink the section under the answer already being read. A tool
-  // call turns that text into narration (it moves back inside the section) and
-  // the section reopens. Rules: `./turnWork.ts`.
-  useEffect(() => {
-    if (!streaming) return;
-    const next = openWhileStreaming({ open, touched }, answer);
-    if (next !== open) update(next, touched);
-  }, [streaming, answer, open, touched, update]);
-
-  // The section opens and collapses inside the live unit (a tool call turns
-  // the trailing text into narration, the next answer text collapses it
-  // again). The reader's viewport sits inside that same unit, so the
-  // transcript's unit observer — which pays a change only when the whole unit
-  // was above the viewport — leaves it alone; without paying it here every
-  // collapse dragged the text below the section up by its height (the "wheel
-  // down and the page springs back" report).
+  // A run collapses as soon as a later row starts after it (here `streaming`
+  // flips when a text row or the next work run exists), so the text being read
+  // below never gets pulled up at the end of the turn. The reader's viewport
+  // sits inside the live unit; the transcript's unit observer — which pays a
+  // change only when the whole unit was above the viewport — leaves it alone,
+  // so paying here keeps the view over the text below (the "wheel down and
+  // the page springs back" report).
   useEffect(() => {
     const section = sectionRef.current;
     const scroller = section?.closest(SCROLL_ROOT);
@@ -149,8 +147,9 @@ export function TurnWork({
     return holdViewOverBlock(scroller, section);
   }, [hasWork]);
 
-  // Streaming → done edge: collapse once (ZCode's assistantHistoryDefaultOpen
-  // flip), except where openWhenSettled keeps the work on screen.
+  // The live tail is done (streaming edge or a later row started): collapse
+  // once (ZCode's assistantHistoryDefaultOpen flip), except where
+  // openWhenSettled keeps the work on screen.
   useEffect(() => {
     if (streaming || !turn) return;
     const next = openWhenSettled({ open, touched }, turn);
@@ -158,7 +157,12 @@ export function TurnWork({
   }, [streaming, turn, open, touched, update]);
 
   if (!turn || !hasWork) return <>{children}</>;
-  const liveMs = streaming && turn.startedAt != null ? now - turn.startedAt : (turn.turnMs ?? null);
+  const liveMs =
+    showTime && turn
+      ? streaming && turn.startedAt != null
+        ? now - turn.startedAt
+        : (turn.turnMs ?? null)
+      : null;
   // The header carries the turn's statistics (ZCode's summary group): what the
   // work amounted to, readable without opening anything. A turn that only
   // thought keeps the duration alone.
@@ -430,15 +434,17 @@ export const EntryRow = memo(function EntryRow({
   onStopAgent: (run: SubagentRun) => void;
 }) {
   const turn = entry.turn;
-  // The turn's trailing text is the answer and is drawn outside the work
-  // section; everything before it is the process and keeps its stream order
-  // inside. A turn that ends on work has no answer row at all (its prose stays
-  // where it was written).
-  const answer = turn ? answerStepIndex(turn) : -1;
-  const processSteps = turn ? (answer >= 0 ? turn.steps.slice(0, answer) : turn.steps) : [];
-  const answerText = !turn ? entry.text : finalText(turn);
-  // The turn's sources, numbered by the full turn text so process prose and
-  // the answer cite the same numbers; the answer lists only those it cites.
+  // Every assistant text row stays visible as a message; only work rows
+  // (thinking and tool cards) fold, in runs between text rows. Visibility is
+  // decided by kind, never by position, so a reply cannot be swallowed by the
+  // work section when the model appends a tool call (e.g. a todo update) after
+  // it.
+  const blocks = useMemo(() => (turn ? turnBlocks(turn) : []), [turn]);
+  const workBlocks = blocks.filter((block) => block.kind === "work").length;
+  const lastTextBlock = blocks.map((block) => block.kind).lastIndexOf("text");
+  const copyText = !turn ? entry.text : lastText(turn) || entry.text;
+  // The turn's sources, numbered by the full turn text so every message cites
+  // the same numbers; the last message lists only those it cites.
   const turnText = turn?.text;
   const turnTools = turn?.tools;
   const citations = useMemo(
@@ -476,35 +482,50 @@ export const EntryRow = memo(function EntryRow({
         </div>
       ) : (
         <div className="agent-msg agent-msg-assistant">
-          <TurnWork
-            entry={entry}
-            streaming={streaming}
-            answer={answerText !== ""}
-            disclosureKey={`${rowKey}:work`}
-          >
-            {turn && (
-              <TurnSteps
-                turn={turn}
-                steps={processSteps}
-                streaming={streaming}
-                rowKey={rowKey}
-                citations={citations}
-                agents={agents}
-                onOpenAgent={onOpenAgent}
-                onStopAgent={onStopAgent}
-              />
-            )}
-            {turn?.error && <div className="agent-error">{turn.error}</div>}
-          </TurnWork>
-          {/* The answer row: the turn's trailing text. A turn that ends on
-              tools has no such row — its prose stays inside the section, in
-              position (an empty container would render as a blank bubble, so
-              nothing is drawn when there is no text). */}
-          {answerText && <AssistantText text={answerText} citations={citations} showSources />}
+          {turn
+            ? blocks.map((block, i) => {
+                const live = streaming && i === blocks.length - 1;
+                if (block.kind === "text") {
+                  return (
+                    <TextStep
+                      key={`text:${i}`}
+                      turn={turn}
+                      start={block.start}
+                      end={block.end}
+                      citations={citations}
+                      showSources={i === lastTextBlock}
+                    />
+                  );
+                }
+                return (
+                  <TurnWork
+                    key={`work:${i}`}
+                    entry={entry}
+                    streaming={live}
+                    steps={block.steps}
+                    showTime={workBlocks === 1}
+                    disclosureKey={`${rowKey}:work:${i}`}
+                  >
+                    <TurnSteps
+                      turn={turn}
+                      steps={block.steps}
+                      stepOffset={block.start}
+                      streaming={live}
+                      rowKey={rowKey}
+                      citations={citations}
+                      agents={agents}
+                      onOpenAgent={onOpenAgent}
+                      onStopAgent={onStopAgent}
+                    />
+                  </TurnWork>
+                );
+              })
+            : entry.text && <AssistantText text={entry.text} citations={citations} showSources />}
+          {turn?.error && <div className="agent-error">{turn.error}</div>}
           {actions && !streaming && entry.text.trim() !== "" && (
             <EntryFooter
               at={entry.at}
-              text={answerText || entry.text}
+              text={copyText}
               forkable={forkable}
               onFork={() => onFork(index)}
             />

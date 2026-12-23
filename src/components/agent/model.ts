@@ -219,20 +219,52 @@ export function pushToolStep(turn: Turn, id: string, at: number): void {
 }
 
 /**
- * The index of the turn's answer row: the trailing text, the part the model
- * wrote after its last tool call. -1 when the turn ended on a tool or a
- * thinking row (nothing was said after the work). The answer is drawn outside
- * the work section, so it stays visible when the section is collapsed.
+ * One rendered block of a turn: a run of work rows (thinking and tool calls)
+ * folded into the collapsible section, or an assistant text row drawn as a
+ * message.
+ *
+ * A turn can carry several assistant messages (a reply with a housekeeping
+ * tool call appended, a narration row, a final note). Visibility is decided by
+ * kind, not by position: only work folds, so no message can disappear into the
+ * work section because a tool call came after it.
  */
-export function answerStepIndex(turn: Turn): number {
-  const index = turn.steps.length - 1;
-  return index >= 0 && turn.steps[index]?.kind === "text" ? index : -1;
+export type TurnBlock =
+  | {
+      kind: "work";
+      /** Index of the first step in `Turn.steps`, scoping step disclosure keys. */
+      start: number;
+      steps: TurnStep[];
+    }
+  | { kind: "text"; start: number; end: number };
+
+/** Split the turn's timeline into work runs and the assistant text rows between them. */
+export function turnBlocks(turn: Turn): TurnBlock[] {
+  const blocks: TurnBlock[] = [];
+  let work: Extract<TurnBlock, { kind: "work" }> | null = null;
+  for (let i = 0; i < turn.steps.length; i++) {
+    const step = turn.steps[i];
+    if (!step) continue;
+    if (step.kind === "text") {
+      work = null;
+      blocks.push({ kind: "text", start: step.start, end: step.end });
+      continue;
+    }
+    if (!work) {
+      work = { kind: "work", start: i, steps: [] };
+      blocks.push(work);
+    }
+    work.steps.push(step);
+  }
+  return blocks;
 }
 
-/** The answer text: the trailing text row's slice (`""` when the turn ended on work). */
-export function finalText(turn: Turn): string {
-  const step = answerStepIndex(turn) >= 0 ? turn.steps[turn.steps.length - 1] : undefined;
-  return step && step.kind === "text" ? turn.text.slice(step.start, step.end) : "";
+/** The turn's last assistant text slice (`""` when the model wrote no prose). */
+export function lastText(turn: Turn): string {
+  for (let i = turn.steps.length - 1; i >= 0; i--) {
+    const step = turn.steps[i];
+    if (step?.kind === "text") return turn.text.slice(step.start, step.end);
+  }
+  return "";
 }
 
 /**

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  applySectionToggle,
-  openWhenSettled,
-  openWhileStreaming,
-  type WorkSection,
-} from "./turnWork";
+import { applySectionToggle, openWhenSettled, type WorkSection } from "./turnWork";
 
 /**
  * The rules of a turn's work section: the streaming→done collapse, the user's
@@ -49,36 +44,13 @@ describe("applySectionToggle", () => {
   });
 });
 
-describe("openWhileStreaming (the answer's first text row)", () => {
-  it("collapses as soon as the answer starts streaming, not at the turn's end", () => {
-    expect(openWhileStreaming(open(), true)).toBe(false);
-    expect(openWhileStreaming(closed, true)).toBe(false);
-  });
-
-  it("stays open while the turn has no trailing text row", () => {
-    expect(openWhileStreaming(open(), false)).toBe(true);
-  });
-
-  it("a tool after the text makes it narration again: the section reopens", () => {
-    // The same rule that draws the trailing text outside the section: when a
-    // tool step follows, `answer` is false again and the row moves back in.
-    const collapsedByRule = { open: false, touched: false };
-    expect(openWhileStreaming(collapsedByRule, false)).toBe(true);
-  });
-
-  it("the user's own choice outranks the auto state in both directions", () => {
-    expect(openWhileStreaming(open(true), true)).toBe(true);
-    expect(openWhileStreaming({ open: false, touched: true }, false)).toBe(false);
-  });
-});
-
 describe("openWhenSettled (the streaming → done edge)", () => {
   const done = { error: null, stopReason: null };
 
-  it("collapses to 已工作 N 秒 whatever the turn ended on", () => {
-    // An answer is drawn outside the section; a turn that ends on work keeps
-    // its statistics on the summary. The collapse is the completion the reader
-    // waits for in both cases.
+  it("collapses to its statistics summary once the run settles", () => {
+    // Assistant text is drawn outside the section; a run with no text after
+    // it keeps its statistics on the summary. The collapse is the completion
+    // the reader waits for in both cases.
     expect(openWhenSettled(open(), done)).toBe(false);
   });
 

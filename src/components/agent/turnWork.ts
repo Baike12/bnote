@@ -56,31 +56,16 @@ export function applySectionToggle(section: WorkSection, toggle: SectionToggle):
 }
 
 /**
- * The open state while the turn still streams.
+ * The open state once the work run is no longer the live tail.
  *
- * The answer row is drawn outside the section, so the moment its text starts
- * the section has nothing the reader is waiting for any more: it collapses
- * then, not at the turn's end. Collapsing only after the answer had streamed
- * moved the text being read up by the section's height (observed as a jump).
- * A tool call after that text turns it into narration again (the row moves
- * back inside the section) and the section opens with it — both sides follow
- * the same trailing-text row that decides what is drawn outside. The user's
- * own choice outranks both, the same rule as `openWhenSettled`.
- */
-export function openWhileStreaming(section: WorkSection, hasAnswer: boolean): boolean {
-  if (section.touched) return section.open;
-  return !hasAnswer;
-}
-
-/**
- * The open state once the turn stops streaming.
- *
- * The section collapses to "已工作 N 秒" whatever the turn ended on — an
- * answer is drawn outside it, and a turn that ends on work keeps its statistics
- * on the summary, so the process is one click away instead of filling the
- * transcript. The user's own toggle outranks the collapse; a turn that failed
- * or that the user stopped stays open, because its error or its stopped state
- * is the thing to read.
+ * A run settles when the turn stops streaming or when a later row (assistant
+ * text or the next work run) begins after it. The section collapses to its
+ * statistics summary — the assistant's text rows are drawn outside it, and a
+ * run with no text after it keeps its statistics on the summary, so the
+ * process is one click away instead of filling the transcript. The user's
+ * own toggle outranks the collapse; a turn that failed or that the user
+ * stopped stays open, because its error or its stopped state is the thing to
+ * read.
  */
 export function openWhenSettled(
   section: WorkSection,

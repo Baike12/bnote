@@ -3,7 +3,7 @@ import type { AgentEvent } from "@/lib/tauri";
 import type { AgentUsage } from "@/study/agentUsage";
 import type { ApprovalRequest } from "@/components/agent/ApprovalCard";
 import type { PendingQuestion } from "@/components/agent/QuestionCard";
-import { finalText, newTurn, type Conv, type Turn } from "./model";
+import { lastText, newTurn, type Conv, type Turn } from "./model";
 import { createStreamHandler, type StreamContext } from "./streamEvents";
 
 /** One step as a short label: the row order is what these tests pin down. */
@@ -152,7 +152,7 @@ describe("stream events: the work rows keep the stream order", () => {
     // The rows are in arrival order, not "all thinking, then all tools".
     expect(rows(turn)).toEqual(["think:0", "t1", "think:4", "t2", "text:0-4"]);
     // The trailing text is the answer drawn below the work section.
-    expect(turn ? finalText(turn) : null).toBe("done");
+    expect(turn ? lastText(turn) : null).toBe("done");
     expect(turn?.thinkingSeals).toEqual([{ end: 4, signature: "sig1" }]);
     // The live turn is finished and handed off.
     expect(h.turns.has("c1")).toBe(false);
@@ -204,12 +204,12 @@ describe("stream events: the work rows keep the stream order", () => {
 
     const turn = h.entry()?.turn;
     expect(rows(turn)).toEqual(["text:0-3", "t1", "text:3-5", "t2", "text:5-7"]);
-    // Only the last stretch is the answer; the two preambles stay in the work rows.
-    expect(turn ? finalText(turn) : null).toBe("结论");
+    // Every stretch is a visible message; the last one is the closing text.
+    expect(turn ? lastText(turn) : null).toBe("结论");
     expect(turn?.text).toBe("先定位再看结论");
   });
 
-  it("a turn that ends on a tool round has no answer text outside the work rows", () => {
+  it("a turn ending on a tool round keeps its text visible above the tool run", () => {
     const h = makeHarness();
     h.send({ type: "text_delta", text: "先看看" });
     h.send({ type: "tool_start", id: "t1", name: "Bash", input: {} });
@@ -217,7 +217,7 @@ describe("stream events: the work rows keep the stream order", () => {
     h.send({ type: "turn_end", reason: "max_turns", items: 2 });
 
     const turn = h.entry()?.turn;
-    expect(turn ? finalText(turn) : null).toBe("");
+    expect(turn ? lastText(turn) : null).toBe("先看看");
     expect(rows(turn)).toEqual(["text:0-3", "t1"]);
   });
 
