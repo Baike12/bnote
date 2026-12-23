@@ -103,7 +103,7 @@ interface ContextBreakdown {
   toolCosts: { name: string; tokens: number; mcp: boolean }[];
 }
 
-/** The provider's remaining quota, shown just ahead of the context ring. */
+/** The provider's remaining quota, shown just behind the context ring. */
 function ProviderQuotaBadge({ quota }: { quota: ProviderQuota }) {
   const title = [
     `${quota.providerName} 剩余额度 ${formatPercent(quota.remainingPercent)}`,
@@ -422,9 +422,9 @@ const META_MEASURE_SELECTOR = ".agent-meta-item, .agent-meta-more-btn, .agent-se
 
 /**
  * The session footnote (ZCode's composer layout): on the left the context
- * ring + the model picker, on the right the send/stop circle. The model chip
- * belongs to the session (switching it applies immediately), so it is passed
- * in as a node the panel wires to the backend.
+ * occupancy, ring, quota and the model picker, on the right the send/stop
+ * circle. The model chip belongs to the session (switching it applies
+ * immediately), so it is passed in as a node the panel wires to the backend.
  */
 export function AgentMeta({
   usage,
@@ -471,7 +471,14 @@ export function AgentMeta({
   if (speed !== null) {
     items.push({ key: "speed", node: <span className="agent-meta-speed">{speed}</span> });
   }
-  if (quota) items.push({ key: "quota", node: <ProviderQuotaBadge quota={quota} /> });
+  items.push({
+    key: "tokens",
+    node: (
+      <span className={`agent-meta-ctx${compacting ? " is-compacting" : ""}`}>
+        {compacting ? "正在压缩上下文…" : contextLabel(usage, contextLimit)}
+      </span>
+    ),
+  });
   items.push({
     key: "context",
     // Generating replaces the ring with a spinner: the ring would read as
@@ -487,14 +494,7 @@ export function AgentMeta({
       />
     ),
   });
-  items.push({
-    key: "tokens",
-    node: (
-      <span className={`agent-meta-ctx${compacting ? " is-compacting" : ""}`}>
-        {compacting ? "正在压缩上下文…" : contextLabel(usage, contextLimit)}
-      </span>
-    ),
-  });
+  if (quota) items.push({ key: "quota", node: <ProviderQuotaBadge quota={quota} /> });
   if (modelControl) items.push({ key: "model", node: modelControl });
 
   // Items that do not fit collapse from the left into the overflow trigger;

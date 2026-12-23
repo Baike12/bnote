@@ -2,11 +2,11 @@ import type { ScenarioContext } from "./context";
 import type { BoxScenario } from "./runner";
 import type { Box } from "./geometry";
 
-/** Composer footnote: the provider quota badge leads the context ring. */
+/** Composer footnote: the context ring sits between the occupancy and the quota badge. */
 export function agentMetaFooter(): BoxScenario {
   return {
     id: "agent-meta-footer",
-    title: "composer footnote: provider quota before the context ring without overflow",
+    title: "composer footnote: context ring before the quota badge without overflow",
     async run(ctx: ScenarioContext) {
       const unmount = window.__mountAgentMeta({
         width: 420,
@@ -28,6 +28,7 @@ export function agentMetaFooter(): BoxScenario {
       const foot = ctx.measure(".agent-composer-foot");
       const meta = ctx.measure(".agent-meta");
       const speed = ctx.measure(".agent-meta-speed");
+      const tokens = ctx.measure(".agent-meta-ctx");
       const quota = ctx.measure(".agent-meta-quota");
       const ctxTrigger = ctx.measure(".agent-ctx-trigger");
       const model = ctx.measure(".agent-meta-model");
@@ -36,9 +37,10 @@ export function agentMetaFooter(): BoxScenario {
       ctx.inside("footnote row inside the composer foot", meta, foot, 1);
       ctx.visible("quota badge visible", quota, 30, 12);
       ctx.heightBetween("quota badge stays on the footnote row height", quota, 12, 22);
-      ctx.leftOf("speed leads the footnote", speed, quota, 1);
-      ctx.leftOf("quota sits before the context ring", quota, ctxTrigger, 1);
-      ctx.disjoint("quota and context ring do not overlap", quota, ctxTrigger);
+      ctx.leftOf("speed leads the footnote", speed, tokens, 1);
+      ctx.leftOf("context occupancy sits before the ring", tokens, ctxTrigger, 1);
+      ctx.leftOf("context ring sits before the quota badge", ctxTrigger, quota, 1);
+      ctx.disjoint("context ring and quota badge do not overlap", ctxTrigger, quota);
       ctx.aligned(
         "quota centers vertically with the context ring",
         quota,
@@ -46,7 +48,7 @@ export function agentMetaFooter(): BoxScenario {
         "centerY",
         1.5,
       );
-      ctx.leftOf("context ring stays before the model name", ctxTrigger, model, 1);
+      ctx.leftOf("quota stays before the model name", quota, model, 1);
       ctx.leftOf("model stays before the send button", model, send, 1);
       ctx.inside("quota inside the footnote bounds", quota, meta, 1);
       ctx.inside("send button inside the footnote bounds", send, meta, 1);
@@ -85,7 +87,7 @@ export function agentMetaCollapse(): BoxScenario {
       if (!host) throw new Error("meta host missing");
       host.style.top = "600px";
 
-      const order = ["speed", "quota", "context", "tokens", "model"];
+      const order = ["speed", "tokens", "context", "quota", "model"];
       const keysOf = (selector: string) =>
         ctx.elements(selector).map((el) => el.getAttribute("data-meta-key") ?? "");
       const popKeys = keysOf(".agent-meta-more-pop .agent-meta-item");

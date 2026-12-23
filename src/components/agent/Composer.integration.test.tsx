@@ -83,7 +83,7 @@ describe("AgentMeta's speed reading", () => {
     await unmount();
   });
 
-  it("orders the footnote speed, context, model", async () => {
+  it("orders the footnote speed, context occupancy, ring, model", async () => {
     const model = createElement("span", { className: "test-model" }, "deepseek");
     const { host, unmount } = await mount(usage(10_000), null, false, model);
     const meta = host.querySelector(".agent-meta");
@@ -91,7 +91,7 @@ describe("AgentMeta's speed reading", () => {
       Array.from(meta?.querySelectorAll("[data-meta-key]") ?? []).map((el) =>
         el.getAttribute("data-meta-key"),
       ),
-    ).toEqual(["speed", "context", "tokens", "model"]);
+    ).toEqual(["speed", "tokens", "context", "model"]);
     expect(meta?.lastElementChild?.className).toBe("agent-send");
     await unmount();
   });
@@ -117,7 +117,7 @@ describe("AgentMeta's speed reading", () => {
     await unmount();
   });
 
-  it("shows the provider quota percentage right before the context ring", async () => {
+  it("shows the provider quota percentage right after the context ring", async () => {
     const quota: ProviderQuota = {
       providerId: "provider-2",
       providerName: "MiniMax",
@@ -133,7 +133,7 @@ describe("AgentMeta's speed reading", () => {
       Array.from(meta?.querySelectorAll("[data-meta-key]") ?? []).map((el) =>
         el.getAttribute("data-meta-key"),
       ),
-    ).toEqual(["speed", "quota", "context", "tokens"]);
+    ).toEqual(["speed", "tokens", "context", "quota"]);
     expect(meta?.lastElementChild?.className).toBe("agent-send");
     const badge = host.querySelector(".agent-meta-quota");
     expect(badge?.textContent).toBe("62.5%");
