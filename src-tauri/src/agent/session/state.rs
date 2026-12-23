@@ -237,6 +237,14 @@ impl RunState {
         Some(input)
     }
 
+    /// Whether a steer message is waiting for the loop's safe boundary.
+    pub(super) fn has_steers(&self) -> bool {
+        self.inner
+            .lock()
+            .map(|g| !g.steers.is_empty())
+            .unwrap_or(false)
+    }
+
     /// Drains the steer inputs at the loop's safe boundary.
     pub(super) fn take_steers(&self) -> Vec<PendingInput> {
         self.inner

@@ -1,5 +1,6 @@
 //! Background jobs and terminals as the session sees them.
 
+use super::terminal::terminal_id_of;
 use super::*;
 
 impl Session {
@@ -138,14 +139,18 @@ impl Session {
             .map(str::trim)
             .filter(|s| !s.is_empty());
         let mut out = String::new();
+        let mut cut_short = false;
         for id in ids {
             // A missing cursor means "new output from now on" for the wait,
             // while the read below still shows the full tail. Passing `0` to
             // the wait made existing output satisfy it at once.
             let since = input["since"].as_u64();
             if let Some(job) = self.ctx.jobs.get(&id) {
-                if block && job.is_running() {
-                    job.wait_until(since, needle, timeout).await;
+                if block && job.is_running() && !cut_short {
+                    tokio::select! {
+                        _ = job.wait_until(since, needle, timeout) => {}
+                        _ = self.wait_input_boundary() => cut_short = true,
+                    }
                 }
                 let status = job.status();
                 if status.is_terminal() {
@@ -160,7 +165,9 @@ impl Session {
                     out.push('\n');
                 }
                 out.push_str(&format_job(&job, since.unwrap_or(0)));
-            } else if let Some(text) = self.read_terminal(&id, since, block, needle, timeout).await
+            } else if let Some(text) = self
+                .read_terminal(&id, since, block && !cut_short, needle, timeout)
+                .await
             {
                 if !out.is_empty() {
                     out.push('\n');
@@ -173,176 +180,10 @@ impl Session {
                 out.push_str(&format!("{}: unknown background task", id));
             }
         }
-        ToolOutput::text(true, out)
-    }
-
-    /// The terminal tool: open/list/read/write/close the integrated terminals.
-    /// Terminals the model opens are jobs (`t<id>`) and notify the session when
-    /// they exit; user terminals are readable but not writable here.
-    pub(super) async fn run_terminal(&self, input: &Value) -> ToolOutput {
-        let Some(terminals) = &self.ctx.terminals else {
-            return ToolOutput::text(
-                false,
-                tool_use_error("the integrated terminal is unavailable in this session"),
-            );
-        };
-        let action = input["action"].as_str().unwrap_or("list");
-        match action {
-            "open" => {
-                let Some(app) = &self.ctx.app else {
-                    return ToolOutput::text(
-                        false,
-                        tool_use_error("the integrated terminal needs a window"),
-                    );
-                };
-                let root = input["cwd"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(std::path::PathBuf::from)
-                    .unwrap_or_else(|| self.default_dir());
-                let cols = input["cols"].as_u64().unwrap_or(120) as u16;
-                let rows = input["rows"].as_u64().unwrap_or(30) as u16;
-                let owner = self.id.clone();
-                match terminals.open(
-                    app,
-                    &root.to_string_lossy(),
-                    cols,
-                    rows,
-                    Some(owner.clone()),
-                ) {
-                    Ok(reply) => {
-                        let weak = self
-                            .self_ref
-                            .lock()
-                            .ok()
-                            .and_then(|g| g.clone())
-                            .unwrap_or_default();
-                        let job_id = format!("t{}", reply.term_id);
-                        if let Err(e) = terminals.attach_wake(
-                            reply.term_id,
-                            Arc::new(move |term_id, exit_code| {
-                                if let Some(session) = weak.upgrade() {
-                                    session.on_terminal_exit(term_id, exit_code);
-                                }
-                            }),
-                        ) {
-                            // The shell exited (or was closed) between spawn and
-                            // attach: the tool still reports the open terminal,
-                            // and a reader sees it as exited.
-                            eprintln!("[agent] attach_wake t{}: {e}", reply.term_id);
-                        }
-                        // The UI opens a tab for the terminal the agent made,
-                        // so the user can watch and type into it.
-                        let payload = serde_json::json!({
-                            "termId": reply.term_id,
-                            "title": reply.title,
-                            "owner": owner,
-                        });
-                        let _ = app.emit("term-created", payload);
-                        self.emit_jobs();
-                        ToolOutput::text(
-                            true,
-                            format!(
-                                "terminal {} opened ({}) in {}\nRead it with TaskOutput(task_id: \"{}\"), send input with Terminal(action: \"write\", term_id: {}) and close it with TaskStop(task_id: \"{}\"). It wakes this session when the shell exits.",
-                                job_id,
-                                reply.title,
-                                root.display(),
-                                job_id,
-                                reply.term_id,
-                                job_id
-                            ),
-                        )
-                    }
-                    Err(e) => ToolOutput::text(false, tool_use_error(e)),
-                }
-            }
-            "list" => {
-                let mut out = String::new();
-                for info in terminals.list() {
-                    out.push_str(&format!(
-                        "t{} [{}] {}  {} bytes  {}\n",
-                        info.id,
-                        if info.running { "running" } else { "exited" },
-                        info.title,
-                        info.total_bytes,
-                        info.cwd
-                    ));
-                }
-                if out.is_empty() {
-                    out.push_str("(no terminals open)");
-                }
-                ToolOutput::text(true, out.trim_end().to_string())
-            }
-            "read" => {
-                let Some(term_id) = input["term_id"].as_u64() else {
-                    return ToolOutput::text(false, tool_use_error("term_id is required"));
-                };
-                let since = input["since"].as_u64();
-                let block = input["block"].as_bool().unwrap_or(false);
-                let needle = input["wait_for"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                let timeout = std::time::Duration::from_secs(
-                    input["timeout"].as_u64().unwrap_or(30).clamp(1, 300),
-                );
-                if block {
-                    terminals.wait_until(term_id, since, needle, timeout).await;
-                }
-                match terminals.read_page(term_id, since.unwrap_or(0), 20_000) {
-                    Ok((text, mark)) => ToolOutput::text(
-                        true,
-                        format!(
-                            "t{} [{}]\n{}\n(cursor: {})",
-                            term_id,
-                            if terminals.is_running(term_id) {
-                                "running"
-                            } else {
-                                "exited"
-                            },
-                            text,
-                            mark
-                        ),
-                    ),
-                    Err(e) => ToolOutput::text(false, tool_use_error(e)),
-                }
-            }
-            "write" => {
-                let Some(term_id) = input["term_id"].as_u64() else {
-                    return ToolOutput::text(false, tool_use_error("term_id is required"));
-                };
-                let Some(text) = input["input"].as_str() else {
-                    return ToolOutput::text(false, tool_use_error("input is required"));
-                };
-                if terminals.owner(term_id).as_deref() != Some(self.id.as_str()) {
-                    return ToolOutput::text(
-                        false,
-                        tool_use_error("that terminal was opened by the user; it is read-only"),
-                    );
-                }
-                let mut bytes = text.as_bytes().to_vec();
-                if input["newline"].as_bool().unwrap_or(true) {
-                    bytes.push(b'\n');
-                }
-                match terminals.write(term_id, &bytes) {
-                    Ok(()) => ToolOutput::text(true, format!("input sent to t{term_id}")),
-                    Err(e) => ToolOutput::text(false, tool_use_error(e)),
-                }
-            }
-            "close" => {
-                let Some(term_id) = input["term_id"].as_u64() else {
-                    return ToolOutput::text(false, tool_use_error("term_id is required"));
-                };
-                let closed = terminals.close_quiet(term_id);
-                self.emit_jobs();
-                ToolOutput::text(true, format!("terminal t{term_id} closed: {closed}"))
-            }
-            other => ToolOutput::text(
-                false,
-                tool_use_error(format!("unknown terminal action: {other}")),
-            ),
+        if cut_short {
+            out.push_str("\n(wait cut short by a new user message; showing the current state)");
         }
+        ToolOutput::text(true, out)
     }
 
     /// TaskStop: `agent_id` stops that subagent's run, `task_id` stops one job
@@ -543,7 +384,7 @@ impl Session {
     }
 
     /// A terminal the agent opened exited: same wake path as a job.
-    fn on_terminal_exit(&self, term_id: u64, exit_code: u32) {
+    pub(super) fn on_terminal_exit(&self, term_id: u64, exit_code: u32) {
         let id = format!("t{term_id}");
         self.emit(AgentEvent::Notice {
             text: format!("终端 {id} 已退出(exit {exit_code})"),
@@ -621,36 +462,6 @@ impl Session {
         }
         out.trim_end().to_string()
     }
-
-    /// Reads a terminal job (`t<id>`) for `TaskOutput`.
-    async fn read_terminal(
-        &self,
-        id: &str,
-        since: Option<u64>,
-        block: bool,
-        needle: Option<&str>,
-        timeout: std::time::Duration,
-    ) -> Option<String> {
-        let term_id = terminal_id_of(id)?;
-        let terminals = self.ctx.terminals.as_ref()?;
-        if block {
-            terminals.wait_until(term_id, since, needle, timeout).await;
-        }
-        let (text, mark) = terminals
-            .read_page(term_id, since.unwrap_or(0), 20_000)
-            .ok()?;
-        Some(format!(
-            "{} [terminal {}]\n{}\n(cursor: {})",
-            id,
-            if terminals.is_running(term_id) {
-                "running"
-            } else {
-                "exited"
-            },
-            text,
-            mark
-        ))
-    }
 }
 
 /// The ids named by a `TaskOutput` / `TaskStop` call: `task_ids` (array),
@@ -680,10 +491,6 @@ pub(super) fn job_ids(input: &Value) -> Vec<String> {
     // CC's deprecated spelling; old transcripts and prompts still carry it.
     push(&input["shell_id"]);
     out
-}
-
-fn terminal_id_of(id: &str) -> Option<u64> {
-    id.strip_prefix('t')?.parse::<u64>().ok()
 }
 
 /// What a TaskStop call names: a subagent (by its session id) or a job.

@@ -28,6 +28,7 @@ mod send;
 mod speculative;
 mod state;
 mod subagent;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -413,11 +414,12 @@ pub struct Session {
     /// The id and generation of a "start now" request: the running turn yields
     /// at its next boundary, and the queued input opens the next turn.
     yield_turn_id: AtomicU64,
-    /// Monotonic wake counter for foreground agent waits. Detaching bumps it
-    /// and notifies; each waiting Agent call returns a synthetic tool result and
-    /// leaves its agent running as a background task.
-    detach_epoch: AtomicU64,
-    detach_notify: tokio::sync::Notify,
+    /// Wakes every long wait of the running turn (model stream, foreground
+    /// agents, foreground shell commands, blocking task/terminal reads) when a
+    /// user message asks for the next boundary: steer into the turn or yield
+    /// for a new turn. Waiters re-check the pending input state before waiting,
+    /// so a notification that lands before they register is never lost.
+    input_notify: tokio::sync::Notify,
     /// Foreground agents currently awaited by this turn: child id → job id.
     attached: Mutex<HashMap<String, String>>,
     /// Every child's current job id (resume replaces it): used to cancel a
@@ -756,8 +758,7 @@ pub fn create_session(seed: SessionSeed) -> Session {
         request_abort: Mutex::new(None),
         active_turn_id: AtomicU64::new(0),
         yield_turn_id: AtomicU64::new(0),
-        detach_epoch: AtomicU64::new(0),
-        detach_notify: tokio::sync::Notify::new(),
+        input_notify: tokio::sync::Notify::new(),
         attached: Mutex::new(HashMap::new()),
         agent_jobs: Mutex::new(HashMap::new()),
         prompt_epoch: AtomicU64::new(1),

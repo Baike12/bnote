@@ -381,8 +381,7 @@ impl Session {
             request_abort: Mutex::new(None),
             active_turn_id: AtomicU64::new(1),
             yield_turn_id: AtomicU64::new(0),
-            detach_epoch: AtomicU64::new(0),
-            detach_notify: tokio::sync::Notify::new(),
+            input_notify: tokio::sync::Notify::new(),
             attached: Mutex::new(HashMap::new()),
             agent_jobs: Mutex::new(HashMap::new()),
             prompt_epoch: AtomicU64::new(1),
@@ -587,7 +586,6 @@ impl Session {
         // background task (the agent keeps running; its report arrives through
         // the wake path) and an explicit stop cancels it.
         tokio::pin!(runner);
-        let wait_epoch = self.detach_epoch.load(Ordering::SeqCst);
         enum ForegroundWait {
             Done(Result<(String, Option<crate::agent::types::TokenUsage>, bool, bool), String>),
             Detached,
@@ -595,7 +593,7 @@ impl Session {
         }
         let outcome = loop {
             let mut aborted = Box::pin(self.ctx.abort.wait());
-            let mut detached = Box::pin(self.wait_detach_epoch(wait_epoch));
+            let mut detached = Box::pin(self.wait_input_boundary());
             tokio::select! {
                 res = &mut runner => break ForegroundWait::Done(res.map_err(|e| e.to_string())),
                 _ = &mut aborted => {

@@ -93,6 +93,45 @@ impl Session {
         }
     }
 
+    /// A user message wants the running turn to reach its next boundary: steer
+    /// into it or yield for a new turn. Every long wait selects on this signal:
+    /// the model stream is preempted, foreground-awaited agents and foreground
+    /// shell commands move to the background, and blocking task/terminal reads
+    /// return. Nothing is cancelled — the work keeps running as a background
+    /// task and the loop injects the message (or yields) at the boundary.
+    pub(super) fn preempt_for_input(&self) {
+        self.detach_attached_agents();
+        self.input_notify.notify_waiters();
+        self.preempt_model_request();
+    }
+
+    /// Whether a "start now" request belongs to the running turn.
+    fn yield_requested(&self) -> bool {
+        let turn = self.active_turn_id.load(Ordering::SeqCst);
+        let wanted = self.yield_turn_id.load(Ordering::SeqCst);
+        wanted != 0 && wanted == turn
+    }
+
+    /// Whether a user input is waiting for the loop's next boundary.
+    fn input_boundary_pending(&self) -> bool {
+        self.run.has_steers() || self.yield_requested()
+    }
+
+    /// Resolves when a steer or new-turn request is waiting for the loop
+    /// boundary. The condition is checked after registering the waiter, so a
+    /// signal that lands just before registration is still observed.
+    pub(super) async fn wait_input_boundary(&self) {
+        loop {
+            let notified = self.input_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.input_boundary_pending() {
+                return;
+            }
+            notified.await;
+        }
+    }
+
     /// Explicit stop: ends the current turn and its attached foreground agents.
     /// Background and detached agents have independent tokens and keep running.
     pub fn stop_turn(&self) {
@@ -253,15 +292,15 @@ impl Session {
                 Ok("queued")
             }
             InputAdmission::Steered(_) => {
-                self.detach_attached_agents();
-                self.preempt_model_request();
+                self.preempt_for_input();
                 Ok("steered")
             }
             InputAdmission::Yield(_) => {
-                self.detach_attached_agents();
+                // The yield must be visible to every waiter before the signal:
+                // the loop checks it at the boundary the signal opens.
                 let turn = self.active_turn_id.load(Ordering::SeqCst);
                 self.yield_turn_id.store(turn, Ordering::SeqCst);
-                self.preempt_model_request();
+                self.preempt_for_input();
                 Ok("yielded")
             }
             InputAdmission::Ignored => Err("SESSION_BUSY: 会话已结束".into()),
@@ -308,11 +347,10 @@ impl Session {
         if self.run.promote_input_to_start(id).is_none() {
             return Ok(false);
         }
-        self.detach_attached_agents();
         let turn = self.active_turn_id.load(Ordering::SeqCst);
         self.yield_turn_id.store(turn, Ordering::SeqCst);
-        self.preempt_model_request();
         self.emit_queue();
+        self.preempt_for_input();
         Ok(true)
     }
 

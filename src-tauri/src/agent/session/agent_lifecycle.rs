@@ -17,17 +17,6 @@ impl Session {
         }
     }
 
-    /// Waits until the foreground wait started at `epoch` is detached.
-    pub(super) async fn wait_detach_epoch(&self, epoch: u64) {
-        loop {
-            let notified = self.detach_notify.notified();
-            if self.detach_epoch.load(Ordering::SeqCst) != epoch {
-                return;
-            }
-            notified.await;
-        }
-    }
-
     /// Moves every foreground-awaited agent to a background job. Their runs
     /// keep going; each waiting call returns a synthetic tool result.
     pub(super) fn detach_attached_agents(&self) {
@@ -52,8 +41,6 @@ impl Session {
         if changed {
             self.emit_jobs();
         }
-        self.detach_epoch.fetch_add(1, Ordering::SeqCst);
-        self.detach_notify.notify_waiters();
     }
 
     /// Explicit stop: cancels the foreground agents this turn is still waiting

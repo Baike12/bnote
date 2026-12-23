@@ -302,6 +302,7 @@ impl Session {
             &self.ctx.shell,
             &self.default_dir(),
             &self.ctx.abort,
+            self.wait_input_boundary(),
             &self.ctx.jobs,
             &self.id,
             on_done,
@@ -309,13 +310,16 @@ impl Session {
         .await;
         match out.background {
             // The tool call succeeded in starting the work; it did not finish.
-            Some(id) => ToolOutput::text(
-                true,
-                format!(
-                    "{}\nThe job keeps running with its output on disk; wait with TaskOutput(task_id: \"{}\", block: true).",
-                    out.text, id
-                ),
-            ),
+            Some(id) => {
+                self.emit_jobs();
+                ToolOutput::text(
+                    true,
+                    format!(
+                        "{}\nThe job keeps running with its output on disk; wait with TaskOutput(task_id: \"{}\", block: true).",
+                        out.text, id
+                    ),
+                )
+            }
             None => ToolOutput::text(out.ok, out.text),
         }
     }

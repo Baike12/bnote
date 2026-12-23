@@ -441,3 +441,125 @@ fn a_terminal_read_drops_only_that_jobs_parked_notice() {
         "only the delivered job's notice is removed"
     );
 }
+
+/// A foreground Bash wait is a turn-blocking await; a steer message must
+/// detach the command to a background task instead of waiting out its
+/// timeout, then inject at the loop's next boundary.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_steer_detaches_a_foreground_bash_command() {
+    let session = Arc::new(dispatch_session("s-bash-steer"));
+    std::fs::create_dir_all(&session.ctx.data_dir).expect("data dir");
+    *session.permission_mode.lock().expect("mode") = crate::agent::permissions::Mode::Full;
+    let _guard = session.claim_turn().expect("claim");
+    session.active_turn_id.store(1, Ordering::SeqCst);
+
+    let s = session.clone();
+    let input = json!({"command": "echo started; sleep 5", "timeout": 30});
+    let (out, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        tokio::join!(session.execute_tool_shared("Bash", &input), async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            assert_eq!(
+                s.submit_input(
+                    "where are we",
+                    "where are we",
+                    vec![],
+                    "c1",
+                    InputMode::Steer
+                )
+                .expect("steer"),
+                "steered"
+            );
+        })
+    })
+    .await
+    .expect("the steer must release the foreground bash wait");
+    assert!(out.ok, "{}", out.text);
+    assert!(out.text.contains("background task"), "{}", out.text);
+    let jobs = session.ctx.jobs.background_infos(64);
+    assert_eq!(jobs.len(), 1, "the command became a background task");
+    assert!(jobs[0].status.is_running(), "the process keeps running");
+    assert!(session.run.has_steers(), "the steer waits for the boundary");
+    assert!(session.inject_steer_inputs());
+    let id = jobs[0].id.clone();
+    session.stop_job(&id);
+}
+
+/// "Start now" yields the turn; a blocking foreground command must detach at
+/// once so the loop reaches the yield boundary without the full timeout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_request_yields_a_foreground_bash_command() {
+    let session = Arc::new(dispatch_session("s-bash-start"));
+    std::fs::create_dir_all(&session.ctx.data_dir).expect("data dir");
+    *session.permission_mode.lock().expect("mode") = crate::agent::permissions::Mode::Full;
+    let _guard = session.claim_turn().expect("claim");
+    session.active_turn_id.store(1, Ordering::SeqCst);
+
+    let s = session.clone();
+    let input = json!({"command": "echo started; sleep 5", "timeout": 30});
+    let (out, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        tokio::join!(session.execute_tool_shared("Bash", &input), async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            assert_eq!(
+                s.submit_input("start now", "start now", vec![], "c1", InputMode::Start)
+                    .expect("start"),
+                "yielded"
+            );
+        })
+    })
+    .await
+    .expect("the start request must release the foreground bash wait");
+    assert!(out.ok, "{}", out.text);
+    assert!(out.text.contains("background task"), "{}", out.text);
+    assert!(
+        session.take_yield_request(),
+        "the turn yields at the boundary"
+    );
+    let jobs = session.ctx.jobs.background_infos(64);
+    assert_eq!(jobs.len(), 1);
+    assert!(jobs[0].status.is_running());
+    let id = jobs[0].id.clone();
+    session.stop_job(&id);
+}
+
+/// A blocking TaskOutput wait returns with the current state when a user
+/// message arrives; the job keeps running and the message is injected next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_steer_cuts_short_a_blocking_task_output_wait() {
+    let session = Arc::new(dispatch_session("s-taskout-steer"));
+    let _guard = session.claim_turn().expect("claim");
+    session.active_turn_id.store(1, Ordering::SeqCst);
+    let job = session.ctx.jobs.new_job(
+        crate::agent::jobs::JobKind::Shell,
+        "build",
+        None,
+        None,
+        &session.id,
+        true,
+    );
+    job.push(b"partial output\n");
+
+    let s = session.clone();
+    let input = json!({"task_id": job.id.clone(), "block": true, "timeout": 30});
+    let (out, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        tokio::join!(
+            session.execute_tool_shared("TaskOutput", &input),
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                assert_eq!(
+                    s.submit_input("what now", "what now", vec![], "c1", InputMode::Steer)
+                        .expect("steer"),
+                    "steered"
+                );
+            }
+        )
+    })
+    .await
+    .expect("the steer must release the blocking TaskOutput wait");
+    assert!(out.ok, "{}", out.text);
+    assert!(out.text.contains("[running"), "{}", out.text);
+    assert!(out.text.contains("partial output"), "{}", out.text);
+    assert!(out.text.contains("user message"), "{}", out.text);
+    assert!(job.is_running(), "the job keeps running");
+    assert!(session.run.has_steers());
+    assert!(session.inject_steer_inputs());
+}
