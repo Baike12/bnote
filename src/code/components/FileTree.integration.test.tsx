@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { FileTree } from "./FileTree";
+import { codeCommandDefs } from "../commands";
 import { useCodeStore } from "../store";
 import type { CodeEntry, GitFileState, GitStatus } from "../types";
 
@@ -154,5 +155,38 @@ describe("FileTree focus request", () => {
       root.render(createElement(FileTree, { activePath: null, onOpen: () => {} }));
     });
     expect(useCodeStore.getState().treeFocus).toBeNull();
+  });
+
+  it("leaves the change list, so a clean worktree still has a tree to focus", async () => {
+    // code.focus-tree with the diff pane open: the drawer lists changed files
+    // only, and a clean (or still-loading) worktree has none — the request
+    // would be dropped and the keyboard would stay in the previous column.
+    const def = codeCommandDefs.find((command) => command.id === "code.focus-tree");
+    expect(def).toBeDefined();
+    useCodeStore.setState({
+      project: project(entries.slice(0, 2)),
+      git: null,
+      diffOpen: true,
+      treeFocus: null,
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push({ root, host });
+    await act(async () => {
+      root.render(createElement(FileTree, { activePath: null, onOpen: () => {} }));
+    });
+    expect(host.querySelector(".code-tree")).toBeNull();
+
+    await act(async () => {
+      def?.run();
+    });
+
+    expect(useCodeStore.getState().diffOpen).toBe(false);
+    const tree = host.querySelector(".code-tree");
+    expect(document.activeElement).toBe(tree);
+    expect(host.querySelector<HTMLElement>(".code-tree-row.is-focus")?.dataset.path).toBe(
+      entries[0].path,
+    );
   });
 });

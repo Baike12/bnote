@@ -285,6 +285,11 @@ export const codeCommandDefs: CommandDef[] = [
     when: hasProject,
     run: () => {
       const store = useCodeStore.getState();
+      // The change list is not the file tree: with the diff pane open the
+      // drawer holds only changed files, so a clean or still-loading worktree
+      // would leave nothing to focus and the request would be dropped with the
+      // keyboard still in the previous column (the Files button leaves it too).
+      if (store.diffOpen) store.setDiff(false);
       // Open the drawer first if it is closed: the focus target lives in the
       // tree, not in the void.
       store.setTreeOpen(true);
