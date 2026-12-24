@@ -530,7 +530,7 @@ pub(super) fn format_token_count(n: u64) -> String {
 
 /// The synthetic user message a compaction leaves at the head of the history:
 /// the summary plus the instruction to continue without a recap.
-pub(super) fn summary_message(summary: &str) -> ChatItem {
+pub(crate) fn summary_message(summary: &str) -> ChatItem {
     ChatItem::user_text(&format!(
         "{}. The conversation is summarized below:\n\n{summary}\n\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not preface with \"I'll continue\" or similar. Pick up the last task as if the break never happened.",
         crate::agent::compact::SUMMARY_PREAMBLE

@@ -680,6 +680,10 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             serde_json::from_value(arg_value(args, "projects")?)
                 .map_err(|e| format!("BAD_ARGS: projects: {}", e))?
         )),
+        "remote_set_allow_invest" => json_ok!(remote::remote_set_allow_invest(
+            app.state(),
+            arg_bool(args, "allow")?
+        )),
         "agent_set_current_note" => json_ok!(agent::agent_set_current_note(
             app.state(),
             arg_opt_str(args, "path")

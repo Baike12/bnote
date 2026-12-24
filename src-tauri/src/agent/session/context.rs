@@ -33,8 +33,16 @@ impl Session {
         &self.log_key
     }
 
-    /// `<agent home>/projects/<project>/<transcript id>.jsonl`.
+    /// `<agent home>/projects/<project>/<transcript id>.jsonl` for coding and
+    /// study-shaped sessions; an invest session records next to its scope's
+    /// documents (`<invest root>/<stocks|sectors>/<code>/sessions/<id>.jsonl`)
+    /// so the desktop and the phone share one record per scope.
     pub fn transcript_path(&self) -> Option<std::path::PathBuf> {
+        if self.mode == SessionMode::Invest {
+            if let Some(scope) = self.ctx.invest_scope.as_deref() {
+                return crate::invest::scope_session_path(scope, &self.log_key).ok();
+            }
+        }
         let project = self
             .ctx
             .workdir

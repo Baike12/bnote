@@ -35,6 +35,7 @@ mod text;
 mod watch;
 
 pub use breakdown::{ContextBreakdown, ToolTokenCost};
+pub(crate) use compaction::summary_message;
 pub use state::{InputAdmission, InputMode, PendingInput, QueuedTurn, RunState, RunningGuard};
 
 use super::defs::AgentDefinition;

@@ -371,6 +371,26 @@ fn session_root(vault: &Path, parts: &[&str], rel_dir: &str) -> Result<PathBuf, 
     }
 }
 
+/// Every session record directly under `dir`, newest first. Shared with the
+/// remote invest RPC, which resolves the scope directory itself.
+pub(crate) fn summarize_sessions_dir(dir: &Path) -> Vec<SessionMeta> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+            continue;
+        }
+        if let Some(meta) = summarize_session(&path) {
+            out.push(meta);
+        }
+    }
+    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    out
+}
+
 /// List the sessions saved under one material (newest first). The directory
 /// comes from `study_material_ensure`; `materials/...` (this vault's content
 /// state), `creative` and `invest/...` (the agent home) are accepted.
@@ -388,21 +408,7 @@ pub async fn study_sessions_list(
         let root = session_root(&vault, &parts, &rel_dir)?;
         let dir = root.join(&rel_dir).join("sessions");
         ensure_within(&root, &dir)?;
-        let mut out = Vec::new();
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return Ok(out);
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                continue;
-            }
-            if let Some(meta) = summarize_session(&path) {
-                out.push(meta);
-            }
-        }
-        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        Ok(out)
+        Ok(summarize_sessions_dir(&dir))
     })
     .await
     .map_err(|e| format!("JOIN_FAILED: {}", e))?

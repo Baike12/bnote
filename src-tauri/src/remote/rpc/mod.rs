@@ -10,8 +10,8 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tauri::Manager;
 
-use crate::agent::models::ModelSelection;
-use crate::agent::session::Session;
+use crate::agent::models::{ModelSelection, SessionModelConfig};
+use crate::agent::session::{Session, SessionMode};
 use crate::agent::types::{AgentEvent, ChatItem, Content};
 use crate::state::AppState;
 
@@ -63,15 +63,19 @@ fn project_id_for(session: &Session) -> Option<String> {
 }
 
 /// The single authorization seam for every session-scoped RPC method. A phone
-/// may only touch a session whose project is on the allowlist, however it
-/// learned the live id: ids are not authority. Without this, a phone could
-/// drive local desktop sessions in non-allowlisted projects (the allowlist is
-/// the boundary protecting against a compromised phone).
+/// may only touch a session that its current authority allows, however it
+/// learned the live id: ids are not authority. Coding sessions need their
+/// project on the allowlist; invest sessions need the separate opt-in switch
+/// (their scope is machine-level data, not a code project). Everything else
+/// is unreachable from the phone by construction.
 fn authorized(state: &AppState, session: &Session) -> bool {
-    let Some(project_id) = project_id_for(session) else {
-        return false;
-    };
-    settings::allowed_project(&state.data_dir(), &project_id).is_some()
+    let data_dir = state.data_dir();
+    match session.mode {
+        SessionMode::Coding => project_id_for(session)
+            .is_some_and(|project_id| settings::allowed_project(&data_dir, &project_id).is_some()),
+        SessionMode::Invest => settings::load_settings(&data_dir).allow_invest,
+        SessionMode::Study | SessionMode::Creative => false,
+    }
 }
 
 fn live(state: &AppState, live_id: &str) -> Result<Arc<Session>, RpcError> {
@@ -173,10 +177,40 @@ fn summary(session: &Arc<Session>) -> Value {
     })
 }
 
+/// The last request's reported usage, or null before the first one. The phone
+/// derives context occupancy as `input + output`, the same rule as the panel.
+fn usage_json(usage: Option<crate::agent::types::TokenUsage>) -> Value {
+    match usage {
+        Some(u) => json!({"input": u.input, "output": u.output, "cacheRead": u.cache_read}),
+        None => Value::Null,
+    }
+}
+
+/// The redacted model catalog: ids, display names, thinking-level ids and
+/// context windows only. Keys and gateway URLs stay on the Mac by construction.
+fn model_catalog(cfg: &crate::agent::AgentConfig) -> Vec<Value> {
+    cfg.providers
+        .iter()
+        .flat_map(|provider| {
+            provider.models.iter().map(move |model| {
+                json!({
+                    "providerId": provider.id,
+                    "providerName": provider.name,
+                    "modelId": model.id,
+                    "modelName": if model.name.is_empty() { &model.id } else { &model.name },
+                    "thinkingLevels": model.thinking.iter().map(|level| level.id.clone()).collect::<Vec<_>>(),
+                    "contextWindow": model.context_window,
+                })
+            })
+        })
+        .collect()
+}
+
 fn state_json(session: &Arc<Session>) -> Value {
     let selection = session.selection.lock().map(|g| g.clone()).ok();
     let todos = session.todos.lock().map(|g| g.clone()).unwrap_or_default();
-    json!({
+    let usage = session.last_usage.lock().map(|g| *g).unwrap_or(None);
+    let mut state = json!({
         "liveId": session.id,
         "transcriptId": session.transcript_id(),
         "running": session.run.is_running(),
@@ -185,6 +219,10 @@ fn state_json(session: &Arc<Session>) -> Value {
         "selection": selection,
         "permissionMode": session.permission_mode().id(),
         "todos": todos,
+        "contextWindow": session.context_window(),
+        "usage": usage_json(usage),
+        "contextWarning": session.context_warning(),
+        "queuedInputs": session.queued_inputs(),
         "pendingPermission": Value::Null,
         "pendingQuestion": Value::Null,
         "eventSeq": session.events.event_seq(),
@@ -198,9 +236,16 @@ fn state_json(session: &Arc<Session>) -> Value {
                 "input": t.input,
                 "done": t.done,
                 "outputSummary": t.output,
+                "diffStats": t.diff_stats,
             })).collect::<Vec<_>>(),
         })),
-    })
+    });
+    if session.mode == SessionMode::Invest {
+        if let Some(scope) = session.ctx.invest_scope.as_deref() {
+            state["scope"] = json!(scope);
+        }
+    }
+    state
 }
 
 fn event_json(record: &super::events::EventRecord) -> Value {
@@ -235,26 +280,40 @@ fn subscribe(handle: &ClientHandle, device: &str, session: &Arc<Session>) {
     });
 }
 
-async fn start_session(
+/// One session launch shared by coding start/restore and invest start/restore.
+struct LaunchRequest {
+    mode: &'static str,
+    workdir: Option<String>,
+    invest_scope: Option<String>,
+    /// The transcript id a restored record keeps; none = a fresh id.
+    transcript_id: Option<String>,
+    history: Option<Vec<ChatItem>>,
+    model: Option<SessionModelConfig>,
+    selection: Option<ModelSelection>,
+}
+
+/// Starts a session through the same command the desktop uses, then takes the
+/// remote writer ownership exactly once. The caller subscribes and emits its
+/// own session events afterwards.
+async fn launch(
     handle: &ClientHandle,
-    project_id: &str,
+    request: LaunchRequest,
 ) -> Result<(Arc<Session>, String), RpcError> {
+    let transcript_id = request
+        .transcript_id
+        .unwrap_or_else(|| super::crypto::hex_encode(&super::crypto::random::<16>()));
     let state = handle.app.state::<AppState>();
-    let data_dir = state.data_dir();
-    let workdir = settings::allowed_project(&data_dir, project_id)
-        .ok_or_else(|| RpcError::new("BAD_PARAMS", "project is not on the allowlist"))?;
-    let transcript_id = super::crypto::hex_encode(&super::crypto::random::<16>());
     let value = crate::commands::agent::agent_start_session(
         handle.app.clone(),
         state,
         None,
         None,
-        None,
-        None,
-        None,
-        Some("coding".into()),
-        Some(workdir.to_string_lossy().to_string()),
-        None,
+        request.history,
+        request.model,
+        request.selection,
+        Some(request.mode.to_string()),
+        request.workdir,
+        request.invest_scope,
         Some(transcript_id.clone()),
     )
     .await
@@ -268,6 +327,29 @@ async fn start_session(
     let session = live(&state, &live_id)?;
     session.take_remote_origin();
     Ok((session, transcript_id))
+}
+
+async fn start_session(
+    handle: &ClientHandle,
+    project_id: &str,
+) -> Result<(Arc<Session>, String), RpcError> {
+    let state = handle.app.state::<AppState>();
+    let data_dir = state.data_dir();
+    let workdir = settings::allowed_project(&data_dir, project_id)
+        .ok_or_else(|| RpcError::new("BAD_PARAMS", "project is not on the allowlist"))?;
+    launch(
+        handle,
+        LaunchRequest {
+            mode: "coding",
+            workdir: Some(workdir.to_string_lossy().to_string()),
+            invest_scope: None,
+            transcript_id: None,
+            history: None,
+            model: None,
+            selection: None,
+        },
+    )
+    .await
 }
 
 fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, RpcError> {
@@ -284,6 +366,7 @@ fn _now() -> u64 {
 }
 
 mod files;
+mod invest;
 mod methods;
 
 pub use methods::dispatch;
@@ -306,6 +389,62 @@ mod tests {
         assert_eq!(code("WRITE_FAILED: disk"), "INTERNAL");
         assert_eq!(code("no prefix at all"), "INTERNAL");
         assert_eq!(code(""), "INTERNAL");
+    }
+
+    #[test]
+    fn usage_payload_is_null_until_the_first_request() {
+        assert_eq!(usage_json(None), Value::Null);
+        let u = crate::agent::types::TokenUsage {
+            input: 1200,
+            output: 80,
+            cache_read: 900,
+        };
+        assert_eq!(
+            usage_json(Some(u)),
+            json!({"input": 1200, "output": 80, "cacheRead": 900})
+        );
+    }
+
+    #[test]
+    fn model_catalog_redacts_keys_and_gateway_urls() {
+        let cfg = crate::agent::AgentConfig {
+            providers: vec![crate::agent::models::ProviderEntry {
+                id: "p1".into(),
+                name: "Provider One".into(),
+                protocol: "anthropic".into(),
+                base_url: "https://secret-gateway.example".into(),
+                api_key: "sk-secret-key".into(),
+                models: vec![crate::agent::models::ModelEntry {
+                    id: "m1".into(),
+                    name: "Model One".into(),
+                    context_window: 200_000,
+                    thinking: vec![
+                        crate::agent::models::ThinkingLevel {
+                            id: "off".into(),
+                            patch: json!({}),
+                        },
+                        crate::agent::models::ThinkingLevel {
+                            id: "high".into(),
+                            patch: json!({}),
+                        },
+                    ],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let rows = model_catalog(&cfg);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["providerId"], "p1");
+        assert_eq!(rows[0]["providerName"], "Provider One");
+        assert_eq!(rows[0]["modelId"], "m1");
+        assert_eq!(rows[0]["modelName"], "Model One");
+        assert_eq!(rows[0]["thinkingLevels"], json!(["off", "high"]));
+        assert_eq!(rows[0]["contextWindow"], 200_000);
+        let text = rows[0].to_string();
+        assert!(!text.contains("sk-secret-key"));
+        assert!(!text.contains("secret-gateway"));
     }
 
     #[test]

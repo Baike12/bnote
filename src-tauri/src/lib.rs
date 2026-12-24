@@ -451,6 +451,7 @@ pub fn run() {
             commands::remote::remote_key_rotate,
             commands::remote::remote_audit_tail,
             commands::remote::remote_set_allowed_projects,
+            commands::remote::remote_set_allow_invest,
             commands::remote::agent_live_sessions,
             commands::remote::agent_attach_session,
             commands::preview::agent_preview_put,

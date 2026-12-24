@@ -45,6 +45,8 @@ struct ToolLine<'a> {
     input: &'a serde_json::Value,
     output: &'a str,
     ok: bool,
+    #[serde(rename = "diffStats", skip_serializing_if = "Option::is_none")]
+    diff_stats: Option<&'a crate::agent::types::DiffStats>,
 }
 
 #[derive(Serialize)]
@@ -221,16 +223,18 @@ pub fn record_round(session: &Session, blocks: &[Content], results: &[Content]) 
                         tool_use_id,
                         content,
                         is_error,
+                        diff_stats,
                         ..
-                    } if tool_use_id == id => Some((content, *is_error)),
+                    } if tool_use_id == id => Some((content, *is_error, diff_stats.as_ref())),
                     _ => None,
                 });
                 tools.push(ToolLine {
                     id,
                     name,
                     input,
-                    output: result.map(|(c, _)| c.as_str()).unwrap_or(""),
-                    ok: !result.map(|(_, err)| err).unwrap_or(true),
+                    output: result.map(|(c, _, _)| c.as_str()).unwrap_or(""),
+                    ok: !result.map(|(_, err, _)| err).unwrap_or(true),
+                    diff_stats: result.and_then(|(_, _, stats)| stats),
                 });
             }
             _ => {}
@@ -583,7 +587,10 @@ mod tests {
                     is_error: true,
                     images: Vec::new(),
                     diff: Vec::new(),
-                    diff_stats: None,
+                    diff_stats: Some(crate::agent::types::DiffStats {
+                        added: 3,
+                        removed: 1,
+                    }),
                 },
             ],
         );
@@ -600,6 +607,8 @@ mod tests {
         assert_eq!(tools[0]["ok"], true);
         assert_eq!(tools[1]["output"], "boom");
         assert_eq!(tools[1]["ok"], false, "an error result is marked not ok");
+        assert_eq!(tools[1]["diffStats"], json!({"added": 3, "removed": 1}));
+        assert!(tools[0].get("diffStats").is_none());
     }
 
     #[test]

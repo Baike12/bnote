@@ -106,28 +106,19 @@ pub async fn dispatch(
                 .ok_or_else(|| RpcError::new("BAD_PARAMS", "project is not on the allowlist"))?;
             let path = crate::agent::home::session_transcript(&workdir, transcript_id);
             let loaded = transcript::load(&path).map_err(|e| RpcError::new("NOT_FOUND", e))?;
-            let value = crate::commands::agent::agent_start_session(
-                handle.app.clone(),
-                handle.app.state::<AppState>(),
-                None,
-                None,
-                Some(loaded.items),
-                loaded.model,
-                loaded.selection,
-                Some("coding".into()),
-                Some(workdir.to_string_lossy().to_string()),
-                None,
-                Some(transcript_id.to_string()),
+            let (session, _) = launch(
+                &handle,
+                LaunchRequest {
+                    mode: "coding",
+                    workdir: Some(workdir.to_string_lossy().to_string()),
+                    invest_scope: None,
+                    transcript_id: Some(transcript_id.to_string()),
+                    history: Some(loaded.items),
+                    model: loaded.model,
+                    selection: loaded.selection,
+                },
             )
-            .await
-            .map_err(from_cmd)?;
-            let live_id = value
-                .get("sessionId")
-                .and_then(Value::as_str)
-                .ok_or_else(|| RpcError::new("INTERNAL", "restore returned no sessionId"))?;
-            let state = handle.app.state::<AppState>();
-            let session = live(&state, live_id)?;
-            session.take_remote_origin();
+            .await?;
             subscribe(&handle, device, &session);
             Ok(json!({
                 "liveId": session.id,
@@ -232,18 +223,27 @@ pub async fn dispatch(
         "sessions.models" => {
             let live_id = str_param(&params, "liveId")?;
             let session = live(&state, live_id)?;
-            let provider = session.provider();
             let selection = session.selection.lock().map(|g| g.clone()).ok();
-            Ok(json!({
-                "models": [{
+            let cfg = blocking(crate::agent::AgentConfig::load).await?;
+            let mut models = model_catalog(&cfg);
+            if models.is_empty() {
+                // A hand-edited or pre-catalog session may outlive an empty
+                // catalog; the session's own provider still describes one model.
+                let provider = session.provider();
+                let mut levels: Vec<String> = Vec::new();
+                if !provider.thinking_level.is_empty() {
+                    levels.push(provider.thinking_level.clone());
+                }
+                models.push(json!({
                     "providerId": provider.provider_id,
-                    "providerName": provider.model,
+                    "providerName": provider.provider_id,
                     "modelId": provider.model_id,
                     "modelName": provider.model,
-                    "thinkingLevels": [],
-                }],
-                "selection": selection,
-            }))
+                    "thinkingLevels": levels,
+                    "contextWindow": session.context_window(),
+                }));
+            }
+            Ok(json!({"models": models, "selection": selection}))
         }
         "sessions.setModel" => {
             let live_id = str_param(&params, "liveId")?.to_string();
@@ -424,6 +424,11 @@ pub async fn dispatch(
                 blocking(move || diff_file(&workdir, &dir, &cp, &rel)).await??;
             Ok(json!({"path": path, "patch": patch, "truncated": truncated}))
         }
+        "invest.stocks" => invest::stocks(&state, params).await,
+        "invest.sectors" => invest::sectors(&state).await,
+        "invest.sessions" => invest::sessions(&state, params).await,
+        "invest.start" => invest::start(&handle, device, params).await,
+        "invest.attach" => invest::attach(&handle, device, params).await,
         _ => Err(RpcError::new("UNKNOWN_METHOD", method)),
     }
 }

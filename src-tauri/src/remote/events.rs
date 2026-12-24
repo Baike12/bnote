@@ -48,6 +48,9 @@ pub struct ToolCall {
     pub input: serde_json::Value,
     pub done: bool,
     pub output: String,
+    /// Exact added/removed totals of a Write/Edit result; kept on the
+    /// accumulator so a reattach snapshot shows the same diff counts.
+    pub diff_stats: Option<crate::agent::types::DiffStats>,
 }
 
 /// The in-progress turn as the stream has drawn it so far. Snapshots carry it
@@ -72,11 +75,18 @@ impl TurnAccumulator {
                 input: input.clone(),
                 done: false,
                 output: String::new(),
+                diff_stats: None,
             }),
-            AgentEvent::ToolEnd { id, output, .. } => {
+            AgentEvent::ToolEnd {
+                id,
+                output,
+                diff_stats,
+                ..
+            } => {
                 if let Some(tool) = self.tools.iter_mut().find(|t| t.id == *id) {
                     tool.done = true;
                     tool.output = truncate(output, 8 << 10);
+                    tool.diff_stats = *diff_stats;
                 }
             }
             _ => {}
@@ -315,13 +325,23 @@ mod tests {
                 output: "x".repeat(20 << 10),
                 images: Vec::new(),
                 diff: Vec::new(),
-                diff_stats: None,
+                diff_stats: Some(crate::agent::types::DiffStats {
+                    added: 2,
+                    removed: 1,
+                }),
             },
         );
         let turn = bus.turn().expect("turn");
         assert_eq!(turn.text, "你好");
         assert_eq!(turn.tools.len(), 1);
         assert!(turn.tools[0].done);
+        assert_eq!(
+            turn.tools[0].diff_stats,
+            Some(crate::agent::types::DiffStats {
+                added: 2,
+                removed: 1
+            })
+        );
         assert!(turn.tools[0].output.len() < 9 << 10);
         assert!(turn.tools[0].output.ends_with("…[truncated]"));
 

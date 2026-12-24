@@ -95,6 +95,15 @@ impl Session {
         self.publish_context_warning(None);
     }
 
+    /// The warning line the panel and remote clients show, or `None` outside
+    /// the warning band.
+    pub fn context_warning(&self) -> Option<String> {
+        self.context_warning
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
     /// Publishes the warning band state the panel shows. The line names the
     /// current next-request occupancy; only a changed state (or changed
     /// figures) emits, so a long tool loop does not stack notices.

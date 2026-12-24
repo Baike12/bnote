@@ -38,6 +38,11 @@ pub struct RemoteSettings {
     /// enable; filled from the desktop's recent projects.
     #[serde(default)]
     pub allowed_projects: Vec<String>,
+    /// Whether the phone may drive the Mac's invest agent over its local
+    /// market-data database and documents. Off by default: the invest
+    /// workspace is separate authority from the code-project allowlist.
+    #[serde(default)]
+    pub allow_invest: bool,
 }
 
 fn default_base_url() -> String {
@@ -52,6 +57,7 @@ impl Default for RemoteSettings {
             base_url: DEFAULT_BASE_URL.into(),
             device_id: String::new(),
             allowed_projects: Vec::new(),
+            allow_invest: false,
         }
     }
 }
@@ -154,6 +160,7 @@ pub fn migrate(data_dir: &Path) -> Result<bool, String> {
         base_url: DEFAULT_BASE_URL.into(),
         device_id: crypto::hex_encode(&crypto::random::<16>()),
         allowed_projects: current.allowed_projects,
+        allow_invest: false,
     };
     save_settings(data_dir, &migrated)?;
 
@@ -397,16 +404,38 @@ mod tests {
         assert_eq!(defaults.base_url, DEFAULT_BASE_URL);
         assert_eq!(defaults.version, SETTINGS_VERSION);
         assert!(!defaults.enabled);
+        assert!(!defaults.allow_invest);
 
         let saved = RemoteSettings {
             enabled: true,
             device_id: "11".repeat(16),
+            allow_invest: true,
             ..defaults
         };
         save_settings(&dir, &saved).expect("save");
         let back = load_settings(&dir);
         assert!(back.enabled);
         assert_eq!(back.device_id, "11".repeat(16));
+        assert!(back.allow_invest);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_older_settings_file_keeps_invest_access_off() {
+        let dir = temp_dir("older");
+        std::fs::create_dir_all(remote_dir(&dir)).expect("remote dir");
+        std::fs::write(
+            settings_file(&dir),
+            r#"{"version":2,"enabled":true,"baseUrl":"https://realbaike.tech/bnote","deviceId":"11","allowedProjects":[],"allowInvest":true}"#,
+        )
+        .unwrap();
+        assert!(load_settings(&dir).allow_invest);
+        std::fs::write(
+            settings_file(&dir),
+            r#"{"version":2,"enabled":true,"baseUrl":"https://realbaike.tech/bnote","deviceId":"11","allowedProjects":[]}"#,
+        )
+        .unwrap();
+        assert!(!load_settings(&dir).allow_invest);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -318,6 +318,15 @@ impl Session {
         self.emit(AgentEvent::InputQueue { inputs });
     }
 
+    /// The queued user inputs in FIFO order, as remote snapshots publish them.
+    pub fn queued_inputs(&self) -> Vec<crate::agent::types::QueuedInputInfo> {
+        self.run
+            .pending_inputs()
+            .iter()
+            .map(PendingInput::info)
+            .collect()
+    }
+
     /// Drops one queued message (the strip's remove button).
     pub fn remove_queued_input(&self, id: u64) -> bool {
         let removed = self.run.remove_input(id);

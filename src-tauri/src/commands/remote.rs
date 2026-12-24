@@ -32,6 +32,7 @@ fn status_json(state: &AppState, manager: &RemoteManager) -> Value {
     value["keySuffix"] = json!(identity.as_ref().map(|i| suffix_of(&i.remote_key)));
     value["connections"] = json!(manager.connections());
     value["allowedProjects"] = json!(saved.allowed_projects);
+    value["allowInvest"] = json!(saved.allow_invest);
     value
 }
 
@@ -154,6 +155,29 @@ pub fn remote_set_allowed_projects(
 ) -> Result<Value, String> {
     let saved = settings::save_allowed_projects(&state.data_dir(), projects)?;
     Ok(json!({ "allowedProjects": saved.allowed_projects }))
+}
+
+/// Toggles the phone's invest-research authority (off by default). The invest
+/// database and documents are machine-level data; this switch is separate
+/// from the code-project allowlist, and turning it off refuses every invest
+/// RPC immediately (the session authorization reads the settings file).
+#[tauri::command]
+pub fn remote_set_allow_invest(state: State<'_, AppState>, allow: bool) -> Result<Value, String> {
+    let data_dir = state.data_dir();
+    let mut saved = settings::load_settings(&data_dir);
+    saved.allow_invest = allow;
+    settings::save_settings(&data_dir, &saved)?;
+    audit::append(
+        &data_dir,
+        "system",
+        "invest",
+        if allow {
+            "invest research access enabled"
+        } else {
+            "invest research access disabled"
+        },
+    );
+    Ok(json!({ "allowInvest": saved.allow_invest }))
 }
 
 /// The desktop sidebar overlays running/origin by transcript id. The registry

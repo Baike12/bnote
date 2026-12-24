@@ -10,6 +10,7 @@ const KIND_LABEL: Record<string, string> = {
   permission: "审批",
   abort: "中止",
   rollback: "回滚",
+  invest: "投资",
   connect: "连接",
   key: "密钥",
   system: "系统",
@@ -156,6 +157,17 @@ export function RemoteTab() {
       );
       setStatus({ ...status, allowedProjects: saved.allowedProjects });
     });
+  }
+
+  async function toggleInvest(allow: boolean) {
+    if (!status) return;
+    await run(
+      async () => {
+        const saved = await remoteApi.setAllowInvest(allow);
+        setStatus({ ...status, allowInvest: saved.allowInvest });
+      },
+      allow ? "已允许手机使用投资研究" : "已关闭手机投资研究",
+    );
   }
 
   async function loadAudit() {
@@ -367,6 +379,23 @@ export function RemoteTab() {
               )}
             </div>
           }
+        />
+      </SettingsCard>
+
+      <SettingsCard
+        title="投资研究"
+        desc="手机上的投资页会读取这台 Mac 的本地行情库与投资文档，并驱动 Mac 上的投资 agent。与代码项目白名单分开授权，默认关闭。"
+      >
+        <Toggle
+          label="允许手机使用投资研究"
+          desc={
+            status.allowInvest
+              ? "手机可以选择本机标的与板块，发起或继续投资研究会话。关闭后立即拒绝所有投资 RPC。"
+              : "关闭时手机的投资页只会提示未授权。"
+          }
+          checked={status.allowInvest}
+          disabled={busy}
+          onChange={(v) => void toggleInvest(v)}
         />
       </SettingsCard>
 

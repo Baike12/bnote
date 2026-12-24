@@ -37,6 +37,31 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
             continue;
         };
         match value.get("type").and_then(Value::as_str).unwrap_or("") {
+            "compact" => {
+                // The newest compaction is the history base: its replacement
+                // history is exactly what the backend carries, so earlier
+                // lines (the transcript that overflowed) are dropped. Older
+                // records without `history` rebuild the summary message.
+                let summary = value.get("summary").and_then(Value::as_str).unwrap_or("");
+                let replacement = value
+                    .get("history")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| {
+                                serde_json::from_value::<ChatItem>(item.clone()).ok()
+                            })
+                            .filter(|item| matches!(item, ChatItem::Message { .. }))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                out.items = if replacement.is_empty() {
+                    vec![crate::agent::session::summary_message(summary)]
+                } else {
+                    replacement
+                };
+            }
             "meta" => {
                 out.title = value
                     .get("title")
@@ -98,6 +123,12 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
                             input: tool.get("input").cloned().unwrap_or(Value::Null),
                             input_error: None,
                         });
+                        let diff_stats = tool.get("diffStats").and_then(|stats| {
+                            Some(crate::agent::types::DiffStats {
+                                added: u32::try_from(stats.get("added")?.as_u64()?).ok()?,
+                                removed: u32::try_from(stats.get("removed")?.as_u64()?).ok()?,
+                            })
+                        });
                         tool_results.push(Content::ToolResult {
                             tool_use_id: id.to_string(),
                             content: tool
@@ -108,7 +139,7 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
                             is_error: !tool.get("ok").and_then(Value::as_bool).unwrap_or(true),
                             images: Vec::new(),
                             diff: Vec::new(),
-                            diff_stats: None,
+                            diff_stats,
                         });
                     }
                 }
@@ -214,6 +245,55 @@ mod tests {
             "low"
         );
         assert!(matches!(&loaded.items[1], ChatItem::Message { role, .. } if role == "assistant"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_compact_line_replaces_the_history_and_carries_tool_stats() {
+        let path = temp_file(
+            "compact",
+            concat!(
+                r#"{"type":"user","at":1,"text":"old question"}"#,
+                "\n",
+                r#"{"type":"assistant","at":2,"text":"edit","tools":[{"id":"t1","name":"Edit","input":{},"output":"ok","ok":true,"diffStats":{"added":4,"removed":2}}]}"#,
+                "\n",
+                r#"{"type":"compact","at":3,"auto":true,"before":8,"after":2,"summary":"summary text","history":[{"type":"message","role":"user","content":[{"type":"text","text":"kept"}]}]}"#,
+                "\n",
+                r#"{"type":"user","at":4,"text":"after"}"#,
+                "\n",
+            ),
+        );
+        let loaded = load(&path).expect("load");
+        assert_eq!(loaded.items.len(), 2, "compact replaces earlier lines");
+        assert!(matches!(&loaded.items[0], ChatItem::Message { content, .. }
+            if matches!(&content[0], Content::Text { text } if text == "kept")));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+
+        let path = temp_file(
+            "diff-stats",
+            concat!(
+                r#"{"type":"assistant","at":1,"text":"edit","tools":[{"id":"t1","name":"Edit","input":{},"output":"ok","ok":true,"diffStats":{"added":4,"removed":2}}]}"#,
+                "\n",
+            ),
+        );
+        let loaded = load(&path).expect("load");
+        let stats = loaded
+            .items
+            .iter()
+            .find_map(|item| match item {
+                ChatItem::Message { content, .. } => content.iter().find_map(|block| match block {
+                    Content::ToolResult { diff_stats, .. } => *diff_stats,
+                    _ => None,
+                }),
+            })
+            .expect("diff stats");
+        assert_eq!(
+            stats,
+            crate::agent::types::DiffStats {
+                added: 4,
+                removed: 2
+            }
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

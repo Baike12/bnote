@@ -1074,6 +1074,8 @@ export interface RemoteStatus {
   keySuffix: string | null;
   connections: RemoteConnection[];
   allowedProjects: string[];
+  /** Whether the phone may drive the Mac's invest agent over local data. */
+  allowInvest: boolean;
 }
 
 /** A freshly generated or deliberately revealed key. Shown once. */
@@ -1085,7 +1087,7 @@ export interface RemoteKey {
 export interface RemoteAuditEntry {
   at: number;
   deviceId: string;
-  kind: "send" | "permission" | "abort" | "rollback" | "connect" | "key" | "system";
+  kind: "send" | "permission" | "abort" | "rollback" | "invest" | "connect" | "key" | "system";
   summary: string;
 }
 
@@ -1115,6 +1117,8 @@ export const remoteApi = {
     }),
   setAllowedProjects: (projects: string[]) =>
     invoke<{ allowedProjects: string[] }>("remote_set_allowed_projects", { projects }),
+  setAllowInvest: (allow: boolean) =>
+    invoke<{ allowInvest: boolean }>("remote_set_allow_invest", { allow }),
   liveSessions: () => invoke<{ sessions: LiveSession[] }>("agent_live_sessions"),
   attachSession: (transcriptId: string) =>
     invoke<{

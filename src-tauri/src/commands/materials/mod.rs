@@ -266,5 +266,5 @@ pub(crate) mod sessions;
 mod tests;
 
 pub use import::{study_import_pdf, study_material_delete, study_material_ensure};
-pub(crate) use sessions::{retitle_transcript, summarize_session};
+pub(crate) use sessions::{retitle_transcript, summarize_session, summarize_sessions_dir};
 pub use sessions::{study_session_set_title, study_sessions_list, SessionMeta};
