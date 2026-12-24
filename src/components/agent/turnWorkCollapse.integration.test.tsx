@@ -200,4 +200,64 @@ describe("the work section at the streaming → done edge", () => {
     expect(row?.textContent ?? "").toContain("已停止下载。下面只给方案。");
     expect(row?.textContent ?? "").toContain("待办已清理：方案见上一条消息。");
   });
+
+  it("a live streaming turn grows its work rows and text as the draft mutates", () => {
+    // `Turn` is a mutable draft: the stream handler mutates its steps in place
+    // and republishes a fresh entry around the same turn object. Memoizing the
+    // derived blocks on the turn's identity froze the row at its first delta,
+    // so later tool calls and the final reply never appeared.
+    const turn = newTurn(1_000);
+    const entry = (): ChatEntry => ({
+      role: "assistant",
+      text: turn.text,
+      at: 1_000,
+      items: null,
+      turn,
+    });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const noop = () => {};
+    const render = (streaming: boolean) => {
+      act(() => {
+        root?.render(
+          createElement(EntryRow, {
+            entry: entry(),
+            index: 0,
+            rowKey: "row:live",
+            streaming,
+            forkable: false,
+            actions: false,
+            onFork: noop,
+            editable: false,
+            editing: false,
+            onEdit: noop,
+            agents: createAgentCards(),
+            onOpenAgent: noop,
+            onStopAgent: noop,
+          }),
+        );
+      });
+    };
+    render(true);
+    act(() => {
+      appendThinking(turn, "先想一想", 1_100);
+    });
+    render(true);
+    expect(host.textContent ?? "").toContain("先想一想");
+    act(() => {
+      pushToolStep(turn, "t1", 1_200);
+      turn.tools = [
+        ...turn.tools,
+        { id: "t1", name: "Bash", input: { command: "echo hi" }, ok: true },
+      ];
+      appendText(turn, "最终回答");
+    });
+    render(true);
+    expect(host.textContent ?? "").toContain("echo hi");
+    const row = host.querySelector(".agent-msg-assistant");
+    expect(row?.textContent ?? "").toContain("最终回答");
+    const section = host.querySelector("details.agent-turn-work");
+    expect(section?.textContent ?? "").not.toContain("最终回答");
+  });
 });

@@ -438,8 +438,10 @@ export const EntryRow = memo(function EntryRow({
   // (thinking and tool cards) fold, in runs between text rows. Visibility is
   // decided by kind, never by position, so a reply cannot be swallowed by the
   // work section when the model appends a tool call (e.g. a todo update) after
-  // it.
-  const blocks = useMemo(() => (turn ? turnBlocks(turn) : []), [turn]);
+  // it. Derived on every render: `Turn` is a mutable streaming draft (the
+  // panel mutates its steps in place and republishes the entry), so memoizing
+  // on the turn's identity freezes the view at the first delta.
+  const blocks = turn ? turnBlocks(turn) : [];
   const workBlocks = blocks.filter((block) => block.kind === "work").length;
   const lastTextBlock = blocks.map((block) => block.kind).lastIndexOf("text");
   const copyText = !turn ? entry.text : lastText(turn) || entry.text;
