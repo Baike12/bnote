@@ -161,6 +161,8 @@ declare global {
     __mountInvestLayout: () => () => void;
     /** Mount the diff pane over one injected patch, returns the unmount function. */
     __mountDiffView: (patch: string) => () => void;
+    /** Mount the diff pane over several injected changed files, returns the unmount function. */
+    __mountDiffViewFiles: (files: { path: string; patch: string }[]) => () => void;
     /** Mount the materials switcher overlay (the reading region's ⌘S), returns the unmount function. */
     __mountStudyMaterialsSwitcher: () => () => void;
     /** Mount the study assistant header (a pure presentational component with fake session data), to verify the dropdown/auxiliary bar geometry. */

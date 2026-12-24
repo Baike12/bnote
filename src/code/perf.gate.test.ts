@@ -3,6 +3,16 @@ import { Text } from "@codemirror/state";
 import { ancestorDirs, buildTree, naturalCompare, searchFilesByName, visibleRows } from "./tree";
 import { detectIndent } from "./store";
 import { alignHunk, parseUnifiedDiff } from "./diff";
+import {
+  anchoredScrollTop,
+  buildDiffGroup,
+  captureDiffAnchor,
+  compileDiffRows,
+  layoutDiffRows,
+  visibleDiffWindow,
+  type DiffGroup,
+} from "./diffVirtual";
+import type { FileChange } from "./changes";
 import { planGoto, type GotoTarget } from "./editor/gotoPlan";
 import { cmToLspPosition, lspRangeToCm, lspToCmOffset } from "./editor/positions";
 import { decodeFileUri, encodeFileUri } from "./editor/uri";
@@ -388,5 +398,97 @@ perfDescribe("code perf gate: goto plan and position mapping (20,000-line file)"
     // Silent ~1.3ms per 1000 (~0.0013ms each; the TextEncoder/TextDecoder pair
     // dominates); 11ms is the ~8x band.
     expect(median).toBeLessThan(11);
+  });
+});
+
+// ---- diff pane: row layout and windowing ----
+// The diff pane virtualizes its rows (`src/code/diffVirtual.ts`): a width
+// drag re-runs the layout and the window over the whole flattened change set
+// (offsets must stay contiguous), and every scroll frame runs the window and
+// anchor searches. These gates keep both operations cheap on a large change
+// set (20,000 rows across 20 files) and catch a linear scan creeping into the
+// per-frame path.
+
+perfDescribe("code perf gate: virtualized diff pane", () => {
+  const FILE_COUNT = 20;
+  const LINES_PER_FILE = 1000;
+  const groups: DiffGroup[] = [];
+  for (let fileIndex = 0; fileIndex < FILE_COUNT; fileIndex += 1) {
+    const path = `src/pkg/file${fileIndex}.ts`;
+    const body = Array.from({ length: LINES_PER_FILE }, (_, i) =>
+      i % 2 === 0 ? ` const value_${i} = ${i};` : `+ const extra_${i} = "${"x".repeat(i % 120)}";`,
+    );
+    const text = [
+      `diff --git a/${path} b/${path}`,
+      `--- a/${path}`,
+      `+++ b/${path}`,
+      `@@ -1,${LINES_PER_FILE} +1,${LINES_PER_FILE} @@`,
+      ...body,
+    ].join("\n");
+    const parsed = parseUnifiedDiff(text);
+    const change: FileChange = {
+      path,
+      kind: "modified",
+      added: 500,
+      removed: 0,
+      origPath: null,
+    };
+    groups.push(
+      buildDiffGroup(
+        change,
+        true,
+        {
+          id: fileIndex + 1,
+          loading: false,
+          error: null,
+          parsed,
+          stats: { added: 500, removed: 0 },
+        },
+        false,
+      ),
+    );
+  }
+  const measured = new Map<string, number>();
+  const index = compileDiffRows(groups);
+  const layout = layoutDiffRows(index, measured, 12.5, 520);
+
+  it("compiling the 20000-row diff model (once per patch content change) median < 80 ms", () => {
+    const median = medianOfRun(() => {
+      const t0 = performance.now();
+      const next = compileDiffRows(groups);
+      if (next.rows.length !== index.rows.length) throw new Error("row count drifted");
+      return performance.now() - t0;
+    }, 11);
+    console.warn(`[perf] diff compile (${index.rows.length} rows) median ${median.toFixed(2)}ms`);
+    expect(median, `diff 编译中位数 ${median.toFixed(2)}ms`).toBeLessThan(80);
+  });
+
+  it("laying out 20000 diff rows (width drag / height measurement) median < 6 ms", () => {
+    const median = medianOfRun(() => {
+      const t0 = performance.now();
+      const next = layoutDiffRows(index, measured, 12.5, 520);
+      if (next.tops.length !== layout.tops.length) throw new Error("row count drifted");
+      return performance.now() - t0;
+    }, 11);
+    console.warn(`[perf] diff layout (${layout.tops.length} rows) median ${median.toFixed(2)}ms`);
+    expect(median, `diff 布局中位数 ${median.toFixed(2)}ms`).toBeLessThan(6);
+  });
+
+  it("1000 scroll frames of diff window + anchor search total < 7 ms", () => {
+    const median = medianOfRun(() => {
+      const t0 = performance.now();
+      for (let i = 0; i < 1000; i += 1) {
+        const top = ((i * 7919) % 200_000) + 0.5;
+        const visible = visibleDiffWindow(layout, top, 600, 400);
+        const anchor = captureDiffAnchor(layout, top);
+        if (anchor === null) throw new Error("lost the anchor");
+        const restored = anchoredScrollTop(layout, anchor, 600);
+        if (restored === null) throw new Error("lost the anchored row");
+        if (visible.length === 0) throw new Error("empty window");
+      }
+      return performance.now() - t0;
+    }, 11);
+    console.warn(`[perf] diff 1000 window+anchor frames total ${median.toFixed(3)}ms`);
+    expect(median, `diff 窗口中位数 ${median.toFixed(3)}ms`).toBeLessThan(7);
   });
 });

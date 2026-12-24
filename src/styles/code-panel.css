@@ -1560,6 +1560,11 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  /* The virtual layout owns the scroll offsets; the browser's own scroll
+     anchoring would fight the row-height restoration while the pane resizes. */
+  overflow-anchor: none;
+  /* A row-height correction must not invalidate the layout around the pane. */
+  contain: layout style;
   font-family: var(--font-mono);
   /* A patch is code read in the code pane: it takes the pane's size like the
      editor, the tree and the terminal, and every text below is an em of it. */
@@ -1584,15 +1589,36 @@
 }
 
 /* The change list: one row per changed file (ZCode's git pane shape), the
-   patch underneath the expanded row. */
+   patch underneath the expanded row. Only the groups around the viewport are
+   mounted; the list box carries the layout's total height. */
+.code-diff-list {
+  position: relative;
+  width: 100%;
+}
 .code-change {
-  border-bottom: 1px solid var(--border);
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+/* The hairline between files lives on a pseudo-element so it adds no layout
+   height: the virtual layout owns every offset and the total scroll height. */
+.code-change::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
 }
 /* Sticky: a patch can be hundreds of lines, and the row header is the one
    thing that says which file is on screen. Each header pins to the top of
-   `.code-diff-body` while its own row is in view and is pushed out by the
+   `.code-diff-body` while its own group is in view and is pushed out by the
    next one. It needs an opaque background — the patch scrolls underneath —
-   and the hairline sits on the header so the edge does not scroll away. */
+   and the hairline sits on the header so the edge does not scroll away. The
+   28px height is the estimate `DIFF_HEADER_HEIGHT` starts from before the
+   first measurement. */
 .code-change-head {
   position: sticky;
   top: 0;
@@ -1667,7 +1693,16 @@
 /* No border-top: the header's own hairline (a box-shadow, so it sticks with
    it) is the single edge between the header and the patch. */
 .code-change-body {
+  position: relative;
   background: var(--bg0);
+}
+/* Rows are placed by the virtual layout inside the body box; the body's height
+   is the layout's number, not the flow of the rows (of which only the visible
+   window exists). */
+.code-change-body > * {
+  position: absolute;
+  left: 0;
+  right: 0;
 }
 
 .code-hunk-head {

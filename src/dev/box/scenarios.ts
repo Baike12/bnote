@@ -4,6 +4,7 @@ import type { Box } from "./geometry";
 import { agentCacheRequests, agentMetaCollapse, agentMetaFooter } from "./scenariosAgentMeta";
 import { investLayout } from "./scenariosInvest";
 import { quiet, waitMounted } from "./scenariosHelpers";
+import { diffGroups, diffVirtualized, diffWrap } from "./scenariosDiff";
 import {
   agentComposer,
   agentReadShade,
@@ -411,65 +412,6 @@ function agentCodeWrap(): BoxScenario {
   };
 }
 
-function diffWrap(): BoxScenario {
-  return {
-    id: "diff-wrap",
-    title: "diff lines wrap and the row fill covers the entire line",
-    async run(ctx) {
-      const longLine = `const value = "${"word ".repeat(60).trim()}";`;
-      const patch = [
-        "diff --git a/long.ts b/long.ts",
-        "--- a/long.ts",
-        "+++ b/long.ts",
-        "@@ -1,3 +1,4 @@",
-        " const head = 1;",
-        "-const x = 1;",
-        "+const x = 2;",
-        `+${longLine}`,
-        " const tail = 3;",
-      ].join("\n");
-      const unmount = window.__mountDiffView(patch);
-      ctx.cleanup(unmount);
-      await waitMounted(ctx, ["#diff-view-host", ".code-diff-body"]);
-      await ctx.waitFor("diff lines rendered", () => ctx.elements(".code-diff-line").length === 5);
-      const body = ctx.element(".code-diff-body");
-      ctx.check("diff body exists", body !== null);
-      if (!body) return;
-      await ctx.waitFor(
-        "long line wraps",
-        () =>
-          (ctx.elements(".code-diff-line")[3]?.getBoundingClientRect().height ?? 0) >
-          (ctx.elements(".code-diff-line")[0]?.getBoundingClientRect().height ?? 0) * 1.5,
-      );
-
-      ctx.check(
-        "diff body has no horizontal overflow",
-        body.scrollWidth <= body.clientWidth + 1,
-        `scrollWidth ${body.scrollWidth} > clientWidth ${body.clientWidth}`,
-      );
-      body.scrollLeft = 1000;
-      ctx.check(
-        "diff body cannot scroll sideways",
-        body.scrollLeft === 0,
-        `scrollLeft ${body.scrollLeft}`,
-      );
-      const lines = ctx.elements(".code-diff-line");
-      const short = ctx.measureAll(".code-diff-line")[0];
-      const long = ctx.measureAll(".code-diff-line")[3];
-      const add = ctx.measureAll(".code-diff-line")[2];
-      ctx.check("long diff line wraps taller", long.height > short.height * 1.5);
-      ctx.check("added row fill spans the pane", Math.abs(add.width - body.clientWidth) <= 1);
-      for (const [index, line] of lines.entries()) {
-        ctx.check(
-          `diff line ${index} has no horizontal overflow`,
-          line.scrollWidth <= line.clientWidth + 1,
-          `scrollWidth ${line.scrollWidth} > clientWidth ${line.clientWidth}`,
-        );
-      }
-    },
-  };
-}
-
 function settingsModal(): BoxScenario {
   return {
     id: "settings-modal",
@@ -694,6 +636,8 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
   agentCodeLine(),
   agentCodeWrap(),
   diffWrap(),
+  diffVirtualized(),
+  diffGroups(),
   settingsModal(),
   agentModelSettings(),
   drawingWindow(),

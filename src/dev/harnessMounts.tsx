@@ -561,11 +561,11 @@ window.__mountCodeLayout = () => {
 };
 
 /**
- * The diff pane over one injected patch: the backend's git diff is replaced
- * for the duration of the mount, and the code store carries the one changed
- * file the pane renders. Returns the unmount function.
+ * The diff pane over injected patches: the backend's git diff is replaced for
+ * the duration of the mount, and the code store carries the changed files the
+ * pane renders. Returns the unmount function.
  */
-window.__mountDiffView = (patchText) => {
+function mountDiffFiles(files: { path: string; patch: string }[]): () => void {
   for (const stale of document.querySelectorAll("#diff-view-host")) stale.remove();
   const host = document.createElement("div");
   host.id = "diff-view-host";
@@ -574,7 +574,8 @@ window.__mountDiffView = (patchText) => {
   document.body.appendChild(host);
   const previous = useCodeStore.getState();
   const originalDiff = codeApi.gitDiff;
-  codeApi.gitDiff = async () => patchText;
+  const patches = new Map(files.map((file) => [file.path, file.patch]));
+  codeApi.gitDiff = async (_root, path) => patches.get(path) ?? "";
   useCodeStore.setState({
     project: {
       root: "/fake/project",
@@ -591,23 +592,22 @@ window.__mountDiffView = (patchText) => {
       upstream: null,
       ahead: 0,
       behind: 0,
-      files: [
-        {
-          path: "long.ts",
-          origPath: null,
-          index: "M",
-          worktree: "M",
-          added: 2,
-          removed: 1,
-          stagedAdded: 0,
-          stagedRemoved: 0,
-        },
-      ],
+      files: files.map((file) => ({
+        path: file.path,
+        origPath: null,
+        index: "M",
+        worktree: "M",
+        added: (file.patch.match(/^\+[^+]/gm) ?? []).length,
+        removed: (file.patch.match(/^-[^-]/gm) ?? []).length,
+        stagedAdded: 0,
+        stagedRemoved: 0,
+      })),
     },
     gitRev: previous.gitRev + 1,
     diffStaged: false,
     diffCollapsed: new Set(),
     diffTarget: null,
+    diffFile: null,
     diffOpen: true,
   });
   const root = createRoot(host);
@@ -623,10 +623,17 @@ window.__mountDiffView = (patchText) => {
       diffStaged: previous.diffStaged,
       diffCollapsed: previous.diffCollapsed,
       diffTarget: previous.diffTarget,
+      diffFile: previous.diffFile,
       diffOpen: previous.diffOpen,
     });
   };
-};
+}
+
+/** The diff pane over one injected patch (the file is listed as `long.ts`). */
+window.__mountDiffView = (patchText) => mountDiffFiles([{ path: "long.ts", patch: patchText }]);
+
+/** The diff pane over several changed files, each with its own patch. */
+window.__mountDiffViewFiles = (files) => mountDiffFiles(files);
 
 /**
  * The study assistant header (a pure presentational component, it does not talk to the backend): to verify the geometry and the
