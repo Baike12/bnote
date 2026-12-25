@@ -11,7 +11,10 @@ edition = "2021"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "bnote_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Desktop-only (macOS): the bin links the rlib. staticlib (iOS) and cdylib
+# (Android) are Tauri template leftovers that made every release build compile
+# bnote three times and link a second LTO'd dylib.
+crate-type = ["rlib"]
 
 [features]
 # E2E only: the embedded WebDriver server plus the WebdriverIO execute/mocking
@@ -184,10 +187,13 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
 [profile.dev]
 debug = false
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+# Thin LTO + 16 codegen units keep cross-crate inlining while letting rustc
+# parallelize over the cores. Fat LTO + one codegen unit made every rebuild
+# (dist is embedded at compile time, so any front-end change recompiles bnote)
+# a single-threaded 3m47s pass.
 [profile.release]
-codegen-units = 1
-lto = true
+codegen-units = 16
+lto = "thin"
 opt-level = 3
 panic = "abort"
 strip = true
