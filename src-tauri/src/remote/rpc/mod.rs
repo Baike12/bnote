@@ -221,7 +221,7 @@ fn state_json(session: &Arc<Session>) -> Value {
         "todos": todos,
         "contextWindow": session.context_window(),
         "usage": usage_json(usage),
-        "contextWarning": session.context_warning(),
+        "contextWarning": Value::Null,
         "queuedInputs": session.queued_inputs(),
         "pendingPermission": Value::Null,
         "pendingQuestion": Value::Null,

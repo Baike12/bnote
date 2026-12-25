@@ -428,18 +428,6 @@ describe("stream events: event kinds that never touch the transcript", () => {
     expect(h.convs()[0]?.entries[0]).toMatchObject({ role: "notice", text: "正在压缩上下文" });
     expect(h.persisted).toHaveLength(0);
   });
-
-  it("context warning is one stateful row: updated in place and removed when it clears", () => {
-    const h = makeHarness();
-    h.send({ type: "context_warning", text: "326k" });
-    h.send({ type: "context_warning", text: "330k" });
-    expect(h.convs()[0]?.entries).toEqual([
-      expect.objectContaining({ role: "notice", noticeId: "context-warning", text: "330k" }),
-    ]);
-    h.send({ type: "context_warning", text: null });
-    expect(h.convs()[0]?.entries).toEqual([]);
-    expect(h.persisted).toHaveLength(0);
-  });
 });
 
 describe("stream events: the docked cards", () => {

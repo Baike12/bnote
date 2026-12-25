@@ -436,13 +436,6 @@ export function createStreamHandler(
         syncOwnedNotice(conv.key, "retry", event.text);
         break;
       }
-      case "context_warning": {
-        // The backend's warning band state, not a log line: one row follows
-        // the current occupancy and is removed when the condition clears, so
-        // it can never contradict the composer's measured context footer.
-        syncOwnedNotice(conv.key, "context-warning", event.text);
-        break;
-      }
       case "compact_start": {
         // The composer's spinner gets a label and the strip above it says what
         // is happening: the summary request is a full model call, and an

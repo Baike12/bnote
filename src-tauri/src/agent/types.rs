@@ -255,12 +255,6 @@ pub enum AgentEvent {
     /// final failure reaches the user as the session's `error` event. A short
     /// retry that recovers emits nothing at all.
     Retry { text: Option<String> },
-    /// The state of the context warning band before the compaction threshold.
-    /// `text` is `Some` while the next request's occupancy sits in the band
-    /// and `None` once it leaves (eviction cleared old results, compaction ran,
-    /// a lower usage was reported), so the panel's status line follows the
-    /// current state instead of outliving the condition it described.
-    ContextWarning { text: Option<String> },
     /// Compaction began: `auto` = the threshold or a provider overflow asked
     /// for it. The panel replaces its unlabelled generating spinner with a
     /// "compacting" state while the summary request runs.

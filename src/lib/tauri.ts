@@ -396,13 +396,6 @@ export type AgentEvent =
    * request recovers or the retry burst ends. A transient retry emits nothing.
    */
   | { type: "retry"; text: string | null }
-  /**
-   * The context warning band before the compaction threshold: `text` while the
-   * next request's occupancy sits in the band, `null` once it leaves (eviction
-   * cleared old results, compaction ran, a smaller usage was reported). The
-   * panel keeps one status line that follows this state.
-   */
-  | { type: "context_warning"; text: string | null }
   /** Compaction began: the panel labels the generating state "正在压缩上下文…" instead of an unlabelled spinner. */
   | { type: "compact_start"; auto: boolean }
   /**

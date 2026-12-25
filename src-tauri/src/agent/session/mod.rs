@@ -214,10 +214,6 @@ pub struct Session {
     /// How many of the oldest rounds the overflow ladder is dropping from this
     /// request's projection (never from the stored history). 0 = none.
     lossy_drops: AtomicUsize,
-    /// The warning line currently shown for the compaction threshold band
-    /// (`None` = no warning). One state, read back when the next occupancy is
-    /// computed, so the notice is replaced or removed instead of accumulating.
-    context_warning: Mutex<Option<String>>,
     /// The compaction entry's lock. A manual `/compact`, the auto trigger and
     /// the speculative preparation all take it, so exactly one summary request
     /// runs at a time even when a turn ends while the user compacts manually.
@@ -696,7 +692,6 @@ pub fn create_session(seed: SessionSeed) -> Session {
         history_rewrite: AtomicU64::new(0),
         evict_before: AtomicUsize::new(0),
         lossy_drops: AtomicUsize::new(0),
-        context_warning: Mutex::new(None),
         compaction_lock: tokio::sync::Mutex::new(()),
         speculative: Mutex::new(None),
         spec_pending: AtomicBool::new(false),

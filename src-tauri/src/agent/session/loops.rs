@@ -194,10 +194,6 @@ impl Session {
                     session_requests: totals.requests,
                     decode_ms: turn.decode_ms,
                 });
-                // The reported usage replaced the estimate the warning line
-                // was showing; keep that line on the same footing as the
-                // composer's footer.
-                self.sync_context_warning();
                 // The goal's token budget is the only mechanical spend guard
                 // besides the turn window; a crossing parks the goal (no new
                 // continuation), the current turn finishes.

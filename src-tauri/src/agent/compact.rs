@@ -17,7 +17,6 @@
 //! This module holds the pure rules only; the session owns the model call, the
 //! history write and the disk reads.
 
-use super::evict::EVICT_AT_PERCENT;
 use super::types::{ChatItem, Content};
 
 /// Output tokens held free below the window before an input threshold is
@@ -37,10 +36,6 @@ pub const BUFFER_TOKENS: u64 = 13_000;
 /// must stay above the eviction line so the cheap layer always runs first; a
 /// 20k window used to compute a threshold of 0 and compact on every turn.
 const MIN_THRESHOLD_PERCENT: u64 = 60;
-
-/// The warning fires this many tokens before the threshold (Claude Code's
-/// warning buffer).
-pub const WARN_BEFORE_TOKENS: u64 = 20_000;
 
 /// Retries of a summary request that is itself too long for the window.
 pub const MAX_SUMMARY_RETRIES: u32 = 3;
@@ -87,15 +82,6 @@ pub fn auto_compact_threshold(window: u64, max_tokens: u32, ratio: f64) -> u64 {
         .saturating_sub(reserve)
         .saturating_sub(buffer)
         .max(window.saturating_mul(MIN_THRESHOLD_PERCENT) / 100)
-}
-
-/// The occupancy a "context is running low" notice fires at: the warning
-/// buffer before the threshold, but never below the eviction line (a small
-/// window would otherwise warn at zero).
-pub fn warn_threshold(window: u64, max_tokens: u32, ratio: f64) -> u64 {
-    auto_compact_threshold(window, max_tokens, ratio)
-        .saturating_sub(WARN_BEFORE_TOKENS)
-        .max(window.saturating_mul(EVICT_AT_PERCENT) / 100)
 }
 
 /// The opening of the synthetic message a compaction leaves behind. It is a
@@ -463,14 +449,6 @@ mod tests {
     #[test]
     fn an_empty_window_never_triggers() {
         assert_eq!(auto_compact_threshold(0, 8_192, 0.0), 0);
-    }
-
-    #[test]
-    fn the_warning_fires_before_the_threshold_but_not_at_zero() {
-        assert_eq!(warn_threshold(200_000, 8_192, 0.0), 158_808);
-        // A 20k window warns at the eviction line (11k), just below its 12k
-        // threshold, instead of at a negative number.
-        assert_eq!(warn_threshold(20_000, 8_192, 0.0), 11_000);
     }
 
     #[test]

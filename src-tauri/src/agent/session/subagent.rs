@@ -297,7 +297,6 @@ impl Session {
             history_rewrite: AtomicU64::new(0),
             evict_before: AtomicUsize::new(0),
             lossy_drops: AtomicUsize::new(0),
-            context_warning: Mutex::new(None),
             compaction_lock: tokio::sync::Mutex::new(()),
             speculative: Mutex::new(None),
             spec_pending: AtomicBool::new(false),

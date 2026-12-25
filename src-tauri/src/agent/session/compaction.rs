@@ -29,10 +29,6 @@ impl Session {
     /// after that the automatic path stops paying for summaries until a
     /// manual `/compact` or a new session.
     pub(super) async fn maybe_auto_compact(&self) -> Result<(), String> {
-        // The warning line follows the occupancy the next request will carry:
-        // eviction ran before this call, so a band crossed only by results the
-        // cheap layer just cleared never warns.
-        self.sync_context_warning();
         let window = self.context_window();
         if !self.def.compaction.enabled || window == 0 {
             return Ok(());
@@ -506,25 +502,6 @@ impl Session {
         Some(ChatItem::user_text(&format!(
             "<system-reminder>\nThe context was just compacted. Below are the current contents of the files you were working on, the todo list, the approved plan and any running background tasks, re-read from disk:\n{sections}{mode_note}</system-reminder>"
         )))
-    }
-}
-
-/// Compact token count for the notice, decimal units: 517 / 3.1k / 380k /
-/// 1.2M — the same reading as the composer's context footer.
-pub(super) fn format_token_count(n: u64) -> String {
-    fn scaled(v: f64) -> String {
-        if v >= 100.0 {
-            format!("{}", v.round() as u64)
-        } else {
-            format!("{}", (v * 10.0).round() / 10.0)
-        }
-    }
-    if n < 1_000 {
-        n.to_string()
-    } else if n < 1_000_000 {
-        format!("{}k", scaled(n as f64 / 1_000.0))
-    } else {
-        format!("{}M", scaled(n as f64 / 1_000_000.0))
     }
 }
 

@@ -1,5 +1,4 @@
-//! Context occupancy: the measured usage anchor, the projection estimate and
-//! the warning band state the panel shows.
+//! Context occupancy: the measured usage anchor and the projection estimate.
 
 use super::*;
 
@@ -83,8 +82,7 @@ impl Session {
     }
 
     /// Drops the measured usage and its anchor: compaction and rewind make
-    /// both describe a history that no longer exists. The context warning was
-    /// derived from that occupancy, so it goes with it.
+    /// both describe a history that no longer exists.
     pub(super) fn clear_usage(&self) {
         if let Ok(mut slot) = self.last_usage.lock() {
             *slot = None;
@@ -92,52 +90,5 @@ impl Session {
         if let Ok(mut slot) = self.usage_anchor.lock() {
             *slot = None;
         }
-        self.publish_context_warning(None);
-    }
-
-    /// The warning line the panel and remote clients show, or `None` outside
-    /// the warning band.
-    pub fn context_warning(&self) -> Option<String> {
-        self.context_warning
-            .lock()
-            .ok()
-            .and_then(|slot| slot.clone())
-    }
-
-    /// Publishes the warning band state the panel shows. The line names the
-    /// current next-request occupancy; only a changed state (or changed
-    /// figures) emits, so a long tool loop does not stack notices.
-    pub(super) fn sync_context_warning(&self) {
-        let window = self.context_window();
-        let desired = if self.def.compaction.enabled && window > 0 {
-            let max_tokens = self.provider().max_tokens;
-            let ratio = self.compaction_ratio();
-            let threshold =
-                crate::agent::compact::auto_compact_threshold(window, max_tokens, ratio);
-            let warn = crate::agent::compact::warn_threshold(window, max_tokens, ratio);
-            let occupancy = self.occupancy();
-            (occupancy >= warn && occupancy < threshold).then(|| {
-                format!(
-                    "Context is approaching the compaction threshold: about {} / {} tokens",
-                    super::compaction::format_token_count(occupancy),
-                    super::compaction::format_token_count(threshold)
-                )
-            })
-        } else {
-            None
-        };
-        self.publish_context_warning(desired);
-    }
-
-    fn publish_context_warning(&self, desired: Option<String>) {
-        let Ok(mut slot) = self.context_warning.lock() else {
-            return;
-        };
-        if *slot == desired {
-            return;
-        }
-        *slot = desired.clone();
-        drop(slot);
-        self.emit(AgentEvent::ContextWarning { text: desired });
     }
 }
