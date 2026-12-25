@@ -49,7 +49,7 @@ impl Session {
             input: input.clone(),
         });
         let answer = tokio::select! {
-            _ = self.ctx.abort.wait() => PermissionAnswer { allow: false, feedback: Some("用户中止了本轮".into()), remember: false },
+            _ = self.ctx.abort.wait() => PermissionAnswer { allow: false, feedback: Some("the user aborted this turn".into()), remember: false },
             received = rx => match received {
                 Ok(answer) => answer,
                 // The waiter was dropped (session torn down): refuse, never run.
@@ -88,8 +88,8 @@ impl Session {
             questions: questions.clone(),
         });
         let answer = tokio::select! {
-            _ = self.ctx.abort.wait() => Err("用户中止了本轮".to_string()),
-            received = rx => received.map_err(|_| "问题未回答:等待方已结束".to_string()),
+            _ = self.ctx.abort.wait() => Err("the user aborted this turn".to_string()),
+            received = rx => received.map_err(|_| "question unanswered: the waiting side ended".to_string()),
         };
         if let Ok(mut map) = target.pending_questions.lock() {
             map.remove(&request_id);
@@ -118,7 +118,7 @@ impl Session {
             .ok_or_else(|| format!("PERMISSION_NOT_PENDING: {request_id}"))?;
         sender
             .send(answer)
-            .map_err(|_| "PERMISSION_CLOSED: 等待方已结束".to_string())?;
+            .map_err(|_| "PERMISSION_CLOSED: the waiting side ended".to_string())?;
         self.emit(AgentEvent::PermissionResolved {
             id: request_id.to_string(),
             allow,
@@ -136,7 +136,7 @@ impl Session {
             .ok_or_else(|| format!("QUESTION_NOT_PENDING: {request_id}"))?;
         sender
             .send(answer)
-            .map_err(|_| "QUESTION_CLOSED: 等待方已结束".to_string())?;
+            .map_err(|_| "QUESTION_CLOSED: the waiting side ended".to_string())?;
         self.emit(AgentEvent::QuestionResolved {
             id: request_id.to_string(),
         });
@@ -148,7 +148,7 @@ impl Session {
     pub(super) async fn execute_tool_shared(&self, name: &str, input: &Value) -> ToolOutput {
         if name.starts_with("mcp__") {
             if !self.def.mcp_enabled() {
-                return ToolOutput::text(false, tool_use_error("MCP 工具未启用"));
+                return ToolOutput::text(false, tool_use_error("MCP tools are not enabled"));
             }
             let Some((server, tool)) = crate::agent::mcp::split_name(name) else {
                 return ToolOutput::text(
@@ -187,7 +187,7 @@ impl Session {
                             Ok(()) => ToolOutput::text(true, summary),
                             Err(e) => ToolOutput::text(
                                 true,
-                                format!("{summary};注意:清单未能写入磁盘({e}),重启后面板会丢失"),
+                                format!("{summary}; note: the todo list could not be written to disk ({e}), so the panel will lose it on restart"),
                             ),
                         }
                     }
@@ -201,7 +201,7 @@ impl Session {
             "UpdateGoal" => return self.update_goal(input),
             "ToolSearch" => {
                 if !self.def.mcp_enabled() {
-                    return ToolOutput::text(false, tool_use_error("MCP 工具未启用"));
+                    return ToolOutput::text(false, tool_use_error("MCP tools are not enabled"));
                 }
                 return self.tool_search(input);
             }

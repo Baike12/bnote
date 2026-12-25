@@ -64,7 +64,7 @@ pub async fn sync_symbol(
         &client,
         "quote.quote",
         json!({"symbols": [&symbol]}),
-        "报价",
+        "quote",
         &mut errors,
     )
     .await;
@@ -72,7 +72,7 @@ pub async fn sync_symbol(
         &client,
         "quote.static_info",
         json!({"symbols": [&symbol]}),
-        "标的资料",
+        "static info",
         &mut errors,
     )
     .await;
@@ -83,7 +83,7 @@ pub async fn sync_symbol(
             "symbols": [&symbol],
             "indexes": ["pe", "pb", "total_market_value", "turnover_rate", "amplitude", "volume_ratio"]
         }),
-        "估值指标",
+        "valuation",
         &mut errors,
     )
     .await;
@@ -96,7 +96,7 @@ pub async fn sync_symbol(
             "count": super::SYNC_BARS,
             "adjust": "forward"
         }),
-        "日线",
+        "daily bars",
         &mut errors,
     )
     .await;
@@ -104,7 +104,7 @@ pub async fn sync_symbol(
         &client,
         "quote.capital_distribution",
         json!({"symbol": &symbol}),
-        "资金分布",
+        "capital distribution",
         &mut errors,
     )
     .await;
@@ -125,7 +125,7 @@ pub async fn sync_symbol(
             .await
         {
             Ok(value) => sheets.push(((*kind).to_string(), value)),
-            Err(err) => errors.push(format!("财务 {kind}: {err}")),
+            Err(err) => errors.push(format!("financials {kind}: {err}")),
         }
     }
 
@@ -133,7 +133,7 @@ pub async fn sync_symbol(
         &client,
         "api.get",
         json!({"path": format!("/v1/content/{symbol}/news")}),
-        "新闻",
+        "news",
         &mut errors,
     )
     .await;

@@ -429,16 +429,16 @@ pub fn write_doc(
 
 fn readme_body(scope: &str, title: &str) -> String {
     format!(
-        "# {title}\n\n- **作用域**: `{scope}`\n- **说明**: 本目录收纳与「{title}」相关的全部文档；Agent 先读本卡再决定读哪些文档。\n\n## 文档目录\n- `analysis.md` — 分析结论（时间倒序追加）\n- `events.md` — 事件时间线（摄取管线自动追加）\n"
+        "# {title}\n\n- **Scope**: `{scope}`\n- **About**: this directory holds every document related to \"{title}\"; the agent reads this card first, then decides which documents to open.\n\n## Document index\n- `analysis.md` — analysis conclusions (appended newest first)\n- `events.md` — event timeline (appended by the ingest pipeline)\n"
     )
 }
 
 fn analysis_body(title: &str) -> String {
-    format!("# {title} · 分析结论\n\n> 用户与 Agent 的结论按时间倒序追加。格式：`## YYYY-MM-DD 结论标题`\n\n")
+    format!("# {title} · Analysis conclusions\n\n> Conclusions from the user and the agent, appended newest first. Format: `## YYYY-MM-DD conclusion title`\n\n")
 }
 
 fn events_body(title: &str) -> String {
-    format!("# {title} · 事件时间线\n\n> 由摄取管线与用户手动追加。\n\n")
+    format!("# {title} · Event timeline\n\n> Appended by the ingest pipeline and by the user.\n\n")
 }
 
 #[cfg(test)]

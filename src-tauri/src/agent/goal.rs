@@ -132,12 +132,12 @@ pub fn now_ms() -> i64 {
 pub fn validate_objective(raw: &str) -> Result<String, String> {
     let text = raw.trim();
     if text.is_empty() {
-        return Err("GOAL_EMPTY: 目标不能为空".into());
+        return Err("GOAL_EMPTY: the goal objective must not be empty".into());
     }
     let chars = text.chars().count();
     if chars > MAX_OBJECTIVE_CHARS {
         return Err(format!(
-            "GOAL_TOO_LONG: 目标最多 {MAX_OBJECTIVE_CHARS} 字(收到 {chars})"
+            "GOAL_TOO_LONG: the objective allows at most {MAX_OBJECTIVE_CHARS} characters (got {chars})"
         ));
     }
     Ok(text.to_string())
@@ -172,11 +172,11 @@ impl Goal {
     pub fn budget_reason(&self) -> Option<&'static str> {
         if let Some(budget) = self.token_budget {
             if budget > 0 && self.tokens_used >= budget {
-                return Some("token 预算已用尽");
+                return Some("token budget exhausted");
             }
         }
         if self.max_turns > 0 && self.turns_used >= self.max_turns {
-            return Some("续跑轮次已用尽");
+            return Some("continuation turns exhausted");
         }
         None
     }
@@ -220,17 +220,19 @@ impl Goal {
         match self.status {
             GoalStatus::Active => return Ok(()),
             GoalStatus::Complete => {
-                return Err("GOAL_COMPLETE: 目标已完成，请替换或清除".into());
+                return Err(
+                    "GOAL_COMPLETE: the goal is already complete; replace or clear it".into(),
+                );
             }
             GoalStatus::Verifying => {
-                return Err("GOAL_VERIFYING: 目标正在校验，请稍候".into());
+                return Err("GOAL_VERIFYING: the goal is being verified; try again shortly".into());
             }
             GoalStatus::Paused | GoalStatus::Blocked | GoalStatus::BudgetLimited => {}
         }
         if let Some(budget) = self.token_budget {
             if budget > 0 && self.tokens_used >= budget {
                 return Err(format!(
-                    "GOAL_BUDGET: token 预算已用尽({}/{}),请先提高预算",
+                    "GOAL_BUDGET: token budget exhausted ({}/{}); raise the budget first",
                     self.tokens_used, budget
                 ));
             }
@@ -251,17 +253,17 @@ impl Goal {
     pub fn claim_completion(&mut self, evidence: &str) -> Result<(), String> {
         if self.status != GoalStatus::Active {
             return Err(format!(
-                "GOAL_NOT_ACTIVE: 只有进行中的目标可以完成(当前 {})",
+                "GOAL_NOT_ACTIVE: only an active goal can be completed (current: {})",
                 self.status.as_str()
             ));
         }
         let evidence = evidence.trim();
         if evidence.is_empty() {
-            return Err("GOAL_EVIDENCE: 标记完成必须附上证据".into());
+            return Err("GOAL_EVIDENCE: claiming completion requires evidence".into());
         }
         self.status = GoalStatus::Verifying;
         self.evidence = evidence.chars().take(MAX_OBJECTIVE_CHARS).collect();
-        self.note = "等待完成校验".into();
+        self.note = "awaiting completion verification".into();
         self.touch();
         Ok(())
     }
@@ -269,13 +271,13 @@ impl Goal {
     pub fn claim_blocked(&mut self, reason: &str) -> Result<(), String> {
         if self.status != GoalStatus::Active {
             return Err(format!(
-                "GOAL_NOT_ACTIVE: 只有进行中的目标可以标记阻塞(当前 {})",
+                "GOAL_NOT_ACTIVE: only an active goal can be marked blocked (current: {})",
                 self.status.as_str()
             ));
         }
         let reason = reason.trim();
         if reason.is_empty() {
-            return Err("GOAL_EVIDENCE: 标记阻塞必须说明原因".into());
+            return Err("GOAL_EVIDENCE: blocking requires a stated reason".into());
         }
         self.evidence = reason.chars().take(MAX_OBJECTIVE_CHARS).collect();
         self.block(reason);
@@ -294,7 +296,7 @@ impl Goal {
         self.touch();
         if self.stalled_turns >= MAX_STALLED_TURNS && self.status == GoalStatus::Active {
             self.block(&format!(
-                "连续 {} 轮没有任何工具调用,目标已阻塞",
+                "{} consecutive turns with no tool call; the goal is blocked",
                 self.stalled_turns
             ));
             return true;
@@ -369,7 +371,7 @@ pub enum Verdict {
 /// PASS is not a pass.
 pub fn parse_verdict(text: &str) -> Verdict {
     let Some(line) = text.lines().map(str::trim).find(|line| !line.is_empty()) else {
-        return Verdict::Error("校验没有输出".into());
+        return Verdict::Error("the verifier produced no output".into());
     };
     let (head, reason) = line
         .split_once([':', '：'])
@@ -379,7 +381,7 @@ pub fn parse_verdict(text: &str) -> Verdict {
         "PASS" => Verdict::Pass(reason.to_string()),
         "FAIL" => Verdict::Fail(reason.to_string()),
         _ => Verdict::Error(format!(
-            "校验输出无法解析(需要 PASS 或 FAIL):{}",
+            "unparseable verifier output (expected PASS or FAIL):{}",
             line.chars().take(200).collect::<String>()
         )),
     }
@@ -469,20 +471,20 @@ pub fn verification_prompt(goal: &Goal) -> String {
 pub fn status_text(goal: &Goal) -> String {
     let budget = match goal.token_budget {
         Some(budget) => format!("{} / {}", goal.tokens_used, budget),
-        None => format!("{} / 不限", goal.tokens_used),
+        None => format!("{} / unlimited", goal.tokens_used),
     };
     let mut out = format!(
-        "目标:{}\n状态:{}\n续跑:{}/{}\ntoken:{budget}",
+        "Goal: {}\nStatus: {}\nTurns: {}/{}\ntokens: {budget}",
         goal.objective,
         goal.status.as_str(),
         goal.turns_used,
         goal.max_turns
     );
     if !goal.evidence.trim().is_empty() {
-        out.push_str(&format!("\n证据/原因:{}", goal.evidence.trim()));
+        out.push_str(&format!("\nEvidence/reason: {}", goal.evidence.trim()));
     }
     if !goal.note.trim().is_empty() {
-        out.push_str(&format!("\n备注:{}", goal.note.trim()));
+        out.push_str(&format!("\nNote: {}", goal.note.trim()));
     }
     out
 }
@@ -526,7 +528,7 @@ pub fn load(path: &Path) -> Option<Goal> {
 pub fn load_resumed(path: &Path) -> Option<Goal> {
     let mut goal = load(path)?;
     if goal.status.interrupted() {
-        goal.pause("会话已恢复，目标已暂停；继续后才会自动续跑");
+        goal.pause("session restored; the goal is paused and resumes automatically only after you continue it");
         if let Err(e) = save(path, &goal) {
             eprintln!("[agent] failed to persist the resumed goal: {e}");
         }
@@ -538,12 +540,13 @@ pub fn load_resumed(path: &Path) -> Option<Goal> {
 /// crash mid-write must not leave half a JSON behind.
 pub fn save(path: &Path, goal: &Goal) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("建目录失败: {e}"))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("failed to create directory: {e}"))?;
     }
-    let body = serde_json::to_string_pretty(goal).map_err(|e| format!("序列化失败: {e}"))?;
+    let body =
+        serde_json::to_string_pretty(goal).map_err(|e| format!("failed to serialize: {e}"))?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, body).map_err(|e| format!("写入失败: {e}"))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("替换失败: {e}"))
+    std::fs::write(&tmp, body).map_err(|e| format!("failed to write: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("failed to replace: {e}"))
 }
 
 /// Deletes the persisted goal. A missing file is already the desired state.
@@ -551,7 +554,7 @@ pub fn remove(path: &Path) -> Result<(), String> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("删除失败: {e}")),
+        Err(e) => Err(format!("failed to remove: {e}")),
     }
 }
 
@@ -735,7 +738,7 @@ mod tests {
         let resumed = load_resumed(&path).unwrap();
         assert_eq!(resumed.status, GoalStatus::Paused);
         assert_eq!(resumed.turns_used, 4);
-        assert!(resumed.note.contains("会话已恢复"));
+        assert!(resumed.note.contains("session restored"));
 
         remove(&path).unwrap();
         assert!(load(&path).is_none());

@@ -1,23 +1,23 @@
 ---
 name: performance-comparison
-description: 相对表现对比：把标的与板块指数或指定基准在共同交易日上比较收益、波动、回撤、beta 与超额收益，并说明样本限制。
+description: Relative performance — compare the instrument against the sector index or a chosen benchmark over common trading days (returns, volatility, drawdown, beta and excess return) and state the sample limits.
 ---
 
-# 相对表现对比
+# Relative performance comparison
 
-1. 确定基准：
-   - 默认用 `invest_returns_risk` 的自动基准（所属板块指数），先看 `benchmark` 与 `relative` 是否非空。
-   - 需要对比其他标的或板块时传 `benchmark: "stock:<代码>"` 或 `"sector:<代码>"`。
-   - 查同板块成员用 `invest_instruments` 的 `sector` 参数，再挑可比公司。
-2. 读取 `risk` 与 `relative`：
-   - 绝对表现：`total_return_pct`、`annualized_return_pct`、`max_drawdown`。
-   - 相对表现：`beta`、`beta_se`、`correlation`、`r_squared`、`alpha_pct`、`tracking_error_pct`、`information_ratio`。
-   - 分窗口超额：`excess`（1 week、1 month、3 months、6 months、year to date、1 year）。
-3. 样本与口径：`relative.returns` 少于 60 时不会计算；notes 提示风险无风险利率为 0 时 alpha 是相对 beta 解释的超额收益。
-4. 多标的对比时，各自调用工具，不要用不同窗口的数据直接排名；统一 `sessions` 与基准。
+1. Choose the benchmark:
+   - By default use the automatic benchmark of `invest_returns_risk` (the instrument's sector index); first check whether `benchmark` and `relative` are non-empty.
+   - To compare another instrument or sector, pass `benchmark: "stock:<code>"` or `"sector:<code>"`.
+   - Use the `sector` argument of `invest_instruments` to list sector members, then pick comparable companies.
+2. Read `risk` and `relative`:
+   - Absolute performance: `total_return_pct`, `annualized_return_pct`, `max_drawdown`.
+   - Relative performance: `beta`, `beta_se`, `correlation`, `r_squared`, `alpha_pct`, `tracking_error_pct`, `information_ratio`.
+   - Excess return per window: `excess` (1 week, 1 month, 3 months, 6 months, year to date, 1 year).
+3. Sample and convention: not computed when `relative.returns` is below 60; the notes state that when the risk-free rate is 0, alpha is the excess return explained by beta.
+4. When comparing several instruments, call the tools for each; do not rank data from different windows directly — keep `sessions` and the benchmark the same.
 
-## 输出
+## Output
 
-- **对比表**：标的/基准 | 区间收益 | 年化波动 | 最大回撤 | beta | 超额收益（带 `[eN]`）。
-- **相对强弱结论**：跑赢/跑输/同步，以及主要由 beta 还是 alpha 驱动。
-- **样本限制**：共同交易日数、基准是否自动选择、缺失数据。
+- **Comparison table**: instrument/benchmark | period return | annualized volatility | maximum drawdown | beta | excess return (with `[eN]`).
+- **Relative strength conclusion**: outperform/underperform/in line, and whether driven mainly by beta or alpha.
+- **Sample limits**: common trading days, whether the benchmark was chosen automatically, missing data.

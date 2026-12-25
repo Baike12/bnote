@@ -157,10 +157,10 @@ pub struct Draft {
 fn trimmed(text: &str, max: usize, field: &str) -> Result<String, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(format!("{field}不能为空"));
+        return Err(format!("{field} must not be empty"));
     }
     if text.chars().count() > max {
-        return Err(format!("{field}不能超过 {max} 个字符"));
+        return Err(format!("{field} allows at most {max} characters"));
     }
     Ok(text.to_string())
 }
@@ -168,16 +168,18 @@ fn trimmed(text: &str, max: usize, field: &str) -> Result<String, String> {
 fn check_max_runs(max_runs: Option<u32>) -> Result<Option<u32>, String> {
     match max_runs {
         None => Ok(None),
-        Some(0) => Err("maxRuns 至少为 1(不要填 0,直接留空表示不限次数)".into()),
-        Some(n) if n > MAX_RUNS_LIMIT => Err(format!("maxRuns 最多 {MAX_RUNS_LIMIT}")),
+        Some(0) => {
+            Err("maxRuns must be at least 1 (leave it empty for no limit instead of 0)".into())
+        }
+        Some(n) if n > MAX_RUNS_LIMIT => Err(format!("maxRuns allows at most {MAX_RUNS_LIMIT}")),
         Some(n) => Ok(Some(n)),
     }
 }
 
 /// Builds a task from a draft; `now` is the authority for relative times.
 pub fn create(draft: &Draft, now: i64) -> Result<Task, String> {
-    let title = trimmed(&draft.title, MAX_TITLE_CHARS, "标题")?;
-    let prompt = trimmed(&draft.prompt, MAX_PROMPT_CHARS, "指令")?;
+    let title = trimmed(&draft.title, MAX_TITLE_CHARS, "title")?;
+    let prompt = trimmed(&draft.prompt, MAX_PROMPT_CHARS, "prompt")?;
     let schedule = build_schedule(draft, now)?;
     let max_runs = check_max_runs(draft.max_runs)?;
     let mode = crate::agent::session::SessionMode::parse(draft.mode.as_deref())?
@@ -185,8 +187,10 @@ pub fn create(draft: &Draft, now: i64) -> Result<Task, String> {
         .to_string();
     let Some(next) = schedule.next_after(now) else {
         return Err(match &schedule {
-            Schedule::At { .. } => "这个时间已经过去了".to_string(),
-            Schedule::Cron { expr } => format!("cron {expr} 在未来一年内不会再触发"),
+            Schedule::At { .. } => "that time has already passed".to_string(),
+            Schedule::Cron { expr } => {
+                format!("cron {expr} will not fire again within the next year")
+            }
         });
     };
     Ok(Task {
@@ -219,12 +223,16 @@ fn build_schedule(draft: &Draft, now: i64) -> Result<Schedule, String> {
     .filter(|set| **set)
     .count();
     if chosen != 1 {
-        return Err("cron、delayMinutes、atMs 三选一(一次任务只给一种调度)".into());
+        return Err(
+            "give exactly one of cron, delayMinutes or atMs (one schedule per task)".into(),
+        );
     }
     if let Some(expr) = &draft.cron {
         let cron = cron::parse(expr)?;
         if cron::next_after(&cron, now).is_none() {
-            return Err(format!("cron {expr} 在未来一年内不会再触发"));
+            return Err(format!(
+                "cron {expr} will not fire again within the next year"
+            ));
         }
         return Ok(Schedule::Cron {
             expr: expr.trim().to_string(),
@@ -232,15 +240,15 @@ fn build_schedule(draft: &Draft, now: i64) -> Result<Schedule, String> {
     }
     if let Some(minutes) = draft.delay_minutes {
         if minutes == 0 {
-            return Err("delayMinutes 至少为 1".into());
+            return Err("delayMinutes must be at least 1".into());
         }
         return Ok(Schedule::At {
             at_ms: now + i64::from(minutes) * 60_000,
         });
     }
-    let at = draft.at_ms.ok_or("缺少调度时间")?;
+    let at = draft.at_ms.ok_or("missing schedule time")?;
     if at <= now {
-        return Err("atMs 已经过去".into());
+        return Err("atMs has already passed".into());
     }
     Ok(Schedule::At { at_ms: at })
 }
@@ -253,8 +261,8 @@ impl Task {
     /// Replaces the editable part. A completed task that is edited starts
     /// again; a paused one stays paused (its next fire is set on resume).
     pub fn update(&mut self, draft: &Draft, now: i64) -> Result<(), String> {
-        let title = trimmed(&draft.title, MAX_TITLE_CHARS, "标题")?;
-        let prompt = trimmed(&draft.prompt, MAX_PROMPT_CHARS, "指令")?;
+        let title = trimmed(&draft.title, MAX_TITLE_CHARS, "title")?;
+        let prompt = trimmed(&draft.prompt, MAX_PROMPT_CHARS, "prompt")?;
         let schedule = build_schedule(draft, now)?;
         let max_runs = check_max_runs(draft.max_runs)?;
         self.title = title;
@@ -284,7 +292,7 @@ impl Task {
 
     pub fn pause(&mut self, now: i64) -> Result<(), String> {
         if self.status != TaskStatus::Active {
-            return Err("只有进行中的任务可以暂停".into());
+            return Err("only an active task can be paused".into());
         }
         self.status = TaskStatus::Paused;
         self.next_run_at = None;
@@ -294,7 +302,7 @@ impl Task {
 
     pub fn resume(&mut self, now: i64) -> Result<(), String> {
         if self.status != TaskStatus::Paused {
-            return Err("只有已暂停的任务可以继续".into());
+            return Err("only a paused task can be resumed".into());
         }
         self.status = TaskStatus::Active;
         // A run that was in flight when the pause landed may have used the
@@ -360,16 +368,16 @@ impl Task {
     /// One-line state, shared by the tool output and the command layer.
     pub fn summary(&self) -> String {
         let status = match self.status {
-            TaskStatus::Active => "进行中",
-            TaskStatus::Paused => "已暂停",
-            TaskStatus::Completed => "已完成",
+            TaskStatus::Active => "active",
+            TaskStatus::Paused => "paused",
+            TaskStatus::Completed => "completed",
         };
         let next = self
             .next_run_at
             .map(|at| cron::format_local(at))
             .unwrap_or_else(|| "—".to_string());
         format!(
-            "{} [{}] {} · 下次 {} · 已运行 {}{}",
+            "{} [{}] {} · next {} · ran {}{}",
             self.title,
             status,
             self.schedule.label(),

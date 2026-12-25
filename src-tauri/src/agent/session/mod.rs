@@ -150,7 +150,7 @@ impl SessionMode {
             Some("creative") => Ok(SessionMode::Creative),
             Some("coding") => Ok(SessionMode::Coding),
             Some("invest") => Ok(SessionMode::Invest),
-            other => Err(format!("INVALID_MODE: 未知的会话模式 {other:?}")),
+            other => Err(format!("INVALID_MODE: unknown session mode {other:?}")),
         }
     }
 }
@@ -468,7 +468,7 @@ impl<'s> ToolDispatch for SubDispatch<'s> {
             if matches!(super::tools::canonical(name), "Agent" | "SendMessage") {
                 return ToolOutput::text(
                     false,
-                    tool_use_error("子代理不能派生子代理,也不能给别的 agent 发消息"),
+                    tool_use_error("a subagent cannot spawn subagents or message another agent"),
                 );
             }
             self.0.execute_tool_shared(name, input).await
@@ -500,11 +500,11 @@ fn seeded_prompt_anchor(items: &[ChatItem]) -> Option<usize> {
 /// rewrite must fail loudly instead of truncating at an arbitrary point.
 fn truncate_at_prompt(items: &mut Vec<ChatItem>, anchor: Option<usize>) -> Result<usize, String> {
     let Some(index) = anchor else {
-        return Err("NO_EDITABLE_MESSAGE: 这条会话没有可编辑的消息".into());
+        return Err("NO_EDITABLE_MESSAGE: this session has no editable message".into());
     };
     if index >= items.len() || !is_user_prompt(&items[index]) {
         return Err(format!(
-            "STALE_HISTORY: 编辑锚点 {index} 与当前历史({} 条)不匹配",
+            "STALE_HISTORY: edit anchor {index} does not match the current history ({} items)",
             items.len()
         ));
     }

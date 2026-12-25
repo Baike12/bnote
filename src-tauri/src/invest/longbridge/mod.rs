@@ -59,7 +59,7 @@ pub fn locate_binary() -> Result<PathBuf, String> {
                 return Ok(candidate);
             }
             return Err(format!(
-                "LONGBRIDGE_UNAVAILABLE: BNOTE_LONGBRIDGE_BIN 指向的 {trimmed} 不可执行"
+                "LONGBRIDGE_UNAVAILABLE: BNOTE_LONGBRIDGE_BIN points to {trimmed}, which is not executable"
             ));
         }
     }
@@ -83,7 +83,7 @@ pub fn locate_binary() -> Result<PathBuf, String> {
         return Ok(found);
     }
     Err(
-        "LONGBRIDGE_UNAVAILABLE: 未找到 longbridge CLI；请安装 longbridge-terminal 并登录（longbridge auth login）"
+        "LONGBRIDGE_UNAVAILABLE: longbridge CLI not found; install longbridge-terminal and log in (longbridge auth login)"
             .to_string(),
     )
 }

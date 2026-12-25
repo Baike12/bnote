@@ -158,7 +158,7 @@ impl Session {
                                 self.escalate_lossy();
                             } else if let Err(failure) = self.compact(CompactTrigger::Auto).await {
                                 self.emit(AgentEvent::Notice {
-                                    text: format!("自动压缩失败,改用临时丢弃: {failure}"),
+                                    text: format!("automatic compaction failed; dropping oldest rounds for this request instead: {failure}"),
                                 });
                             }
                         }
@@ -255,7 +255,10 @@ impl Session {
                     let escalated = escalated_ceiling(provider.max_tokens);
                     max_tokens_override = Some(escalated);
                     self.emit(AgentEvent::Notice {
-                        text: format!("输出达到上限,提升到 {} tokens 继续", escalated),
+                        text: format!(
+                            "output hit the limit; raised to {} tokens and continuing",
+                            escalated
+                        ),
                     });
                     continue;
                 }
@@ -280,7 +283,9 @@ impl Session {
                         continue;
                     }
                     self.emit(AgentEvent::Notice {
-                        text: format!("暂停续跑超过 {MAX_PAUSE_RESUMES} 次,本轮结束"),
+                        text: format!(
+                            "pause resumes exceeded {MAX_PAUSE_RESUMES}; ending this turn"
+                        ),
                     });
                 }
                 // A non-standard stop the user must see (refusal / context
@@ -291,7 +296,7 @@ impl Session {
                     match turn.stop_reason.as_str() {
                         "" | "end_turn" | "stop" | "pause_turn" | "stream_truncated" => {}
                         other => self.emit(AgentEvent::Notice {
-                            text: format!("模型停止原因:{other}"),
+                            text: format!("model stop reason: {other}"),
                         }),
                     }
                 }
@@ -647,7 +652,7 @@ impl Session {
         }
         self.lossy_drops.store(drops, Ordering::SeqCst);
         self.emit(AgentEvent::Notice {
-            text: format!("上下文仍超出窗口,本次请求临时丢弃最旧 {drops} 轮(仅本次请求,历史保留)"),
+            text: format!("context still exceeds the window; dropping the oldest {drops} rounds for this request only (history kept)"),
         });
     }
 

@@ -244,7 +244,7 @@ fn walk_html_at(node: ego_tree::NodeRef<scraper::Node>, out: &mut String, raw: b
 /// on disk is harmless (the next preview overwrites it) and helps debugging.
 pub(super) async fn preview_html(ctx: &ToolContext, path: &str) -> ToolOutput {
     if !path.to_ascii_lowercase().ends_with(".html") {
-        return ToolOutput::text(false, "preview_html 只接受 .html 文件");
+        return ToolOutput::text(false, "preview_html accepts only .html files");
     }
     let source = match ctx.resolve(path) {
         Ok(p) => p,
@@ -267,7 +267,7 @@ pub(super) async fn preview_html(ctx: &ToolContext, path: &str) -> ToolOutput {
     }
     let file_url = match tauri::Url::from_file_path(&snapshot) {
         Ok(url) => url.to_string(),
-        Err(_) => return ToolOutput::text(false, "无法构造预览 URL"),
+        Err(_) => return ToolOutput::text(false, "could not build the preview URL"),
     };
     if let Some(app) = &ctx.app {
         use tauri::Emitter;

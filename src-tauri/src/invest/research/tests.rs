@@ -186,20 +186,25 @@ fn scope_resolution_and_session_context_report_local_coverage() {
     let sector = resolve(&fx.conn, "sector:801120").expect("sector");
     assert_eq!(sector.label(), "食品饮料(801120)");
     let market = resolve(&fx.conn, "market").expect("market");
-    assert_eq!(market.label(), "全市场");
+    assert_eq!(market.label(), "whole market");
     assert!(market.require_series().is_err());
     assert!(resolve(&fx.conn, "nope").is_err());
     assert!(resolve(&fx.conn, "stock:../x").is_err());
 
     let db = Arc::new(Mutex::new(Some(fx.conn)));
     let context = session_context(Some(&db), Some("stock:600519")).expect("context");
-    assert!(context.contains("当前作用域: stock:600519"), "{context}");
-    assert!(context.contains("日线 260 根"), "{context}");
-    assert!(context.contains("财务 2 期"), "{context}");
-    assert!(context.contains("资金流 3 个交易日"), "{context}");
-    assert!(context.contains("事件 1 条"), "{context}");
-    assert!(context.contains("本地文档 1 篇"), "{context}");
-    assert!(context.contains("作用域技能"), "{context}");
+    assert!(
+        context.contains("- Current scope: stock:600519"),
+        "{context}"
+    );
+    assert!(context.contains("260 daily bars"), "{context}");
+    assert!(context.contains("Financials: 2 periods"), "{context}");
+    assert!(context.contains("fund flow: 3 trading days"), "{context}");
+    assert!(
+        context.contains("Events: 1, local documents: 1"),
+        "{context}"
+    );
+    assert!(context.contains("Scope skill:"), "{context}");
 }
 
 #[test]
@@ -318,9 +323,9 @@ fn returns_risk_uses_the_sector_index_as_auto_benchmark() {
         compute::returns_risk(&fx.conn, &sector, None, 2.0, 500).expect("sector risk");
     assert!(sector_answer.data["relative"].is_null());
     let notes = sector_answer.data["notes"].as_array().expect("notes");
-    assert!(notes
-        .iter()
-        .any(|n| n.as_str().is_some_and(|s| s.contains("没有自动基准"))));
+    assert!(notes.iter().any(|n| n
+        .as_str()
+        .is_some_and(|s| s.contains("no automatic benchmark"))));
 }
 
 #[test]

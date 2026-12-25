@@ -1,22 +1,22 @@
 ---
 name: thesis-review
-description: 论点审查：把看多/看空主张逐条拆成可验证事实，寻找反证与数据缺口，修正置信度并给出证伪条件。
+description: Thesis review — break a bullish/bearish claim into verifiable facts one by one, look for counter-evidence and data gaps, revise confidence and give falsification conditions.
 ---
 
-# 论点审查
+# Thesis review
 
-1. 先把待审查的论点拆成 3–6 条可验证主张（例如「营收加速」「主力回流」「趋势转强」）。
-2. 每条主张找一手数据：
-   - 财务主张 → `invest_fundamentals` + `invest_calc`。
-   - 价格/技术主张 → `invest_price_history`、`invest_technicals`、`invest_indicators`。
-   - 资金/事件主张 → `invest_fund_flow`、`invest_events`、`invest_docs`。
-3. 对每条主张明确写出：支持证据 `[eN]`、反方证据 `[eN]`、数据是否充分（充分/部分/不足）。
-4. 检查基线率与样本偏差：数据覆盖了多久？是否只有上涨样本？来源是否混杂？
-5. 给出修正后的判断与置信度，并写「可证伪条件」：哪一个可观测指标或事件会直接推翻结论。
+1. First break the thesis under review into 3–6 verifiable claims (for example "revenue accelerating", "main money returning", "trend turning up").
+2. Find primary data for each claim:
+   - Financial claim → `invest_fundamentals` + `invest_calc`.
+   - Price/technical claim → `invest_price_history`, `invest_technicals`, `invest_indicators`.
+   - Flow/event claim → `invest_fund_flow`, `invest_events`, `invest_docs`.
+3. For each claim state explicitly: supporting evidence `[eN]`, counter-evidence `[eN]`, and whether the data is sufficient (sufficient/partial/insufficient).
+4. Check base rates and sample bias: how far back does the data go? Is it only an up-market sample? Are the sources mixed?
+5. Give the revised judgment and confidence, and state the falsification conditions: which observable indicator or event would directly overturn the conclusion.
 
-## 输出
+## Output
 
-- **主张核查表**：主张 | 支持证据 | 反证 | 判定（成立/部分成立/不成立/无法验证）。
-- **最强反方论点**。
-- **修正后的结论与置信度**（原判断 → 修正判断）。
-- **证伪条件与下一步观察指标**。
+- **Claim checklist**: claim | supporting evidence | counter-evidence | verdict (holds / partly holds / fails / unverifiable).
+- **Strongest counter-argument**.
+- **Revised conclusion and confidence** (original judgment → revised judgment).
+- **Falsification conditions and next watch indicators**.

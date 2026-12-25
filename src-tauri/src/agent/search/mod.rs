@@ -78,7 +78,7 @@ fn glob_sync(root: &Path, pattern: &str) -> Result<String, String> {
         .collect::<Vec<_>>();
     if truncated {
         out.push(format!(
-            "…(超过 {MAX_ENTRIES} 个,已截断;用更精确的 pattern)"
+            "…(more than {MAX_ENTRIES} entries, truncated; use a more precise pattern)"
         ));
     }
     Ok(out.join("\n"))
@@ -123,7 +123,7 @@ fn list_sync(root: &Path) -> Result<String, String> {
     let mut out = files.join("\n");
     if truncated {
         out.push_str(&format!(
-            "\n…(超过 {MAX_ENTRIES} 个,已截断;用 path 缩小范围或改用 Glob)"
+            "\n…(more than {MAX_ENTRIES} entries, truncated; narrow with path or use Glob instead)"
         ));
     }
     Ok(out)

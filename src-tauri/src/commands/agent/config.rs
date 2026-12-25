@@ -132,7 +132,7 @@ pub fn agent_default_levels(
 
 /// System prompt for titling: only the title itself, no restating the whole
 /// sentence and no extra punctuation.
-const TITLE_SYSTEM_PROMPT: &str = "你在给一段对话起标题。根据用户的第一条消息，给出一个能概括主题的短标题：不超过 14 个汉字（英文不超过 8 个词），不要引号、不要书名号、不要句末标点、不要「标题：」这类前缀，只输出标题本身。";
+const TITLE_SYSTEM_PROMPT: &str = "You are titling a conversation. From the user's first message, produce a short title that captures its topic: at most 14 Chinese characters (at most 8 words in English); no quotes, no book-title marks, no trailing punctuation, no prefix such as \"Title:\"; output only the title itself.";
 
 /// Titles a session from **its own** first message by asking the model for a
 /// short title.

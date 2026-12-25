@@ -504,7 +504,7 @@ async fn execute_text(
                         "memory" => bundle.memory,
                         "versions" => {
                             if bundle.versions.is_empty() {
-                                "（还没有版本快照）".to_string()
+                                "(no version snapshots yet)".to_string()
                             } else {
                                 bundle
                                     .versions
@@ -518,7 +518,7 @@ async fn execute_text(
                             "# SKILL.md\n\n{}\n\n# MEMORY.md\n\n{}\n\n# versions\n\n{}",
                             bundle.skill,
                             if bundle.memory.trim().is_empty() {
-                                "（空）"
+                                "(empty)"
                             } else {
                                 &bundle.memory
                             },
@@ -540,7 +540,7 @@ async fn execute_text(
             match content {
                 Some(StudyContent::Pdf { .. }) => (
                     false,
-                    "PDF 文本不再提取:请用阅读区截图(⌘⇧E)把页面发给助手".into(),
+                    "PDF text is no longer extracted: send the page to the assistant as a reading-area screenshot (⌘⇧E)".into(),
                 ),
                 Some(StudyContent::Url { url, title }) => {
                     let client = match reqwest::Client::builder()

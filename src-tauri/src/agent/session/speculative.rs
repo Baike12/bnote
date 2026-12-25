@@ -193,7 +193,7 @@ impl Session {
         self.emit(AgentEvent::CompactStart { auto: true });
         let kept = next.len().saturating_sub(candidate.head.len());
         let kept_note = if kept > 0 {
-            format!(" + 保留的 {kept} 条消息")
+            format!(" + {kept} kept messages")
         } else {
             String::new()
         };

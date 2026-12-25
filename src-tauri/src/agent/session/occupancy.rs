@@ -118,7 +118,7 @@ impl Session {
             let occupancy = self.occupancy();
             (occupancy >= warn && occupancy < threshold).then(|| {
                 format!(
-                    "上下文已接近压缩阈值:约 {} / {} tokens",
+                    "Context is approaching the compaction threshold: about {} / {} tokens",
                     super::compaction::format_token_count(occupancy),
                     super::compaction::format_token_count(threshold)
                 )

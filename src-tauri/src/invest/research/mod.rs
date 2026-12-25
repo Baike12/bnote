@@ -27,12 +27,12 @@ pub mod market;
 #[cfg(test)]
 mod tests;
 
-pub const SOURCE_LOCAL_DB: &str = "本地行情库";
-pub const SOURCE_LOCAL_DOCS: &str = "本地文档";
-pub const SOURCE_COMPUTED: &str = "本地计算";
-pub const SOURCE_LEDGER: &str = "预测账本";
-pub const SOURCE_LONGBRIDGE: &str = "长桥";
-pub const SOURCE_LONGBRIDGE_LIVE: &str = "长桥实时";
+pub const SOURCE_LOCAL_DB: &str = "local database";
+pub const SOURCE_LOCAL_DOCS: &str = "local docs";
+pub const SOURCE_COMPUTED: &str = "local compute";
+pub const SOURCE_LEDGER: &str = "forecast ledger";
+pub const SOURCE_LONGBRIDGE: &str = "longbridge";
+pub const SOURCE_LONGBRIDGE_LIVE: &str = "longbridge live";
 
 /// One tool answer: what the evidence header says, and the JSON payload the
 /// model reads.
@@ -67,11 +67,11 @@ pub struct Target {
 }
 
 impl Target {
-    /// "贵州茅台(600519)" / "食品饮料(801120)" / "全市场".
+    /// "贵州茅台(600519)" / "食品饮料(801120)" / "whole market".
     pub fn label(&self) -> String {
         let name = self.name.trim();
         match self.kind {
-            TargetKind::Market => "全市场".to_string(),
+            TargetKind::Market => "whole market".to_string(),
             _ if name.is_empty() || name == self.code => {
                 if self.code.is_empty() {
                     self.scope.clone()
@@ -97,7 +97,7 @@ impl Target {
         match self.kind {
             TargetKind::Stock | TargetKind::Sector => Ok(()),
             _ => Err(format!(
-                "NO_SERIES: 作用域 {} 没有行情序列；请在 stock:<代码> 或 sector:<代码> 作用域下调用，或用 scope 参数指定标的/板块",
+                "NO_SERIES: scope {} has no price series; call it under a stock:<code> or sector:<code> scope, or pass an instrument or sector via the scope argument",
                 self.scope
             )),
         }
@@ -122,7 +122,7 @@ pub fn resolve(conn: &Connection, scope: &str) -> Result<Target, String> {
             kind: TargetKind::Market,
             code: String::new(),
             market: String::new(),
-            name: "全市场".to_string(),
+            name: "whole market".to_string(),
             industry: None,
             sector_code: None,
             sector_name: None,
@@ -130,7 +130,7 @@ pub fn resolve(conn: &Connection, scope: &str) -> Result<Target, String> {
     }
     let Some((kind, code)) = scope.split_once(':') else {
         return Err(format!(
-            "INVALID_SCOPE: {scope}（应为 stock:<代码>、sector:<代码> 或 market）"
+            "INVALID_SCOPE: {scope} (expected stock:<code>, sector:<code> or market)"
         ));
     };
     if !valid_code(code) {
@@ -195,7 +195,7 @@ pub fn resolve(conn: &Connection, scope: &str) -> Result<Target, String> {
             sector_name: None,
         }),
         _ => Err(format!(
-            "INVALID_SCOPE: {scope}（应为 stock:<代码>、sector:<代码> 或 market）"
+            "INVALID_SCOPE: {scope} (expected stock:<code>, sector:<code> or market)"
         )),
     }
 }
@@ -212,7 +212,7 @@ pub fn target_for(
         .filter(|s| !s.is_empty())
         .or_else(|| default_scope.map(str::trim).filter(|s| !s.is_empty()))
         .ok_or_else(|| {
-            "NO_SCOPE: 本次会话没有投资作用域；请用 scope 参数指定 stock:<代码> 或 sector:<代码>"
+            "NO_SCOPE: this session has no invest scope; pass a stock:<code> or sector:<code> scope argument"
                 .to_string()
         })?;
     resolve(conn, scope)
@@ -277,7 +277,7 @@ pub fn sources_of(bars: &[Bar]) -> Vec<String> {
 /// A warning when a window mixes sources: one series with two provenances is
 /// worth naming before the model treats it as one consistent history.
 pub fn mixed_sources_note(sources: &[String]) -> Option<String> {
-    (sources.len() > 1).then(|| format!("数据来源不统一: {}", sources.join("、")))
+    (sources.len() > 1).then(|| format!("mixed data sources: {}", sources.join(", ")))
 }
 
 /// The bar coverage of one target (count, first date, last date, sources).
@@ -335,14 +335,14 @@ pub fn coverage(
 /// skill version. It states what exists so the model neither invents data nor
 /// re-checks the whole database before its first call.
 pub fn session_context(db: Option<&Db>, scope: Option<&str>) -> Option<String> {
-    let mut out = String::from("## 投资研究上下文\n\n");
+    let mut out = String::from("## Invest research context\n\n");
     let Some(scope) = scope.map(str::trim).filter(|s| !s.is_empty()) else {
-        out.push_str("- 当前作用域: 未指定（调用数据工具时用 scope 参数指定 stock:<代码> 或 sector:<代码>）\n");
+        out.push_str("- Current scope: none (pass `scope` to the data tools as stock:<code> or sector:<code>)\n");
         return Some(out);
     };
     let Some(db) = db else {
         out.push_str(&format!(
-            "- 当前作用域: {scope}\n- 本地行情库: 未打开（本会话只能使用文档与技能）\n"
+            "- Current scope: {scope}\n- Local database: not open (this session can only use documents and skills)\n"
         ));
         return Some(out);
     };
@@ -351,58 +351,58 @@ pub fn session_context(db: Option<&Db>, scope: Option<&str>) -> Option<String> {
             Ok(target) => target,
             Err(e) => {
                 return Ok(format!(
-                "- 当前作用域: {scope}（无法解析: {e}）\n- 本地行情库: ~/.bnote/invest/invest.db\n"
+                "- Current scope: {scope} (cannot be resolved: {e})\n- Local database: ~/.bnote/invest/invest.db\n"
             ))
             }
         };
         let mut lines = vec![format!(
-            "- 当前作用域: {}（{} {}）",
+            "- Current scope: {} ({} {})",
             target.scope,
             target.kind_text(),
             target.label()
         )];
         if target.kind == TargetKind::Stock {
-            let mut parts = vec![format!("市场 {}", target.market)];
+            let mut parts = vec![format!("market {}", target.market)];
             if let Some(sector) = &target.sector_code {
                 let name = target.sector_name.as_deref().unwrap_or("");
-                parts.push(format!("板块 {name}({sector})"));
+                parts.push(format!("sector {name}({sector})"));
             }
-            lines.push(format!("- 标的身份: {}", parts.join("，")));
+            lines.push(format!("- Instrument identity: {}", parts.join(", ")));
         }
         lines.push(
-            "- 本地行情库: ~/.bnote/invest/invest.db（研究工具只读本地数据，不访问网络）".into(),
+            "- Local database: ~/.bnote/invest/invest.db (research tools read local data only and never use the network)".into(),
         );
         match coverage(conn, &target) {
             Ok((count, first, last, sources)) => {
                 if count == 0 {
-                    lines.push("- 数据覆盖: 本地还没有该作用域的日线数据".into());
+                    lines.push("- Data coverage: no daily bars for this scope yet".into());
                 } else {
                     let source_text = if sources.is_empty() {
                         String::new()
                     } else {
-                        format!("，来源 {}", sources.join("、"))
+                        format!(", sources {}", sources.join(", "))
                     };
                     lines.push(format!(
-                        "- 数据覆盖: 日线 {count} 根（{} 至 {}）{source_text}",
+                        "- Data coverage: {count} daily bars ({} to {}){source_text}",
                         first.unwrap_or_default(),
                         last.unwrap_or_default(),
                     ));
                 }
             }
-            Err(e) => lines.push(format!("- 数据覆盖: 读取失败（{e}）")),
+            Err(e) => lines.push(format!("- Data coverage: read failed ({e})")),
         }
         if target.kind == TargetKind::Stock {
             if let Ok(Some(snap)) = instruments::get_snapshot(conn, &target.market, &target.code) {
                 let price = snap
                     .price
                     .map(|p| format!("{p}"))
-                    .unwrap_or_else(|| "无现价".into());
+                    .unwrap_or_else(|| "no price".into());
                 lines.push(format!(
-                    "- 快照: 现价 {price}，抓取于 {}",
+                    "- Snapshot: price {price}, fetched at {}",
                     crate::invest::risk::iso_from_unix(snap.fetched_at)
                 ));
             } else {
-                lines.push("- 快照: 本地没有快照数据".into());
+                lines.push("- Snapshot: no snapshot data locally".into());
             }
             let reports = instruments::financials(conn, &target.market, &target.code, 16)
                 .map(|v| v.len())
@@ -410,7 +410,9 @@ pub fn session_context(db: Option<&Db>, scope: Option<&str>) -> Option<String> {
             let flow = instruments::fund_flow(conn, &target.market, &target.code, 120)
                 .map(|v| v.len())
                 .unwrap_or(0);
-            lines.push(format!("- 财务 {reports} 期，资金流 {flow} 个交易日"));
+            lines.push(format!(
+                "- Financials: {reports} periods, fund flow: {flow} trading days"
+            ));
         }
         let events = ingest::list_events(conn, &target.scope, 50)
             .map(|v| v.len())
@@ -418,32 +420,34 @@ pub fn session_context(db: Option<&Db>, scope: Option<&str>) -> Option<String> {
         let docs_count = docs::list_by_scope(conn, &target.scope)
             .map(|v| v.len())
             .unwrap_or(0);
-        lines.push(format!("- 事件 {events} 条，本地文档 {docs_count} 篇"));
+        lines.push(format!("- Events: {events}, local documents: {docs_count}"));
         let forecasts = ledger::list(conn, &target.scope, 500).unwrap_or_default();
         let settled = forecasts.iter().filter(|f| f.score.is_some()).count();
         if !forecasts.is_empty() {
             lines.push(format!(
-                "- 预测账本: {} 条预测（已结算 {settled} 条）",
+                "- Forecast ledger: {} forecasts ({settled} settled)",
                 forecasts.len()
             ));
         }
         let root = crate::invest::root_dir();
         match skill::read_bundle(&root, &target.scope) {
             Ok(bundle) => lines.push(format!(
-                "- 作用域技能: v{}（用 read_skill 读取 SKILL.md 与 MEMORY.md）",
+                "- Scope skill: v{} (use read_skill to read SKILL.md and MEMORY.md)",
                 bundle.version
             )),
-            Err(_) => lines.push("- 作用域技能: 尚未建立（用 read_skill 查看或按需维护）".into()),
+            Err(_) => lines.push(
+                "- Scope skill: not created yet (inspect or maintain it with read_skill)".into(),
+            ),
         }
         if target.kind == TargetKind::Market {
             lines.push(
-                "- 注意: market 作用域没有行情序列；行情、指标、风险与预测工具请用 scope 参数指定具体标的或板块"
+                "- Note: the market scope has no price series; pass a concrete instrument or sector via `scope` to the quote, indicator, risk and forecast tools"
                     .into(),
             );
         }
         if target.kind == TargetKind::Other {
             lines.push(
-                "- 注意: 该作用域没有行情序列；数据工具只支持 stock:、sector: 与 market".into(),
+                "- Note: this scope has no price series; the data tools support stock:, sector: and market only".into(),
             );
         }
         Ok(lines.join("\n"))
@@ -451,7 +455,7 @@ pub fn session_context(db: Option<&Db>, scope: Option<&str>) -> Option<String> {
     match info {
         Ok(text) => out.push_str(&text),
         Err(e) => out.push_str(&format!(
-            "- 当前作用域: {scope}\n- 本地行情库读取失败: {e}\n"
+            "- Current scope: {scope}\n- Local database read failed: {e}\n"
         )),
     }
     if !out.ends_with('\n') {

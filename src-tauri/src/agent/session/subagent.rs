@@ -19,7 +19,7 @@ impl Session {
             .trim()
             .to_string();
         if prompt.is_empty() {
-            return ToolOutput::text(false, tool_use_error("prompt 不能为空"));
+            return ToolOutput::text(false, tool_use_error("prompt must not be empty"));
         }
         let description = input["description"]
             .as_str()
@@ -41,7 +41,7 @@ impl Session {
         if fork && def_id != "fork" {
             return ToolOutput::text(
                 false,
-                tool_use_error("fork: true 与 subagent_type 不能同时给出"),
+                tool_use_error("fork: true and subagent_type cannot be given together"),
             );
         }
         // Whitelist: empty = every definition is allowed; otherwise the id must
@@ -50,7 +50,7 @@ impl Session {
             return ToolOutput::text(
                 false,
                 tool_use_error(format!(
-                    "子代理 {} 不在允许列表 [{}] 内",
+                    "subagent {} is not in the allowed list [{}]",
                     def_id,
                     self.def.subagents.join(", ")
                 )),
@@ -62,7 +62,7 @@ impl Session {
             AgentDefinition {
                 id: "fork".into(),
                 name: "Fork".into(),
-                description: "Forked worker:继承当前对话上下文(共享前缀缓存),适合开放式调研或需要多处改动的实现,只回报最终结论。".into(),
+                description: "Forked worker: inherits the current conversation context (sharing its prefix cache); suited to open-ended research or implementations touching several places, and reports only its final conclusion.".into(),
                 tools: Some(self.def.effective_tools()),
                 ..Default::default()
             }
@@ -533,8 +533,8 @@ impl Session {
                 // reason a 20-round exploration answered with one sentence).
                 let work = count_tool_uses(&runner_child.history());
                 report = match &loop_result {
-                    Err(e) => format!("(子代理在产出报告前中止: {e})"),
-                    _ => format!("(子代理没有产出报告;执行了 {work} 次工具调用)"),
+                    Err(e) => format!("(the subagent stopped before producing a report: {e})"),
+                    _ => format!("(the subagent produced no report; it made {work} tool calls)"),
                 };
             }
             let usage = runner_child.last_usage.lock().map(|g| *g).unwrap_or(None);

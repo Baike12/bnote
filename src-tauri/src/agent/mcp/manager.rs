@@ -136,11 +136,18 @@ impl McpManager {
                 };
                 let mut fresh = match McpConnection::connect(server, cfg).await {
                     Ok(conn) => conn,
-                    Err(e) => return Err(format!("{}; 重连 {} 失败: {}", error, server, e)),
+                    Err(e) => {
+                        return Err(format!("{}; reconnect to {} failed: {}", error, server, e))
+                    }
                 };
                 match fresh.list_tools().await {
                     Ok(list) => self.replace_server_tools(server, list),
-                    Err(e) => return Err(format!("{}; 重连后取工具列表失败: {}", error, e)),
+                    Err(e) => {
+                        return Err(format!(
+                            "{}; listing tools after reconnect failed: {}",
+                            error, e
+                        ))
+                    }
                 }
                 *c = fresh;
                 c.call_tool(tool, args).await

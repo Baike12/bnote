@@ -125,7 +125,7 @@ pub fn rule_forecast(bars: &[Bar], as_of: &str, horizon: usize) -> Result<Predic
         expected_move: expected,
         confidence: conf,
         rationale: format!(
-            "规则回放:5日动量 {:+.2}%,近3日量比 {:.2},预测方向 {}。",
+            "Rule replay: 5-day momentum {:+.2}%, last-3-day volume ratio {:.2}, predicted direction {}.",
             momentum * 100.0,
             volume_expansion,
             direction

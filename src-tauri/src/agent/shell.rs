@@ -459,8 +459,8 @@ fn clipped_tail(job: &Job, n: usize) -> String {
     let source = job
         .output_file
         .as_ref()
-        .map(|path| format!("完整输出: {}", path.display()))
-        .unwrap_or_else(|| format!("完整输出请用 TaskOutput(task_id: \"{}\")", job.id));
+        .map(|path| format!("full output: {}", path.display()))
+        .unwrap_or_else(|| format!("full output: use TaskOutput(task_id: \"{}\")", job.id));
     format!("{body}\n…({source})")
 }
 
@@ -498,7 +498,7 @@ fn head_tail(s: &str, n: usize) -> (String, bool) {
     let omitted = start.saturating_sub(cut);
     (
         format!(
-            "{}\n…[中间省略 {} 字节]\n{}",
+            "{}\n…[{} bytes omitted in the middle]\n{}",
             &s[..cut],
             omitted,
             &s[start..]

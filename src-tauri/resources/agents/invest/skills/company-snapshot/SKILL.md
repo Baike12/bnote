@@ -1,20 +1,20 @@
 ---
 name: company-snapshot
-description: 公司基础画像：用本地快照、财务多期、资金流、事件与文档快速刻画标的的业务、盈利、估值与近期动态，并标明数据缺口。
+description: Company profile — use the local snapshot, multi-period financials, fund flow, events and documents to quickly characterize the instrument's business, earnings, valuation and recent developments, and name the data gaps.
 ---
 
-# 公司快照
+# Company snapshot
 
-1. `invest_quote`：现价、涨跌幅、估值（PE/PB）、市值、币种与快照时间；没有快照时明确说明只用日线收盘。
-2. `invest_fundamentals`：取 8 期左右，比较营收与净利润同比、扣非与净利润、经营现金流与净利润、毛利率/净利率/ROE、资产负债率与流动比率。用 `invest_calc` 计算需要的变化率或比值，不心算。
-3. `invest_fund_flow`：最近 20 个交易日主力净流入与总净流入，判断资金方向是否与价格一致。
-4. `invest_events` 与 `invest_docs`（`query` 搜主题，或 `path` 读 `README.md` / `analysis.md`）：补充业务与近期变化。
-5. `invest_returns_risk`：给出波动率、最大回撤与相对板块的表现作为风险底色。
+1. `invest_quote`: current price, change percent, valuation (PE/PB), market cap, currency and snapshot time; when there is no snapshot, state explicitly that only the daily close is used.
+2. `invest_fundamentals`: around 8 periods; compare revenue and net profit YoY, deducted profit vs net profit, operating cash flow vs net profit, gross/net margin, ROE, debt ratio and current ratio. Use `invest_calc` for the changes and ratios; never do mental math.
+3. `invest_fund_flow`: main net inflow and total net inflow over the last 20 trading days; judge whether the flow direction agrees with price.
+4. `invest_events` and `invest_docs` (`query` to search topics, or `path` to read `README.md` / `analysis.md`): fill in the business and recent changes.
+5. `invest_returns_risk`: give volatility, maximum drawdown and performance versus the sector as the risk backdrop.
 
-## 输出
+## Output
 
-- **公司/标的概览**：名称、代码、市场、行业、板块。
-- **盈利与质量**：带 `[eN]` 的数字与变化方向。
-- **估值与价格**：当前价格、估值倍数（若快照有）、近期涨跌。
-- **资金与事件**：资金流向、值得注意的事件。
-- **数据缺口**：缺失的报告期、快照或文档。
+- **Company/instrument overview**: name, code, market, industry, sector.
+- **Earnings and quality**: figures with `[eN]` and the direction of change.
+- **Valuation and price**: current price, valuation multiples (when the snapshot has them), recent moves.
+- **Fund flow and events**: flow direction, notable events.
+- **Data gaps**: missing report periods, snapshot or documents.

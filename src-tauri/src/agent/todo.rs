@@ -29,10 +29,13 @@ pub fn replace_list(
     input: &serde_json::Value,
 ) -> Result<String, String> {
     let Some(items) = input["todos"].as_array() else {
-        return Err("input 要有 todos 数组".into());
+        return Err("input must include a todos array".into());
     };
     if items.len() > 50 {
-        return Err(format!("todos 最多 50 项(收到 {})", items.len()));
+        return Err(format!(
+            "todos allows at most 50 items (got {})",
+            items.len()
+        ));
     }
     let mut parsed = Vec::with_capacity(items.len());
     for (i, raw) in items.iter().enumerate() {
@@ -42,12 +45,12 @@ pub fn replace_list(
             .trim()
             .to_string();
         if content.is_empty() {
-            return Err(format!("todos[{}].content 不能为空", i));
+            return Err(format!("todos[{}].content must not be empty", i));
         }
         let status = raw["status"].as_str().unwrap_or_default();
         if !TODO_STATUSES.contains(&status) {
             return Err(format!(
-                "todos[{}].status 必须是 {} 之一(收到 {:?})",
+                "todos[{}].status must be one of {} (got {:?})",
                 i,
                 TODO_STATUSES.join("/"),
                 status
@@ -70,7 +73,10 @@ pub fn replace_list(
     }
     let in_progress = parsed.iter().filter(|t| t.status == "in_progress").count();
     if in_progress > 1 {
-        return Err(format!("同时只能有一项 in_progress(收到 {})", in_progress));
+        return Err(format!(
+            "only one item may be in_progress at a time (got {})",
+            in_progress
+        ));
     }
     let summary = summarize(&parsed);
     *current = parsed;
@@ -83,7 +89,7 @@ fn list_lines(todos: &[TodoItem]) -> String {
     for item in todos {
         let (mark, suffix) = match item.status.as_str() {
             "completed" => ("[x]", ""),
-            "in_progress" => ("[>]", "  (进行中)"),
+            "in_progress" => ("[>]", "  (in progress)"),
             _ => ("[ ]", ""),
         };
         out.push_str(&format!("- {mark} {}{suffix}\n", item.content));
@@ -95,7 +101,7 @@ fn list_lines(todos: &[TodoItem]) -> String {
 /// the items between calls (the list lives in the session, not its context).
 fn summarize(todos: &[TodoItem]) -> String {
     if todos.is_empty() {
-        return "(清单已清空)".into();
+        return "(todo list cleared)".into();
     }
     let done = todos.iter().filter(|t| t.status == "completed").count();
     let active = todos
@@ -103,11 +109,11 @@ fn summarize(todos: &[TodoItem]) -> String {
         .find(|t| t.status == "in_progress")
         .map(|t| t.active_form.clone())
         .unwrap_or_default();
-    let head = format!("清单已更新:{}/{} 完成", done, todos.len());
+    let head = format!("Todo list updated: {}/{} done", done, todos.len());
     let head = if active.is_empty() {
         head
     } else {
-        format!("{};当前:{active}", head)
+        format!("{head}; current: {active}")
     };
     format!("{head}\n{}", list_lines(todos))
 }
@@ -156,10 +162,14 @@ pub fn render(todos: &[TodoItem]) -> Vec<TodoItem> {
 /// keeps the plan honest.
 pub fn text(todos: &[TodoItem]) -> String {
     if todos.is_empty() {
-        return "(清单为空)".into();
+        return "(todo list is empty)".into();
     }
     let done = todos.iter().filter(|t| t.status == "completed").count();
-    format!("清单:{done}/{} 完成\n{}", todos.len(), list_lines(todos))
+    format!(
+        "Todo list: {done}/{} done\n{}",
+        todos.len(),
+        list_lines(todos)
+    )
 }
 
 /// The todo list of one session on disk: it survives a restart, so the panel
@@ -199,12 +209,13 @@ pub fn load(path: &std::path::Path) -> Vec<TodoItem> {
 /// leave half a JSON that `load` would silently drop.
 pub fn save(path: &std::path::Path, todos: &[TodoItem]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("建目录失败: {e}"))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("failed to create directory: {e}"))?;
     }
-    let body = serde_json::to_string_pretty(todos).map_err(|e| format!("序列化失败: {e}"))?;
+    let body =
+        serde_json::to_string_pretty(todos).map_err(|e| format!("failed to serialize: {e}"))?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, body).map_err(|e| format!("写入失败: {e}"))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("替换失败: {e}"))
+    std::fs::write(&tmp, body).map_err(|e| format!("failed to write: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("failed to replace: {e}"))
 }
 
 #[cfg(test)]
@@ -234,7 +245,7 @@ mod tests {
             "active_form falls back to content"
         );
         assert!(out.contains("1/3"), "{}", out);
-        assert!(out.contains("当前:修 bug"), "{}", out);
+        assert!(out.contains("current: 修 bug"), "{}", out);
         assert!(out.contains("- [x] 读代码"), "{}", out);
         assert!(out.contains("- [ ] 跑测试"), "{}", out);
         assert_eq!(render(&current).len(), 3);
@@ -342,16 +353,16 @@ mod tests {
 
     #[test]
     fn the_read_back_text_shows_every_state() {
-        assert_eq!(text(&[]), "(清单为空)");
+        assert_eq!(text(&[]), "(todo list is empty)");
         let todos = vec![
             item("读代码", "completed"),
             item("修 bug", "in_progress"),
             item("跑测试", "pending"),
         ];
         let out = text(&todos);
-        assert!(out.starts_with("清单:1/3 完成"), "{out}");
+        assert!(out.starts_with("Todo list: 1/3 done"), "{out}");
         assert!(out.contains("- [x] 读代码"), "{out}");
-        assert!(out.contains("- [>] 修 bug  (进行中)"), "{out}");
+        assert!(out.contains("- [>] 修 bug  (in progress)"), "{out}");
         assert!(out.contains("- [ ] 跑测试"), "{out}");
     }
 
@@ -382,7 +393,7 @@ mod tests {
         }];
         let out = replace_list(&mut current, &input(json!([]))).unwrap();
         assert!(current.is_empty());
-        assert!(out.contains("清空"), "{}", out);
+        assert!(out.contains("cleared"), "{}", out);
         assert!(
             replace_list(&mut current, &json!({})).is_err(),
             "missing todos key"

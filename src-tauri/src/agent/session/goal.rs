@@ -52,7 +52,7 @@ impl Session {
     fn store_goal(&self, goal: &Goal) {
         if let Err(e) = self.save_goal(Some(goal)) {
             self.emit(AgentEvent::Notice {
-                text: format!("目标未能写入磁盘:{e}(重启后会丢失)"),
+                text: format!("failed to write the goal to disk: {e} (it will be lost on restart)"),
             });
         }
         self.emit_goal();
@@ -92,14 +92,17 @@ impl Session {
         replace: bool,
     ) -> Result<(), String> {
         if !self.goal_capable() {
-            return Err("GOAL_UNSUPPORTED: 当前会话模式不支持目标".into());
+            return Err("GOAL_UNSUPPORTED: this session mode does not support goals".into());
         }
         let next = Goal::new(objective, token_budget)?;
         {
             let guard = self.goal.lock().map_err(|e| e.to_string())?;
             if let Some(existing) = guard.as_ref() {
                 if existing.status.unfinished() && !replace {
-                    return Err("GOAL_EXISTS: 已有未完成的目标,确认替换后再试".into());
+                    return Err(
+                        "GOAL_EXISTS: an unfinished goal exists; confirm replacement and retry"
+                            .into(),
+                    );
                 }
             }
         }
@@ -126,7 +129,7 @@ impl Session {
         let saved = {
             let mut guard = self.goal.lock().map_err(|e| e.to_string())?;
             let Some(goal) = guard.as_mut() else {
-                return Err("GOAL_NONE: 当前会话没有目标".into());
+                return Err("GOAL_NONE: this session has no goal".into());
             };
             if let Some(text) = objective {
                 goal.objective = goal_model::validate_objective(text)?;
@@ -153,25 +156,27 @@ impl Session {
         let saved = {
             let mut guard = self.goal.lock().map_err(|e| e.to_string())?;
             let Some(goal) = guard.as_mut() else {
-                return Err("GOAL_NONE: 当前会话没有目标".into());
+                return Err("GOAL_NONE: this session has no goal".into());
             };
             match action {
                 "pause" => {
                     if matches!(goal.status, GoalStatus::Complete) {
-                        return Err("GOAL_COMPLETE: 目标已完成,不能暂停".into());
+                        return Err(
+                            "GOAL_COMPLETE: the goal is complete and cannot be paused".into()
+                        );
                     }
-                    goal.pause("用户暂停");
+                    goal.pause("paused by the user");
                 }
                 "resume" => goal.resume()?,
                 "complete" => {
                     if goal.status != GoalStatus::Complete {
                         goal.status = GoalStatus::Complete;
-                        goal.evidence = "用户确认完成".into();
+                        goal.evidence = "confirmed complete by the user".into();
                         goal.note.clear();
                         goal.updated_at = goal_model::now_ms();
                     }
                 }
-                other => return Err(format!("GOAL_ACTION: 未知操作 {other:?}")),
+                other => return Err(format!("GOAL_ACTION: unknown action {other:?}")),
             }
             goal.clone()
         };
@@ -224,10 +229,10 @@ impl Session {
         if status == "complete" {
             ToolOutput::text(
                 true,
-                "完成声明已记录。本轮结束后会由独立校验请求核对;通过后目标才算完成。",
+                "Completion claim recorded. An independent verification request will check it after this turn ends; the goal counts as complete only once it passes.",
             )
         } else {
-            ToolOutput::text(true, "目标已标记为阻塞。")
+            ToolOutput::text(true, "The goal is marked blocked.")
         }
     }
 
@@ -251,7 +256,7 @@ impl Session {
                     .token_budget
                     .is_some_and(|budget| budget > 0 && goal.tokens_used >= budget);
             if crossed {
-                goal.budget_limit("token 预算已用尽");
+                goal.budget_limit("token budget exhausted");
             }
             crossed
         };
@@ -291,12 +296,15 @@ impl Session {
                 return;
             }
             match step {
-                goal_model::AfterTurn::Pause => goal.pause("用户停止,目标已暂停"),
-                goal_model::AfterTurn::Block => {
-                    goal.block(&format!("本轮失败:{}", error.unwrap_or("未知错误")))
+                goal_model::AfterTurn::Pause => {
+                    goal.pause("stopped by the user; the goal is paused")
                 }
+                goal_model::AfterTurn::Block => goal.block(&format!(
+                    "turn failed: {}",
+                    error.unwrap_or("unknown error")
+                )),
                 goal_model::AfterTurn::Exhaust => {
-                    goal.budget_limit(&current.budget_reason().unwrap_or("预算已用尽"))
+                    goal.budget_limit(&current.budget_reason().unwrap_or("budget exhausted"))
                 }
                 _ => {}
             }
@@ -366,25 +374,25 @@ impl Session {
                 Verdict::Pass(reason) => {
                     goal.status = GoalStatus::Complete;
                     goal.note = if reason.is_empty() {
-                        "独立校验通过".into()
+                        "independent verification passed".into()
                     } else {
-                        format!("独立校验通过:{reason}")
+                        format!("independent verification passed: {reason}")
                     };
                 }
                 Verdict::Fail(reason) => {
                     goal.status = GoalStatus::Active;
                     goal.stalled_turns = 0;
                     goal.note = format!(
-                        "校验未通过:{}",
+                        "verification failed: {}",
                         if reason.is_empty() {
-                            "证据不足"
+                            "insufficient evidence"
                         } else {
                             &reason
                         }
                     );
                 }
                 Verdict::Error(message) => {
-                    goal.pause(&format!("完成校验失败:{message}"));
+                    goal.pause(&format!("completion verification failed: {message}"));
                 }
             }
             goal.clone()
@@ -392,9 +400,9 @@ impl Session {
         self.store_goal(&saved);
         self.emit(AgentEvent::Notice {
             text: match &saved.status {
-                GoalStatus::Complete => "目标校验通过,已完成".into(),
-                GoalStatus::Active => "目标校验未通过,继续工作".into(),
-                _ => format!("目标已暂停:{}", saved.note),
+                GoalStatus::Complete => "Goal verification passed; complete".into(),
+                GoalStatus::Active => "Goal verification failed; continuing work".into(),
+                _ => format!("Goal paused: {}", saved.note),
             },
         });
     }
@@ -484,7 +492,7 @@ impl Session {
         };
         self.push_history(ChatItem::user_text(&message));
         self.emit(AgentEvent::Notice {
-            text: format!("目标续跑({turn_no}/{max_turns})"),
+            text: format!("Goal continuation ({turn_no}/{max_turns})"),
         });
         self.emit(AgentEvent::TurnStart {
             items: self.history().len(),

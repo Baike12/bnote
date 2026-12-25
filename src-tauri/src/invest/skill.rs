@@ -402,27 +402,27 @@ fn register_skill_docs(
 fn scaffold_text(scope: &str) -> String {
     format!(
         r#"---
-name: {scope} 走势预测技能
+name: {scope} forecast skill
 scope: {scope}
 version: 1
 horizon: 5
 ---
-# 走势预测技能
+# Forecast skill
 
-## 市场状态假设
-- （由 Agent 在分析时填写：当前大盘/板块环境）
+## Market regime assumptions
+- (Filled in by the agent during analysis: the current market/sector environment)
 
-## 信号 → 方向规则
-- 每条规则必须具体可验证（指标 + 阈值 + 方向 + 置信度）。
+## Signal -> direction rules
+- Every rule must be concrete and verifiable (indicator + threshold + direction + confidence).
 
-## 仓位与风控
-- （止损与仓位建议）
+## Position sizing and risk control
+- (Stop-loss and position sizing guidance)
 
-## 已知失效模式
-- （由预测验证循环沉淀：这套规则在什么情况下错得最惨）
+## Known failure modes
+- (Distilled by the forecast verification loop: when these rules were most wrong)
 
-## 输出契约
-- 必须输出 JSON：{{"direction":"up|down|flat","expected_move":0.03,"confidence":0.6,"rationale":"…"}}
+## Output contract
+- Must output JSON: {{"direction":"up|down|flat","expected_move":0.03,"confidence":0.6,"rationale":"…"}}
 
 {LEARNED_START}
 {LEARNED_END}
@@ -435,16 +435,16 @@ fn memory_scaffold_text(scope: &str) -> String {
         r#"---
 scope: {scope}
 ---
-# 标的记忆
+# Instrument memory
 
-## 历史事实
-- （已核实的关键事实，时间倒序）
+## Historical facts
+- (Verified key facts, newest first)
 
-## 事件日历
-- （已知将发生的事件：财报、股东会、解禁…）
+## Event calendar
+- (Known upcoming events: earnings, shareholder meetings, lock-up expiries, ...)
 
-## 已证伪假设
-- （被预测验证循环推翻的假设，避免重蹈）
+## Falsified hypotheses
+- (Hypotheses refuted by the forecast verification loop, so they are not repeated)
 "#
     )
 }
@@ -484,16 +484,16 @@ mod tests {
         let root = temp_vault("rw");
         let bundle = read(&conn, &root, "stock:600519").unwrap();
         assert_eq!(bundle.version, 1);
-        assert!(bundle.skill.contains("## 信号 → 方向规则"));
+        assert!(bundle.skill.contains("## Signal -> direction rules"));
         assert!(bundle.skill.contains(LEARNED_START));
-        assert!(bundle.memory.contains("## 已证伪假设"));
+        assert!(bundle.memory.contains("## Falsified hypotheses"));
 
         let v = write(
             &conn,
             &root,
             "stock:600519",
             &bundle.skill.replace(
-                "每条规则必须具体可验证（指标 + 阈值 + 方向 + 置信度）。",
+                "Every rule must be concrete and verifiable (indicator + threshold + direction + confidence).",
                 "当 5 日均线向下且量比>1.2 时看跌，置信度 0.6。",
             ),
             &bundle.memory,
@@ -540,7 +540,7 @@ mod tests {
         assert!(block.contains("LME 铜价"), "block: {block:?}");
         assert!(block.contains("OVERRIDE"));
         // The strategy sections are untouched by learned appends.
-        assert!(bundle.skill.contains("## 输出契约"));
+        assert!(bundle.skill.contains("## Output contract"));
 
         // Replace requires an existing anchor.
         assert!(apply_learned_edit(&root, "sector:801050", "不存在的锚点", "x", true).is_err());

@@ -15,7 +15,7 @@ fn require_stock(target: &Target, what: &str) -> Result<(), String> {
     match target.kind {
         TargetKind::Stock => Ok(()),
         _ => Err(format!(
-            "INVALID_SCOPE: {what}只有股票作用域有数据；当前作用域是 {}",
+            "INVALID_SCOPE: {what} is only available for stock scopes; the current scope is {}",
             target.scope
         )),
     }
@@ -32,14 +32,14 @@ fn truncate_chars(text: &str, max: usize) -> String {
 
 /// Financial report periods of a stock, newest first.
 pub fn financials(conn: &Connection, target: &Target, limit: usize) -> Result<Answer, String> {
-    require_stock(target, "财务数据")?;
+    require_stock(target, "financial data")?;
     let reports = instruments::financials(conn, &target.market, &target.code, limit.clamp(1, 16))?;
     let unit = price_unit(conn, target);
     let mut notes = vec![format!(
-        "金额字段单位为{unit}；同比、利润率、ROE/ROA、资产负债率等比率字段为 0–1 小数（0.25 表示 25%）"
+        "amount fields are in {unit}; yoy, margins, ROE/ROA and debt ratio are 0-1 fractions (0.25 means 25%)"
     )];
     if reports.is_empty() {
-        notes.push("本地数据库没有该标的的财务数据".to_string());
+        notes.push("the local database has no financial data for this instrument".to_string());
     }
     let as_of = reports
         .first()
@@ -52,7 +52,7 @@ pub fn financials(conn: &Connection, target: &Target, limit: usize) -> Result<An
         "code": target.code,
         "count": reports.len(),
         "reports": data_reports,
-        "units": format!("金额单位为{unit}；比率为 0–1 小数"),
+        "units": format!("amounts are in {unit}; ratios are 0-1 fractions"),
         "notes": notes,
     });
     Ok(Answer {
@@ -65,14 +65,14 @@ pub fn financials(conn: &Connection, target: &Target, limit: usize) -> Result<An
 
 /// Recent fund-flow days of a stock, oldest first, with the window's sums.
 pub fn fund_flow(conn: &Connection, target: &Target, limit: usize) -> Result<Answer, String> {
-    require_stock(target, "资金流数据")?;
+    require_stock(target, "fund flow data")?;
     let days = instruments::fund_flow(conn, &target.market, &target.code, limit.clamp(1, 120))?;
     let unit = price_unit(conn, target);
     let mut notes = vec![format!(
-        "金额单位为{unit}；change_ratio、net_ratio、main_ratio、turnover 为 0–1 小数；main_net 为主力净流入，net_amount 为总净流入"
+        "amounts are in {unit}; change_ratio, net_ratio, main_ratio and turnover are 0-1 fractions; main_net is the main-force net inflow, net_amount is the total net inflow"
     )];
     if days.is_empty() {
-        notes.push("本地数据库没有该标的的资金流数据".to_string());
+        notes.push("the local database has no fund flow data for this instrument".to_string());
     }
     let main_sum: Option<f64> = {
         let values: Vec<f64> = days.iter().filter_map(|d| d.main_net).collect();
@@ -97,7 +97,7 @@ pub fn fund_flow(conn: &Connection, target: &Target, limit: usize) -> Result<Ans
             "net_amount_sum": net_sum,
         },
         "days": data_days,
-        "units": format!("金额单位为{unit}；比率为 0–1 小数"),
+        "units": format!("amounts are in {unit}; ratios are 0-1 fractions"),
         "notes": notes,
     });
     Ok(Answer {
@@ -113,7 +113,10 @@ pub fn events(conn: &Connection, target: &Target, limit: usize) -> Result<Answer
     let events = ingest::list_events(conn, &target.scope, limit.clamp(1, 50))?;
     let mut notes: Vec<String> = Vec::new();
     if events.is_empty() {
-        notes.push("本地事件库没有该作用域的记录；可用 invest_docs 查本地文档".to_string());
+        notes.push(
+            "the local event store has no records for this scope; use invest_docs to search local documents"
+                .to_string(),
+        );
     }
     let mut rows = Vec::new();
     for event in &events {
@@ -176,14 +179,17 @@ pub fn instruments(
                 members.retain(|i| i.watch);
             }
             if members.is_empty() {
-                notes.push(format!("板块 {code} 没有符合条件的成分股记录"));
+                notes.push(format!("sector {code} has no matching member records"));
             }
             members
         }
         None => {
             let found = instruments::list(conn, query, watch, limit)?;
             if found.is_empty() {
-                notes.push("本地标的列表没有匹配的记录；可换代码前缀或名称关键词".to_string());
+                notes.push(
+                    "the local instrument list has no match; try a code prefix or a name keyword"
+                        .to_string(),
+                );
             }
             found
         }
@@ -204,10 +210,10 @@ pub fn instruments(
         .map(|s| json!({ "code": s.code, "name": s.name, "level": s.level, "parent": s.parent }))
         .collect();
     let label = match (&sector_code, query.is_empty()) {
-        (Some(code), _) => format!("板块 {code} 成分股"),
-        (None, false) => format!("搜索 {query}"),
-        (None, true) if watch => "关注列表".to_string(),
-        (None, true) => "标的列表".to_string(),
+        (Some(code), _) => format!("sector {code} members"),
+        (None, false) => format!("search {query}"),
+        (None, true) if watch => "watchlist".to_string(),
+        (None, true) => "instrument list".to_string(),
     };
     let data_instruments =
         serde_json::to_value(&found).map_err(|e| format!("JSON_FAILED: instruments: {e}"))?;
@@ -245,7 +251,9 @@ pub fn docs(
         let truncated = total > 20_000;
         let mut notes = Vec::new();
         if truncated {
-            notes.push(format!("文档共 {total} 字符，已截断为前 20000 字符"));
+            notes.push(format!(
+                "document has {total} characters; truncated to the first 20000 characters"
+            ));
         }
         let data = json!({
             "path": path,
@@ -276,7 +284,7 @@ pub fn docs(
             let snippet = match docs::read_doc(root, &doc.rel_path) {
                 Ok(body) => docs::snippet_around(&body, query, 80),
                 Err(e) => {
-                    notes.push(format!("{} 无法读取: {e}", doc.rel_path));
+                    notes.push(format!("{} could not be read: {e}", doc.rel_path));
                     String::new()
                 }
             };
@@ -289,7 +297,9 @@ pub fn docs(
             }));
         }
         if hits.is_empty() {
-            notes.push(format!("本地文档索引没有匹配 {query} 的文档"));
+            notes.push(format!(
+                "the local document index has no document matching {query}"
+            ));
         }
         let count = hits.len();
         let data = json!({
@@ -300,7 +310,7 @@ pub fn docs(
             "notes": notes,
         });
         return Ok(Answer {
-            label: format!("搜索 {query}"),
+            label: format!("search {query}"),
             as_of: None,
             source: SOURCE_LOCAL_DOCS,
             data,
@@ -310,7 +320,10 @@ pub fn docs(
         let list = docs::list_by_scope(conn, scope)?;
         let mut notes: Vec<String> = Vec::new();
         if list.is_empty() {
-            notes.push("本地文档索引没有该作用域的文档；可先在投资界面刷新文档索引".to_string());
+            notes.push(
+                "the local document index has no documents for this scope; refresh the document index in the invest view first"
+                    .to_string(),
+            );
         }
         let count = list.len();
         let rows = list.into_iter().take(limit.max(20)).collect::<Vec<_>>();
@@ -321,11 +334,11 @@ pub fn docs(
             "notes": notes,
         });
         return Ok(Answer {
-            label: format!("{scope} 文档列表"),
+            label: format!("{scope} document list"),
             as_of: None,
             source: SOURCE_LOCAL_DOCS,
             data,
         });
     }
-    Err("INVALID_INPUT: 需要 path、query、scope 三个参数之一".to_string())
+    Err("INVALID_INPUT: pass exactly one of path, query or scope".to_string())
 }

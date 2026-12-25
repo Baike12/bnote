@@ -54,9 +54,9 @@ impl JobKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            JobKind::Shell => "命令",
-            JobKind::Agent => "子代理",
-            JobKind::Terminal => "终端",
+            JobKind::Shell => "command",
+            JobKind::Agent => "subagent",
+            JobKind::Terminal => "terminal",
         }
     }
 }

@@ -17,6 +17,20 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// keeps that from turning into a Vec the size of the file.
 const MAX_MATCHES_PER_FILE: usize = 10_000;
 
+/// `1 file` / `2 files` / `2 matches`: counts read naturally in the note.
+fn plural(n: usize, noun: &str) -> String {
+    if n == 1 {
+        return format!("1 {noun}");
+    }
+    let sibilant =
+        noun.ends_with('s') || noun.ends_with('x') || noun.ends_with("ch") || noun.ends_with("sh");
+    if sibilant {
+        format!("{n} {noun}es")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
 /// What a Grep call asks for beyond the pattern: the `rg` flags the model uses,
 /// named the way Claude Code names them. The default output is
 /// `files_with_matches`, as in CC: the model sees which files matched before
@@ -351,44 +365,49 @@ impl GrepRun<'_> {
             // stopped.
             let _ = writeln!(
                 out,
-                "…(已截断:本页 {} 条;下一段 offset 为 {};用 path、glob、type 或 head_limit 缩小范围)",
+                "…(truncated: {} rows on this page; next offset is {}; narrow the scope with path, glob, type or head_limit)",
                 self.emitted,
                 self.skipped + self.emitted
             );
         } else if self.out.is_empty() {
             let _ = writeln!(
                 out,
-                "(offset {} 跳过了全部 {} 条结果)",
-                self.options.offset, self.skipped
+                "(offset {} skipped all {})",
+                self.options.offset,
+                plural(self.skipped, "result")
             );
         } else if self.options.output == GrepOutput::Files {
             if self.options.offset == 0 {
-                let _ = writeln!(out, "({} 个文件)", self.emitted);
+                let _ = writeln!(out, "({})", plural(self.emitted, "file"));
             } else {
                 let _ = writeln!(
                     out,
-                    "(本页 {} 个文件;全量 {} 个)",
-                    self.emitted, self.matched_files
+                    "({} on this page; {} in total)",
+                    plural(self.emitted, "file"),
+                    self.matched_files
                 );
             }
         } else if self.options.offset == 0 {
             let _ = writeln!(
                 out,
-                "({} 处命中,{} 个文件)",
-                self.matches, self.matched_files
+                "({} in {})",
+                plural(self.matches, "match"),
+                plural(self.matched_files, "file")
             );
         } else {
             let _ = writeln!(
                 out,
-                "(本页 {} 条;全量 {} 处命中,{} 个文件)",
-                self.emitted, self.matches, self.matched_files
+                "({} on this page; {} in {} in total)",
+                plural(self.emitted, "row"),
+                plural(self.matches, "match"),
+                plural(self.matched_files, "file")
             );
         }
         if self.skipped_large > 0 {
             let _ = writeln!(
                 out,
-                "(已跳过 {} 个大于 {} MB 的文件)",
-                self.skipped_large,
+                "(skipped {} larger than {} MB)",
+                plural(self.skipped_large, "file"),
                 MAX_FILE_BYTES / (1024 * 1024)
             );
         }

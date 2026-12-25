@@ -578,16 +578,16 @@ impl Session {
             .unwrap_or_default();
         let mut section = String::from("# memory\n\n");
         section.push_str(
-            "这是你的长期记忆索引(MEMORY.md)。一条记忆一个文件,索引里一行一条(约150字符以内),用 [[name]] 互链。\
-             记忆分四类:user(用户的偏好与环境)、feedback(用户对做法的反馈)、project(项目的约定与决策)、\
-             reference(外部资源地址)。当用户告诉了你偏好、纠正了你的做法、给出了项目约定,或你总结出了可复用的经验,\
-             就用 Write 在记忆目录里新建/更新那条记忆,并在 MEMORY.md 里加一行。\
-             只记代码库本身看不出来的事实:不要记录代码结构、既往修复、git 历史,也不要记录只对本次对话有用的临时状态。\
-             本索引每轮都会进入上下文,保持精炼。\n\n",
+            "This is your long-term memory index (MEMORY.md). One memory per file, one line per memory in the index (at most ~150 characters), cross-linked with [[name]].\n\
+             Memories fall into four kinds: user (the user's preferences and environment), feedback (the user's feedback on how to work), project (project conventions and decisions), \
+             reference (external resource locations). When the user tells you a preference, corrects your approach, gives a project convention, or you distill a reusable lesson, \
+             create or update that memory with Write in the memory directory and add a line to MEMORY.md. \
+             Record only facts that the codebase itself cannot reveal: do not record code structure, past fixes, git history, or transient state useful only for this conversation. \
+             This index enters the context every turn, so keep it lean.\n\n",
         );
-        section.push_str(&format!("记忆目录:{}\n\n", dir.to_string_lossy()));
+        section.push_str(&format!("Memory directory: {}\n\n", dir.to_string_lossy()));
         if index.is_empty() {
-            section.push_str("(MEMORY.md 目前为空)");
+            section.push_str("(MEMORY.md is currently empty)");
         } else {
             section.push_str(&index);
         }
@@ -655,7 +655,9 @@ impl Session {
         if self.def.tool_enabled("Agent") {
             let listing = crate::agent::defs::subagent_listing();
             if !listing.is_empty() {
-                sections.push_str("# subagents\n\n可用 subagent_type(通过 Agent 工具启动):\n");
+                sections.push_str(
+                    "# subagents\n\nAvailable subagent_type values (started with the Agent tool):\n",
+                );
                 for (id, description) in listing {
                     sections.push_str(&format!("- {}: {}\n", id, description));
                 }

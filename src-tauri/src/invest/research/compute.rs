@@ -29,15 +29,15 @@ pub fn calc(
 ) -> Result<Answer, String> {
     let text = expression_text.trim();
     if text.is_empty() {
-        return Err("INVALID_INPUT: expression 不能为空".to_string());
+        return Err("INVALID_INPUT: expression cannot be empty".to_string());
     }
     if text.chars().count() > 2000 {
-        return Err("INVALID_INPUT: expression 过长（最多 2000 字符）".to_string());
+        return Err("INVALID_INPUT: expression is too long (2000 characters at most)".to_string());
     }
     let bars = load_bars(conn, target, sessions, Period::Day)?;
     if bars.is_empty() {
         return Err(format!(
-            "NO_DATA: 本地行情库没有 {} 的日线数据，请先导入行情数据",
+            "NO_DATA: the local database has no daily bars for {}; import market data first",
             target.label()
         ));
     }
@@ -68,13 +68,16 @@ pub fn calc(
         Some(amounts) => {
             vars.insert("amounts".into(), Value::Series(amounts));
         }
-        None => notes.push("部分交易日缺失成交额，未提供 amounts 变量".to_string()),
+        None => notes.push(
+            "some trading days are missing amount; the amounts variable is not provided"
+                .to_string(),
+        ),
     }
     let first = bars.first().map(|b| b.ts.clone()).unwrap_or_default();
     let last = bars.last().map(|b| b.ts.clone()).unwrap_or_default();
     let names: Vec<&str> = vars.keys().map(String::as_str).collect();
     notes.push(format!(
-        "可用变量: {}（{} 根日线，{} 至 {}）；价格单位为{}，volumes 单位为股；涨跌幅按百分数计算（pct_change(10, 11) = 10）",
+        "available variables: {} ({} daily bars, {} to {}); prices are in {}, volumes are in shares; percent changes are in percentage points (pct_change(10, 11) = 10)",
         names.join(", "),
         bars.len(),
         first,
@@ -87,7 +90,7 @@ pub fn calc(
         Value::Series(values) | Value::List(values) => {
             if values.len() > CALC_MAX_VALUES {
                 return Err(format!(
-                    "CALC_ERROR: 结果是 {} 个值的序列，输出上限 {CALC_MAX_VALUES} 个值；请用聚合函数（sum/mean/stdev 等）或切片（如 closes[-20:]）只取需要的部分",
+                    "CALC_ERROR: the result is a series of {} values and the output limit is {CALC_MAX_VALUES}; use an aggregate (sum/mean/stdev, ...) or a slice (such as closes[-20:]) to keep only what you need",
                     values.len()
                 ));
             }
@@ -131,14 +134,14 @@ pub fn returns_risk(
     target.require_series()?;
     if !risk_free_pct.is_finite() || risk_free_pct.abs() > 100.0 {
         return Err(
-            "INVALID_INPUT: risk_free 应为百分比数值（例如 2 表示 2%），范围 -100 到 100"
+            "INVALID_INPUT: risk_free must be a percent number (2 means 2%), in the range -100 to 100"
                 .to_string(),
         );
     }
     let bars = load_bars(conn, target, sessions, Period::Day)?;
     if bars.len() < 2 {
         return Err(format!(
-            "NOT_ENOUGH_DATA: {} 只有 {} 根日线；风险指标至少需要 2 根",
+            "NOT_ENOUGH_DATA: {} has only {} daily bars; risk metrics need at least 2",
             target.label(),
             bars.len()
         ));
@@ -152,7 +155,7 @@ pub fn returns_risk(
     if let Some(explicit) = benchmark {
         if !matches!(explicit.kind, TargetKind::Stock | TargetKind::Sector) {
             return Err(format!(
-                "INVALID_INPUT: 基准 {} 必须是 stock:<代码> 或 sector:<代码> 作用域",
+                "INVALID_INPUT: benchmark {} must be a stock:<code> or sector:<code> scope",
                 explicit.scope
             ));
         }
@@ -176,7 +179,7 @@ pub fn returns_risk(
         }
     } else if target.kind == TargetKind::Sector && benchmark.is_none() {
         notes.push(
-            "板块作用域没有自动基准；可用 benchmark 参数指定对比标的（如 stock:600519）".into(),
+            "a sector scope has no automatic benchmark; pass the benchmark argument to compare against something (for example stock:600519)".into(),
         );
     }
     if let Some((bench, auto)) = bench_target {
@@ -190,11 +193,14 @@ pub fn returns_risk(
         if bench_bars.is_empty() {
             if auto {
                 notes.push(format!(
-                    "没有板块指数 {} 的日线数据，未计算相对基准指标（可用 benchmark 参数指定其他基准）",
+                    "no daily bars for sector index {}; relative benchmark metrics were skipped (pass another benchmark via the benchmark argument)",
                     bench.scope
                 ));
             } else {
-                return Err(format!("NO_DATA: 基准 {} 没有日线数据", bench.label()));
+                return Err(format!(
+                    "NO_DATA: benchmark {} has no daily bars",
+                    bench.label()
+                ));
             }
         } else {
             let bench_series = PriceSeries::from_bars(&bench.label(), &bench_bars);
@@ -214,7 +220,7 @@ pub fn returns_risk(
                     relative = serde_json::to_value(&rel)
                         .map_err(|e| format!("JSON_FAILED: relative: {e}"))?;
                 }
-                Err(e) => notes.push(format!("相对基准指标未计算: {e}")),
+                Err(e) => notes.push(format!("relative benchmark metrics were not computed: {e}")),
             }
         }
     }

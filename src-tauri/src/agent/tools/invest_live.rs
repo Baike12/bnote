@@ -25,10 +25,9 @@ pub(super) async fn run(
     match name {
         "invest_live_quote" => {
             let target = resolve_symbol(db, default_scope, input)?;
-            let service = ctx
-                .longbridge
-                .as_ref()
-                .ok_or_else(|| "LONGBRIDGE_UNAVAILABLE: 投资会话没有长桥数据源".to_string())?;
+            let service = ctx.longbridge.as_ref().ok_or_else(|| {
+                "LONGBRIDGE_UNAVAILABLE: this invest session has no Longbridge source".to_string()
+            })?;
             let quote =
                 crate::invest::longbridge::live_quote(service, &target.market, &target.code)
                     .await?;
@@ -41,7 +40,7 @@ pub(super) async fn run(
                 obj.insert(
                     "units".into(),
                     json!(format!(
-                        "价格单位为 {}；实时报价带抓取时间，不写入历史日线；回测与预测结算仍用本地日线",
+                        "prices are in {}; the live quote carries its fetch time and is never written into historical daily bars; backtests and forecast settlement still use local daily bars",
                         quote.currency
                     )),
                 );
@@ -59,10 +58,9 @@ pub(super) async fn run(
         }
         "invest_longbridge_sync" => {
             let target = resolve_symbol(db, default_scope, input)?;
-            let service = ctx
-                .longbridge
-                .as_ref()
-                .ok_or_else(|| "LONGBRIDGE_UNAVAILABLE: 投资会话没有长桥数据源".to_string())?;
+            let service = ctx.longbridge.as_ref().ok_or_else(|| {
+                "LONGBRIDGE_UNAVAILABLE: this invest session has no Longbridge source".to_string()
+            })?;
             let summary =
                 crate::invest::longbridge::sync_symbol(service, db, &target.market, &target.code)
                     .await?;
@@ -74,8 +72,8 @@ pub(super) async fn run(
                 obj.insert(
                     "notes".into(),
                     json!([
-                        "已写入本地库：日线与新闻的来源标记为 longbridge，新标的已加入标的库；之后用本地研究工具读取即可",
-                        "errors 列出失败的子项；失败的子项不清空已有数据"
+                        "written to the local database: daily bars and news carry source longbridge, and a new instrument was added to the instrument list; read the refreshed data with the local research tools from now on",
+                        "errors lists the parts that failed; a failed part never clears existing data"
                     ]),
                 );
             }
@@ -138,7 +136,7 @@ fn resolve_symbol(
             })?;
             if target.kind != research::TargetKind::Stock {
                 return Err(format!(
-                    "NO_SERIES: 作用域 {} 不是个股，长桥数据只针对个股；请用 scope 指定 stock:<代码>，或同时提供 market 与 code",
+                    "NO_SERIES: scope {} is not a stock, and Longbridge data covers stocks only; pass a stock:<code> scope, or provide both market and code",
                     target.scope
                 ));
             }
@@ -151,7 +149,7 @@ fn resolve_symbol(
                 label,
             })
         }
-        _ => Err("INVALID_INPUT: market 与 code 需要同时提供".to_string()),
+        _ => Err("INVALID_INPUT: market and code must be provided together".to_string()),
     }
 }
 

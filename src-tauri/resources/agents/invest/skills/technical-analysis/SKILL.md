@@ -1,23 +1,23 @@
 ---
 name: technical-analysis
-description: 技术面分析：基于本地日线用标准指标面板与区间指标，判断趋势、动量、波动与关键价位；指标未预热或数据太短时如实说明。
+description: Technical analysis — use the standard indicator panel and windowed indicators over local daily bars to judge trend, momentum, volatility and key levels; state plainly when an indicator is not warmed up or the data is too short.
 ---
 
-# 技术面分析
+# Technical analysis
 
-1. `invest_price_history`：先确认数据区间、bar 数与来源；数据混合多个 source 时在结论注明。
-2. `invest_technicals`：读取 RSI(14)、MACD(12,26,9)、SMA 50/200、EMA 20、Bollinger(20)、ATR(14)/(5)、慢速随机指标(14,3)、ADX(14) 与 ROC(1)/(20)，以及 close 与均线、SMA50 与 SMA200 的相对位置。
-3. 需要历史事实与交叉时用 `invest_indicators`：
-   - 趋势：`sma` 20/50/200、`ema` 20，关注价格与均线交叉、50/200 金叉死叉。
-   - 动量：`rsi` 14（70/30 交叉）、`macd` 12/26/9（与 signal 和 0 轴交叉）、`roc` 20。
-   - 波动：`bollinger` 20（%B、带宽、收盘出带）、`atr` 14（用 `invest_calc` 换算 ATR/收盘价百分比）。
-   - 强度：`adx` 14（25 阈值）。
-4. notes 里列出的「历史不足」指标不得猜测数值；200 日均线需要至少 200 根日线，不够就说明。
-5. 用关键价位与情景表述，例如「站上 SMA200 X 元 / 跌破 Bollinger 下轨 Y 元」，每个数值带 `[eN]`。
+1. `invest_price_history`: first confirm the data range, bar count and sources; when the data mixes several sources, note it in the conclusion.
+2. `invest_technicals`: read RSI(14), MACD(12,26,9), SMA 50/200, EMA 20, Bollinger(20), ATR(14)/(5), slow stochastic(14,3), ADX(14) and ROC(1)/(20), plus the position of close against the moving averages and SMA50 against SMA200.
+3. Use `invest_indicators` when historical facts and crossings are needed:
+   - Trend: `sma` 20/50/200, `ema` 20; watch price-vs-moving-average crossings and the 50/200 golden/death cross.
+   - Momentum: `rsi` 14 (70/30 crossings), `macd` 12/26/9 (crossings with signal and the zero line), `roc` 20.
+   - Volatility: `bollinger` 20 (%B, bandwidth, close outside the bands), `atr` 14 (convert to ATR/close percentage with `invest_calc`).
+   - Strength: `adx` 14 (25 threshold).
+4. Never guess values for indicators listed as insufficient history in notes; the 200-day moving average needs at least 200 daily bars — say so when there are fewer.
+5. Phrase things as key levels and scenarios, for example "above SMA200 at X / below the lower Bollinger band at Y", with `[eN]` on every figure.
 
-## 输出
+## Output
 
-- **趋势**：均线排列与方向（带斜率事实）。
-- **动量与强度**：RSI/MACD/ADX/随机指标读数与最近交叉。
-- **波动与关键位**：ATR、布林带上下轨、近期高低点。
-- **结论与失效条件**：技术面偏多/偏空/震荡及其被打破的价位条件。
+- **Trend**: moving-average alignment and direction (with slope facts).
+- **Momentum and strength**: RSI/MACD/ADX/stochastic readings and recent crossings.
+- **Volatility and key levels**: ATR, Bollinger upper/lower bands, recent highs and lows.
+- **Conclusion and invalidation conditions**: technically bullish/bearish/range-bound and the price condition that breaks it.

@@ -1,21 +1,21 @@
 ---
 name: scenario-analysis
-description: 情景分析：以当前价格与波动为锚，构造基准、乐观、悲观三种情景，给出触发条件、幅度区间与概率权重，并映射到预测参数。
+description: Scenario analysis — anchored on the current price and volatility, build base, optimistic and pessimistic scenarios with triggers, magnitude ranges and probability weights, and map them to forecast parameters.
 ---
 
-# 情景分析
+# Scenario analysis
 
-1. 先取锚点：`invest_quote` 的最新收盘价、`invest_returns_risk` 的波动率与最大回撤、`invest_technicals` 的 ATR 与布林带。
-2. 构造三种情景（至少）：
-   - **基准情景**：现有趋势延续，价格目标与触发条件。
-   - **乐观情景**：需要的催化剂（事件、资金、突破位），幅度上限参考 ATR/布林带/历史涨幅，用 `invest_calc` 计算目标价与百分比。
-   - **悲观情景**：风险触发（跌破支撑、资金持续流出、负面事件），幅度参考 ATR 或历史最大回撤。
-3. 每个情景写明：触发条件、目标幅度（百分比与价格）、依据的 `[eN]`、主观概率（合计 100%）。
-4. 把主情景映射为预测参数（如用户要求预测）：方向与 `expected_move` 用概率加权或主情景幅度，`confidence` 反映证据强度与数据缺口，`rationale` 写明主情景与失效条件。
+1. Fetch anchors first: the latest close from `invest_quote`, volatility and maximum drawdown from `invest_returns_risk`, ATR and Bollinger bands from `invest_technicals`.
+2. Build at least three scenarios:
+   - **Base scenario**: the existing trend continues, with price target and trigger conditions.
+   - **Optimistic scenario**: the catalysts it needs (events, flow, breakout level); cap the magnitude by ATR/Bollinger bands/historical gains, and compute the target price and percentage with `invest_calc`.
+   - **Pessimistic scenario**: the risk triggers (support break, persistent outflow, negative event); base the magnitude on ATR or the historical maximum drawdown.
+3. For each scenario state: trigger conditions, target magnitude (percentage and price), supporting `[eN]`, and subjective probability (summing to 100%).
+4. Map the main scenario to forecast parameters (when the user asks for a forecast): direction and `expected_move` from the probability weighting or the main scenario's magnitude, `confidence` reflecting evidence strength and data gaps, and `rationale` stating the main scenario and invalidation conditions.
 
-## 输出
+## Output
 
-- **锚点数据**（带 `[eN]`）。
-- **三情景表**：情景 | 触发条件 | 目标价/幅度 | 概率 | 依据。
-- **关键观察指标**：接下来哪个数据会切换情景。
-- **预测参数建议**（方向、幅度、置信度、期限）。
+- **Anchors** (with `[eN]`).
+- **Scenario table**: scenario | trigger | target price/magnitude | probability | basis.
+- **Key watch indicators**: which data next would switch scenarios.
+- **Suggested forecast parameters** (direction, magnitude, confidence, horizon).

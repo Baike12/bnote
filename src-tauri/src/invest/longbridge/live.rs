@@ -97,7 +97,7 @@ pub(crate) fn parse_live(
     now: i64,
 ) -> Result<LiveQuote, String> {
     let price = parse::num_of(Some(quote), "last_done")
-        .ok_or_else(|| format!("LONGBRIDGE_NO_DATA: 长桥没有返回 {symbol} 的现价"))?;
+        .ok_or_else(|| format!("LONGBRIDGE_NO_DATA: Longbridge returned no price for {symbol}"))?;
     let prev_close = parse::num_of(Some(quote), "prev_close");
     let change_pct = prev_close
         .filter(|prev| *prev > 0.0)
@@ -155,7 +155,9 @@ pub async fn live_quote(
         .and_then(|items| items.first())
         .cloned()
         .or_else(|| payload.is_object().then(|| payload.clone()))
-        .ok_or_else(|| "LONGBRIDGE_NO_DATA: 长桥没有返回该标的的报价".to_string())?;
+        .ok_or_else(|| {
+            "LONGBRIDGE_NO_DATA: Longbridge returned no quote for this instrument".to_string()
+        })?;
     let now = super::now_secs();
     let data = parse_live(&quote, market, code, &symbol, now)?;
     service.cache_put(&key, Instant::now(), &data);

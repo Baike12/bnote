@@ -37,11 +37,11 @@ fn estimate_target_date(as_of: &str, horizon: usize) -> Result<String, String> {
     let mut counted = 0usize;
     while counted < horizon {
         let next = add_days(&current, 1)
-            .ok_or_else(|| format!("INVALID_INPUT: as_of {as_of} 不是合法日期"))?;
+            .ok_or_else(|| format!("INVALID_INPUT: as_of {as_of} is not a valid date"))?;
         // 1970-01-01 was a Thursday: days 2 and 3 of its week are Saturday
         // and Sunday.
         let weekday = days_between("1970-01-01", &next)
-            .ok_or_else(|| format!("INVALID_INPUT: as_of {as_of} 不是合法日期"))?;
+            .ok_or_else(|| format!("INVALID_INPUT: as_of {as_of} is not a valid date"))?;
         let weekend = matches!(weekday.rem_euclid(7), 2 | 3);
         current = next;
         if !weekend {
@@ -63,45 +63,45 @@ pub fn record_forecast(
     let direction = input.direction.trim().to_ascii_lowercase();
     if !matches!(direction.as_str(), "up" | "down" | "flat") {
         return Err(format!(
-            "INVALID_INPUT: direction 必须是 up、down 或 flat，收到 {}",
+            "INVALID_INPUT: direction must be up, down or flat, got {}",
             input.direction
         ));
     }
     if !input.expected_move.is_finite() || !(-0.5..=0.5).contains(&input.expected_move) {
         return Err(
-            "INVALID_INPUT: expected_move 是小数幅度（0.03 表示 +3%），范围 -0.5 到 0.5"
+            "INVALID_INPUT: expected_move is a fractional move (0.03 means +3%), in the range -0.5 to 0.5"
                 .to_string(),
         );
     }
     match direction.as_str() {
         "up" if input.expected_move <= 0.0 => {
-            return Err("INVALID_INPUT: direction=up 需要 expected_move > 0".to_string())
+            return Err("INVALID_INPUT: direction=up needs expected_move > 0".to_string())
         }
         "down" if input.expected_move >= 0.0 => {
-            return Err("INVALID_INPUT: direction=down 需要 expected_move < 0".to_string())
+            return Err("INVALID_INPUT: direction=down needs expected_move < 0".to_string())
         }
         "flat" if input.expected_move.abs() > 0.01 => {
-            return Err("INVALID_INPUT: direction=flat 需要 |expected_move| <= 0.01".to_string())
+            return Err("INVALID_INPUT: direction=flat needs |expected_move| <= 0.01".to_string())
         }
         _ => {}
     }
     if !input.confidence.is_finite() || !(0.0..=1.0).contains(&input.confidence) {
-        return Err("INVALID_INPUT: confidence 是 0 到 1 的小数".to_string());
+        return Err("INVALID_INPUT: confidence is a fraction from 0 to 1".to_string());
     }
     let rationale = input.rationale.trim();
     if rationale.is_empty() {
-        return Err("INVALID_INPUT: rationale 不能为空".to_string());
+        return Err("INVALID_INPUT: rationale cannot be empty".to_string());
     }
     if rationale.chars().count() > 4000 {
-        return Err("INVALID_INPUT: rationale 过长（最多 4000 字符）".to_string());
+        return Err("INVALID_INPUT: rationale is too long (4000 characters at most)".to_string());
     }
     if input.horizon == 0 || input.horizon > 60 {
-        return Err("INVALID_INPUT: horizon 是 1 到 60 的交易日数".to_string());
+        return Err("INVALID_INPUT: horizon is a number of trading days from 1 to 60".to_string());
     }
     let bars = load_bars(conn, target, 5000, Period::Day)?;
     if bars.is_empty() {
         return Err(format!(
-            "NO_DATA: 本地行情库没有 {} 的日线数据，无法记录预测",
+            "NO_DATA: the local database has no daily bars for {}; cannot record a forecast",
             target.label()
         ));
     }
@@ -114,13 +114,13 @@ pub fn record_forecast(
         Some(day) => {
             if !is_day(day) {
                 return Err(format!(
-                    "INVALID_INPUT: as_of 需要 YYYY-MM-DD 日期，收到 {day}"
+                    "INVALID_INPUT: as_of must be a YYYY-MM-DD date, got {day}"
                 ));
             }
             if !bars.iter().any(|b| b.ts == day) {
                 let last = bars.last().map(|b| b.ts.as_str()).unwrap_or("");
                 return Err(format!(
-                    "NO_DATA: as_of {day} 不是数据中的交易日（数据截至 {last}）"
+                    "NO_DATA: as_of {day} is not a trading day in the data (data runs through {last})"
                 ));
             }
             day.to_string()
@@ -166,11 +166,11 @@ pub fn record_forecast(
     let mut notes: Vec<String> = Vec::new();
     if settled_now || stored.score.is_some() {
         notes.push(format!(
-            "目标日 {target_date} 的行情已在库中，已按实际涨跌自动结算评分"
+            "bars for the target date {target_date} are already in the database; the forecast was settled and scored against the actual move"
         ));
     } else {
         notes.push(format!(
-            "预测已写入账本（模式 agent，skill_version {skill_version}）；目标日 {target_date} 的行情到达后，读取预测列表或调用结算时会自动评分"
+            "the forecast was written to the ledger (mode agent, skill_version {skill_version}); once bars for the target date {target_date} arrive, reading the forecast list or calling settle scores it automatically"
         ));
     }
     let forecast_json =
@@ -183,7 +183,7 @@ pub fn record_forecast(
         "notes": notes,
     });
     let label = format!(
-        "{} {} {:+.2}% / {}日",
+        "{} {} {:+.2}% / {}d",
         target.label(),
         direction,
         input.expected_move * 100.0,

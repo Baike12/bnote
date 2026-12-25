@@ -423,12 +423,14 @@ pub(super) fn string_arg(input: &Value, key: &str) -> Result<Option<String>, Str
             let trimmed = text.trim();
             Ok((!trimmed.is_empty()).then(|| trimmed.to_string()))
         }
-        Some(other) => Err(format!("INVALID_INPUT: {key} 必须是字符串，收到 {other}")),
+        Some(other) => Err(format!(
+            "INVALID_INPUT: {key} must be a string, got {other}"
+        )),
     }
 }
 
 fn required_string(input: &Value, key: &str) -> Result<String, String> {
-    string_arg(input, key)?.ok_or_else(|| format!("INVALID_INPUT: 缺少 {key}"))
+    string_arg(input, key)?.ok_or_else(|| format!("INVALID_INPUT: missing {key}"))
 }
 
 fn usize_arg(input: &Value, key: &str, default: usize) -> Result<usize, String> {
@@ -437,7 +439,7 @@ fn usize_arg(input: &Value, key: &str, default: usize) -> Result<usize, String> 
         Some(value) => value
             .as_u64()
             .map(|n| n as usize)
-            .ok_or_else(|| format!("INVALID_INPUT: {key} 必须是非负整数")),
+            .ok_or_else(|| format!("INVALID_INPUT: {key} must be a non-negative integer")),
     }
 }
 
@@ -446,7 +448,7 @@ fn number_arg(input: &Value, key: &str, default: f64) -> Result<f64, String> {
         None | Some(Value::Null) => Ok(default),
         Some(value) => value
             .as_f64()
-            .ok_or_else(|| format!("INVALID_INPUT: {key} 必须是数值")),
+            .ok_or_else(|| format!("INVALID_INPUT: {key} must be a number")),
     }
 }
 
@@ -454,8 +456,8 @@ fn required_number(input: &Value, key: &str) -> Result<f64, String> {
     match input.get(key) {
         Some(value) => value
             .as_f64()
-            .ok_or_else(|| format!("INVALID_INPUT: {key} 必须是数值")),
-        None => Err(format!("INVALID_INPUT: 缺少 {key}")),
+            .ok_or_else(|| format!("INVALID_INPUT: {key} must be a number")),
+        None => Err(format!("INVALID_INPUT: missing {key}")),
     }
 }
 
@@ -463,7 +465,9 @@ fn bool_arg(input: &Value, key: &str) -> Result<bool, String> {
     match input.get(key) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(flag)) => Ok(*flag),
-        Some(other) => Err(format!("INVALID_INPUT: {key} 必须是布尔值，收到 {other}")),
+        Some(other) => Err(format!(
+            "INVALID_INPUT: {key} must be a boolean, got {other}"
+        )),
     }
 }
 
@@ -475,7 +479,7 @@ fn parse_period(input: &Value) -> Result<Period, String> {
             "week" | "weekly" | "w" => Ok(Period::Week),
             "month" | "monthly" | "m" => Ok(Period::Month),
             other => Err(format!(
-                "INVALID_INPUT: period 必须是 day、week 或 month，收到 {other}"
+                "INVALID_INPUT: period must be day, week or month, got {other}"
             )),
         },
     }
@@ -484,20 +488,22 @@ fn parse_period(input: &Value) -> Result<Period, String> {
 fn parse_indicator_requests(input: &Value) -> Result<Vec<IndicatorRequest>, String> {
     let Some(list) = input.get("indicators").and_then(Value::as_array) else {
         return Err(
-            "INVALID_INPUT: indicators 必须是数组，如 [{\"name\":\"rsi\",\"periods\":[14]}]".into(),
+            "INVALID_INPUT: indicators must be an array, such as [{\"name\":\"rsi\",\"periods\":[14]}]".into(),
         );
     };
     if list.is_empty() || list.len() > 6 {
-        return Err("INVALID_INPUT: indicators 需要 1 到 6 个指标".to_string());
+        return Err("INVALID_INPUT: indicators needs 1 to 6 indicators".to_string());
     }
     let mut out = Vec::new();
     for (index, item) in list.iter().enumerate() {
         let Some(name_text) = item.get("name").and_then(Value::as_str) else {
-            return Err(format!("INVALID_INPUT: indicators[{index}].name 缺失"));
+            return Err(format!(
+                "INVALID_INPUT: indicators[{index}].name is missing"
+            ));
         };
         let name = IndicatorName::parse(name_text).ok_or_else(|| {
             format!(
-                "INVALID_INPUT: 未知指标 {name_text}（可用 sma ema rsi macd bollinger atr adx stochastic roc）"
+                "INVALID_INPUT: unknown indicator {name_text} (available: sma ema rsi macd bollinger atr adx stochastic roc)"
             )
         })?;
         let periods = match item.get("periods") {
@@ -505,19 +511,19 @@ fn parse_indicator_requests(input: &Value) -> Result<Vec<IndicatorRequest>, Stri
             Some(Value::Array(values)) => {
                 if values.is_empty() || values.len() > 3 {
                     return Err(format!(
-                        "INVALID_INPUT: indicators[{index}].periods 需要 1 到 3 个正整数"
+                        "INVALID_INPUT: indicators[{index}].periods needs 1 to 3 positive integers"
                     ));
                 }
                 let mut parsed = Vec::new();
                 for value in values {
                     let Some(n) = value.as_u64() else {
                         return Err(format!(
-                            "INVALID_INPUT: indicators[{index}].periods 必须是正整数"
+                            "INVALID_INPUT: indicators[{index}].periods must be positive integers"
                         ));
                     };
                     if n == 0 || n > 1000 {
                         return Err(format!(
-                            "INVALID_INPUT: indicators[{index}].periods 超出 1..1000"
+                            "INVALID_INPUT: indicators[{index}].periods out of range 1..1000"
                         ));
                     }
                     parsed.push(n as usize);
@@ -526,7 +532,7 @@ fn parse_indicator_requests(input: &Value) -> Result<Vec<IndicatorRequest>, Stri
             }
             _ => {
                 return Err(format!(
-                    "INVALID_INPUT: indicators[{index}].periods 必须是整数数组"
+                    "INVALID_INPUT: indicators[{index}].periods must be an array of integers"
                 ))
             }
         };
@@ -595,7 +601,7 @@ mod tests {
         assert!(out.ok, "{}", out.text);
         assert!(
             out.text
-                .starts_with("[e1] invest_quote · 600519 · 本地行情库 · 截至 2026-01-05"),
+                .starts_with("[e1] invest_quote · 600519 · local database · as of 2026-01-05"),
             "{}",
             out.text
         );

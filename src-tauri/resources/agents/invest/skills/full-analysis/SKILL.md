@@ -1,31 +1,31 @@
 ---
 name: full-analysis
-description: 完整投研流程：先读作用域技能与数据覆盖，再并行派发基本面、技术量化、资金与事件、风险审查四位专家，汇总带 [eN] 证据引用的研究结论；用户要求预测时把结论写入预测账本。
+description: Full research flow — read the scope's skill and data coverage first, dispatch the four specialists (fundamentals, technical/quantitative, fund flow and events, risk review) in parallel, and synthesize a research conclusion with [eN] evidence citations; when the user asks for a forecast, write the conclusion into the forecast ledger.
 ---
 
-# 完整投研流程
+# Full research flow
 
-## 步骤
+## Steps
 
-1. 先调用 `read_skill` 读当前作用域的策略与记忆，确认预测记录和已证伪的经验；系统提示的「投资研究上下文」已给出数据覆盖，数据缺口要在结论里说明。
-2. 并行派发四位专家（同一条消息里发多个 `Agent` 调用，互不依赖）：
-   - `invest-fundamentals`：财务、估值快照、盈利质量、公司文档。
-   - `invest-technical`：趋势、动量、波动、关键价位、指标交叉。
-   - `invest-flow`：资金流、事件流、本地文档里的情绪与催化剂。
-   - `invest-risk`：在下行风险、数据缺口和证伪条件上审查多方论证。
-   每个专家的 prompt 写清：作用域、要回答的问题、必须引用的数据、报告长度上限。
-3. 自己用 `invest_quote`、`invest_returns_risk`、`invest_price_history` 或 `invest_calc` 补查关键数字，不把专家没给的数据当成事实。
-4. 汇总报告，结构：
-   - **核心判断**（一句话，带方向与时间视角）
-   - **主要证据**（每条事实后紧跟 `[eN]` 引用）
-   - **多空对照**（列出最强反方证据）
-   - **关键价位 / 触发条件 / 证伪条件**
-   - **数据缺口与不确定性**
-5. 用户要求「预测」时，调用 `invest_record_forecast`：`direction` 取 up/down/flat，`expected_move` 用小数幅度（0.03 表示 +3%），`rationale` 必须引用 `[eN]` 与具体数值。置信度低于 0.5 时在回答里明确「不构成操作依据」。
+1. First call `read_skill` to read the current scope's strategy and memory, and check the forecast records and falsified lessons; the system prompt's "Invest research context" already gives the data coverage — data gaps must be named in the conclusion.
+2. Dispatch the four specialists in parallel (several `Agent` calls in one message; they do not depend on each other):
+   - `invest-fundamentals`: financials, valuation snapshot, earnings quality, company documents.
+   - `invest-technical`: trend, momentum, volatility, key price levels, indicator crossings.
+   - `invest-flow`: fund flow, event stream, sentiment and catalysts in local documents.
+   - `invest-risk`: review the bullish argument on downside risk, data gaps and falsification conditions.
+   In each specialist's prompt state: the scope, the questions to answer, the data that must be cited, and the report length limit.
+3. Verify key numbers yourself with `invest_quote`, `invest_returns_risk`, `invest_price_history` or `invest_calc`; never treat data the specialists did not give as fact.
+4. Synthesize the report with this structure:
+   - **Core judgment** (one sentence, with direction and time horizon)
+   - **Main evidence** (each fact followed by its `[eN]` citation)
+   - **Bull vs bear** (list the strongest counter-evidence)
+   - **Key levels / triggers / falsification conditions**
+   - **Data gaps and uncertainty**
+5. When the user asks for a forecast, call `invest_record_forecast`: `direction` is up/down/flat, `expected_move` is a decimal fraction (0.03 means +3%), and `rationale` must cite `[eN]` and concrete figures. When confidence is below 0.5, state explicitly in the answer that it is not a basis for action.
 
-## 纪律
+## Discipline
 
-- 每个数字、日期、事件都来自本次工具结果，并带 `[eN]`；没有证据的推断标明是推断。
-- 专家报告也记录为证据（`专家报告`），可以引用其编号；若引用专家报告里的原始数据，优先引用原始工具编号。
-- 不要手写「数据来源」清单，系统按正文引用自动生成。
-- 数据不足时直接说「本地数据不足以支持该判断」，不要编造。
+- Every number, date and event comes from this session's tool results and carries `[eN]`; an inference without evidence must be labeled as an inference.
+- Specialist reports are also recorded as evidence (`specialist report`) and may be cited by their id; when citing raw data inside a specialist report, prefer the original tool's id.
+- Do not hand-write a "Sources" list; the system generates it from the citations in the text.
+- When data is insufficient, say plainly "the local data does not support this judgment"; never fabricate.

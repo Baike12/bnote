@@ -89,7 +89,7 @@ impl Session {
             Err(e) => {
                 self.compact_failures.fetch_add(1, Ordering::SeqCst);
                 self.emit(AgentEvent::Notice {
-                    text: format!("自动压缩失败,本轮继续,上下文保持原样: {e}"),
+                    text: format!("automatic compaction failed; continuing this turn with the context unchanged: {e}"),
                 });
                 Ok(())
             }
@@ -145,7 +145,7 @@ impl Session {
         // the same split before calling).
         if older.is_empty() {
             self.emit(AgentEvent::Notice {
-                text: "上下文无需压缩:还没有更早的轮次可以摘要".into(),
+                text: "Nothing to compact: there are no earlier rounds to summarize".into(),
             });
             return Ok(());
         }
@@ -230,7 +230,7 @@ impl Session {
         let kept_note = if kept_count == 0 {
             String::new()
         } else {
-            format!(" + 最近 1 轮({kept_count} 条)")
+            format!(" + last 1 round ({kept_count} items)")
         };
         self.after_compaction(auto, before, &next, &summary, &kept_note, has_context)
             .await;
@@ -267,9 +267,9 @@ impl Session {
         }
         let after = next.len();
         let notice = format!(
-            "上下文已压缩:原 {before} 条 → 摘要{kept_note}{},模型续写不受影响",
+            "Context compacted: {before} items → summary{kept_note}{}; the model continues seamlessly",
             if restored_context {
-                " + 恢复的上下文"
+                " + restored context"
             } else {
                 ""
             }
@@ -372,7 +372,7 @@ impl Session {
                         if attempts < crate::agent::summary::MAX_SUMMARY_ATTEMPTS {
                             continue;
                         }
-                        return Err("压缩失败:模型没有返回摘要".into());
+                        return Err("compaction failed: the model returned no summary".into());
                     }
                     if crate::agent::summary::is_degenerate_summary(
                         &summary,
@@ -382,7 +382,7 @@ impl Session {
                         if attempts < crate::agent::summary::MAX_SUMMARY_ATTEMPTS {
                             continue;
                         }
-                        return Err("压缩失败:模型返回的摘要过短,未替换历史".into());
+                        return Err("compaction failed: the model's summary was too short; history left unchanged".into());
                     }
                     return Ok(summary);
                 }

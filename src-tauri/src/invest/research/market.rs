@@ -66,10 +66,13 @@ pub fn quote(conn: &Connection, target: &Target) -> Result<Answer, String> {
                 .map(|b| b.ts.clone())
                 .or_else(|| snap.as_ref().map(|s| iso_from_unix(s.fetched_at)));
             if snap.is_none() {
-                notes.push("本地快照表没有该标的数据；价格取最新日线收盘".to_string());
+                notes.push(
+                    "no snapshot row for this instrument locally; price is the latest daily close"
+                        .to_string(),
+                );
             }
             if last.is_none() && snap_close.is_some() {
-                notes.push("本地没有日线数据；价格取快照现价".to_string());
+                notes.push("no daily bars locally; price is the snapshot price".to_string());
             }
             snapshot = match &snap {
                 Some(snap) => Some(
@@ -91,14 +94,14 @@ pub fn quote(conn: &Connection, target: &Target) -> Result<Answer, String> {
             snapshot = None;
             latest_bar = last.map(bar_json);
             notes.push(
-                "板块作用域：数值来自板块指数日线（source=sector_index），没有个股快照".into(),
+                "sector scope: values come from the sector index daily bars (source=sector_index); no stock snapshot".into(),
             );
         }
-        _ => return Err("NO_SERIES: 该作用域没有行情".into()),
+        _ => return Err("NO_SERIES: this scope has no quote".into()),
     }
     let Some(close) = close else {
         return Err(format!(
-            "NO_DATA: 本地行情库没有 {label} 的日线与快照，请先导入行情数据"
+            "NO_DATA: the local database has no daily bars or snapshot for {label}; import market data first"
         ));
     };
     let change_pct = match prev_close_value {
@@ -127,7 +130,7 @@ pub fn quote(conn: &Connection, target: &Target) -> Result<Answer, String> {
         "bars": { "count": bar_count, "from": bar_from, "through": bar_through, "sources": sources },
         "snapshot": snapshot,
         "units": format!(
-            "价格单位为{}；change_pct 与比率为百分比数值（1.23 表示 1.23%）；volume 单位为股",
+            "prices are in {}; change_pct and ratios are percent numbers (1.23 means 1.23%); volume is in shares",
             price_unit(conn, target)
         ),
         "notes": notes,
@@ -151,13 +154,13 @@ pub fn price_history(
     let bars = load_bars(conn, target, sessions, period)?;
     if bars.is_empty() {
         return Err(format!(
-            "NO_DATA: 本地行情库没有 {} 的日线数据，请先导入行情数据",
+            "NO_DATA: the local database has no daily bars for {}; import market data first",
             target.label()
         ));
     }
     let sources = sources_of(&bars);
     let mut notes: Vec<String> =
-        vec!["数组按日期升序一一对应；volume 单位为股（非手），amount 单位为元".to_string()];
+        vec!["arrays align one-to-one in ascending date order; volume is in shares (not lots), amount is in yuan".to_string()];
     if let Some(note) = mixed_sources_note(&sources) {
         notes.push(note);
     }
@@ -192,12 +195,12 @@ pub fn price_history(
         "notes": notes,
     });
     let label = format!(
-        "{} {}日线 {} 根",
+        "{} {} bars {}",
         target.label(),
         match period {
-            Period::Day => "日",
-            Period::Week => "周",
-            Period::Month => "月",
+            Period::Day => "daily",
+            Period::Week => "weekly",
+            Period::Month => "monthly",
         },
         bars.len()
     );
@@ -249,7 +252,7 @@ pub fn technicals(conn: &Connection, target: &Target) -> Result<Answer, String> 
     let bars = crate::invest::research::daily_bars(conn, target)?;
     if bars.is_empty() {
         return Err(format!(
-            "NO_DATA: 本地行情库没有 {} 的日线数据，请先导入行情数据",
+            "NO_DATA: the local database has no daily bars for {}; import market data first",
             target.label()
         ));
     }
@@ -467,12 +470,12 @@ pub fn indicators(
     sessions: usize,
 ) -> Result<Answer, String> {
     if requests.is_empty() || requests.len() > 6 {
-        return Err("INVALID_INPUT: indicators 需要 1 到 6 个指标".to_string());
+        return Err("INVALID_INPUT: indicators needs 1 to 6 indicators".to_string());
     }
     let bars = crate::invest::research::daily_bars(conn, target)?;
     if bars.is_empty() {
         return Err(format!(
-            "NO_DATA: 本地行情库没有 {} 的日线数据，请先导入行情数据",
+            "NO_DATA: the local database has no daily bars for {}; import market data first",
             target.label()
         ));
     }
@@ -481,14 +484,14 @@ pub fn indicators(
         Some(day) => {
             if !crate::invest::research::is_day(day) {
                 return Err(format!(
-                    "INVALID_INPUT: from 需要 YYYY-MM-DD 日期，收到 {day}"
+                    "INVALID_INPUT: from must be a YYYY-MM-DD date, got {day}"
                 ));
             }
             match dates.iter().position(|ts| ts.as_str() >= day) {
                 Some(index) => index,
                 None => {
                     return Err(format!(
-                        "NO_DATA: from {day} 晚于最后交易日 {}",
+                        "NO_DATA: from {day} is later than the last trading day {}",
                         dates.last().cloned().unwrap_or_default()
                     ))
                 }

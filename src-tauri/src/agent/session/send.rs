@@ -171,7 +171,7 @@ impl Session {
             // instead — but never return silently, or the front end waits forever
             // for a terminal event.
             self.emit(AgentEvent::Error {
-                message: "消息为空:请先输入内容或添加图片".into(),
+                message: "empty message: enter text or add an image first".into(),
                 items: self.history().len(),
             });
             return;
@@ -258,7 +258,7 @@ impl Session {
         mode: InputMode,
     ) -> Result<&'static str, String> {
         if text.trim().is_empty() && images.is_empty() {
-            return Err("BAD_ARGS: 消息不能为空".into());
+            return Err("BAD_ARGS: the message must not be empty".into());
         }
         let input = PendingInput {
             id: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
@@ -303,7 +303,7 @@ impl Session {
                 self.preempt_for_input();
                 Ok("yielded")
             }
-            InputAdmission::Ignored => Err("SESSION_BUSY: 会话已结束".into()),
+            InputAdmission::Ignored => Err("SESSION_BUSY: the session has ended".into()),
         }
     }
 
@@ -600,7 +600,7 @@ impl Session {
         self.begin_turn();
         self.push_history(ChatItem::user_text(&notice));
         self.emit(AgentEvent::Notice {
-            text: "后台任务完成,继续处理".into(),
+            text: "Background task finished; continuing".into(),
         });
         self.emit(AgentEvent::TurnStart {
             items: self.history().len(),
@@ -625,7 +625,7 @@ impl Session {
     pub(super) async fn finish_turn(&self, result: Result<TurnOutcome, String>) {
         match &result {
             Ok(outcome) if outcome.reason == "aborted" => {
-                crate::remote::recorder::record_error(self, "已中止");
+                crate::remote::recorder::record_error(self, "aborted");
             }
             Err(e) => crate::remote::recorder::record_error(self, e),
             _ => {}

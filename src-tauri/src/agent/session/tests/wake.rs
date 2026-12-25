@@ -37,7 +37,7 @@ fn sse_server(run: Arc<RunState>) -> (u16, Arc<AtomicUsize>) {
                 }
                 if index == 0 {
                     run.push(
-                        "<system-reminder>后台任务 b1 (构建) 已结束(已停止)。</system-reminder>"
+                        "<system-reminder>Background task b1 (build) finished (stopped).</system-reminder>"
                             .into(),
                     );
                 }
@@ -110,7 +110,7 @@ async fn a_notice_during_the_final_answer_opens_a_wake_turn() {
                         first_end_reason = Some(reason);
                     }
                 }
-                AgentEvent::Notice { text } if text.contains("后台任务完成") => {
+                AgentEvent::Notice { text } if text.contains("Background task finished") => {
                     wake_notice = true
                 }
                 _ => {}

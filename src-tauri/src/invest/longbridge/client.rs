@@ -88,12 +88,12 @@ impl LongbridgeClient {
             .kill_on_drop(true);
         let mut child = command
             .spawn()
-            .map_err(|e| format!("LONGBRIDGE_UNAVAILABLE: 无法启动 {program}: {e}"))?;
+            .map_err(|e| format!("LONGBRIDGE_UNAVAILABLE: cannot start {program}: {e}"))?;
         let Some(stdin) = child.stdin.take() else {
-            return Err("LONGBRIDGE_UNAVAILABLE: serve stdin 不可用".into());
+            return Err("LONGBRIDGE_UNAVAILABLE: serve stdin is unavailable".into());
         };
         let Some(stdout) = child.stdout.take() else {
-            return Err("LONGBRIDGE_UNAVAILABLE: serve stdout 不可用".into());
+            return Err("LONGBRIDGE_UNAVAILABLE: serve stdout is unavailable".into());
         };
         let stderr = child.stderr.take();
         let stderr_tail: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
@@ -168,7 +168,7 @@ impl LongbridgeClient {
     ) -> Result<Value, String> {
         if !is_read_only_method(method) {
             return Err(format!(
-                "LONGBRIDGE_READONLY: 方法 {method} 不在只读白名单内，已拒绝"
+                "LONGBRIDGE_READONLY: method {method} is not in the read-only whitelist; refused"
             ));
         }
         if !self.is_alive() {
@@ -204,7 +204,7 @@ impl LongbridgeClient {
             self.remove_pending(id);
             self.mark_dead();
             return Err(format!(
-                "LONGBRIDGE_UNAVAILABLE: 写入 longbridge serve 失败: {err}"
+                "LONGBRIDGE_UNAVAILABLE: failed to write to longbridge serve: {err}"
             ));
         }
         match tokio::time::timeout(timeout, rx).await {
@@ -213,7 +213,7 @@ impl LongbridgeClient {
             Err(_) => {
                 self.remove_pending(id);
                 Err(format!(
-                    "LONGBRIDGE_TIMEOUT: {method} 在 {} 秒内没有响应",
+                    "LONGBRIDGE_TIMEOUT: {method} did not respond within {} seconds",
                     timeout.as_secs_f32()
                 ))
             }
@@ -286,14 +286,14 @@ impl LongbridgeClient {
             || lower.contains("not authenticated")
             || lower.contains("auth login")
         {
-            return "LONGBRIDGE_AUTH_REQUIRED: 长桥 CLI 未登录或登录已过期；请在终端运行 longbridge auth login 后重试"
+            return "LONGBRIDGE_AUTH_REQUIRED: the Longbridge CLI is not logged in or the login expired; run longbridge auth login in a terminal and retry"
                 .to_string();
         }
         if tail.is_empty() {
-            return "LONGBRIDGE_UNAVAILABLE: longbridge serve 已退出".to_string();
+            return "LONGBRIDGE_UNAVAILABLE: longbridge serve exited".to_string();
         }
         let brief: String = tail.chars().take(240).collect();
-        format!("LONGBRIDGE_UNAVAILABLE: longbridge serve 已退出（{brief}）")
+        format!("LONGBRIDGE_UNAVAILABLE: longbridge serve exited ({brief})")
     }
 }
 

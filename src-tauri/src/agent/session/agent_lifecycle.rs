@@ -114,7 +114,7 @@ impl Session {
                 out
             });
         if to.is_empty() || message.trim().is_empty() {
-            return ToolOutput::text(false, tool_use_error("to 和 message 都不能为空"));
+            return ToolOutput::text(false, tool_use_error("to and message must not be empty"));
         }
         let child = self
             .children

@@ -499,12 +499,12 @@ pub(super) async fn read_text(
     let mut out = writer.out;
     if let Some(line) = writer.overlong_line {
         out.push_str(&format!(
-            "…(第 {line} 行超过单行上限 {} KB,只显示行首;用 Bash 的 cut 或 fold 查看该行其余部分)",
+            "…(line {line} exceeds the {} KB single-line limit; only its head is shown — use Bash cut or fold to see the rest of the line)",
             MAX_LINE_CAPTURE / 1024
         ));
     } else if let Some(next) = writer.next_line {
         out.push_str(&format!(
-            "…(已截断:从第 {offset} 行起只显示 {} 行;继续读请用 offset={next})",
+            "…(truncated: showing {} lines from line {offset}; continue with offset={next})",
             writer.shown
         ));
     }

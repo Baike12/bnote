@@ -278,7 +278,8 @@ pub fn skills_section(skills: &[SkillInfo]) -> String {
     if loadable.is_empty() {
         return "The following skills are available for use with the Skill tool:\n(none)".into();
     }
-    let mut s = String::from("## 可用技能\n\n用户可以用 /技能名 调用,你也可以按描述主动匹配:\n\n");
+    let mut s =
+        String::from("## Available skills\n\nUsers can invoke a skill with /skill-name, and you may also match one by its description:\n\n");
     for skill in loadable {
         s.push_str(&skill_line(skill));
     }
@@ -291,7 +292,11 @@ pub fn skill_line(skill: &SkillInfo) -> String {
     format!(
         "- {}: {}\n",
         skill.name,
-        if desc.is_empty() { "(无描述)" } else { desc }
+        if desc.is_empty() {
+            "(no description)"
+        } else {
+            desc
+        }
     )
 }
 
@@ -301,14 +306,14 @@ pub fn skill_line(skill: &SkillInfo) -> String {
 /// would invalidate the cached prefix).
 fn mcp_section(connected: bool) -> String {
     if !connected {
-        return "## MCP\n\n(未连接 MCP 服务器。)\n\n".into();
+        return "## MCP\n\n(No MCP server connected.)\n\n".into();
     }
-    "## MCP\n\nMCP 服务器的工具默认延迟加载:开头的系统提醒只列出可用工具名;需要时先用 ToolSearch 取回完整 schema,再按 mcp__<server>__<tool> 调用。\n\n"
+    "## MCP\n\nMCP server tools are deferred by default: the opening system-reminder lists only the available tool names; when you need one, load its full schema with ToolSearch first, then call it as mcp__<server>__<tool>.\n\n"
         .into()
 }
 
 fn environment(input: &AssembleInput) -> String {
-    let mut e = String::from("## 环境\n\n");
+    let mut e = String::from("## Environment\n\n");
     // A coding session works in a repository, not in the notebook: the vault
     // name and the current note would only be noise there.
     if input.workdir.is_none() {
@@ -426,7 +431,7 @@ mod tests {
         // never changes when the instructions file is edited.
         let study = find("study");
         let base = assemble(&input(&study, &[]));
-        assert!(base.contains("结论先行"));
+        assert!(base.contains("study assistant"));
         assert!(!base.contains("AGENTS.md"));
         assert!(!base.contains("今日"));
     }
@@ -461,7 +466,7 @@ mod tests {
         assert!(p.contains("/skill-name"));
         assert!(p.contains("@path/to/file"));
         assert!(p.contains("preview_html"));
-        assert!(!p.contains("## 可用技能"), "{}", p);
+        assert!(!p.contains("## Available skills"), "{}", p);
 
         let skills = vec![SkillInfo {
             source: "vault".into(),
@@ -489,7 +494,7 @@ mod tests {
             "the model is told how an MCP tool is named"
         );
         assert!(
-            p.contains("ToolSearch") && p.contains("延迟加载"),
+            p.contains("ToolSearch") && p.contains("deferred"),
             "the model is told MCP tools are deferred behind ToolSearch"
         );
         assert!(

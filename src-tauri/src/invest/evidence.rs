@@ -35,7 +35,7 @@ pub struct EvidenceRecord {
 }
 
 impl EvidenceRecord {
-    /// `[e3] invest_quote · 贵州茅台(600519) · 本地行情库 · 截至 2026-12-22`
+    /// `[e3] invest_quote · 贵州茅台(600519) · local database · as of 2026-12-22`
     pub fn header(&self) -> String {
         let mut parts = vec![self.tool.clone()];
         let label = self.label.trim();
@@ -51,7 +51,7 @@ impl EvidenceRecord {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            parts.push(format!("截至 {as_of}"));
+            parts.push(format!("as of {as_of}"));
         }
         format!("[{}] {}", self.id, parts.join(" · "))
     }
@@ -121,16 +121,16 @@ pub fn with_header(record: &EvidenceRecord, body: &str) -> String {
 pub fn record_report(store: &mut EvidenceStore, label: &str, report: &str) -> String {
     let body = report.trim();
     let record = store.record(EvidenceDraft {
-        tool: "专家报告".to_string(),
+        tool: "specialist report".to_string(),
         label: label.trim().to_string(),
-        source: "模型分析".to_string(),
+        source: "model analysis".to_string(),
         as_of: None,
         preview: body.chars().take(160).collect(),
     });
     let cited = store.cited_headers(body);
     let mut out = with_header(&record, body);
     if !cited.is_empty() {
-        out.push_str("\n\n引用来源:\n");
+        out.push_str("\n\nCited sources:\n");
         out.push_str(&cited.join("\n"));
     }
     out
@@ -265,7 +265,7 @@ mod tests {
             store.record(EvidenceDraft {
                 tool: tool.into(),
                 label: label.into(),
-                source: "本地行情库".into(),
+                source: "local database".into(),
                 as_of: Some("2026-12-22".into()),
                 preview: String::new(),
             });
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(store.get("e9"), None);
         assert_eq!(
             store.get("e1").map(EvidenceRecord::header).as_deref(),
-            Some("[e1] invest_quote · 贵州茅台(600519) · 本地行情库 · 截至 2026-12-22")
+            Some("[e1] invest_quote · 贵州茅台(600519) · local database · as of 2026-12-22")
         );
     }
 
@@ -300,7 +300,7 @@ mod tests {
         // Unknown single ids pass through the scan; cited_headers drops them.
         assert_eq!(
             store().cited_headers("x [e2] y [e7] z [e2]"),
-            vec!["[e2] invest_technicals · 贵州茅台(600519) · 本地行情库 · 截至 2026-12-22"]
+            vec!["[e2] invest_technicals · 贵州茅台(600519) · local database · as of 2026-12-22"]
         );
     }
 
@@ -310,12 +310,12 @@ mod tests {
         let out = record_report(&mut store, "基本面研究", "收入增长 [e1]，利润率 [e2]。");
         assert_eq!(
             out.lines().next(),
-            Some("[e3] 专家报告 · 基本面研究 · 模型分析")
+            Some("[e3] specialist report · 基本面研究 · model analysis")
         );
         assert!(out.ends_with(
-            "引用来源:\n\
-[e1] invest_quote · 贵州茅台(600519) · 本地行情库 · 截至 2026-12-22\n\
-[e2] invest_technicals · 贵州茅台(600519) · 本地行情库 · 截至 2026-12-22"
+            "Cited sources:\n\
+[e1] invest_quote · 贵州茅台(600519) · local database · as of 2026-12-22\n\
+[e2] invest_technicals · 贵州茅台(600519) · local database · as of 2026-12-22"
         ));
         assert_eq!(
             store.get("e3").map(|r| r.preview.as_str()),
@@ -327,16 +327,19 @@ mod tests {
     fn a_header_without_a_label_or_date_stays_tidy() {
         let mut store = EvidenceStore::new();
         let record = store.record(EvidenceDraft {
-            tool: "专家报告".into(),
+            tool: "specialist report".into(),
             label: "量化技术分析".into(),
-            source: "模型分析".into(),
+            source: "model analysis".into(),
             as_of: None,
             preview: String::new(),
         });
-        assert_eq!(record.header(), "[e1] 专家报告 · 量化技术分析 · 模型分析");
+        assert_eq!(
+            record.header(),
+            "[e1] specialist report · 量化技术分析 · model analysis"
+        );
         assert_eq!(
             with_header(&record, "{}"),
-            "[e1] 专家报告 · 量化技术分析 · 模型分析\n{}"
+            "[e1] specialist report · 量化技术分析 · model analysis\n{}"
         );
     }
 }

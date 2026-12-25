@@ -43,7 +43,7 @@ fn a_long_output_keeps_both_ends_word_and_marks_the_middle() {
     assert!(cut, "the middle was removed");
     assert!(out.starts_with("aaaaaaaa"));
     assert!(out.ends_with("zzzzzzzz"));
-    assert!(out.contains("中间省略"), "{out}");
+    assert!(out.contains("omitted in the middle"), "{out}");
 }
 
 #[tokio::test]

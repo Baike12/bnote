@@ -360,7 +360,7 @@ impl Session {
     fn on_job_done(&self, job: &Job) {
         let status = job_status_text(&job.status());
         self.emit(AgentEvent::Notice {
-            text: format!("后台任务 {} 已结束({})", job.id, status),
+            text: format!("background task {} finished ({})", job.id, status),
         });
         // A subagent's report is the whole point of its wakeup; a command's
         // tail is what the model needs to decide the next step.
@@ -372,10 +372,10 @@ impl Session {
         let file = job
             .output_file
             .as_ref()
-            .map(|p| format!("\n输出文件: {}", p.display()))
+            .map(|p| format!("\nOutput file: {}", p.display()))
             .unwrap_or_default();
         let notice = format!(
-            "<system-reminder>后台任务 {} ({}) 已结束({})。{file}\n以下是它的输出尾部:\n{tail}\n用 TaskOutput 可读取增量；用 TaskStop 可停止仍在运行的任务。</system-reminder>",
+            "<system-reminder>Background task {} ({}) finished ({}).{file}\nHere is the tail of its output:\n{tail}\nUse TaskOutput to read more; use TaskStop to stop a task still running.</system-reminder>",
             job.id,
             job.label,
             status,
@@ -387,7 +387,7 @@ impl Session {
     pub(super) fn on_terminal_exit(&self, term_id: u64, exit_code: u32) {
         let id = format!("t{term_id}");
         self.emit(AgentEvent::Notice {
-            text: format!("终端 {id} 已退出(exit {exit_code})"),
+            text: format!("terminal {id} exited (exit {exit_code})"),
         });
         self.emit_jobs();
         let tail = self
@@ -398,7 +398,7 @@ impl Session {
             .map(|(text, _)| last_lines(&text, 30))
             .unwrap_or_default();
         let notice = format!(
-            "<system-reminder>终端 {id} 已退出(exit code {exit_code})。以下是最后的输出:\n{tail}\n</system-reminder>"
+            "<system-reminder>Terminal {id} exited (exit code {exit_code}). Here is its final output:\n{tail}\n</system-reminder>"
         );
         self.start_or_queue(notice, None);
     }
@@ -447,12 +447,8 @@ impl Session {
                 out.push_str(&format!(
                     "t{:<3} {:<9} {}  {}\n",
                     info.id,
-                    "终端",
-                    if info.running {
-                        "运行中"
-                    } else {
-                        "已退出"
-                    },
+                    "terminal",
+                    if info.running { "running" } else { "exited" },
                     info.title
                 ));
             }
@@ -517,12 +513,12 @@ pub(super) fn stop_request(input: &Value) -> Result<StopRequest, String> {
 
 fn job_status_text(status: &JobStatus) -> String {
     match status {
-        JobStatus::Running => "运行中".to_string(),
+        JobStatus::Running => "running".to_string(),
         JobStatus::Done { ok, code } => {
-            format!("完成,exit {code}{}", if *ok { "" } else { "(失败)" })
+            format!("done, exit {code}{}", if *ok { "" } else { " (failed)" })
         }
-        JobStatus::Stopped => "已停止".to_string(),
-        JobStatus::Interrupted => "已中断".to_string(),
+        JobStatus::Stopped => "stopped".to_string(),
+        JobStatus::Interrupted => "interrupted".to_string(),
     }
 }
 

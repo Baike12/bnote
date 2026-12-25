@@ -61,7 +61,7 @@ async fn list_reports_truncation_instead_of_growing_without_bound() {
         std::fs::write(root.join("many").join(format!("f{i:04}.txt")), "").unwrap();
     }
     let out = list(&root).await.unwrap();
-    assert!(out.contains("已截断"), "{}", out);
+    assert!(out.contains("truncated"), "{}", out);
     assert_eq!(
         out.lines().count(),
         MAX_ENTRIES + 1,
@@ -104,7 +104,7 @@ async fn grep_finds_matches_with_file_line_and_reports_counts() {
     assert!(out.contains("src/main.rs:2:"), "{}", out);
     assert!(out.contains("README.md:1:"), "{}", out);
     assert!(!out.contains("node_modules"), "{}", out);
-    assert!(out.contains("(2 处命中,2 个文件)"), "{}", out);
+    assert!(out.contains("(2 matches in 2 files)"), "{}", out);
 
     let out = grep(
         &root,
@@ -178,7 +178,7 @@ async fn grep_output_modes_context_and_case_insensitivity() {
         files.contains("README.md") && files.contains("src/main.rs"),
         "{files}"
     );
-    assert!(files.contains("(2 个文件)"), "{files}");
+    assert!(files.contains("(2 files)"), "{files}");
     assert!(
         !files.contains("src/main.rs:"),
         "paths only, no line numbers: {files}"
@@ -263,7 +263,7 @@ async fn grep_head_limit_caps_the_output_and_says_so() {
     .await
     .unwrap();
     assert_eq!(out.lines().count(), 2, "one match plus the notice: {out}");
-    assert!(out.contains("已截断"), "{out}");
+    assert!(out.contains("truncated"), "{out}");
 }
 
 #[tokio::test]
@@ -420,7 +420,7 @@ async fn grep_pages_in_path_order_across_calls() {
         "the next entry in the same order: {second}"
     );
     assert!(
-        second.contains("本页 1 个文件;全量 2 个"),
+        second.contains("1 file on this page; 2 in total"),
         "the summary describes the window, not a whole-result count: {second}"
     );
 

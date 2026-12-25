@@ -175,8 +175,8 @@ pub fn registry() -> Vec<AgentDefinition> {
     vec![
         AgentDefinition {
             id: "coding".into(),
-            name: "编码助手".into(),
-            description: "代码项目的 coding agent:Bash/Glob/Grep/TodoWrite/Agent/压缩全套能力。"
+            name: "Coding assistant".into(),
+            description: "Coding agent for a code project: the full Bash/Glob/Grep/TodoWrite/Agent/compaction surface."
                 .into(),
             tools: tools(&[
                 "Read",
@@ -214,8 +214,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "creative".into(),
-            name: "创作助手".into(),
-            description: "创作模式:工具 + 技能 + MCP,产出文章与 HTML 并实时预览。".into(),
+            name: "Creation assistant".into(),
+            description: "Creation mode: tools + skills + MCP; produces articles and HTML with a live preview.".into(),
             tools: tools(&[
                 "Read",
                 "Write",
@@ -249,8 +249,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "invest".into(),
-            name: "投资助手".into(),
-            description: "投资模式:对当前标的/板块做数据分析与走势预测,维护该标的专属的预测技能。"
+            name: "Invest assistant".into(),
+            description: "Invest mode: analyzes the current instrument or sector and forecasts its trend, maintaining that instrument's dedicated forecast skill."
                 .into(),
             tools: tools(&[
                 "Read",
@@ -308,8 +308,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "study".into(),
-            name: "学习助手".into(),
-            description: "围绕当前 PDF / 网页的问答助手:可读文件、按需加载技能并调用 MCP 工具。"
+            name: "Study assistant".into(),
+            description: "Q&A assistant for the current PDF or web page: reads files, loads skills on demand and calls MCP tools."
                 .into(),
             // The narrowest useful surface: read the material and a skill's
             // supporting files, load a skill, call MCP tools. No write, no
@@ -329,8 +329,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "general-purpose".into(),
-            name: "通用助手".into(),
-            description: "通用子代理:调研复杂问题、搜索代码并执行多步任务(全工具,除子代理派发)。不确定能否在前几次搜索里找到目标时交给它;独立上下文,只回报最终结论。".into(),
+            name: "General assistant".into(),
+            description: "General-purpose subagent: investigates complex questions, searches code and runs multi-step tasks (all tools except subagent dispatch). Hand it work when you are unsure the target will surface in the first few searches; it has its own context and reports only its final conclusion.".into(),
             tools: tools(&[
                 "Read",
                 "Write",
@@ -362,8 +362,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "explore".into(),
-            name: "探索子代理".into(),
-            description: "只读探索子代理:在大范围代码库中按模式找文件、按关键字搜代码、回答代码库相关问题并回报位置与结论,不改动任何东西。适合面广或需要多次搜索的问题。".into(),
+            name: "Explore subagent".into(),
+            description: "Read-only exploration subagent: finds files by pattern, searches code by keyword and answers codebase questions with locations and conclusions, changing nothing. Suited to broad questions or ones needing several searches.".into(),
             tools: tools(&["Read", "LS", "Glob", "Grep"]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
@@ -378,8 +378,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "plan".into(),
-            name: "计划子代理".into(),
-            description: "只读计划子代理:调研后给出可执行的实施步骤与关键文件,不改动任何东西。".into(),
+            name: "Plan subagent".into(),
+            description: "Read-only planning subagent: researches and returns executable implementation steps and the key files, changing nothing.".into(),
             tools: tools(&["Read", "LS", "Glob", "Grep"]),
             permissions: BTreeMap::new(),
             compaction: CompactionCfg::default(),
@@ -392,8 +392,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "invest-fundamentals".into(),
-            name: "基本面研究".into(),
-            description: "基本面研究专家:基于本地财务、快照、资金流与文档，评估盈利、估值与基本面风险，回报带 [eN] 证据引用的报告。"
+            name: "Fundamentals analyst".into(),
+            description: "Fundamentals specialist: evaluates earnings, valuation and fundamental risk from local financials, snapshots, fund flow and documents, and reports with [eN] evidence citations."
                 .into(),
             tools: tools(&[
                 "Read",
@@ -425,8 +425,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "invest-technical".into(),
-            name: "技术量化".into(),
-            description: "技术量化专家:基于本地日线、技术指标与量化计算，评估趋势、动量、波动与关键价位，回报带 [eN] 证据引用的报告。"
+            name: "Technical quant".into(),
+            description: "Technical quant specialist: evaluates trend, momentum, volatility and key levels from local daily bars, technical indicators and quantitative computation, and reports with [eN] evidence citations."
                 .into(),
             tools: tools(&[
                 "Read",
@@ -457,8 +457,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "invest-flow".into(),
-            name: "资金与事件".into(),
-            description: "资金与事件专家:基于本地资金流、事件流与文档，评估主力资金动向、情绪与事件驱动，回报带 [eN] 证据引用的报告。"
+            name: "Fund flow and events".into(),
+            description: "Fund-flow and events specialist: evaluates main-capital moves, sentiment and event catalysts from local fund flow, the event stream and documents, and reports with [eN] evidence citations."
                 .into(),
             tools: tools(&[
                 "Read",
@@ -490,8 +490,8 @@ pub fn registry() -> Vec<AgentDefinition> {
         },
         AgentDefinition {
             id: "invest-risk".into(),
-            name: "风险审查".into(),
-            description: "风险审查专家:验证多方论证、量化下行风险与数据缺口，指出反例与证伪条件，回报带 [eN] 证据引用的审查报告。"
+            name: "Risk reviewer".into(),
+            description: "Risk review specialist: stress-tests the bull and bear arguments, quantifies downside risk and data gaps, and names counterexamples and falsification conditions, reporting with [eN] evidence citations."
                 .into(),
             tools: tools(&[
                 "Read",
@@ -542,7 +542,7 @@ pub fn subagent_listing() -> Vec<(String, String)> {
         .collect();
     out.push((
         "fork".into(),
-        "Forked worker:继承当前对话上下文(共享前缀缓存),适合开放式调研或需要多处改动的实现,只回报最终结论。".into(),
+        "Forked worker: inherits the current conversation context (sharing its prefix cache); suited to open-ended research or implementations touching several places, and reports only its final conclusion.".into(),
     ));
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out

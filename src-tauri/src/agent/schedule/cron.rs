@@ -31,15 +31,20 @@ pub fn parse(expr: &str) -> Result<Cron, String> {
     let fields: Vec<&str> = expr.split_whitespace().collect();
     if fields.len() != 5 {
         return Err(format!(
-            "cron 需要 5 段(M H DoM Mon DoW),收到 {} 段",
+            "cron needs 5 fields (M H DoM Mon DoW), got {}",
             fields.len()
         ));
     }
-    let minutes = parse_field(fields[0], 0, 59, false).map_err(|e| format!("分钟字段无效: {e}"))?;
-    let hours = parse_field(fields[1], 0, 23, false).map_err(|e| format!("小时字段无效: {e}"))?;
-    let days = parse_field(fields[2], 1, 31, false).map_err(|e| format!("日期字段无效: {e}"))?;
-    let months = parse_field(fields[3], 1, 12, false).map_err(|e| format!("月份字段无效: {e}"))?;
-    let weekdays = parse_field(fields[4], 0, 7, true).map_err(|e| format!("星期字段无效: {e}"))?;
+    let minutes =
+        parse_field(fields[0], 0, 59, false).map_err(|e| format!("invalid minute field: {e}"))?;
+    let hours =
+        parse_field(fields[1], 0, 23, false).map_err(|e| format!("invalid hour field: {e}"))?;
+    let days = parse_field(fields[2], 1, 31, false)
+        .map_err(|e| format!("invalid day-of-month field: {e}"))?;
+    let months =
+        parse_field(fields[3], 1, 12, false).map_err(|e| format!("invalid month field: {e}"))?;
+    let weekdays = parse_field(fields[4], 0, 7, true)
+        .map_err(|e| format!("invalid day-of-week field: {e}"))?;
     Ok(Cron {
         minutes,
         hours,
@@ -59,7 +64,7 @@ fn is_open(spec: &str) -> bool {
 
 fn parse_field(spec: &str, min: u32, max: u32, fold_sunday: bool) -> Result<u64, String> {
     if spec.is_empty() {
-        return Err("空字段".into());
+        return Err("empty field".into());
     }
     let mut mask = 0u64;
     for part in spec.split(',') {
@@ -67,9 +72,9 @@ fn parse_field(spec: &str, min: u32, max: u32, fold_sunday: bool) -> Result<u64,
             Some((range, step)) => {
                 let step: u32 = step
                     .parse()
-                    .map_err(|_| format!("步长 {step:?} 不是整数"))?;
+                    .map_err(|_| format!("step {step:?} is not an integer"))?;
                 if step == 0 {
-                    return Err("步长不能为 0".into());
+                    return Err("step must not be 0".into());
                 }
                 (range, step)
             }
@@ -78,17 +83,19 @@ fn parse_field(spec: &str, min: u32, max: u32, fold_sunday: bool) -> Result<u64,
         let (lo, hi) = if range == "*" {
             (min, max)
         } else if let Some((a, b)) = range.split_once('-') {
-            let a: u32 = a.parse().map_err(|_| format!("{a:?} 不是数字"))?;
-            let b: u32 = b.parse().map_err(|_| format!("{b:?} 不是数字"))?;
+            let a: u32 = a.parse().map_err(|_| format!("{a:?} is not a number"))?;
+            let b: u32 = b.parse().map_err(|_| format!("{b:?} is not a number"))?;
             (a, b)
         } else {
-            let value: u32 = range.parse().map_err(|_| format!("{range:?} 不是数字"))?;
+            let value: u32 = range
+                .parse()
+                .map_err(|_| format!("{range:?} is not a number"))?;
             // `5/15` is the standard shorthand for "5,20,35,50".
             let end = if part.contains('/') { max } else { value };
             (value, end)
         };
         if lo < min || hi > max || lo > hi {
-            return Err(format!("{part:?} 超出范围 {min}-{max}"));
+            return Err(format!("{part:?} is out of range {min}-{max}"));
         }
         let mut value = lo;
         while value <= hi {

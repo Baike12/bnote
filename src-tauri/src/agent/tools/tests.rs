@@ -475,7 +475,7 @@ async fn a_large_file_is_streamed_in_pages() {
     let out = read(&c, "big.txt").await;
     assert!(
         out.ok
-            && out.text.contains("超过单行上限")
+            && out.text.contains("single-line limit")
             && out.text.contains("cut")
             && out.text.contains('x'),
         "a single over-long line is clipped with an honest continuation hint: {}",
@@ -636,7 +636,7 @@ async fn read_study_content_sends_pdfs_to_the_screenshot_workflow() {
     // point at the reading-area screenshot instead of failing silently.
     assert!(!out.ok, "{}", out.text);
     assert!(out.text.contains("⌘⇧E"), "{}", out.text);
-    assert!(out.text.contains("截图"), "{}", out.text);
+    assert!(out.text.contains("screenshot"), "{}", out.text);
 }
 
 /// LS is path-scoped and uses the project walker: the old version walked the

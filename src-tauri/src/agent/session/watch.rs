@@ -99,7 +99,7 @@ impl Session {
                     }
                     state.reminded = true;
                     let notice = format!(
-                        "<system-reminder>后台任务 {} ({}) 的输出已经 {} 秒没有增长,最后一行看起来在等待交互输入。它仍在后台运行,没有人会替它输入:\n{}\n需要的话用 TaskStop 停止它,再用非交互方式重跑(例如 `echo y | 命令`,或加上 --yes / --non-interactive 之类的参数)。</system-reminder>",
+                        "<system-reminder>The output of background task {} ({}) has not grown for {} seconds and its last line looks like it is waiting for interactive input. It is still running in the background and nobody will type for it:\n{}\nIf needed, stop it with TaskStop and rerun it non-interactively (for example `echo y | command`, or add a flag such as --yes / --non-interactive).</system-reminder>",
                         job.id,
                         job.label,
                         stalled.as_secs(),

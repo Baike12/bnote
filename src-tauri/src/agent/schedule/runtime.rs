@@ -115,12 +115,12 @@ impl Scheduler {
         self.mutate(app, |tasks| {
             if tasks.len() >= super::MAX_TASKS {
                 return Err(format!(
-                    "定时任务最多 {} 个,先删除一个再建",
+                    "at most {} scheduled tasks; delete one before creating another",
                     super::MAX_TASKS
                 ));
             }
             if tasks.iter().any(|t| t.id == task.id) {
-                return Err("SCHEDULE_ID_COLLISION: 任务 id 冲突,请重试".into());
+                return Err("SCHEDULE_ID_COLLISION: task id collision, try again".into());
             }
             tasks.push(task.clone());
             Ok(task)
@@ -134,7 +134,7 @@ impl Scheduler {
             let task = tasks
                 .iter_mut()
                 .find(|t| t.id == id)
-                .ok_or_else(|| "SCHEDULE_NOT_FOUND: 任务不存在".to_string())?;
+                .ok_or_else(|| "SCHEDULE_NOT_FOUND: no such task".to_string())?;
             let before = (
                 task.mode.clone(),
                 task.workdir.clone(),
@@ -166,7 +166,7 @@ impl Scheduler {
             let before = tasks.len();
             tasks.retain(|t| t.id != id);
             if tasks.len() == before {
-                return Err("SCHEDULE_NOT_FOUND: 任务不存在".into());
+                return Err("SCHEDULE_NOT_FOUND: no such task".into());
             }
             Ok(())
         })
@@ -178,7 +178,7 @@ impl Scheduler {
             let task = tasks
                 .iter_mut()
                 .find(|t| t.id == id)
-                .ok_or_else(|| "SCHEDULE_NOT_FOUND: 任务不存在".to_string())?;
+                .ok_or_else(|| "SCHEDULE_NOT_FOUND: no such task".to_string())?;
             task.pause(now)?;
             Ok(task.clone())
         })
@@ -190,7 +190,7 @@ impl Scheduler {
             let task = tasks
                 .iter_mut()
                 .find(|t| t.id == id)
-                .ok_or_else(|| "SCHEDULE_NOT_FOUND: 任务不存在".to_string())?;
+                .ok_or_else(|| "SCHEDULE_NOT_FOUND: no such task".to_string())?;
             task.resume(now)?;
             Ok(task.clone())
         })
@@ -203,12 +203,12 @@ impl Scheduler {
             .list()
             .into_iter()
             .find(|t| t.id == id)
-            .ok_or_else(|| "SCHEDULE_NOT_FOUND: 任务不存在".to_string())?;
+            .ok_or_else(|| "SCHEDULE_NOT_FOUND: no such task".to_string())?;
         if task.status == TaskStatus::Completed {
-            return Err("SCHEDULE_COMPLETED: 任务已完成,先编辑再运行".into());
+            return Err("SCHEDULE_COMPLETED: the task is complete; edit it before running".into());
         }
         if !self.claim(&task.id) {
-            return Err("SCHEDULE_BUSY: 上一次运行还没结束".into());
+            return Err("SCHEDULE_BUSY: the previous run has not finished".into());
         }
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -263,7 +263,9 @@ impl Scheduler {
                         status: RunStatus::Skipped,
                         session_id: None,
                         transcript_id: None,
-                        error: Some("上一次运行还没结束,本次跳过".into()),
+                        error: Some(
+                            "the previous run has not finished; this run was skipped".into(),
+                        ),
                         duration_ms: None,
                     },
                     now,
@@ -374,7 +376,10 @@ async fn session_for(
         scheduler.forget_session(&task.id);
     }
     if task.mode == "coding" && task.workdir.is_none() {
-        return Err("INVALID_WORKDIR: 编码类定时任务需要创建工作时的代码项目目录".into());
+        return Err(
+            "INVALID_WORKDIR: coding scheduled tasks need the code project directory to work in"
+                .into(),
+        );
     }
     let started = start_session(
         app.clone(),
@@ -395,7 +400,7 @@ async fn session_for(
     let id = started
         .get("sessionId")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| "SESSION_START_FAILED: 没有返回会话 id".to_string())?
+        .ok_or_else(|| "SESSION_START_FAILED: no session id returned".to_string())?
         .to_string();
     let session = state
         .sessions
@@ -403,7 +408,7 @@ async fn session_for(
         .map_err(|e| e.to_string())?
         .get(&id)
         .cloned()
-        .ok_or_else(|| "SESSION_NOT_FOUND: 新会话没有登记".to_string())?;
+        .ok_or_else(|| "SESSION_NOT_FOUND: the new session was not registered".to_string())?;
     scheduler.remember_session(&task.id, &id);
     Ok(session)
 }
@@ -438,14 +443,14 @@ async fn fire(app: tauri::AppHandle, task: Task, trigger: Trigger) {
             failed_run(
                 trigger,
                 at,
-                "SESSION_BUSY: 会话还有回复在生成".into(),
+                "SESSION_BUSY: the session is still generating a reply".into(),
                 started,
             ),
             manual,
         );
         return;
     };
-    let text = format!("定时任务「{}」\n\n{}", task.title, task.prompt);
+    let text = format!("Scheduled task \"{}\"\n\n{}", task.title, task.prompt);
     let sid = session.id.clone();
     let record = session.transcript_id().to_string();
     session

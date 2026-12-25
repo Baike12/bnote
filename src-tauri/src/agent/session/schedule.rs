@@ -15,7 +15,7 @@ impl Session {
         let Some(app) = self.ctx.app.as_ref() else {
             return ToolOutput::text(
                 false,
-                tool_use_error("定时任务只在桌面端可用(没有后台进程可以触发它)"),
+                tool_use_error("scheduled tasks are available only in the desktop app (no background process can trigger them)"),
             );
         };
         let scheduler = app.state::<crate::state::AppState>().scheduler.clone();
@@ -25,9 +25,9 @@ impl Session {
             "list" => {
                 let tasks = scheduler.list();
                 if tasks.is_empty() {
-                    return ToolOutput::text(true, "还没有定时任务。");
+                    return ToolOutput::text(true, "There are no scheduled tasks yet.");
                 }
-                let mut text = String::from("定时任务:\n");
+                let mut text = String::from("Scheduled tasks:\n");
                 for task in tasks {
                     text.push_str(&format!("- {}\n", task.summary()));
                 }
@@ -58,14 +58,14 @@ impl Session {
                         ToolOutput::text(
                             true,
                             format!(
-                                "已创建定时任务 {}({}),下次运行 {}。任务在 bnote 打开时触发,运行在{}模式下{}。",
+                                "Created scheduled task {}({}), next run {}. Tasks trigger while bnote is open and run in {} mode{}.",
                                 task.title,
                                 task.id,
                                 next,
                                 task.mode,
                                 task.workdir
                                     .as_ref()
-                                    .map(|dir| format!("(项目 {dir})"))
+                                    .map(|dir| format!(" (project {dir})"))
                                     .unwrap_or_default()
                             ),
                         )
@@ -75,7 +75,7 @@ impl Session {
             }
             "cancel" | "pause" | "resume" | "run_now" => {
                 if id.is_empty() {
-                    return ToolOutput::text(false, tool_use_error("缺少任务 id"));
+                    return ToolOutput::text(false, tool_use_error("missing task id"));
                 }
                 let result = match action {
                     "cancel" => scheduler.delete(app, &id),
@@ -86,10 +86,10 @@ impl Session {
                 match result {
                     Ok(()) => {
                         let text = match action {
-                            "cancel" => format!("已删除定时任务 {id}。"),
-                            "pause" => format!("已暂停定时任务 {id},继续之前不会再触发。"),
-                            "resume" => format!("已继续定时任务 {id}。"),
-                            _ => format!("已立即触发定时任务 {id}(不改变原定下次运行时间)。"),
+                            "cancel" => format!("Deleted scheduled task {id}."),
+                            "pause" => format!("Paused scheduled task {id}; it will not trigger again until resumed."),
+                            "resume" => format!("Resumed scheduled task {id}."),
+                            _ => format!("Triggered scheduled task {id} now (its next run time is unchanged)."),
                         };
                         ToolOutput::text(true, text)
                     }
@@ -99,7 +99,7 @@ impl Session {
             other => ToolOutput::text(
                 false,
                 tool_use_error(format!(
-                    "未知 action {other:?};用 create / list / cancel / pause / resume / run_now"
+                    "unknown action {other:?}; use create / list / cancel / pause / resume / run_now"
                 )),
             ),
         }

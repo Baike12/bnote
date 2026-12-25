@@ -264,7 +264,7 @@ impl Session {
             return None;
         }
         let mut section = String::from(
-            "# MCP\n\nMCP 服务器的工具默认不进入工具表。下面是可用工具名;需要时先用 ToolSearch 加载完整 schema(select: 精确名字,或关键词检索),加载过的工具在本会话内直接按名字调用,不要反复调用 ToolSearch:\n\n",
+            "# MCP\n\nMCP server tools do not enter the tool block by default. Below are the available tool names; when you need one, load its full schema with ToolSearch first (select: exact name, or keyword search), and call any tool you have loaded directly by name for the rest of this session without calling ToolSearch again:\n\n",
         );
         for name in &names {
             section.push_str("- ");

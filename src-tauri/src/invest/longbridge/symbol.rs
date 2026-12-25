@@ -10,7 +10,7 @@ pub fn normalize_market(market: &str) -> Result<&'static str, String> {
         "us" => Ok("us"),
         "sg" => Ok("sg"),
         other => Err(format!(
-            "INVALID_MARKET: {other}（长桥支持 cn / hk / us / sg）"
+            "INVALID_MARKET: {other} (Longbridge supports cn / hk / us / sg)"
         )),
     }
 }
@@ -31,7 +31,11 @@ pub fn to_longbridge(market: &str, code: &str) -> Result<String, String> {
             let suffix = match code.chars().next() {
                 Some('6') | Some('9') => "SH",
                 Some('0') | Some('2') | Some('3') => "SZ",
-                _ => return Err(format!("INVALID_CODE: A 股代码 {code} 不属于沪市或深市")),
+                _ => {
+                    return Err(format!(
+                        "INVALID_CODE: A-share code {code} is neither Shanghai nor Shenzhen"
+                    ))
+                }
             };
             Ok(format!("{code}.{suffix}"))
         }
@@ -39,7 +43,7 @@ pub fn to_longbridge(market: &str, code: &str) -> Result<String, String> {
             let digits = code.trim_start_matches('0');
             let digits = if digits.is_empty() { "0" } else { digits };
             if !digits.chars().all(|c| c.is_ascii_digit()) {
-                return Err(format!("INVALID_CODE: 港股代码 {code} 应为数字"));
+                return Err(format!("INVALID_CODE: HK code {code} must be numeric"));
             }
             Ok(format!("{digits}.HK"))
         }
