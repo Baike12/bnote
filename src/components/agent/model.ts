@@ -219,14 +219,16 @@ export function pushToolStep(turn: Turn, id: string, at: number): void {
 }
 
 /**
- * One rendered block of a turn: a run of work rows (thinking and tool calls)
- * folded into the collapsible section, or an assistant text row drawn as a
- * message.
+ * One rendered block of a turn: the collapsible work process (thinking, tool
+ * calls and the narration prose written between them, in stream order), or
+ * the final assistant text drawn as the answer below it.
  *
- * A turn can carry several assistant messages (a reply with a housekeeping
- * tool call appended, a narration row, a final note). Visibility is decided by
- * kind, not by position: only work folds, so no message can disappear into the
- * work section because a tool call came after it.
+ * A turn can write prose several times while working ("now edit the Rust
+ * side", then tools, then the answer). Only the last text row is the answer;
+ * every earlier text row is part of the one work process and folds with it,
+ * so a finished turn shows the final output plus a single work summary. A
+ * turn that ends on work keeps its last prose visible rather than hiding it
+ * behind a trailing tool call.
  */
 export type TurnBlock =
   | {
@@ -237,14 +239,21 @@ export type TurnBlock =
     }
   | { kind: "text"; start: number; end: number };
 
-/** Split the turn's timeline into work runs and the assistant text rows between them. */
+/** Split the turn into its single work process and the final assistant text. */
 export function turnBlocks(turn: Turn): TurnBlock[] {
+  let answer = -1;
+  for (let i = turn.steps.length - 1; i >= 0; i--) {
+    if (turn.steps[i]?.kind === "text") {
+      answer = i;
+      break;
+    }
+  }
   const blocks: TurnBlock[] = [];
   let work: Extract<TurnBlock, { kind: "work" }> | null = null;
   for (let i = 0; i < turn.steps.length; i++) {
     const step = turn.steps[i];
     if (!step) continue;
-    if (step.kind === "text") {
+    if (i === answer && step.kind === "text") {
       work = null;
       blocks.push({ kind: "text", start: step.start, end: step.end });
       continue;

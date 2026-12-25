@@ -6,6 +6,7 @@ use super::request_log::{RequestLog, RequestMeta};
 use super::types::{AgentEvent, ChatItem, Content, TokenUsage, ToolDef, TurnResult};
 use futures::StreamExt;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -139,6 +140,64 @@ where
             Ok(v) => Ok(v),
             Err(e) => Err(StreamFailure::Retryable(e)),
         },
+    }
+}
+
+/// Retry ordinal from which a retry burst becomes visible in the panel. The
+/// first attempts of a transient failure recover within a second and a row for
+/// them is noise; once the failure persists the user needs to see why the turn
+/// is stalled.
+const RETRY_NOTICE_AFTER: usize = 3;
+
+/// The panel-owned status row of a retry burst (`AgentEvent::Retry`).
+///
+/// Silent while the burst is short. Once it persists, the row follows every
+/// failed attempt, and it is removed as soon as the request recovers — or when
+/// the burst ends, because a final failure reaches the user as the session's
+/// error event. Dropping the guard is the single clear path, so no exit
+/// (success, fatal error, abort, panic) can leave a stale row behind.
+pub(super) struct RetryNotice<'a> {
+    sink: &'a (dyn Fn(AgentEvent) + Send + Sync),
+    shown: AtomicBool,
+}
+
+impl<'a> RetryNotice<'a> {
+    pub(super) fn new(sink: &'a (dyn Fn(AgentEvent) + Send + Sync)) -> Self {
+        Self {
+            sink,
+            shown: AtomicBool::new(false),
+        }
+    }
+
+    /// One attempt failed; retry `retry` of `MAX_RETRIES` is about to run after
+    /// `delay`. The wait is what the user sees once the burst is visible.
+    pub(super) fn failed(&self, msg: &str, retry: usize, delay: Duration) {
+        if retry < RETRY_NOTICE_AFTER {
+            return;
+        }
+        self.shown.store(true, Ordering::Relaxed);
+        (self.sink)(AgentEvent::Retry {
+            text: Some(format!(
+                "请求失败({}),{}s 后重试 {}/{}",
+                wire::truncate(msg, 160),
+                delay.as_secs_f32(),
+                retry,
+                MAX_RETRIES
+            )),
+        });
+    }
+
+    /// The request recovered (output is arriving): drop the row.
+    pub(super) fn clear(&self) {
+        if self.shown.swap(false, Ordering::Relaxed) {
+            (self.sink)(AgentEvent::Retry { text: None });
+        }
+    }
+}
+
+impl Drop for RetryNotice<'_> {
+    fn drop(&mut self) {
+        self.clear();
     }
 }
 

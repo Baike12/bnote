@@ -3,8 +3,8 @@
 //! `retryable_status` decides whether a failed POST is replayed or reported:
 //! 429 / 529 / 5xx are transient, every other status is the endpoint's real
 //! verdict. The unit tests pin the classifier; this file pins the consequence —
-//! a 401 reaches the user after exactly one request, while a 429 is retried and
-//! announced.
+//! a 401 reaches the user after exactly one request, a 429 is retried silently
+//! while it recovers, and only a retry burst that persists reaches the panel.
 //!
 //! The cassettes live in a temp directory built here, not in
 //! `tests/fixtures/cassettes` (those are shared, reviewed transcripts).
@@ -148,14 +148,14 @@ async fn a_client_error_is_reported_after_a_single_request() {
             .lock()
             .expect("events")
             .iter()
-            .any(|e| matches!(e, AgentEvent::Notice { .. })),
+            .any(|e| matches!(e, AgentEvent::Retry { .. })),
         "a final answer is not announced as a retry"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
-async fn a_rate_limited_request_is_announced_retried_and_then_answered() {
+async fn a_rate_limited_request_is_retried_silently_when_it_recovers() {
     std::env::remove_var(bnote_lib::agent::cassette::DIR_ENV);
     let dir = temp_cassette("429");
     interaction(&dir, 1, 429, &[]);
@@ -176,23 +176,63 @@ async fn a_rate_limited_request_is_announced_retried_and_then_answered() {
 
     assert_eq!(turn.text, "hi");
     assert_eq!(turn.stop_reason, "end_turn");
-    // The retry is announced before the wait: a silent retry chain reads as a
-    // dead panel.
-    let notices: Vec<String> = events
+    // A retry that recovers within the first attempts must leave no row: the
+    // operator only sees a failure that persists.
+    assert!(
+        !events
+            .lock()
+            .expect("events")
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Retry { .. })),
+        "a transient 429 must stay out of the transcript"
+    );
+    // Two requests: the rejected one and the successful replay.
+    assert_eq!(server.requests().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_persistent_rate_limit_shows_one_row_that_clears_on_recovery() {
+    std::env::remove_var(bnote_lib::agent::cassette::DIR_ENV);
+    let dir = temp_cassette("429-long");
+    interaction(&dir, 1, 429, &[]);
+    interaction(&dir, 2, 429, &[]);
+    interaction(&dir, 3, 429, &[]);
+    interaction(&dir, 4, 200, &ok_frames());
+    let server = MockLlmServer::start(&dir).await;
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let turn = provider(server.base_url())
+        .stream_turn_with(
+            "be brief",
+            &[ChatItem::user_text("hello")],
+            &[],
+            &|event| events.lock().expect("events").push(event),
+            &options(),
+        )
+        .await
+        .expect("the fourth attempt is answered");
+
+    assert_eq!(turn.text, "hi");
+    // The third failed attempt is the first one the panel sees; the answer
+    // then removes the row instead of leaving it in the transcript.
+    let retries: Vec<Option<String>> = events
         .lock()
         .expect("events")
         .iter()
         .filter_map(|e| match e {
-            AgentEvent::Notice { text } => Some(text.clone()),
+            AgentEvent::Retry { text } => Some(text.clone()),
             _ => None,
         })
         .collect();
-    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(retries.len(), 2, "{retries:?}");
     assert!(
-        notices[0].contains("429") && notices[0].contains("重试 1/10"),
-        "the notice names the cause and the attempt: {notices:?}"
+        retries[0]
+            .as_deref()
+            .is_some_and(|t| t.contains("429") && t.contains("重试 3/10")),
+        "the row names the cause and the attempt: {retries:?}"
     );
-    // Two requests: the rejected one and the successful replay.
-    assert_eq!(server.requests().len(), 2);
+    assert!(retries[1].is_none(), "recovery clears the row: {retries:?}");
+    assert_eq!(server.requests().len(), 4);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -205,11 +205,12 @@ impl Provider {
     ///    the request and then stays mute left the turn silent forever — the
     ///    panel kept "generating" with no event, and the next send was
     ///    swallowed by the busy guard.
-    /// 2. **Every retry is announced** through `sink`. This loop used to retry
-    ///    up to `MAX_RETRIES` (minutes of backoff) without emitting anything,
-    ///    so a burst of 429/5xx after a stopped turn looked exactly like a dead
-    ///    panel. The stream path already announces its retries; the HTTP path
-    ///    must too.
+    /// 2. **A retry that persists is announced** through `sink`. This loop used
+    ///    to retry up to `MAX_RETRIES` (minutes of backoff) without emitting
+    ///    anything, so a burst of 429/5xx after a stopped turn looked exactly
+    ///    like a dead panel. A short burst stays silent (the failure recovered);
+    ///    once it persists the panel shows one owned row that clears on
+    ///    recovery.
     pub(super) async fn post_stream(
         &self,
         url: &str,
@@ -222,6 +223,7 @@ impl Provider {
         idle: Duration,
     ) -> Result<reqwest::Response, String> {
         let mut attempt = 0usize;
+        let notice = RetryNotice::new(sink);
         loop {
             let sent = tokio::select! {
                 _ = abort.wait() => {
@@ -293,17 +295,7 @@ impl Provider {
             }
             let delay = backoff(attempt);
             attempt += 1;
-            // Same wording as the stream path's retry notice: one shape for
-            // "the provider failed, a retry is running".
-            sink(AgentEvent::Notice {
-                text: format!(
-                    "请求失败({}),{}s 后重试 {}/{}",
-                    truncate(&retry_msg, 160),
-                    delay.as_secs_f32(),
-                    attempt,
-                    MAX_RETRIES
-                ),
-            });
+            notice.failed(&retry_msg, attempt, delay);
             tokio::select! {
                 _ = abort.wait() => {
                     if let Some(log) = log {

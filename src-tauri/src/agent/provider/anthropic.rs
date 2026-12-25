@@ -95,6 +95,19 @@ impl Provider {
         let body_text = body.to_string();
         let log = opts.log.as_deref();
         let mut attempt = 0usize;
+        let notice = RetryNotice::new(sink);
+        // Once a retry is visible, the first streamed output means it recovered.
+        let stream_sink = |event: AgentEvent| {
+            if matches!(
+                &event,
+                AgentEvent::TextDelta { .. }
+                    | AgentEvent::ThinkingDelta { .. }
+                    | AgentEvent::ToolStart { .. }
+            ) {
+                notice.clear();
+            }
+            sink(event);
+        };
         loop {
             let request = match log {
                 Some(log) => log.begin(
@@ -149,7 +162,7 @@ impl Provider {
             let outcome = self
                 .read_anthropic_stream(
                     resp,
-                    sink,
+                    &stream_sink,
                     &opts.abort,
                     &mut turn,
                     log,
@@ -212,17 +225,8 @@ impl Provider {
                     }
                     let delay = backoff(attempt);
                     attempt += 1;
-                    match &failure {
-                        StreamFailure::Retryable(msg) => sink(AgentEvent::Notice {
-                            text: format!(
-                                "请求失败({}),{}s 后重试 {}/{}",
-                                truncate(msg, 160),
-                                delay.as_secs_f32(),
-                                attempt,
-                                MAX_RETRIES
-                            ),
-                        }),
-                        _ => {}
+                    if let StreamFailure::Retryable(msg) = &failure {
+                        notice.failed(msg, attempt, delay);
                     }
                     tokio::select! {
                         _ = opts.abort.wait() => return Err(ABORTED.to_string()),

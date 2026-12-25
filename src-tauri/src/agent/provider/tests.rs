@@ -7,6 +7,44 @@ use super::*;
 use crate::agent::types::InlineImage;
 
 #[test]
+fn a_retry_burst_is_silent_until_it_persists_then_follows_attempts_and_clears() {
+    let events: std::sync::Mutex<Vec<Option<String>>> = std::sync::Mutex::new(Vec::new());
+    let sink = |event: AgentEvent| {
+        if let AgentEvent::Retry { text } = event {
+            events.lock().expect("events").push(text);
+        }
+    };
+    {
+        let notice = RetryNotice::new(&sink);
+        notice.failed("HTTP 503", 1, Duration::from_millis(500));
+        notice.failed("HTTP 503", 2, Duration::from_secs(1));
+        assert!(
+            events.lock().expect("events").is_empty(),
+            "a short retry burst must not reach the panel"
+        );
+        notice.failed("HTTP 503", 3, Duration::from_secs(2));
+        notice.failed("HTTP 503", 4, Duration::from_secs(4));
+        let shown = events.lock().expect("events");
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert!(
+            shown[0]
+                .as_deref()
+                .is_some_and(|t| t.contains("503") && t.contains("重试 3/10")),
+            "the row names the failure and the attempt: {shown:?}"
+        );
+        assert!(
+            shown[1].as_deref().is_some_and(|t| t.contains("重试 4/10")),
+            "a later failure updates the same row: {shown:?}"
+        );
+    }
+    let events = events.lock().expect("events");
+    assert!(
+        events.last().is_some_and(Option::is_none),
+        "dropping the guard clears the row: {events:?}"
+    );
+}
+
+#[test]
 fn a_direct_mcp_tool_keeps_the_builtin_prefix_cached() {
     let tool = |name: &str, mcp: Option<&str>| ToolDef {
         name: name.to_string(),

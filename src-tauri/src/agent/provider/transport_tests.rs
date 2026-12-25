@@ -176,18 +176,19 @@ async fn a_gateway_that_holds_the_stream_open_after_message_stop_does_not_wedge_
 }
 
 /// A request whose response head never arrives must fail within the idle
-/// budget (not hang forever) and the retry must be announced: a silent
-/// retry chain is what the user reads as "sending again does nothing".
+/// budget (not hang forever), and a single retry that recovers stays silent:
+/// a transient failure is noise in the transcript, only a persistent one is
+/// worth a row.
 #[tokio::test]
-async fn a_mute_gateway_is_bounded_and_every_retry_is_announced() {
+async fn a_mute_gateway_is_bounded_and_a_transient_retry_stays_silent() {
     let (port_tx, port_rx) = std::sync::mpsc::channel();
     mute_then_answer(move |port| port_tx.send(port).expect("send the port"));
     let port = port_rx.recv().expect("the server is up");
 
-    let notices: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let retries: std::sync::Mutex<Vec<Option<String>>> = std::sync::Mutex::new(Vec::new());
     let sink = |event: AgentEvent| {
-        if let AgentEvent::Notice { text } = event {
-            notices.lock().expect("notices").push(text);
+        if let AgentEvent::Retry { text } = event {
+            retries.lock().expect("retries").push(text);
         }
     };
     let abort = Abort::new();
@@ -207,19 +208,10 @@ async fn a_mute_gateway_is_bounded_and_every_retry_is_announced() {
         .expect("the retry is answered");
     assert_eq!(resp.status().as_u16(), 200);
 
-    let notices = notices.lock().expect("notices");
-    assert_eq!(
-        notices.len(),
-        1,
-        "the timed-out attempt must be announced exactly once: {notices:?}"
-    );
+    let retries = retries.lock().expect("retries");
     assert!(
-        notices[0].contains("超时"),
-        "the notice names the timeout: {notices:?}"
-    );
-    assert!(
-        notices[0].contains("1/10"),
-        "the notice names the retry count: {notices:?}"
+        retries.is_empty(),
+        "the recovered first retry must not reach the panel: {retries:?}"
     );
 }
 

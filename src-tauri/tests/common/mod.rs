@@ -233,6 +233,8 @@ pub async fn harness(provider: Arc<bnote_lib::agent::Provider>) -> Harness {
         // The harness tests no invest flow; the scope stays unset.
         invest_scope: None,
         invest_db: None,
+        invest_evidence: None,
+        computer_use: None,
     });
     let selection = ModelSelection {
         provider_id: provider.provider_id.clone(),

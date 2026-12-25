@@ -112,6 +112,35 @@ export function createStreamHandler(
     return ctx.discarding?.(convKey) === true;
   }
 
+  /**
+   * One owned status row (context warning, retry state): the backend publishes
+   * a state, so the row is updated in place and removed when the state clears
+   * (`null`). Never persisted.
+   */
+  function syncOwnedNotice(convKey: string, id: string, text: string | null): void {
+    ctx.updateConv(convKey, (c) => {
+      const index = c.entries.findIndex((e) => e.noticeId === id);
+      if (text === null) {
+        if (index < 0) return c;
+        return { ...c, entries: c.entries.filter((e) => e.noticeId !== id) };
+      }
+      if (index >= 0) {
+        if (c.entries[index].text === text) return c;
+        return {
+          ...c,
+          entries: c.entries.map((e, i) => (i === index ? { ...e, text } : e)),
+        };
+      }
+      return {
+        ...c,
+        entries: [
+          ...c.entries,
+          { role: "notice", noticeId: id, text, at: Date.now(), items: null },
+        ],
+      };
+    });
+  }
+
   /** The per-delta flush, silenced for a turn that is being discarded. */
   function flush(convKey: string, turn: Turn, force = false): void {
     if (discarded(convKey)) return;
@@ -401,33 +430,17 @@ export function createStreamHandler(
         }));
         break;
       }
+      case "retry": {
+        // A retry that recovers never reaches the panel; a persistent failure
+        // shows one row that follows the attempt and disappears on recovery.
+        syncOwnedNotice(conv.key, "retry", event.text);
+        break;
+      }
       case "context_warning": {
         // The backend's warning band state, not a log line: one row follows
         // the current occupancy and is removed when the condition clears, so
         // it can never contradict the composer's measured context footer.
-        const id = "context-warning";
-        const text = event.text;
-        ctx.updateConv(conv.key, (c) => {
-          const index = c.entries.findIndex((e) => e.noticeId === id);
-          if (text === null) {
-            if (index < 0) return c;
-            return { ...c, entries: c.entries.filter((e) => e.noticeId !== id) };
-          }
-          if (index >= 0) {
-            if (c.entries[index].text === text) return c;
-            return {
-              ...c,
-              entries: c.entries.map((e, i) => (i === index ? { ...e, text } : e)),
-            };
-          }
-          return {
-            ...c,
-            entries: [
-              ...c.entries,
-              { role: "notice", noticeId: id, text, at: Date.now(), items: null },
-            ],
-          };
-        });
+        syncOwnedNotice(conv.key, "context-warning", event.text);
         break;
       }
       case "compact_start": {

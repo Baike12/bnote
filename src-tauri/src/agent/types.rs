@@ -249,6 +249,12 @@ pub enum AgentEvent {
     /// the session history. Compaction has structured events below, because the
     /// panel draws a boundary row that survives a restore.
     Notice { text: String },
+    /// The provider is retrying a failed request: `Some(text)` once the failure
+    /// has persisted (the panel shows one status row that follows the latest
+    /// attempt), `None` when a request recovers or the retry burst ends — a
+    /// final failure reaches the user as the session's `error` event. A short
+    /// retry that recovers emits nothing at all.
+    Retry { text: Option<String> },
     /// The state of the context warning band before the compaction threshold.
     /// `text` is `Some` while the next request's occupancy sits in the band
     /// and `None` once it leaves (eviction cleared old results, compaction ran,
