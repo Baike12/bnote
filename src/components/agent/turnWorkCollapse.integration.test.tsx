@@ -147,16 +147,21 @@ describe("the work section at the streaming → done edge", () => {
     expect(section().open).toBe(false);
   });
 
-  it("assistant text stays outside the work section even when a tool call follows it", () => {
-    // 2026-12-23: the model wrote the plan, then TodoWrite ran, then a short
-    // note followed. The plan was not the trailing text and disappeared into
-    // the collapsed work section. Text rows are messages; only work folds.
+  it("narration prose folds into one work section; only the final text stays outside", () => {
+    // 2026-12-25: narration between tool calls ("现在修改 Rust 端。") split a
+    // finished turn into several work sections with text between them. All of
+    // it belongs to the one work process; the answer is the only text outside.
     const turn = newTurn(1_000);
-    appendThinking(turn, "停止下载后给方案", 1_100);
-    appendText(turn, "已停止下载。下面只给方案。");
+    appendThinking(turn, "先看现状", 1_100);
     pushToolStep(turn, "t1", 1_200);
-    turn.tools.push({ id: "t1", name: "TodoWrite", input: {}, ok: true });
-    appendText(turn, "待办已清理：方案见上一条消息。");
+    turn.tools.push({ id: "t1", name: "Read", input: {}, ok: true });
+    appendText(turn, "现在修改 Rust 端。");
+    pushToolStep(turn, "t2", 1_300);
+    turn.tools.push({ id: "t2", name: "Edit", input: {}, ok: true });
+    appendText(turn, "接下来修改两个流式循环。");
+    pushToolStep(turn, "t3", 1_400);
+    turn.tools.push({ id: "t3", name: "Edit", input: {}, ok: true });
+    appendText(turn, "已完成。重试状态由后端驱动。");
     turn.turnMs = 4_000;
     const entry: ChatEntry = {
       role: "assistant",
@@ -191,14 +196,68 @@ describe("the work section at the streaming → done edge", () => {
     const sections = [
       ...(host.querySelectorAll<HTMLDetailsElement>("details.agent-turn-work") ?? []),
     ];
-    expect(sections.length).toBeGreaterThan(0);
+    expect(sections).toHaveLength(1);
+    const section = sections[0];
+    expect(section?.open).toBe(false);
+    expect(section?.textContent ?? "").toContain("现在修改 Rust 端。");
+    expect(section?.textContent ?? "").toContain("接下来修改两个流式循环。");
+    expect(section?.textContent ?? "").not.toContain("已完成。重试状态由后端驱动。");
+    const row = host.querySelector(".agent-msg-assistant");
+    const answer = row
+      ? [...row.children].find(
+          (child) => !(child instanceof HTMLDetailsElement) && (child.textContent ?? "").trim(),
+        )
+      : null;
+    expect(answer?.textContent ?? "").toContain("已完成。重试状态由后端驱动。");
+  });
+
+  it("keeps the last text visible when a housekeeping tool call follows it", () => {
+    // A reply that ends with a trailing tool call (no later prose) still has
+    // its last text as the answer; it must stay outside the fold.
+    const turn = newTurn(1_000);
+    appendThinking(turn, "整理方案", 1_100);
+    appendText(turn, "已停止下载。下面只给方案。");
+    pushToolStep(turn, "t1", 1_200);
+    turn.tools.push({ id: "t1", name: "TodoWrite", input: {}, ok: true });
+    turn.turnMs = 4_000;
+    const entry: ChatEntry = {
+      role: "assistant",
+      text: turn.text,
+      at: 1_000,
+      items: null,
+      turn,
+    };
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const noop = () => {};
+    act(() => {
+      root?.render(
+        createElement(EntryRow, {
+          entry,
+          index: 0,
+          rowKey: "row:trailing",
+          streaming: false,
+          forkable: false,
+          actions: false,
+          onFork: noop,
+          editable: false,
+          editing: false,
+          onEdit: noop,
+          agents: createAgentCards(),
+          onOpenAgent: noop,
+          onStopAgent: noop,
+        }),
+      );
+    });
+    const sections = [
+      ...(host.querySelectorAll<HTMLDetailsElement>("details.agent-turn-work") ?? []),
+    ];
     for (const section of sections) {
-      expect(section.open).toBe(false);
       expect(section.textContent ?? "").not.toContain("已停止下载。下面只给方案。");
     }
     const row = host.querySelector(".agent-msg-assistant");
     expect(row?.textContent ?? "").toContain("已停止下载。下面只给方案。");
-    expect(row?.textContent ?? "").toContain("待办已清理：方案见上一条消息。");
   });
 
   it("a live streaming turn grows its work rows and text as the draft mutates", () => {

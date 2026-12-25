@@ -80,15 +80,15 @@ function CompactRow({ entry }: { entry: ChatEntry }) {
 }
 
 /**
- * The collapsible around one run of a turn's work (ZCode's
- * ConversationWorkSegmentFlow): thinking and tool cards live inside in stream
- * order; assistant text rows sit between runs outside and are always visible.
- * While the run is the live tail of a streaming turn it is open ("工作中",
- * ticking); once a text row or the next run starts after it, or the turn ends,
- * it auto-collapses to its statistics summary unless the user toggled the
- * section by hand — their choice wins, the same rule as ThinkingBlock. A turn
- * that failed or that the user stopped stays open to show why. The rules live
- * in `./turnWork.ts`; this component only feeds them the DOM events.
+ * The collapsible around a turn's work process (ZCode's
+ * ConversationWorkSegmentFlow): thinking, tool cards and the narration prose
+ * written between them live inside in stream order; only the final answer
+ * text stays outside. While this block is the live tail of a streaming turn
+ * it is open ("工作中", ticking); once the final answer starts or the turn
+ * ends, it auto-collapses to its statistics summary unless the user toggled
+ * the section by hand — their choice wins, the same rule as ThinkingBlock. A
+ * turn that failed or that the user stopped stays open to show why. The rules
+ * live in `./turnWork.ts`; this component only feeds them the DOM events.
  */
 export function TurnWork({
   entry,
@@ -434,13 +434,12 @@ export const EntryRow = memo(function EntryRow({
   onStopAgent: (run: SubagentRun) => void;
 }) {
   const turn = entry.turn;
-  // Every assistant text row stays visible as a message; only work rows
-  // (thinking and tool cards) fold, in runs between text rows. Visibility is
-  // decided by kind, never by position, so a reply cannot be swallowed by the
-  // work section when the model appends a tool call (e.g. a todo update) after
-  // it. Derived on every render: `Turn` is a mutable streaming draft (the
-  // panel mutates its steps in place and republishes the entry), so memoizing
-  // on the turn's identity freezes the view at the first delta.
+  // One work process holds every step before the final text, including the
+  // narration prose the model wrote between tool calls; only the last text row
+  // is drawn outside as the answer. Derived on every render: `Turn` is a
+  // mutable streaming draft (the panel mutates its steps in place and
+  // republishes the entry), so memoizing on the turn's identity freezes the
+  // view at the first delta.
   const blocks = turn ? turnBlocks(turn) : [];
   const workBlocks = blocks.filter((block) => block.kind === "work").length;
   const lastTextBlock = blocks.map((block) => block.kind).lastIndexOf("text");

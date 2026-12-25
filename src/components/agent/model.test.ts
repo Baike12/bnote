@@ -468,8 +468,8 @@ describe("turn steps keep the stream order", () => {
       { kind: "text", start: 5, end: 7 },
     ]);
     expect(turn.text).toBe("先定位落点结论");
-    // Both stretches stay visible in stream order; the last one is the closing text.
-    expect(turnBlocks(turn).map((b) => b.kind)).toEqual(["text", "work", "text"]);
+    // The first stretch is narration: it folds into the work process.
+    expect(turnBlocks(turn).map((b) => b.kind)).toEqual(["work", "text"]);
     expect(lastText(turn)).toBe("结论");
   });
 
