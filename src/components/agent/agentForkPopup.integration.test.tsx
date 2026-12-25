@@ -1,19 +1,21 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentForkPopup, type ForkComposer } from "./AgentForkPopup";
+import { AgentForkPopup } from "./AgentForkPopup";
 import type { Conv } from "./model";
 
 /**
  * The side-question popup's keyboard contract through the real DOM path:
- * Esc anywhere in the popup collapses it, while a capture handler inside the
- * composer (the completion popup closing on Esc) keeps that Esc for itself.
+ * one Esc closes the popup whatever vim mode its composer is in, while an
+ * inner capture handler (the completion popup closing on Esc) keeps that Esc
+ * for itself first.
  */
 
-const hosts: HTMLDivElement[] = [];
+const hosts: HTMLElement[] = [];
+const roots: Root[] = [];
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const conv: Conv = {
@@ -38,54 +40,43 @@ const conv: Conv = {
 
 async function mount(
   onClose: () => void,
-  holdEscape = false,
-  composerRef?: { readonly current: ForkComposer | null },
+  opts: { holdEscape?: boolean; scopeRef?: { readonly current: HTMLElement | null } } = {},
 ): Promise<HTMLDivElement> {
   const host = document.createElement("div");
   document.body.append(host);
   hosts.push(host);
   const root = createRoot(host);
+  roots.push(root);
   await act(async () => {
-    const { children } = {
-      children: [
-        createElement("input", { "data-input": true }),
-        createElement("div", {
-          "data-consumer": true,
-          onKeyDownCapture: (event: React.KeyboardEvent) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-            }
-          },
-        }),
-      ],
-    };
+    const children: ReactNode[] = [
+      createElement("input", { "data-input": true }),
+      createElement("div", {
+        "data-consumer": true,
+        onKeyDownCapture: (event: React.KeyboardEvent) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        },
+      }),
+      createElement("div", {
+        "data-vim": true,
+        onKeyDown: (event: React.KeyboardEvent) => {
+          if (event.key === "Escape") event.stopPropagation();
+        },
+      }),
+    ];
     root.render(
-      createElement(AgentForkPopup, { conv, holdEscape, composerRef, onClose, children }),
+      createElement(AgentForkPopup, {
+        conv,
+        holdEscape: opts.holdEscape ?? false,
+        scopeRef: opts.scopeRef,
+        onClose,
+        children,
+      }),
     );
   });
   return host;
-}
-
-/** A composer whose editor is a DOM node plus a mutable vim mode. */
-function fakeComposer(mode: "normal" | "insert" | "visual" | null) {
-  const contentDOM = document.createElement("div");
-  contentDOM.tabIndex = 0;
-  document.body.append(contentDOM);
-  hosts.push(contentDOM);
-  const state = { mode };
-  return {
-    state,
-    ref: {
-      get current(): ForkComposer | null {
-        return {
-          view: () => ({ contentDOM }),
-          mode: () => state.mode,
-        };
-      },
-    },
-    contentDOM,
-  };
 }
 
 function press(target: Element, key: string): void {
@@ -95,10 +86,11 @@ function press(target: Element, key: string): void {
 }
 
 afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
   for (const host of hosts.splice(0)) host.remove();
 });
 
-describe("the side-question popup closes on Esc", () => {
+describe("the side-question popup closes on one Esc", () => {
   it("closes when Esc is pressed in its composer and ignores other keys", async () => {
     let closes = 0;
     const host = await mount(() => closes++);
@@ -111,9 +103,20 @@ describe("the side-question popup closes on Esc", () => {
     expect(closes).toBe(1);
   });
 
+  it("closes on the first Esc even when the composer is in vim insert mode", async () => {
+    // The popup opens insert-ready; Esc must close the popup, not silently
+    // switch the composer to normal mode and leave the popup open.
+    let closes = 0;
+    const host = await mount(() => closes++);
+    const vim = host.querySelector("[data-vim]");
+    if (!(vim instanceof HTMLElement)) throw new Error("vim target missing");
+    press(vim, "Escape");
+    expect(closes).toBe(1);
+  });
+
   it("lets an inner capture handler consume Esc first (completion popup)", async () => {
     let closes = 0;
-    const host = await mount(() => closes++, true);
+    const host = await mount(() => closes++, { holdEscape: true });
     const consumer = host.querySelector("[data-consumer]");
     if (!(consumer instanceof HTMLElement)) throw new Error("consumer missing");
     press(consumer, "Escape");
@@ -125,53 +128,20 @@ describe("the side-question popup closes on Esc", () => {
     expect(closes).toBe(1);
   });
 
-  it("keeps Esc for the composer in vim insert and visual modes", async () => {
+  it("closes on Esc pressed in the agent panel behind the popup, and leaves Esc elsewhere alone", async () => {
+    const scope = document.createElement("div");
+    document.body.append(scope);
+    hosts.push(scope);
+    const mainInput = document.createElement("input");
+    scope.append(mainInput);
+    const outside = document.createElement("input");
+    document.body.append(outside);
+    hosts.push(outside);
     let closes = 0;
-    const { state, ref, contentDOM } = fakeComposer("insert");
-    const host = await mount(() => closes++, false, ref);
-    const popup = host.querySelector(".agent-fork-pop");
-    if (!(popup instanceof HTMLElement)) throw new Error("popup missing");
-    popup.append(contentDOM);
-    const escaped = (key: string) => {
-      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
-      act(() => contentDOM.dispatchEvent(event));
-      return event;
-    };
-    // insert: Esc belongs to vim (leaving the mode), the popup stays open.
-    const insertEsc = escaped("Escape");
-    expect(insertEsc.defaultPrevented).toBe(false);
+    await mount(() => closes++, { scopeRef: { current: scope } });
+    press(outside, "Escape");
     expect(closes).toBe(0);
-    // visual: same, Esc exits visual mode.
-    state.mode = "visual";
-    press(contentDOM, "Escape");
-    expect(closes).toBe(0);
-    // normal: Esc collapses the popup.
-    state.mode = "normal";
-    press(contentDOM, "Escape");
-    expect(closes).toBe(1);
-  });
-
-  it("closes on Esc outside the composer even in vim insert mode", async () => {
-    let closes = 0;
-    const { ref, contentDOM } = fakeComposer("insert");
-    const host = await mount(() => closes++, false, ref);
-    const popup = host.querySelector(".agent-fork-pop");
-    if (!(popup instanceof HTMLElement)) throw new Error("popup missing");
-    popup.append(contentDOM);
-    const input = host.querySelector("[data-input]");
-    if (!(input instanceof HTMLInputElement)) throw new Error("input missing");
-    press(input, "Escape");
-    expect(closes).toBe(1);
-  });
-
-  it("closes on Esc in the composer when vim is off", async () => {
-    let closes = 0;
-    const { ref, contentDOM } = fakeComposer(null);
-    const host = await mount(() => closes++, false, ref);
-    const popup = host.querySelector(".agent-fork-pop");
-    if (!(popup instanceof HTMLElement)) throw new Error("popup missing");
-    popup.append(contentDOM);
-    press(contentDOM, "Escape");
+    press(mainInput, "Escape");
     expect(closes).toBe(1);
   });
 
