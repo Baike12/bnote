@@ -36,6 +36,7 @@ const investApi = vi.hoisted(() => ({
   forecastReplay: vi.fn(),
   backtestRun: vi.fn(),
   snapshotRefresh: vi.fn(),
+  longbridgeSync: vi.fn(),
   quoteOverview: vi.fn(),
 }));
 
@@ -115,6 +116,21 @@ beforeEach(() => {
     doc(scope, scope.split(":")[1] ?? ""),
   ]);
   investApi.snapshotRefresh.mockResolvedValue(undefined);
+  investApi.longbridgeSync.mockResolvedValue({
+    market: "cn",
+    code: "600519",
+    symbol: "600519.SH",
+    name: "贵州茅台",
+    price: 1700,
+    snapshot: true,
+    bars: 250,
+    fund_flow: true,
+    financials: 8,
+    news: 3,
+    errors: [],
+    fetched_at: 1_730_000_000,
+    fetched_at_text: "2024-10-27 22:13:20 UTC",
+  });
   investApi.quoteOverview.mockResolvedValue([]);
   findEditorFor.mockReset();
   findEditorFor.mockReturnValue(null);
@@ -380,6 +396,62 @@ describe("refreshSnapshot (B14)", () => {
     useInvestStore.setState({ selectedScope: "sector:801010" });
     await useInvestStore.getState().refreshSnapshot();
     expect(investApi.snapshotRefresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncLongbridge", () => {
+  it("syncs the scope's market and code, reloads the detail and sums the parts", async () => {
+    useInvestStore.setState({ selectedScope: "stock:600519", instruments: [a] });
+    investApi.snapshot.mockResolvedValue(snapshotAt(1_730_000_000));
+
+    await useInvestStore.getState().syncLongbridge();
+
+    expect(investApi.longbridgeSync).toHaveBeenCalledWith("cn", "600519");
+    expect(investApi.snapshot).toHaveBeenCalledWith("cn", "600519");
+    expect(useInvestStore.getState().toast).toBe(
+      "长桥已同步: K线 250、财务 8 期、新闻 3、资金流、快照",
+    );
+    expect(useInvestStore.getState().busy).toBeNull();
+  });
+
+  it("names partial failures in the toast", async () => {
+    useInvestStore.setState({ selectedScope: "stock:600519", instruments: [a] });
+    investApi.longbridgeSync.mockResolvedValueOnce({
+      market: "cn",
+      code: "600519",
+      symbol: "600519.SH",
+      name: "贵州茅台",
+      price: 1700,
+      snapshot: true,
+      bars: 0,
+      fund_flow: false,
+      financials: 0,
+      news: 0,
+      errors: ["财务 IS: rate limit"],
+      fetched_at: 1_730_000_000,
+      fetched_at_text: "2024-10-27 22:13:20 UTC",
+    });
+
+    await useInvestStore.getState().syncLongbridge();
+
+    expect(useInvestStore.getState().toast).toBe("长桥已同步: 快照，1 项失败");
+  });
+
+  it("surfaces a missing longbridge CLI and clears the busy flag", async () => {
+    useInvestStore.setState({ selectedScope: "stock:600519", instruments: [a] });
+    investApi.longbridgeSync.mockRejectedValueOnce("LONGBRIDGE_UNAVAILABLE: 未找到 longbridge CLI");
+
+    await useInvestStore.getState().syncLongbridge();
+
+    expect(useInvestStore.getState().toast).toContain("长桥同步失败");
+    expect(useInvestStore.getState().toast).toContain("LONGBRIDGE_UNAVAILABLE");
+    expect(useInvestStore.getState().busy).toBeNull();
+  });
+
+  it("is a no-op for a sector scope", async () => {
+    useInvestStore.setState({ selectedScope: "sector:801010" });
+    await useInvestStore.getState().syncLongbridge();
+    expect(investApi.longbridgeSync).not.toHaveBeenCalled();
   });
 });
 

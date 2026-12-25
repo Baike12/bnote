@@ -234,4 +234,20 @@ export interface InvestIngestRunResult {
   sources: InvestIngestSourceResult[];
 }
 
+export interface InvestLongbridgeSyncSummary {
+  market: string;
+  code: string;
+  symbol: string;
+  name: string;
+  price: number | null;
+  snapshot: boolean;
+  bars: number;
+  fund_flow: boolean;
+  financials: number;
+  news: number;
+  errors: string[];
+  fetched_at: number;
+  fetched_at_text: string;
+}
+
 export type InvestViewKind = "stocks" | "sectors";

@@ -1137,6 +1137,11 @@ async fn dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Result<Value, Str
             arg_str(args, "market")?,
             arg_str(args, "code")?,
         ).await),
+        "invest_longbridge_sync" => json_ok!(invest::longbridge::invest_longbridge_sync(
+            app.state(),
+            arg_str(args, "market")?,
+            arg_str(args, "code")?,
+        ).await),
         "invest_fund_flow" => json_ok!(invest::market::invest_fund_flow(
             app.state(),
             arg_str(args, "market")?,

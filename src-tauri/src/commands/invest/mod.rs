@@ -39,6 +39,7 @@ where
 pub(crate) mod docs;
 pub(crate) mod events;
 pub(crate) mod forecast;
+pub(crate) mod longbridge;
 pub(crate) mod market;
 #[cfg(test)]
 mod tests;

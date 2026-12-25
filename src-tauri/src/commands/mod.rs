@@ -104,6 +104,9 @@ pub(crate) mod test_support {
             terminals: std::sync::Arc::new(crate::term::TermManager::new()),
             scheduler: std::sync::Arc::new(crate::agent::schedule::runtime::Scheduler::default()),
             invest_db: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            longbridge: std::sync::Arc::new(
+                crate::invest::longbridge::LongbridgeService::default(),
+            ),
         });
         TestApp { app, dir }
     }

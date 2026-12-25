@@ -6,7 +6,9 @@ use std::path::Path;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use crate::invest::research::{Answer, Target, TargetKind, SOURCE_LOCAL_DB, SOURCE_LOCAL_DOCS};
+use crate::invest::research::{
+    price_unit, Answer, Target, TargetKind, SOURCE_LOCAL_DB, SOURCE_LOCAL_DOCS,
+};
 use crate::invest::{docs, ingest, instruments, sectors};
 
 fn require_stock(target: &Target, what: &str) -> Result<(), String> {
@@ -32,10 +34,10 @@ fn truncate_chars(text: &str, max: usize) -> String {
 pub fn financials(conn: &Connection, target: &Target, limit: usize) -> Result<Answer, String> {
     require_stock(target, "财务数据")?;
     let reports = instruments::financials(conn, &target.market, &target.code, limit.clamp(1, 16))?;
-    let mut notes = vec![
-        "金额字段单位为元；同比、利润率、ROE/ROA、资产负债率等比率字段为 0–1 小数（0.25 表示 25%）"
-            .to_string(),
-    ];
+    let unit = price_unit(conn, target);
+    let mut notes = vec![format!(
+        "金额字段单位为{unit}；同比、利润率、ROE/ROA、资产负债率等比率字段为 0–1 小数（0.25 表示 25%）"
+    )];
     if reports.is_empty() {
         notes.push("本地数据库没有该标的的财务数据".to_string());
     }
@@ -50,7 +52,7 @@ pub fn financials(conn: &Connection, target: &Target, limit: usize) -> Result<An
         "code": target.code,
         "count": reports.len(),
         "reports": data_reports,
-        "units": "金额单位为元；比率为 0–1 小数",
+        "units": format!("金额单位为{unit}；比率为 0–1 小数"),
         "notes": notes,
     });
     Ok(Answer {
@@ -65,10 +67,10 @@ pub fn financials(conn: &Connection, target: &Target, limit: usize) -> Result<An
 pub fn fund_flow(conn: &Connection, target: &Target, limit: usize) -> Result<Answer, String> {
     require_stock(target, "资金流数据")?;
     let days = instruments::fund_flow(conn, &target.market, &target.code, limit.clamp(1, 120))?;
-    let mut notes = vec![
-        "金额单位为元；change_ratio、net_ratio、main_ratio、turnover 为 0–1 小数；main_net 为主力净流入，net_amount 为总净流入"
-            .to_string(),
-    ];
+    let unit = price_unit(conn, target);
+    let mut notes = vec![format!(
+        "金额单位为{unit}；change_ratio、net_ratio、main_ratio、turnover 为 0–1 小数；main_net 为主力净流入，net_amount 为总净流入"
+    )];
     if days.is_empty() {
         notes.push("本地数据库没有该标的的资金流数据".to_string());
     }
@@ -95,7 +97,7 @@ pub fn fund_flow(conn: &Connection, target: &Target, limit: usize) -> Result<Ans
             "net_amount_sum": net_sum,
         },
         "days": data_days,
-        "units": "金额单位为元；比率为 0–1 小数",
+        "units": format!("金额单位为{unit}；比率为 0–1 小数"),
         "notes": notes,
     });
     Ok(Answer {

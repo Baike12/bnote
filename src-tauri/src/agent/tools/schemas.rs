@@ -408,7 +408,8 @@ pub fn is_concurrency_safe(name: &str) -> bool {
             | "Skill"
             | "TodoRead"
             | "Agent"
-    ) || (name.starts_with("invest_") && name != "invest_record_forecast")
+    ) || (name.starts_with("invest_")
+        && !matches!(name, "invest_record_forecast" | "invest_longbridge_sync"))
 }
 
 #[cfg(test)]
@@ -566,6 +567,7 @@ mod tests {
             "invest_calc",
             "invest_returns_risk",
             "invest_docs",
+            "invest_live_quote",
         ] {
             assert!(declared.contains(safe), "{safe} is not a declared tool");
             assert!(is_concurrency_safe(safe), "{safe} must run concurrently");
@@ -578,6 +580,7 @@ mod tests {
             "TodoWrite",
             "TaskCreate",
             "invest_record_forecast",
+            "invest_longbridge_sync",
         ] {
             assert!(
                 !is_concurrency_safe(mutating),

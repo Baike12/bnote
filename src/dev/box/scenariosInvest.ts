@@ -57,6 +57,8 @@ export function investLayout(): BoxScenario {
         ".invest-kline",
         ".invest-detail",
         '[data-testid="invest-list-refresh"]',
+        '[data-testid="invest-snapshot-refresh"]',
+        '[data-testid="invest-longbridge-sync"]',
       ]);
       await ctx.waitFor("kline canvas", () => ctx.element(".invest-kline-host canvas"));
       await ctx.waitFor("candles painted", () => {
@@ -177,6 +179,24 @@ export function investLayout(): BoxScenario {
       ctx.inside("refresh button inside the search row", refresh, search, 1);
       ctx.inside("refresh button inside the left column", refresh, list, 1);
       ctx.hitTest("refresh button is reachable", '[data-testid="invest-list-refresh"]');
+
+      // The center header's two action buttons: the snapshot refresh and the
+      // explicit Longbridge sync, side by side and both reachable.
+      const snapshotRefresh = ctx.measure('[data-testid="invest-snapshot-refresh"]');
+      const longbridgeSync = ctx.measure('[data-testid="invest-longbridge-sync"]');
+      const centerHead = ctx.measure(".invest-center-head");
+      ctx.visible("snapshot refresh is a real hit target", snapshotRefresh, 28, 18);
+      ctx.visible("longbridge sync is a real hit target", longbridgeSync, 28, 18);
+      ctx.inside("snapshot refresh inside the center header", snapshotRefresh, centerHead, 1);
+      ctx.inside("longbridge sync inside the center header", longbridgeSync, centerHead, 1);
+      ctx.leftOf(
+        "snapshot refresh sits left of the longbridge sync",
+        snapshotRefresh,
+        longbridgeSync,
+        1,
+      );
+      ctx.hitTest("snapshot refresh is reachable", '[data-testid="invest-snapshot-refresh"]');
+      ctx.hitTest("longbridge sync is reachable", '[data-testid="invest-longbridge-sync"]');
 
       // Four-column layout: list rail | agent | content | notes, like code
       // mode's projects | agent | content | notes arrangement.

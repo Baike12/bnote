@@ -31,6 +31,8 @@ pub const SOURCE_LOCAL_DB: &str = "本地行情库";
 pub const SOURCE_LOCAL_DOCS: &str = "本地文档";
 pub const SOURCE_COMPUTED: &str = "本地计算";
 pub const SOURCE_LEDGER: &str = "预测账本";
+pub const SOURCE_LONGBRIDGE: &str = "长桥";
+pub const SOURCE_LONGBRIDGE_LIVE: &str = "长桥实时";
 
 /// One tool answer: what the evidence header says, and the JSON payload the
 /// model reads.
@@ -214,6 +216,22 @@ pub fn target_for(
                 .to_string()
         })?;
     resolve(conn, scope)
+}
+
+/// The money unit shown to the model: 元 for CNY/unknown, the currency code
+/// otherwise (H1: a snapshot's currency labels every monetary field).
+pub fn price_unit(conn: &Connection, target: &Target) -> String {
+    let currency = match target.kind {
+        TargetKind::Stock => instruments::get_snapshot(conn, &target.market, &target.code)
+            .ok()
+            .flatten()
+            .and_then(|snapshot| snapshot.currency),
+        _ => None,
+    };
+    match currency.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        None | Some("CNY") | Some("RMB") => "元".to_string(),
+        Some(other) => other.to_string(),
+    }
 }
 
 /// The daily or resampled bars of a stock/sector target, oldest first, capped

@@ -273,6 +273,9 @@ pub fn run() {
                     crate::agent::schedule::runtime::Scheduler::default(),
                 ),
                 invest_db: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                longbridge: std::sync::Arc::new(
+                    crate::invest::longbridge::LongbridgeService::default(),
+                ),
             });
 
             // The remote channel is process-scoped, like the daily-sync SSE
@@ -527,6 +530,7 @@ pub fn run() {
             commands::invest::market::invest_quote_overview,
             commands::invest::events::invest_event_add,
             commands::invest::market::invest_snapshot_refresh,
+            commands::invest::longbridge::invest_longbridge_sync,
             commands::invest::market::invest_fund_flow,
             commands::invest::market::invest_financials,
             commands::invest::market::invest_import_data,

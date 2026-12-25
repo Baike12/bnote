@@ -9,7 +9,7 @@ use serde_json::{json, Value as Json};
 use crate::invest::expression::{self, Value};
 use crate::invest::kline::{self, Period};
 use crate::invest::research::{
-    daily_bars, load_bars, mixed_sources_note, sources_of, Answer, Target, TargetKind,
+    daily_bars, load_bars, mixed_sources_note, price_unit, sources_of, Answer, Target, TargetKind,
     SOURCE_COMPUTED,
 };
 use crate::invest::risk::{self, PriceSeries};
@@ -74,11 +74,12 @@ pub fn calc(
     let last = bars.last().map(|b| b.ts.clone()).unwrap_or_default();
     let names: Vec<&str> = vars.keys().map(String::as_str).collect();
     notes.push(format!(
-        "可用变量: {}（{} 根日线，{} 至 {}）；价格单位为元，volumes 单位为股；涨跌幅按百分数计算（pct_change(10, 11) = 10）",
+        "可用变量: {}（{} 根日线，{} 至 {}）；价格单位为{}，volumes 单位为股；涨跌幅按百分数计算（pct_change(10, 11) = 10）",
         names.join(", "),
         bars.len(),
         first,
-        last
+        last,
+        price_unit(conn, target)
     ));
     let value = expression::evaluate(text, &vars).map_err(|e| format!("CALC_ERROR: {e}"))?;
     let value_json = match value {

@@ -482,6 +482,7 @@ fn dispatch_session_at(id: &str, mcp: Arc<McpManager>, base_url: &str) -> Sessio
             invest_scope: None,
             invest_db: None,
             invest_evidence: None,
+            longbridge: None,
             computer_use: None,
         }),
         app: None,

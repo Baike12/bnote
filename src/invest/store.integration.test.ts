@@ -36,6 +36,7 @@ const investApi = vi.hoisted(() => ({
   forecastReplay: vi.fn(),
   backtestRun: vi.fn(),
   snapshotRefresh: vi.fn(),
+  longbridgeSync: vi.fn(),
   quoteOverview: vi.fn(),
 }));
 

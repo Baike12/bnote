@@ -231,6 +231,7 @@ pub(crate) async fn start_session(
                 crate::invest::evidence::EvidenceStore::new(),
             ))
         }),
+        longbridge: invest_mode.then(|| state.longbridge.clone()),
         computer_use: Some(Arc::new(crate::computer_use::SessionState::new())),
     });
     let session = Arc::new(create_session(SessionSeed {

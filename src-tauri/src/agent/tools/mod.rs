@@ -108,6 +108,9 @@ pub struct ToolContext {
     /// answers here so the model cites `[eN]` and the transcript builds the
     /// source list. Shared with subagents so ids stay unique per conversation.
     pub invest_evidence: Option<crate::invest::evidence::SharedEvidence>,
+    /// The Longbridge data source (resident `longbridge serve` + live cache).
+    /// Only invest sessions carry it; a subagent inherits its parent's handle.
+    pub longbridge: Option<Arc<crate::invest::longbridge::LongbridgeService>>,
     /// Per-session Computer Use grants and snapshot frames. `None` for
     /// subagents: computer control is never inherited by a child agent.
     pub computer_use: Option<Arc<crate::computer_use::SessionState>>,
@@ -373,6 +376,7 @@ mod edit_match;
 mod execute;
 mod file_io;
 mod invest;
+mod invest_live;
 mod pdf;
 pub(crate) mod read;
 mod schemas;

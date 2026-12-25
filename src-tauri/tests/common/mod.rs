@@ -234,6 +234,7 @@ pub async fn harness(provider: Arc<bnote_lib::agent::Provider>) -> Harness {
         invest_scope: None,
         invest_db: None,
         invest_evidence: None,
+        longbridge: None,
         computer_use: None,
     });
     let selection = ModelSelection {

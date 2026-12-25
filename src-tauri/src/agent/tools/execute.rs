@@ -47,7 +47,7 @@ pub async fn execute(
         _ => {}
     }
     if super::invest::is_invest_tool(canonical(name)) {
-        return super::invest::execute(ctx, canonical(name), input);
+        return super::invest::execute(ctx, canonical(name), input).await;
     }
     let (ok, text) = execute_text(ctx, skills, name, input).await;
     ToolOutput::text(ok, text)
@@ -580,7 +580,7 @@ async fn execute_text(
             }
         }
         name if super::invest::is_invest_tool(name) => {
-            let out = super::invest::execute(ctx, name, input);
+            let out = super::invest::execute(ctx, name, input).await;
             (out.ok, out.text)
         }
         _ => (false, format!("unknown tool: {}", name)),

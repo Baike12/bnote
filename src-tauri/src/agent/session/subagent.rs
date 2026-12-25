@@ -211,6 +211,7 @@ impl Session {
             invest_scope: self.ctx.invest_scope.clone(),
             invest_db: self.ctx.invest_db.clone(),
             invest_evidence: self.ctx.invest_evidence.clone(),
+            longbridge: self.ctx.longbridge.clone(),
             // Computer control is never inherited by a subagent.
             computer_use: None,
         });

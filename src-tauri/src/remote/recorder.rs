@@ -442,6 +442,7 @@ mod tests {
                 invest_scope: None,
                 invest_db: None,
                 invest_evidence: None,
+                longbridge: None,
                 computer_use: None,
             }),
             app: None,

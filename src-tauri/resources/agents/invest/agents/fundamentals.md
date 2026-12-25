@@ -6,7 +6,8 @@
 
 1. 先调用 `read_skill` 读当前作用域的策略与记忆，再按问题选数据：
    - 估值与价格底色：`invest_quote`（快照缺失时明确说明只用日线收盘）。
-   - 财务多期：`invest_fundamentals`（金额单位为元，比率为 0–1 小数）。
+   - 财务多期：`invest_fundamentals`（金额单位见结果的 units，比率为 0–1 小数）。
+   - 实时现价：`invest_live_quote`（带抓取时间，引用时说明是实时报价，不当作历史日线）。
    - 资金与事件：`invest_fund_flow`、`invest_events`。
    - 本地文档：`invest_docs`（`query` 搜索或 `path` 读取 README/analysis）。
    - 需要比率、增速或比较时用 `invest_calc`，禁止心算。

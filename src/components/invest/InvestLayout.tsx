@@ -74,6 +74,7 @@ export function InvestLayout() {
   const selectedTitle = useInvestStore((s) => s.selectedTitle);
   const selectedScope = useInvestStore((s) => s.selectedScope);
   const refreshSnapshot = useInvestStore((s) => s.refreshSnapshot);
+  const syncLongbridge = useInvestStore((s) => s.syncLongbridge);
   const initialize = useInvestStore((s) => s.initialize);
   const toast = useInvestStore((s) => s.toast);
   const clearToast = useInvestStore((s) => s.clearToast);
@@ -422,14 +423,28 @@ export function InvestLayout() {
           {/* B14: the snapshot refresh lives in the header action slot, not in
              the tab row (blind test F P2-5), with loading + result toast. */}
           {selectedScope?.startsWith("stock:") ? (
-            <button
-              className="invest-center-refresh"
-              disabled={busy === "snapshot"}
-              title="重新抓取当前标的的实时快照（行情源可在 ~/.bnote/invest/quotes.yaml 配置）"
-              onClick={() => void refreshSnapshot()}
-            >
-              {busy === "snapshot" ? "刷新中…" : "刷新快照"}
-            </button>
+            <>
+              <button
+                className="invest-center-refresh"
+                data-testid="invest-snapshot-refresh"
+                disabled={busy === "snapshot"}
+                title="重新抓取当前标的的实时快照（行情源可在 ~/.bnote/invest/quotes.yaml 配置）"
+                onClick={() => void refreshSnapshot()}
+              >
+                {busy === "snapshot" ? "刷新中…" : "刷新快照"}
+              </button>
+              {/* Explicit Longbridge sync: pulls bars, financials, fund flow
+                 and news into the local DB via the installed longbridge CLI. */}
+              <button
+                className="invest-center-refresh"
+                data-testid="invest-longbridge-sync"
+                disabled={busy === "longbridge"}
+                title="用长桥同步当前标的的行情、K线、财务、资金流与新闻到本地库（需要已安装并登录 longbridge CLI）"
+                onClick={() => void syncLongbridge()}
+              >
+                {busy === "longbridge" ? "同步中…" : "长桥同步"}
+              </button>
+            </>
           ) : null}
         </div>
         <div className="invest-center-content">

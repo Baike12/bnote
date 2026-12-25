@@ -8,7 +8,7 @@ use crate::invest::indicators::{self, IndicatorName, IndicatorResult, Weight};
 use crate::invest::instruments;
 use crate::invest::kline::Period;
 use crate::invest::research::{
-    coverage, load_bars, mixed_sources_note, sources_of, Answer, Target, TargetKind,
+    coverage, load_bars, mixed_sources_note, price_unit, sources_of, Answer, Target, TargetKind,
     SOURCE_LOCAL_DB,
 };
 use crate::invest::risk::{iso_from_unix, round_to};
@@ -126,7 +126,10 @@ pub fn quote(conn: &Connection, target: &Target) -> Result<Answer, String> {
         "latest_bar": latest_bar,
         "bars": { "count": bar_count, "from": bar_from, "through": bar_through, "sources": sources },
         "snapshot": snapshot,
-        "units": "价格单位为元；change_pct 与比率为百分比数值（1.23 表示 1.23%）；volume 单位为股",
+        "units": format!(
+            "价格单位为{}；change_pct 与比率为百分比数值（1.23 表示 1.23%）；volume 单位为股",
+            price_unit(conn, target)
+        ),
         "notes": notes,
     });
     Ok(Answer {

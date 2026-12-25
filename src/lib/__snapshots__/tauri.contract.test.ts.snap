@@ -150,6 +150,7 @@ exports[`every exported IPC wrapper reaches exactly one Rust command > command n
   "investApi.listDocs": "invest_list_docs",
   "investApi.listInstruments": "invest_list_instruments",
   "investApi.listSectors": "invest_list_sectors",
+  "investApi.longbridgeSync": "invest_longbridge_sync",
   "investApi.quoteOverview": "invest_quote_overview",
   "investApi.readDoc": "invest_read_doc",
   "investApi.readQuotes": "invest_read_quotes",

@@ -59,6 +59,9 @@ pub struct AppState {
     /// lets the async ingest pipeline clone the handle and drop the guard
     /// across every `.await` — network work never holds the lock.
     pub invest_db: std::sync::Arc<std::sync::Mutex<Option<rusqlite::Connection>>>,
+    /// The Longbridge data source (resident `longbridge serve` + live-quote
+    /// cache). Process-scoped, like the scheduler.
+    pub longbridge: std::sync::Arc<crate::invest::longbridge::LongbridgeService>,
 }
 
 impl AppState {

@@ -111,6 +111,8 @@ interface InvestState {
   runIngest: () => Promise<void>;
   /** B14: re-fetch the live snapshot of the current stock scope. */
   refreshSnapshot: () => Promise<void>;
+  /** Explicit Longbridge sync of the current stock scope into the local DB. */
+  syncLongbridge: () => Promise<void>;
   refreshSkill: () => Promise<void>;
   /** Replays one rule-based forecast for the current stock scope. */
   runForecastReplay: () => Promise<void>;
@@ -428,6 +430,32 @@ export const useInvestStore = create<InvestState>((set, get) => ({
       });
     } catch (e) {
       set({ toast: `快照刷新失败: ${String(e)}`, busy: null });
+    }
+  },
+
+  /** Pulls one symbol from Longbridge into the local DB, then reloads the
+   * detail tabs so the chart and the tables show the synced rows. */
+  syncLongbridge: async () => {
+    const scope = get().selectedScope;
+    if (!scope?.startsWith("stock:")) return;
+    set({ busy: "longbridge" });
+    try {
+      const summary = await investApi.longbridgeSync(
+        marketOf(scope, get().instruments),
+        scope.slice(6),
+      );
+      const parts: string[] = [];
+      if (summary.bars > 0) parts.push(`K线 ${summary.bars}`);
+      if (summary.financials > 0) parts.push(`财务 ${summary.financials} 期`);
+      if (summary.news > 0) parts.push(`新闻 ${summary.news}`);
+      if (summary.fund_flow) parts.push("资金流");
+      if (summary.snapshot) parts.push("快照");
+      const detail = parts.length ? parts.join("、") : "无更新";
+      const failures = summary.errors.length ? `，${summary.errors.length} 项失败` : "";
+      await loadDetail(get().detailGeneration, scope);
+      set({ toast: `长桥已同步: ${detail}${failures}`, busy: null });
+    } catch (e) {
+      set({ toast: `长桥同步失败: ${String(e)}`, busy: null });
     }
   },
 

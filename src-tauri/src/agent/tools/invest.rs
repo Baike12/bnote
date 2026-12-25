@@ -30,6 +30,8 @@ pub const INVEST_TOOL_NAMES: &[&str] = &[
     "invest_events",
     "invest_docs",
     "invest_record_forecast",
+    "invest_live_quote",
+    "invest_longbridge_sync",
 ];
 
 pub fn is_invest_tool(name: &str) -> bool {
@@ -196,23 +198,50 @@ pub fn schemas() -> Vec<(&'static str, &'static str, Value)> {
                 "required": ["direction", "expected_move", "confidence", "rationale"]
             }),
         ),
+        (
+            "invest_live_quote",
+            "Real-time quote of the scope's stock from Longbridge (longbridge serve): price, previous close, open/high/low, change percent, volume, turnover, trade status, quote timestamp, and US pre/post/overnight session quotes when present, with the fetch time and currency. Cached for 15 seconds; never written into historical daily bars. Requires the longbridge CLI installed and logged in. Records evidence for citation as [eN].",
+            json!({
+                "type": "object",
+                "properties": {
+                    "scope": {"type": "string", "description": SCOPE_DESC},
+                    "market": {"type": "string", "enum": ["cn", "hk", "us", "sg"], "description": "Explicit market for a symbol not yet in the local database (pair with code)"},
+                    "code": {"type": "string", "description": "Explicit code for a symbol not yet in the local database (pair with market)"}
+                }
+            }),
+        ),
+        (
+            "invest_longbridge_sync",
+            "Explicitly sync the scope's stock from Longbridge into the local database: live snapshot, the last 500 daily bars, today's fund-flow distribution, annual financial statements (IS/BS/CF) and recent news. Writes bars/events with source longbridge and adds the instrument when missing; after it returns, the local research tools read the refreshed data. Each part is best-effort and failures are listed in errors. Read-only Longbridge methods only — it never trades.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "scope": {"type": "string", "description": SCOPE_DESC},
+                    "market": {"type": "string", "enum": ["cn", "hk", "us", "sg"], "description": "Explicit market for a symbol not yet in the local database (pair with code)"},
+                    "code": {"type": "string", "description": "Explicit code for a symbol not yet in the local database (pair with market)"}
+                }
+            }),
+        ),
     ]
 }
 
 /// Runs one invest tool and returns the rendered result (with its evidence
 /// header) or a plain error message.
-pub fn execute(ctx: &ToolContext, name: &str, input: &Value) -> ToolOutput {
-    match run(ctx, name, input) {
+pub async fn execute(ctx: &ToolContext, name: &str, input: &Value) -> ToolOutput {
+    match run(ctx, name, input).await {
         Ok(text) => ToolOutput::text(true, text),
         Err(err) => ToolOutput::text(false, err),
     }
 }
 
-fn run(ctx: &ToolContext, name: &str, input: &Value) -> Result<String, String> {
+async fn run(ctx: &ToolContext, name: &str, input: &Value) -> Result<String, String> {
     let Some(db) = ctx.invest_db.as_ref() else {
         return Err("NO_DB: the invest database is not open".to_string());
     };
     let default_scope = ctx.invest_scope.as_deref();
+    if super::invest_live::is_live_tool(name) {
+        return super::invest_live::run(ctx, db, default_scope, name, input).await;
+    }
     match name {
         "invest_instruments" => {
             let query = string_arg(input, "query")?.unwrap_or_default();
@@ -367,7 +396,7 @@ fn with_target<T>(
 /// Records the answer in the session's evidence store and prints its header
 /// above the JSON body; without a store (headless tests) the body stands
 /// alone.
-fn render(ctx: &ToolContext, tool: &str, answer: Answer) -> Result<String, String> {
+pub(super) fn render(ctx: &ToolContext, tool: &str, answer: Answer) -> Result<String, String> {
     let body =
         serde_json::to_string_pretty(&answer.data).map_err(|e| format!("JSON_FAILED: {e}"))?;
     let Some(shared) = ctx.invest_evidence.as_ref() else {
@@ -387,7 +416,7 @@ fn render(ctx: &ToolContext, tool: &str, answer: Answer) -> Result<String, Strin
     Ok(with_header(&record, &body))
 }
 
-fn string_arg(input: &Value, key: &str) -> Result<Option<String>, String> {
+pub(super) fn string_arg(input: &Value, key: &str) -> Result<Option<String>, String> {
     match input.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => {
@@ -538,12 +567,13 @@ mod tests {
             invest_scope: Some(scope.to_string()),
             invest_db: Some(db_handle),
             invest_evidence: Some(evidence),
+            longbridge: None,
             computer_use: None,
         }
     }
 
-    #[test]
-    fn tools_record_evidence_headers_and_respect_scope() {
+    #[tokio::test]
+    async fn tools_record_evidence_headers_and_respect_scope() {
         let conn = rusqlite::Connection::open_in_memory().expect("memory db");
         db::migrate(&conn).expect("migrate");
         let bar = Bar {
@@ -561,7 +591,7 @@ mod tests {
         let evidence: SharedEvidence = Arc::new(Mutex::new(EvidenceStore::new()));
         let ctx = invest_ctx(db_handle, evidence.clone(), "stock:600519");
 
-        let out = execute(&ctx, "invest_quote", &json!({}));
+        let out = execute(&ctx, "invest_quote", &json!({})).await;
         assert!(out.ok, "{}", out.text);
         assert!(
             out.text
@@ -575,17 +605,18 @@ mod tests {
             &ctx,
             "invest_calc",
             &json!({"expression": "closes[-1] * 2"}),
-        );
+        )
+        .await;
         assert!(out.ok, "{}", out.text);
         assert!(out.text.starts_with("[e2] invest_calc"), "{}", out.text);
         assert!(out.text.contains("200.0"), "{}", out.text);
 
-        let out = execute(&ctx, "invest_calc", &json!({"expression": "closes[-5]"}));
+        let out = execute(&ctx, "invest_calc", &json!({"expression": "closes[-5]"})).await;
         assert!(!out.ok);
         assert!(out.text.contains("CALC_ERROR"), "{}", out.text);
 
         // A second scope without data fails with NO_DATA, not another scope's data.
-        let out = execute(&ctx, "invest_quote", &json!({"scope": "stock:000001"}));
+        let out = execute(&ctx, "invest_quote", &json!({"scope": "stock:000001"})).await;
         assert!(!out.ok);
         assert!(out.text.starts_with("NO_DATA"), "{}", out.text);
 
