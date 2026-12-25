@@ -372,9 +372,10 @@ export type AppMode = "notes" | "study" | "code" | "projects" | "invest";
  * Whether the mode's main area is the three-column workspace (assistant |
  * middle | notes): study, code and invest mount it, the notes / project views
  * replace it. The middle column's occupant is `mainColumn` (the assistant,
- * the content or the notes column — study and code order their columns by
- * it); the assistant column's focus commands and the page-turn target both
- * read that state.
+ * the content or the notes column — study and code order all three columns by
+ * it, the invest workspace swaps the assistant and the chart and keeps its
+ * list rail and notes put); the assistant column's focus commands and the
+ * page-turn target both read that state.
  */
 export function hasThreeColumnLayout(mode: AppMode): boolean {
   return mode === "study" || mode === "code" || mode === "invest";

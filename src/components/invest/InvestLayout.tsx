@@ -11,6 +11,8 @@ import { ImportPanel } from "@/components/invest/ImportPanel";
 import { setActiveKeyRegion } from "@/commands/globalKeys";
 import { useAppStore } from "@/state/appStore";
 import { useInvestStore } from "@/invest/store";
+import { investFocusedClass } from "@/study/layoutModel";
+import { columnsInOrder } from "../layoutColumns";
 import {
   cycleIndex,
   detailDividerHeight,
@@ -52,15 +54,21 @@ function toggleInvestView() {
  * write CSS variables per frame and commit once on pointerup).
  *
  * The agent column is permanent instead of a list/agent toggle: the user sees
- * the instrument list, the analysis and the chart at the same time. There is
- * still no mainColumn order swap; the widths belong to the columns.
+ * the instrument list, the analysis and the chart at the same time. Working in
+ * the agent takes the middle column (the chart moves left, the list rail and
+ * the notes stay put), the same arrangement contract as study and code; the
+ * widths belong to the columns, so a moved pane takes the column it landed
+ * in (see mainColumn / investFocusedClass).
  */
 export function InvestLayout() {
   const sideWidth = useAppStore((s) => s.settings.investListWidth);
   const agentWidth = useAppStore((s) => s.settings.investAgentWidth);
   const contentWidth = useAppStore((s) => s.settings.investContentWidth);
   const detailHeight = useAppStore((s) => s.settings.investDetailHeight);
+  const mainColumn = useAppStore((s) => s.mainColumn);
+  const setMainColumn = useAppStore((s) => s.setMainColumn);
   const patchSettings = useAppStore((s) => s.patchSettings);
+  const focused = investFocusedClass(mainColumn);
   const currentFile = useAppStore((s) => s.currentFile);
   const viewKind = useInvestStore((s) => s.viewKind);
   const selectedTitle = useInvestStore((s) => s.selectedTitle);
@@ -119,6 +127,10 @@ export function InvestLayout() {
     };
     const onFocusAgent = () => {
       setActiveKeyRegion("agent");
+      // The assistant takes the middle column, exactly like ⌘⌥A in the other
+      // three-column layouts: the command's meaning cannot depend on whether
+      // the panel input happened to fire a focusin.
+      useAppStore.getState().setMainColumn("agent");
       useAppStore.getState().runAgentPanelCommand("focus-input");
     };
     // ⌘⌥P: land the detail tabs on knowledge and focus its search box.
@@ -193,11 +205,11 @@ export function InvestLayout() {
     if (!host) return;
     const hostRect = host.getBoundingClientRect();
     const list = host.querySelector(".invest-list-col");
-    const agent = host.querySelector(".study-left");
-    const content = host.querySelector(".invest-center");
-    if (!list || !agent || !content) return;
+    const [leftColumn, middleColumn] = columnsInOrder(host);
+    if (!list || !leftColumn || !middleColumn) return;
     const listWidthNow = list.getBoundingClientRect().width;
-    const reserved = agent.getBoundingClientRect().width + content.getBoundingClientRect().width;
+    const reserved =
+      leftColumn.getBoundingClientRect().width + middleColumn.getBoundingClientRect().width;
     startDrag(
       event,
       ["--invest-list-src"],
@@ -213,17 +225,19 @@ export function InvestLayout() {
     );
   }
 
-  /** The agent|content divider transfers width between the two columns; the
-   * list rail and the notes column stay put. */
+  /** The left|middle divider (the agent|chart seam by default): it transfers
+   * width between the two adjacent columns; the list rail and the notes
+   * column stay put. The widths belong to the columns, so the drag measures
+   * them in visual order (the focused arrangement only changes which pane
+   * occupies which column). */
   function startSideDrag(event: React.PointerEvent<HTMLDivElement>) {
     const host = hostRef.current;
     if (!host) return;
+    const [leftColumn, middleColumn] = columnsInOrder(host);
+    if (!leftColumn || !middleColumn) return;
     const hostRect = host.getBoundingClientRect();
-    const agent = host.querySelector(".study-left");
-    const middle = host.querySelector(".invest-center");
-    if (!agent || !middle) return;
-    const leftWidth = agent.getBoundingClientRect().width;
-    const middleWidth = middle.getBoundingClientRect().width;
+    const leftWidth = leftColumn.getBoundingClientRect().width;
+    const middleWidth = middleColumn.getBoundingClientRect().width;
     startDrag(
       event,
       ["--invest-agent-src", "--invest-content-src"],
@@ -247,9 +261,11 @@ export function InvestLayout() {
   function startContentDrag(event: React.PointerEvent<HTMLDivElement>) {
     const host = hostRef.current;
     if (!host) return;
-    const hostRect = host.getBoundingClientRect();
-    const middle = host.querySelector(".invest-center");
+    // The middle column is the second in visual order; it never moves while
+    // dragging (see startSideDrag).
+    const middle = columnsInOrder(host)[1];
     if (!middle) return;
+    const hostRect = host.getBoundingClientRect();
     const middleRect = middle.getBoundingClientRect();
     const subjectLeft = middleRect.left - hostRect.left;
     startDrag(
@@ -330,8 +346,18 @@ export function InvestLayout() {
 
   return (
     <div
-      className="study-layout invest-layout"
+      className={`study-layout invest-layout${focused ? ` ${focused}` : ""}`}
       ref={hostRef}
+      // The arrangement follows a completed click on the content column (the
+      // chart), the same rule StudyLayout and CodeLayout follow: working in
+      // the chart puts it back in the middle and returns the agent to the
+      // left column. The agent claims the middle from its own panel
+      // (AgentPanelView's click capture); the list rail and the notes never
+      // claim it.
+      onClickCapture={(event) => {
+        const target = event.target as HTMLElement;
+        if (target.closest(".content-pane")) setMainColumn("content");
+      }}
       style={
         {
           "--invest-list-src": `${sideWidth}px`,

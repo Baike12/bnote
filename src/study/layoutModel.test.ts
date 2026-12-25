@@ -9,6 +9,7 @@ import {
   dragLeftEdge,
   dragMiddleEdge,
   focusedClass,
+  investFocusedClass,
   leftDividerWidths,
   middleDividerWidth,
   twoColumnLeftWidth,
@@ -98,6 +99,19 @@ describe("focusedClass (the arrangement of the three columns)", () => {
   });
 });
 
+describe("investFocusedClass (the invest workspace arrangement)", () => {
+  it("the assistant takes the middle under agent-focused", () => {
+    expect(investFocusedClass("agent")).toBe("agent-focused");
+  });
+
+  it("the default and a notes focus leave the columns alone", () => {
+    // The invest workspace never moves the notes: they are the working pane on
+    // the right in every state, so ⌘⌥N only moves the keyboard there.
+    expect(investFocusedClass("content")).toBeNull();
+    expect(investFocusedClass("notes")).toBeNull();
+  });
+});
+
 describe("notesColumnEditable (a side notes column is a preview)", () => {
   it("study and code: only the centered notes column takes the keyboard", () => {
     // The 2026-12-06 report: clicking the rightmost notes reordered the whole
@@ -109,11 +123,12 @@ describe("notesColumnEditable (a side notes column is a preview)", () => {
     expect(notesColumnEditable("code", "notes")).toBe(true);
   });
 
-  it("shapes without a mainColumn arrangement mount the notes as the working pane", () => {
+  it("shapes without a notes arrangement mount the notes as the working pane", () => {
     expect(notesColumnEditable("notes", "content")).toBe(true);
-    // Invest keeps the notes on the right whatever mainColumn says: the
-    // workspace does not reorder its columns.
+    // Invest swaps the agent and the chart but keeps the notes on the right
+    // whatever mainColumn says (see investFocusedClass).
     expect(notesColumnEditable("invest", "agent")).toBe(true);
+    expect(notesColumnEditable("invest", "notes")).toBe(true);
     expect(notesColumnEditable("projects", "content")).toBe(true);
   });
 

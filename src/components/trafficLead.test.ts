@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 const css = readAllCss().replace(/\/\*[\s\S]*?\*\//g, "");
 const studyLayout = readFileSync("src/components/study/StudyLayout.tsx", "utf8");
 const codeLayout = readFileSync("src/components/code/CodeLayout.tsx", "utf8");
+const investLayout = readFileSync("src/components/invest/InvestLayout.tsx", "utf8");
 const mermaidBlock = readFileSync("src/components/agent/MermaidBlock.tsx", "utf8");
 
 /** The declarations of every rule block whose selector list contains `selector`. */
@@ -56,12 +57,15 @@ describe("traffic-light clearance follows the leftmost column", () => {
     expect(css).not.toMatch(/\.study-layout\.agent-focused\s+\.code-toolbar/);
   });
 
-  it("both three-column layouts derive the arrangement class from the one state", () => {
+  it("every three-column layout derives its arrangement class from the one state", () => {
     for (const source of [studyLayout, codeLayout]) {
       expect(source).toContain("focusedClass(mainColumn)");
     }
+    // Invest swaps the agent and the chart only; the notes never move there.
+    expect(investLayout).toContain("investFocusedClass(mainColumn)");
     const model = readFileSync("src/study/layoutModel.ts", "utf8");
     expect(model).toContain('"agent-focused" | "notes-focused" | null');
+    expect(model).toContain('investFocusedClass(mainColumn: MainColumn): "agent-focused" | null');
   });
 
   it("invest's flat list rail owns the clearance and the agent header returns to normal padding", () => {
@@ -129,7 +133,7 @@ describe("the Mermaid viewer owns the window chrome it covers", () => {
 describe("the focused swap follows a completed click", () => {
   const panelView = readFileSync("src/components/agent/AgentPanelView.tsx", "utf8");
   it("every swap site listens to click, never pointerdown", () => {
-    for (const source of [studyLayout, codeLayout, panelView]) {
+    for (const source of [studyLayout, codeLayout, investLayout, panelView]) {
       expect(source).not.toMatch(/onPointerDownCapture/);
       expect(source).toMatch(/onClickCapture/);
     }
@@ -140,7 +144,7 @@ describe("the focused swap follows a completed click", () => {
     // three columns under the pointer and dropped the caret into a read-only
     // preview. The notes move to the middle only through ⌘⌥N (region.focus-notes)
     // and the pane is typable only when it is the middle (notesColumnEditable).
-    for (const source of [studyLayout, codeLayout]) {
+    for (const source of [studyLayout, codeLayout, investLayout]) {
       expect(source).not.toMatch(/setMainColumn\("notes"\)/);
     }
   });
@@ -190,7 +194,7 @@ describe("the focused swap keeps the column widths, not the pane widths", () => 
     // `order` decides it). Deriving it from mainColumn again would be a second
     // copy of the arrangement logic, and the two would drift the moment a new
     // arrangement exists — so the drag reads the columns' real positions.
-    for (const layout of [studyLayout, codeLayout]) {
+    for (const layout of [studyLayout, codeLayout, investLayout]) {
       expect(layout).toContain("columnsInOrder(host)");
       expect(layout).not.toMatch(/\bconst swapped\b/);
     }
@@ -204,7 +208,7 @@ describe("the focused swap keeps the column widths, not the pane widths", () => 
     // positions (the shipped divider bug). The call shape must live in the
     // model module's seam functions; raw dragLeftEdge/dragMiddleEdge calls in
     // a component file are the bug reintroduced.
-    for (const layout of [studyLayout, codeLayout]) {
+    for (const layout of [studyLayout, codeLayout, investLayout]) {
       expect(layout).toMatch(/leftDividerWidths\(/);
       expect(layout).toMatch(/middleDividerWidth\(/);
       expect(layout).not.toMatch(/dragLeftEdge\(/);

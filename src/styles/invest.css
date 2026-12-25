@@ -7,7 +7,10 @@
    subtracted from the agent/content clamp bounds so the notes column keeps
    its 10% floor, and the layout does not inset the window's left edge (the
    flat rail reaches it). The 9px reserve is the real chrome: 0px list seam +
-   3px agent divider + 3px content divider + 3px right inset. */
+   3px agent divider + 3px content divider + 3px right inset.
+   The agent-focused arrangement reuses the shared `.study-layout.agent-focused`
+   rules (study.css): the chart takes the left column's width, the agent the
+   middle's, and the rail keeps order 0 so it stays leftmost. */
 .invest-layout {
   --invest-list-w: clamp(180px, var(--invest-list-src, 240px), calc(100% - 9px - 30%));
   --agent-src: var(--invest-agent-src, 300px);

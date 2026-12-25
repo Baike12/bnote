@@ -52,16 +52,31 @@ export function focusedClass(mainColumn: MainColumn): "agent-focused" | "notes-f
 }
 
 /**
+ * The arrangement of the invest workspace (list rail | agent | chart | notes).
+ *
+ * The agent takes the middle column exactly like the three-column layouts: the
+ * chart moves left to the agent column's width and the agent gets the wide
+ * middle one; the flat list rail and the notes never move. The notes have no
+ * middle arrangement there even when `mainColumn` says "notes" (⌘⌥N): in the
+ * invest workspace the notes are the working pane on the right in every state
+ * (see `notesColumnEditable`), so the command only moves the keyboard.
+ */
+export function investFocusedClass(mainColumn: MainColumn): "agent-focused" | null {
+  return mainColumn === "agent" ? "agent-focused" : null;
+}
+
+/**
  * Whether the notes pane may take the keyboard and the IME.
  *
- * In the two layouts that arrange their columns by `mainColumn` (study and
+ * In the two layouts that arrange all their columns by `mainColumn` (study and
  * code), the notes are the working pane only while they hold the middle
  * column. A side notes column is a preview: the reader scrolls it with the
  * wheel and selects text, but typing lands nowhere (2026-12-06 — clicking the
  * rightmost notes reordered the layout and put the caret into a column that
  * was not the centered one). ⌘⌥N is the explicit "work in the notes" command.
- * Every other shape — the notes view, the invest workspace, the project view
- * — mounts the notes as the working pane and has no `mainColumn` arrangement.
+ * The invest workspace, the notes view and the project view mount the notes as
+ * the working pane: the invest workspace swaps the agent and the chart but
+ * never moves the notes off the right (see `investFocusedClass`).
  * When the notes position is locked (`notesPositionLocked`), the notes stay on
  * the right in study and code too, and remain the working pane there.
  */

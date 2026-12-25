@@ -187,6 +187,14 @@ describe("invest layout: list | agent | content | notes", () => {
     expect(invest).not.toContain('<AgentSlot kind="study" />');
     expect(invest).not.toContain('<AgentSlot kind="code" />');
   });
+
+  it("takes the agent's middle arrangement from mainColumn, never the notes", () => {
+    // The workspace swaps the agent and the chart like the other three-column
+    // layouts; the list rail and the notes stay put (investFocusedClass).
+    expect(invest).toContain("investFocusedClass(mainColumn)");
+    expect(invest).toContain('${focused ? ` ${focused}` : ""}');
+    expect(invest).not.toMatch(/focusedClass\(/);
+  });
 });
 
 /**
@@ -203,8 +211,8 @@ describe("invest layout: list | agent | content | notes", () => {
  * a side notes pane read-only.
  */
 describe("a click inside a column claims the middle", () => {
-  it("both layouts claim the reader, and nothing moves on a notes click", () => {
-    for (const source of [study, code]) {
+  it("every layout claims the reader, and nothing moves on a notes click", () => {
+    for (const source of [study, code, invest]) {
       expect(source).toContain('closest(".content-pane")');
       expect(source).not.toContain('closest(".study-right")');
       expect(source).not.toMatch(/setMainColumn\("notes"\)/);
@@ -219,6 +227,9 @@ describe("a click inside a column claims the middle", () => {
     // code layout's content column also hosts the web pane (region "browser"),
     // and a hardcoded "code" blurred the address bar right after the click
     // focused it — the input could not be clicked into and Enter never ran.
+    // The invest workspace keeps its notes editable on the right (they are the
+    // working pane there, not a preview), so clicking the chart does not
+    // release the caret.
     expect(study).toContain('releaseColumnCaret(regionFromTarget(event.target) ?? "reading")');
     expect(code).toContain('releaseColumnCaret(regionFromTarget(event.target) ?? "code")');
     expect(readFileSync("src/code/components/CodeWebPane.tsx", "utf8")).toContain(

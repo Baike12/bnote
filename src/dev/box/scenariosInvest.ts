@@ -32,10 +32,19 @@ export function investLayout(): BoxScenario {
     id: "invest-layout",
     title: "invest middle column golden-ratio split and list refresh geometry",
     async run(ctx) {
-      const previousSideWidth = window.__store.getState().settings.investListWidth;
+      const previousSettings = window.__store.getState().settings;
+      const previousMainColumn = window.__store.getState().mainColumn;
       ctx.cleanup(() => {
-        window.__store.getState().patchSettings({ investListWidth: previousSideWidth });
+        window.__store.getState().patchSettings({
+          investListWidth: previousSettings.investListWidth,
+          investAgentWidth: previousSettings.investAgentWidth,
+          investContentWidth: previousSettings.investContentWidth,
+        });
+        window.__store.getState().setMainColumn(previousMainColumn);
       });
+      // The scenario asserts the default arrangement; the previous scenario
+      // (or the user) may have left the agent in the middle.
+      window.__store.getState().setMainColumn("content");
       const unmount = window.__mountInvestLayout();
       ctx.cleanup(unmount);
       await waitMounted(ctx, [
@@ -286,6 +295,129 @@ export function investLayout(): BoxScenario {
         ctx.measure(".invest-center"),
         content.width - 1,
         content.width + 1,
+      );
+
+      // The focused arrangement: working in the assistant moves it into the
+      // middle column (list | chart | agent | notes), the same swap study and
+      // code do. The list rail and the notes stay put and the panes take the
+      // widths of the columns they land in.
+      const clickOn = (selector: string) => {
+        const el = ctx.element(selector) as HTMLElement;
+        el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      };
+      clickOn(".agent-panel");
+      await ctx.waitFor("agent-focused arrangement", () =>
+        document.querySelector(".invest-layout.agent-focused"),
+      );
+      const listFocused = ctx.measure(".invest-list-col");
+      const chartFocused = ctx.measure(".invest-center");
+      const agentFocused = ctx.measure(".study-left");
+      const notesFocused = ctx.measure(".study-right");
+      ctx.leftOf("list rail stays leftmost", listFocused, chartFocused, 1);
+      ctx.leftOf("chart moves left of the agent", chartFocused, agentFocused, 1);
+      ctx.leftOf("agent stays left of the notes", agentFocused, notesFocused, 1);
+      ctx.widthBetween(
+        "agent takes the middle column's width",
+        agentFocused,
+        content.width - 1,
+        content.width + 1,
+      );
+      ctx.widthBetween(
+        "chart takes the left column's width",
+        chartFocused,
+        agent.width - 1,
+        agent.width + 1,
+      );
+      ctx.aligned(
+        "chart and agent share the top in agent focus",
+        chartFocused,
+        agentFocused,
+        "top",
+        1,
+      );
+      ctx.hitTest("agent resizer stays reachable in agent focus", ".resizer-agent");
+      ctx.hitTest("content resizer stays reachable in agent focus", ".resizer-content");
+
+      // Dragging the chart|agent divider while the agent holds the middle: the
+      // widths belong to the columns, so the chart (now the left column) grows
+      // with the pointer and the agent gives up the same amount.
+      const agentResizerBox = ctx.measure(".resizer-agent");
+      const agentResizerEl = ctx.element(".resizer-agent") as HTMLElement;
+      const agentGrabX = agentResizerBox.left + agentResizerBox.width / 2;
+      const agentGrabY = agentResizerBox.top + agentResizerBox.height / 2;
+      agentResizerEl.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 23,
+          buttons: 1,
+          clientX: agentGrabX,
+          clientY: agentGrabY,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerId: 23,
+          buttons: 1,
+          clientX: agentGrabX + 40,
+          clientY: agentGrabY,
+        }),
+      );
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          pointerId: 23,
+          clientX: agentGrabX + 40,
+          clientY: agentGrabY,
+        }),
+      );
+      const agentShrunk = await ctx.waitFor("agent gave up the dragged width", () => {
+        const box = ctx.measure(".study-left");
+        return Math.abs(box.width - (agentFocused.width - 40)) <= 3 ? box : null;
+      });
+      const chartGrown = ctx.measure(".invest-center");
+      ctx.widthBetween(
+        "chart (left column) grows by the drag",
+        chartGrown,
+        chartFocused.width + 37,
+        chartFocused.width + 43,
+      );
+      ctx.widthBetween(
+        "agent (middle column) gives up the drag",
+        agentShrunk,
+        agentFocused.width - 43,
+        agentFocused.width - 37,
+      );
+      ctx.check(
+        "agent and chart keep their combined width",
+        Math.abs(
+          chartGrown.width + agentShrunk.width - (chartFocused.width + agentFocused.width),
+        ) <= 2,
+        `sum ${chartGrown.width + agentShrunk.width} vs ${chartFocused.width + agentFocused.width}`,
+      );
+
+      // Clicking the chart (the content column) puts it back in the middle;
+      // the columns keep the widths the drag gave them.
+      clickOn(".invest-center-head");
+      await ctx.waitFor(
+        "default arrangement",
+        () => !document.querySelector(".invest-layout.agent-focused"),
+      );
+      const agentDefault = ctx.measure(".study-left");
+      const chartDefault = ctx.measure(".invest-center");
+      ctx.leftOf("agent returns to the left of the chart", agentDefault, chartDefault, 1);
+      ctx.widthBetween(
+        "agent takes the left column's width back",
+        agentDefault,
+        chartGrown.width - 1,
+        chartGrown.width + 1,
+      );
+      ctx.widthBetween(
+        "chart takes the middle column's width back",
+        chartDefault,
+        agentShrunk.width - 1,
+        agentShrunk.width + 1,
       );
     },
   };
