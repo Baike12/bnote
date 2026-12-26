@@ -63,7 +63,7 @@ export const KEY_REGIONS: { id: KeyRegion; label: string; hint: string }[] = [
   {
     id: "project",
     label: "项目区",
-    hint: "焦点在项目视图(项目列表、项目卡片)时生效。项目卡片是编辑器,笔记区的编辑键位在本区各有一份,可在 keybindings.json 的 project 段单独改绑:⌘⇧↑/↓ 轮转项目、⌘⇧J 把待办发到今日待办区最前、⌘⌥N 跳到右侧日记。",
+    hint: "焦点在项目视图(项目列表、项目卡片)时生效。项目卡片是编辑器,笔记区的编辑键位在本区各有一份,可在 keybindings.json 的 project 段单独改绑:⌘⇧↑/↓ 轮转项目、⌘⇧J 把待办发到今日日记重要紧急区最前、⌘⌥N 跳到右侧日记。",
   },
   {
     id: "code",

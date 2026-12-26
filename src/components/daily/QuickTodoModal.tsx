@@ -7,9 +7,9 @@ import { isImeEnter } from "@/lib/imeEnter";
 import { inputGuards } from "@/lib/inputGuards";
 
 /**
- * Quick todo: one input box, Enter appends the entry to 临时待办 of today's
- * daily note - the inbox of the day, kept apart from 今日待办 (what was sent
- * deliberately) and 历史待办 (what rolled over). It neither opens nor switches
+ * Quick todo: one input box, Enter appends the entry to 紧急不重要 of today's
+ * daily note - the quick-capture list, kept apart from 重要紧急 (what was sent
+ * deliberately) and the sections that rolled over. It neither opens nor switches
  * the current file: capturing a todo must not interrupt what the user is doing.
  */
 export function QuickTodoModal() {
@@ -53,7 +53,7 @@ export function QuickTodoModal() {
       <div className="switcher quick-todo">
         <div className="quick-todo-head">
           <span className="quick-todo-title">快速待办</span>
-          <span className="quick-todo-hint">加入今日日记的「临时待办」</span>
+          <span className="quick-todo-hint">加入今日日记的「紧急不重要」</span>
         </div>
         <input
           autoFocus

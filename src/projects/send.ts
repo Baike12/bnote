@@ -23,11 +23,11 @@ import { ensureLinks, scheduleLinksPersist } from "@/daily/links";
 import { runtimeDeps } from "@/daily/runtime";
 
 /**
- * Project todo -> the **front** of 今日待办 in today's daily note.
+ * Project todo -> the **front** of 重要紧急 in today's daily note.
  *
  * This is a different intent from ⌘⇧J (which appends at the end, in chronological
  * order): sending or dragging from a project card means "do this one first
- * today", so the entry goes to the front of 今日待办 (not 临时待办 - that inbox
+ * today", so the entry goes to the front of 重要紧急 (not 紧急不重要 - that inbox
  * belongs to the quick capture). A `copied` link is created - from then on the
  * two sides mirror each other, and the project side shows "sent" because of it.
  *
@@ -95,7 +95,7 @@ export async function sendTodoToTodayFront(
     if (existing) {
       dailyLine = existing.start;
     } else {
-      const write = addEntryToSection(doc, "today", block, "front", today);
+      const write = addEntryToSection(doc, "important-urgent", block, "front", today);
       for (const step of write.steps) {
         if (step.length > 0) dailyView.dispatch({ changes: step, userEvent: SYNC_USER_EVENT });
       }
@@ -115,7 +115,7 @@ export async function sendTodoToTodayFront(
         dailyLine = existing.start;
         return;
       }
-      const write = addEntryToSection(doc, "today", block, "front", today);
+      const write = addEntryToSection(doc, "important-urgent", block, "front", today);
       let next = raw;
       for (const step of write.steps) next = textAfterChanges(next, step);
       await deps.io.writeFile(dailyPath, next);

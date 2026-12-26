@@ -8,14 +8,14 @@ import { addEntryToSection, dailyPathFor, textAfterChanges } from "./model";
 import { runtimeDeps } from "./runtime";
 
 /**
- * Quick todo: type one line and it lands at the end of 临时待办 in today's daily
- * note.
+ * Quick todo: type one line and it lands at the end of 紧急不重要 in today's
+ * daily note.
  *
- * 临时待办 is the inbox of the day: 今日待办 holds what was deliberately sent
- * from a note or a project card, 历史待办 what rolled over unfinished from the
- * previous day. The quick capture never touches those two, so one input box no
- * longer scrambles the ordered lists (it used to prepend to the top of the whole
- * note).
+ * Quick capture is the only writer of that section: the other two lists hold
+ * what was deliberately sent (重要紧急) and what rolled over unfinished from the
+ * previous day (each section keeps its own). The quick capture never touches
+ * them, so one input box no longer scrambles the ordered lists (it used to
+ * prepend to the top of the whole note).
  *
  * When the daily note does not exist yet we go through dailyScaffoldWithRollover -
  * the same creation entry point as "open today's daily note" and "send todo" - so
@@ -47,14 +47,14 @@ export function formatTodoLine(raw: string): string | null {
   return /^[-*+]\s+\[[ xX]\]\s+/.test(text) ? text : `- [ ] ${text}`;
 }
 
-/** Plain text insertion into 临时待办: returns the new text and the line the todo landed on (1-based). */
-export function addTempTodo(
+/** Plain text insertion into 紧急不重要: returns the new text and the line the todo landed on (1-based). */
+export function addQuickTodo(
   base: string,
   todoLine: string,
   day: string,
 ): { text: string; line: number } {
   const doc = EditorState.create({ doc: base }).doc;
-  const write = addEntryToSection(doc, "temp", [todoLine], "end", day);
+  const write = addEntryToSection(doc, "urgent-not-important", [todoLine], "end", day);
   let text = base;
   for (const step of write.steps) text = textAfterChanges(text, step);
   return { text, line: write.line };
@@ -78,10 +78,11 @@ export async function captureTodo(raw: string, deps: CaptureTodoDeps): Promise<s
     deps.currentFile() === path &&
     documentPath(view.state) === path
   ) {
-    for (const step of addEntryToSection(view.state.doc, "temp", [todo], "end", day).steps) {
+    for (const step of addEntryToSection(view.state.doc, "urgent-not-important", [todo], "end", day)
+      .steps) {
       if (step.length > 0) view.dispatch({ changes: step, userEvent: SYNC_USER_EVENT });
     }
-    deps.toast("已加入今日日记的临时待办");
+    deps.toast("已加入今日日记的紧急不重要");
     return path;
   }
   return withFileLock(path, async () => {
@@ -89,10 +90,10 @@ export async function captureTodo(raw: string, deps: CaptureTodoDeps): Promise<s
     const created = existing === null;
     const base =
       existing === null ? await dailyScaffoldWithRollover(deps.io, vaultRoot, day) : existing;
-    const { text } = addTempTodo(base, todo, day);
+    const { text } = addQuickTodo(base, todo, day);
     await deps.io.writeFile(path, text);
     if (created) await deps.refresh();
-    deps.toast(created ? "已创建今日日记并加入临时待办" : "已加入今日日记的临时待办");
+    deps.toast(created ? "已创建今日日记并加入紧急不重要" : "已加入今日日记的紧急不重要");
     return path;
   });
 }

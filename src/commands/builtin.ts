@@ -165,7 +165,7 @@ const defs: CommandDef[] = [
   },
   {
     id: "workspace.capture-todo",
-    title: "快速待办:添加到今日日记的临时待办(⌘⇧K)",
+    title: "快速待办:添加到今日日记的紧急不重要(⌘⇧K)",
     category: "工作区",
     run: () => useAppStore.getState().setModal("quicktodo"),
   },

@@ -193,14 +193,14 @@ export function toggleList(view: EditorView, kind: ListKind) {
  * non-todo line ends the block.
  *
  * The start line depends on the shape of the file: for a daily note
- * (Daily/YYYY-MM-DD.md) the todo area is 今日待办 of its fixed template (see
+ * (Daily/YYYY-MM-DD.md) the todo area is 重要紧急 of its fixed template (see
  * planDailyTodoJump); for other notes the header todo area is the very top of
  * the file (from line 1)
  * — in a note todos are habitually written on the first line (writing them to
  * the top of the note is the same position for the cross-file sync), and
  * that is true even when the first line is an H1 heading: a new todo is
  * inserted before the title. When the header has no todo block yet, an empty
- * todo is created (under the 今日待办 heading for a daily note, at the top of
+ * todo is created (under the 重要紧急 heading for a daily note, at the top of
  * the document for a plain note, with the caret after the todo marker so you
  * can type right away); pressing it again returns to the previous position. When the
  * caret is already at the header position but a return memory exists, it
@@ -227,7 +227,7 @@ export function planHeaderTodoJump(
   hasReturn: boolean,
   isDaily: boolean,
 ): HeaderTodoPlan {
-  // A daily note has a fixed structure: its "header todos" are 今日待办 (the
+  // A daily note has a fixed structure: its "header todos" are 重要紧急 (the
   // other two lists have their own writers - quick capture and rollover).
   if (isDaily) return planDailyTodoJump(doc, headLine, hasReturn);
   const start = 1;
@@ -269,14 +269,14 @@ export function planHeaderTodoJump(
 }
 
 /**
- * ⌘T inside a daily note: the target is 今日待办 - jump to the end of its last
+ * ⌘T inside a daily note: the target is 重要紧急 - jump to the end of its last
  * entry, or create an empty todo under its heading when the list is empty. A
  * legacy note (written before the fixed template) addresses the list under the
- * title, which is what its 今日待办 means; the first engine write upgrades the
- * file and keeps that list as 今日待办.
+ * title, which is what its first section means; the first engine write upgrades
+ * the file and keeps that list as 重要紧急.
  */
 function planDailyTodoJump(doc: Text, headLine: number, hasReturn: boolean): HeaderTodoPlan {
-  const section = parseDailyDoc(doc).sections.today;
+  const section = parseDailyDoc(doc).sections["important-urgent"];
   const first = section.entries[0]?.start ?? null;
   const last = section.entries.length > 0 ? section.lastListLine : null;
   if (first !== null && last !== null) {

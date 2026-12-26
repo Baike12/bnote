@@ -6,17 +6,17 @@ import { mergeDocs } from "./merge";
  * 待办 with its three lists, 足迹) and the tail after it.
  */
 function doc(
-  today: string[],
+  urgentImportant: string[],
   rest = "下午写点别的。",
-  temp: string[] = [],
-  history: string[] = [],
+  urgentNotImportant: string[] = [],
+  importantNotUrgent: string[] = [],
 ): string {
-  const out = ["# 2026-11-19", "", "# 待办", "", "## 今日待办"];
-  if (today.length > 0) out.push("", ...today);
-  out.push("", "## 临时待办");
-  if (temp.length > 0) out.push("", ...temp);
-  out.push("", "## 历史待办");
-  if (history.length > 0) out.push("", ...history);
+  const out = ["# 2026-11-19", "", "# 待办", "", "## 重要紧急"];
+  if (urgentImportant.length > 0) out.push("", ...urgentImportant);
+  out.push("", "## 紧急不重要");
+  if (urgentNotImportant.length > 0) out.push("", ...urgentNotImportant);
+  out.push("", "## 重要不紧急");
+  if (importantNotUrgent.length > 0) out.push("", ...importantNotUrgent);
   out.push("", "# 足迹");
   if (rest !== "") out.push("", ...rest.split("\n"));
   return out.join("\n").replace(/\s+$/, "") + "\n";
@@ -80,7 +80,7 @@ describe("mergeDocs — content edits", () => {
 });
 
 describe("mergeDocs — the three lists are independent", () => {
-  it("a quick capture in 临时待办 and a daily todo edit in 今日待办 both land", () => {
+  it("a quick capture in 紧急不重要 and a todo edit in 重要紧急 both land", () => {
     const base = doc(["- [ ] 甲"]);
     const local = doc(["- [x] 甲 ✅ 2026-11-19"]);
     const remote = doc(["- [ ] 甲"], "下午写点别的。", ["- [ ] 手机上随手记的"]);
@@ -89,7 +89,7 @@ describe("mergeDocs — the three lists are independent", () => {
     );
   });
 
-  it("rolled-over entries live in 历史待办 and never mix into 今日待办", () => {
+  it("rolled-over entries live in 重要不紧急 and never mix into 重要紧急", () => {
     const base = doc([], "下午写点别的。", [], ["- [ ] 昨天没做完的"]);
     const local = doc([], "下午写点别的。", [], ["- [ ] 昨天没做完的", "- [ ] 今天新加的"]);
     expect(mergeDocs(base, local, base)).toBe(
@@ -168,7 +168,7 @@ describe("mergeDocs — title and prose", () => {
 });
 
 describe("mergeDocs — a note written before the fixed template", () => {
-  it("upgrades the legacy shape and keeps its head list as 今日待办", () => {
+  it("upgrades the legacy shape and keeps its head list as 重要紧急", () => {
     const legacy = "# 2026-11-19\n\n- [ ] 甲\n- [ ] 乙\n\n下午写点别的。\n";
     const local = "# 2026-11-19\n\n- [x] 甲 ✅ 2026-11-19\n- [ ] 乙\n\n下午写点别的。\n";
     expect(mergeDocs(legacy, local, legacy)).toBe(doc(["- [x] 甲 ✅ 2026-11-19", "- [ ] 乙"]));
@@ -181,12 +181,48 @@ describe("mergeDocs — a note written before the fixed template", () => {
   });
 });
 
+describe("mergeDocs — a note of the previous template", () => {
+  const oldDoc = [
+    "# 2026-11-19",
+    "",
+    "# 待办",
+    "",
+    "## 今日待办",
+    "",
+    "- [ ] 甲",
+    "",
+    "## 临时待办",
+    "",
+    "- [ ] 乙",
+    "",
+    "## 历史待办",
+    "",
+    "- [ ] 丙",
+    "",
+    "# 足迹",
+    "",
+  ].join("\n");
+
+  it("reads the old headings as the same three sections and emits the new template", () => {
+    const local = doc(["- [x] 甲 ✅ 2026-11-19"], "", ["- [ ] 乙"], ["- [ ] 丙"]);
+    expect(mergeDocs(oldDoc, local, oldDoc)).toBe(local);
+  });
+
+  it("a remote edit on an old-template side lands in the mapped section of the new template", () => {
+    const remote = oldDoc.replace("- [ ] 丙", "- [ ] 丙(手机上改了)");
+    const local = doc(["- [ ] 甲", "- [ ] 本地新增"], "", ["- [ ] 乙"], ["- [ ] 丙"]);
+    expect(mergeDocs(oldDoc, local, remote)).toBe(
+      doc(["- [ ] 甲", "- [ ] 本地新增"], "", ["- [ ] 乙"], ["- [ ] 丙(手机上改了)"]),
+    );
+  });
+});
+
 describe("mergeDocs — a hand-edited list region", () => {
   it("keeps an indented line before any top-level entry instead of dropping it", () => {
     // listBlocks stops at an indented line with no parent entry; the line and
     // the rest of the region must survive in the tail, never be deleted.
     const weird =
-      "# 2026-11-19\n\n# 待办\n\n## 今日待办\n\n  - [ ] 孤立子项\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
+      "# 2026-11-19\n\n# 待办\n\n## 重要紧急\n\n  - [ ] 孤立子项\n- [ ] 甲\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n";
     const merged = mergeDocs(weird, weird, weird);
     expect(merged).toContain("- [ ] 孤立子项");
     expect(merged).toContain("- [ ] 甲");

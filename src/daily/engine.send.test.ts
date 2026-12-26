@@ -46,7 +46,7 @@ describe("the send command", () => {
     const store = new LinkStore();
     const { view } = makeDocView("- [ ] 新任务\n", "/vault/p.md", [0]);
     await sendTodoToDaily(view, deps(io), store);
-    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 新任务"], ["- [ ] 昨天没做完"]));
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 昨天没做完", "- [ ] 新任务"]));
   });
 
   it("a second send is appended after the existing entries in chronological order", async () => {
@@ -163,9 +163,9 @@ describe("the send command", () => {
     files.set(yesterday, "# 2026-09-22\n\n- [ ] 任务甲\n");
     const { view } = makeDocView("- [ ] 任务甲\n", "/vault/p.md", [0]);
     await sendTodoToDaily(view, deps(io, toasts), store);
-    // The rollover carried the unfinished todo into 历史待办 already, and an
+    // The rollover carried the unfinished todo into 重要紧急 already, and an
     // entry with the same text is claimed instead of being listed twice.
-    expect(files.get(DAILY)).toBe(dailyText([], ["- [ ] 任务甲"]));
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 任务甲"]));
     expect(files.get(yesterday)).toBe("# 2026-09-22\n\n- [ ] 任务甲\n"); // the link of yesterday is kept
     expect(store.all()).toHaveLength(2);
     expect(toasts[0]).toBe("已发送到今日日记");
@@ -223,7 +223,7 @@ describe("auto sync (touch sends)", () => {
     const { view, transactions } = makeDocView("- [ ] 任务甲\n", "/vault/p.md", [0]);
     toggleTodo(view);
     await sync(view, "/vault/p.md", transactions, io, store);
-    expect(files.get(DAILY)).toBe(dailyText(["- [x] 任务甲 ✅ 2026-09-23"], ["- [ ] 昨天没做完"]));
+    expect(files.get(DAILY)).toBe(dailyText(["- [ ] 昨天没做完", "- [x] 任务甲 ✅ 2026-09-23"]));
   });
 
   it("unchecking a recorded todo again: the daily note entry is removed, the link is dropped", async () => {

@@ -159,7 +159,7 @@ describe("todo rollover of a newly created daily note", () => {
     });
     expect(await openDailyNote(h.deps)).toBe(DAILY);
     expect(h.written[0].content).toBe(
-      "# 2026-09-27\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] 还没做完\n  - [x] 中间步骤 ✅ 2026-09-26\n    - [ ] 剩下的子项\n\n# 足迹\n",
+      "# 2026-09-27\n\n# 待办\n\n## 重要紧急\n- [ ] 还没做完\n  - [x] 中间步骤 ✅ 2026-09-26\n    - [ ] 剩下的子项\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n",
     );
   });
 
@@ -167,7 +167,7 @@ describe("todo rollover of a newly created daily note", () => {
     const h = harness({ "/v/Daily/2026-09-24.md": "# d\n- [ ] 前几天没做完\n" });
     await openDailyNote(h.deps);
     expect(h.written[0].content).toBe(
-      "# 2026-09-27\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] 前几天没做完\n\n# 足迹\n",
+      "# 2026-09-27\n\n# 待办\n\n## 重要紧急\n- [ ] 前几天没做完\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n",
     );
   });
 

@@ -96,11 +96,11 @@ function memIO(initial: Record<string, string> = {}) {
   };
 }
 
-/** The fixed daily template of the fixture day with 今日待办 entries filled in. */
-function dailyText(today: string[] = []): string {
-  const out = ["# 2026-09-23", "", "# 待办", "", "## 今日待办"];
-  if (today.length > 0) out.push(...today);
-  out.push("", "## 临时待办", "", "## 历史待办", "", "# 足迹");
+/** The fixed daily template of the fixture day with 重要紧急 entries filled in. */
+function dailyText(urgent: string[] = []): string {
+  const out = ["# 2026-09-23", "", "# 待办", "", "## 重要紧急"];
+  if (urgent.length > 0) out.push(...urgent);
+  out.push("", "## 紧急不重要", "", "## 重要不紧急", "", "# 足迹");
   return out.join("\n") + "\n";
 }
 
@@ -152,7 +152,7 @@ describe("sendTodoToTodayFront", () => {
     });
     await sendTodoToTodayFront({ srcPath: PROJECT, line: 1 }, makeDeps(io));
     expect(files.get(DAILY)).toBe(
-      "# 2026-09-23\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n- [ ] 旧\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+      "# 2026-09-23\n\n# 待办\n\n## 重要紧急\n\n- [ ] 甲\n- [ ] 旧\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n",
     );
   });
 
@@ -247,7 +247,7 @@ describe("the daily note is already open in an editor", () => {
 
     expect(result).toBe("sent");
     expect(view.state.doc.toString()).toBe(
-      "# 2026-09-23\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n- [ ] 旧\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+      "# 2026-09-23\n\n# 待办\n\n## 重要紧急\n\n- [ ] 甲\n- [ ] 旧\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n",
     );
     // The template upgrade and the entry are two steps against a legacy note.
     expect(view.dispatches).toHaveLength(2);

@@ -118,18 +118,18 @@ export function makeLink(patch: Partial<DailyLink>): DailyLink {
   };
 }
 
-/** The fixed daily template of the fixture day with entries filled in. */
+/** The fixed daily template of the fixture day with entries filled in (arg 2 = 重要不紧急, arg 3 = 紧急不重要). */
 export function dailyText(
-  today: string[] = [],
-  history: string[] = [],
-  temp: string[] = [],
+  importantUrgent: string[] = [],
+  importantNotUrgent: string[] = [],
+  urgentNotImportant: string[] = [],
 ): string {
-  const out = ["# 2026-09-23", "", "# 待办", "", "## 今日待办"];
-  if (today.length > 0) out.push(...today);
-  out.push("", "## 临时待办");
-  if (temp.length > 0) out.push(...temp);
-  out.push("", "## 历史待办");
-  if (history.length > 0) out.push(...history);
+  const out = ["# 2026-09-23", "", "# 待办", "", "## 重要紧急"];
+  if (importantUrgent.length > 0) out.push(...importantUrgent);
+  out.push("", "## 紧急不重要");
+  if (urgentNotImportant.length > 0) out.push(...urgentNotImportant);
+  out.push("", "## 重要不紧急");
+  if (importantNotUrgent.length > 0) out.push(...importantNotUrgent);
   out.push("", "# 足迹");
   return out.join("\n") + "\n";
 }

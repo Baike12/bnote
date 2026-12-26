@@ -276,19 +276,20 @@ describe("planHeaderTodoJump: the round-trip decision of ⌘T", () => {
     expect(planHeaderTodoJump(state(doc), 3, false, true)).toEqual(create(14, "\n- [ ] "));
   });
 
-  it("daily note with the fixed template: the target is 今日待办, never 临时待办 or 历史待办", () => {
-    const doc = "# 2026-10-05\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
-    // Empty list: created under `## 今日待办` (line 5) with the caret after the marker.
+  it("daily note with the fixed template: the target is 重要紧急, never 紧急不重要 or 重要不紧急", () => {
+    const doc =
+      "# 2026-10-05\n\n# 待办\n\n## 重要紧急\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n";
+    // Empty list: created under `## 重要紧急` (line 5) with the caret after the marker.
     const jump = planHeaderTodoJump(state(doc), 9, false, true);
     expect(jump.action).toBe("create");
     if (jump.action !== "create") return;
-    expect(jump.at).toBe(doc.indexOf("## 今日待办") + "## 今日待办".length);
-    expect(doc.slice(jump.cursor)).not.toContain("临时待办"); // typed right after the marker
+    expect(jump.at).toBe(doc.indexOf("## 重要紧急") + "## 重要紧急".length);
+    expect(doc.slice(jump.cursor)).not.toContain("紧急不重要"); // typed right after the marker
   });
 
-  it("daily note with the fixed template and entries: jumps to the end of the last entry of 今日待办", () => {
+  it("daily note with the fixed template and entries: jumps to the end of the last entry of 重要紧急", () => {
     const doc =
-      "# 2026-10-05\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n- [ ] 乙\n\n## 临时待办\n\n- [ ] 随手记\n\n## 历史待办\n\n# 足迹\n";
+      "# 2026-10-05\n\n# 待办\n\n## 重要紧急\n\n- [ ] 甲\n- [ ] 乙\n\n## 紧急不重要\n\n- [ ] 随手记\n\n## 重要不紧急\n\n# 足迹\n";
     expect(planHeaderTodoJump(state(doc), 12, false, true)).toEqual({
       action: "jump",
       anchor: doc.indexOf("- [ ] 乙") + "- [ ] 乙".length,

@@ -55,7 +55,7 @@ export interface DailySyncSettings {
 
 /** Daily notes: heading numbering (their own switch) plus the sync configuration. The document template is fixed in code (see daily/model). */
 export interface DailySettings {
-  /** Heading auto-numbering inside a daily note; off by default - the fixed template headings (待办 / 今日待办 / 足迹 …) read best unnumbered, and the global switch must not number them behind the user's back. */
+  /** Heading auto-numbering inside a daily note; off by default - the fixed template headings (待办 / 重要紧急 / 足迹 …) read best unnumbered, and the global switch must not number them behind the user's back. */
   numberHeadings: boolean;
   sync: DailySyncSettings;
 }

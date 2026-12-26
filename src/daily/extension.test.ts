@@ -154,11 +154,11 @@ function link(patch: Partial<DailyLink> = {}): DailyLink {
   };
 }
 
-/** The fixed daily template of the fixture day with 今日待办 entries filled in. */
-function dailyText(today: string[] = []): string {
-  const out = ["# 2026-09-23", "", "# 待办", "", "## 今日待办"];
-  if (today.length > 0) out.push(...today);
-  out.push("", "## 临时待办", "", "## 历史待办", "", "# 足迹");
+/** The fixed daily template of the fixture day with 重要紧急 entries filled in. */
+function dailyText(urgent: string[] = []): string {
+  const out = ["# 2026-09-23", "", "# 待办", "", "## 重要紧急"];
+  if (urgent.length > 0) out.push(...urgent);
+  out.push("", "## 紧急不重要", "", "## 重要不紧急", "", "# 足迹");
   return out.join("\n") + "\n";
 }
 

@@ -6,7 +6,6 @@ import {
   blockEnd,
   blockLines,
   blockRootLine,
-  composeDailyScaffold,
   dailyDayOf,
   dailyPathFor,
   dailyScaffold,
@@ -19,17 +18,29 @@ import {
   parseDailyRegion,
   parseListLine,
   prependEntrySpec,
-  previousDailyFile,
   removeEntrySpec,
   replaceEntrySpec,
   resolveRootLine,
   reindentBlock,
-  rolloverBlocks,
+  SECTION_KEYS,
   textAfterChanges,
   todoText,
 } from "./model";
+import {
+  composeDailyScaffold,
+  previousDailyFile,
+  rolloverBlocks,
+  type RolloverBlocks,
+} from "./rollover";
 
 const doc = (text: string) => EditorState.create({ doc: text }).doc;
+
+/** A rollover result holding blocks only in the first section (the shape of a template-less previous note). */
+const firstOnly = (blocks: string[][]): RolloverBlocks => ({
+  "important-urgent": blocks,
+  "urgent-not-important": [],
+  "important-not-urgent": [],
+});
 
 describe("parseListLine / todoText", () => {
   it("recognizes bullet / ordered / checkbox and keeps the indentation faithful", () => {
@@ -158,7 +169,7 @@ describe("parseDailyRegion", () => {
 
 describe("the fixed daily template", () => {
   const SCAFFOLD =
-    "# 2026-10-03\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
+    "# 2026-10-03\n\n# 待办\n\n## 重要紧急\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n";
 
   it("dailyScaffold is the fixed template: title, 待办 with its three lists, 足迹", () => {
     expect(dailyScaffold("2026-10-03")).toBe(SCAFFOLD);
@@ -166,24 +177,39 @@ describe("the fixed daily template", () => {
 
   it("parseDailyDoc reads the five headings and three empty lists", () => {
     const parsed = parseDailyDoc(doc(SCAFFOLD));
-    expect(parsed.shell).toEqual({ day: 3, today: 5, temp: 7, history: 9, footprint: 11 });
-    for (const key of ["today", "temp", "history"] as const) {
+    expect(parsed.shell).toEqual({
+      day: 3,
+      "important-urgent": 5,
+      "urgent-not-important": 7,
+      "important-not-urgent": 9,
+      footprint: 11,
+    });
+    for (const key of SECTION_KEYS) {
       expect(parsed.sections[key].entries).toEqual([]);
     }
   });
 
   it("a numbering prefix on a heading does not break the lookup (auto-numbered daily notes stay readable)", () => {
     const text =
-      "# 1 2026-10-03\n\n# 2 待办\n\n## 2.1 今日待办\n- [ ] 甲\n\n## 2.2 临时待办\n\n## 2.3 历史待办\n\n# 3 足迹\n";
+      "# 1 2026-10-03\n\n# 2 待办\n\n## 2.1 重要紧急\n- [ ] 甲\n\n## 2.2 紧急不重要\n\n## 2.3 重要不紧急\n\n# 3 足迹\n";
     const parsed = parseDailyDoc(doc(text));
-    expect(parsed.sections.today.entries).toEqual([{ start: 6, end: 6 }]);
+    expect(parsed.sections["important-urgent"].entries).toEqual([{ start: 6, end: 6 }]);
   });
 
-  it("a note without the template parses as legacy: its head list is 今日待办, the other two lists are empty", () => {
+  it("the previous template's titles are read as aliases of the same three sections", () => {
+    const text =
+      "# 2026-10-03\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n- [ ] 乙\n\n## 历史待办\n- [ ] 丙\n\n# 足迹\n";
+    const parsed = parseDailyDoc(doc(text));
+    expect(parsed.sections["important-urgent"].entries).toEqual([{ start: 6, end: 6 }]);
+    expect(parsed.sections["urgent-not-important"].entries).toEqual([{ start: 9, end: 9 }]);
+    expect(parsed.sections["important-not-urgent"].entries).toEqual([{ start: 12, end: 12 }]);
+  });
+
+  it("a note without the template parses as legacy: its head list is the first section, the other two lists are empty", () => {
     const parsed = parseDailyDoc(doc("# 2026-10-03\n\n- [ ] 甲\n\n正文\n"));
     expect(parsed.shell).toBe(null);
-    expect(parsed.sections.today.entries).toEqual([{ start: 3, end: 3 }]);
-    expect(parsed.sections.temp.entries).toEqual([]);
+    expect(parsed.sections["important-urgent"].entries).toEqual([{ start: 3, end: 3 }]);
+    expect(parsed.sections["urgent-not-important"].entries).toEqual([]);
   });
 
   it("dailyShellChanges is empty for a note that already has the template", () => {
@@ -194,41 +220,77 @@ describe("the fixed daily template", () => {
     const text = "# 2026-11-27\n\n- [ ] 甲\n";
     const upgraded = textAfterChanges(text, dailyShellChanges(doc(text), "2026-11-27"));
     expect(upgraded).toBe(
-      "# 2026-11-27\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+      "# 2026-11-27\n\n# 待办\n\n## 重要紧急\n\n- [ ] 甲\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n",
     );
-    expect(parseDailyDoc(doc(upgraded)).sections.today.entries).toEqual([{ start: 7, end: 7 }]);
+    expect(parseDailyDoc(doc(upgraded)).sections["important-urgent"].entries).toEqual([
+      { start: 7, end: 7 },
+    ]);
   });
 
   it("dailyShellChanges fills only the missing sections below the existing list", () => {
-    const text = "# 2026-11-27\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n";
+    const text = "# 2026-11-27\n\n# 待办\n\n## 重要紧急\n\n- [ ] 甲\n";
     const upgraded = textAfterChanges(text, dailyShellChanges(doc(text), "2026-11-27"));
     expect(upgraded).toBe(
-      "# 2026-11-27\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+      "# 2026-11-27\n\n# 待办\n\n## 重要紧急\n\n- [ ] 甲\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n",
     );
     // The existing list stays where it was: the repair never moves an entry.
-    expect(parseDailyDoc(doc(upgraded)).sections.today.entries).toEqual([{ start: 7, end: 7 }]);
+    expect(parseDailyDoc(doc(upgraded)).sections["important-urgent"].entries).toEqual([
+      { start: 7, end: 7 },
+    ]);
+  });
+
+  it("dailyShellChanges renames a previous-template note in place, keeping entries and numbering prefixes", () => {
+    const text =
+      "# 1 2026-10-03\n\n# 2 待办\n\n## 2.1 今日待办\n- [ ] 甲\n\n## 2.2 临时待办\n- [ ] 乙\n\n## 2.3 历史待办\n- [ ] 丙\n\n# 3 足迹\n";
+    const upgraded = textAfterChanges(text, dailyShellChanges(doc(text), "2026-10-03"));
+    expect(upgraded).toBe(
+      "# 1 2026-10-03\n\n# 2 待办\n\n## 2.1 重要紧急\n- [ ] 甲\n\n## 2.2 紧急不重要\n- [ ] 乙\n\n## 2.3 重要不紧急\n- [ ] 丙\n\n# 3 足迹\n",
+    );
   });
 
   it("dailyShellChanges on an empty file writes the whole scaffold", () => {
     expect(textAfterChanges("", dailyShellChanges(doc(""), "2026-10-03"))).toBe(SCAFFOLD);
   });
 
-  it("addEntryToSection: 临时待办 gets the entry after the heading, and a legacy note is upgraded in the same write", () => {
+  it("addEntryToSection: 紧急不重要 gets the entry after the heading, and a legacy note is upgraded in the same write", () => {
     const text = "# 2026-11-27\n\n- [ ] 甲\n";
-    const write = addEntryToSection(doc(text), "temp", ["- [ ] 随手记"], "end", "2026-11-27");
+    const write = addEntryToSection(
+      doc(text),
+      "urgent-not-important",
+      ["- [ ] 随手记"],
+      "end",
+      "2026-11-27",
+    );
     expect(write.steps).toHaveLength(2);
     let next = text;
     for (const step of write.steps) next = textAfterChanges(next, step);
     expect(next).toBe(
-      "# 2026-11-27\n\n# 待办\n\n## 今日待办\n\n- [ ] 甲\n\n## 临时待办\n- [ ] 随手记\n\n## 历史待办\n\n# 足迹\n",
+      "# 2026-11-27\n\n# 待办\n\n## 重要紧急\n\n- [ ] 甲\n\n## 紧急不重要\n- [ ] 随手记\n\n## 重要不紧急\n\n# 足迹\n",
     );
     expect(write.line).toBe(10);
+  });
+
+  it("addEntryToSection on a previous-template note renames its headings and lands the entry in the mapped section", () => {
+    const text =
+      "# 2026-11-27\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n- [ ] 乙\n\n## 历史待办\n\n# 足迹\n";
+    const write = addEntryToSection(
+      doc(text),
+      "important-not-urgent",
+      ["- [ ] 丙"],
+      "end",
+      "2026-11-27",
+    );
+    let next = text;
+    for (const step of write.steps) next = textAfterChanges(next, step);
+    expect(next).toBe(
+      "# 2026-11-27\n\n# 待办\n\n## 重要紧急\n- [ ] 甲\n\n## 紧急不重要\n- [ ] 乙\n\n## 重要不紧急\n- [ ] 丙\n\n# 足迹\n",
+    );
   });
 
   it("addEntryToSection: entries of one section never leak into another", () => {
     const write = addEntryToSection(
       doc(SCAFFOLD),
-      "history",
+      "important-not-urgent",
       ["- [ ] 昨天没做完"],
       "end",
       "2026-10-03",
@@ -236,14 +298,14 @@ describe("the fixed daily template", () => {
     expect(write.steps).toHaveLength(1);
     const next = textAfterChanges(SCAFFOLD, write.steps[0]);
     const parsed = parseDailyDoc(doc(next));
-    expect(parsed.sections.history.entries).toEqual([{ start: 10, end: 10 }]);
-    expect(parsed.sections.today.entries).toEqual([]);
-    expect(parsed.sections.temp.entries).toEqual([]);
+    expect(parsed.sections["important-not-urgent"].entries).toEqual([{ start: 10, end: 10 }]);
+    expect(parsed.sections["important-urgent"].entries).toEqual([]);
+    expect(parsed.sections["urgent-not-important"].entries).toEqual([]);
   });
 
   it("findDailyEntry looks in all three lists and takes the closest match", () => {
     const text =
-      "# 2026-10-03\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n- [ ] 甲\n\n## 历史待办\n\n# 足迹\n";
+      "# 2026-10-03\n\n# 待办\n\n## 重要紧急\n- [ ] 甲\n\n## 紧急不重要\n- [ ] 甲\n\n## 重要不紧急\n\n# 足迹\n";
     const d = doc(text);
     const parsed = parseDailyDoc(d);
     expect(findDailyEntry(d, parsed, "甲", 7)?.start).toBe(6);
@@ -253,8 +315,12 @@ describe("the fixed daily template", () => {
 
   it("rolloverBlocks only takes the three todo lists, never a list under 足迹", () => {
     const text =
-      "# 2026-10-03\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n- [ ] 乙\n\n## 历史待办\n\n# 足迹\n\n- [ ] 这是正文里的列表\n";
-    expect(rolloverBlocks(text)).toEqual([["- [ ] 甲"], ["- [ ] 乙"]]);
+      "# 2026-10-03\n\n# 待办\n\n## 重要紧急\n- [ ] 甲\n\n## 紧急不重要\n- [ ] 乙\n\n## 重要不紧急\n\n# 足迹\n\n- [ ] 这是正文里的列表\n";
+    expect(rolloverBlocks(text)).toEqual({
+      "important-urgent": [["- [ ] 甲"]],
+      "urgent-not-important": [["- [ ] 乙"]],
+      "important-not-urgent": [],
+    });
   });
 });
 
@@ -312,11 +378,11 @@ describe("appendEntrySpec / replaceEntrySpec / removeEntrySpec", () => {
 
   it("deleting the last entry of a template section keeps the blank before the next heading", () => {
     const text =
-      "# d\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n- [ ] 乙\n\n# 足迹\n";
+      "# d\n\n# 待办\n\n## 重要紧急\n- [ ] 甲\n\n## 紧急不重要\n\n## 重要不紧急\n- [ ] 乙\n\n# 足迹\n";
     const d = doc(text);
-    const history = parseDailyDoc(d).sections.history.entries[0];
+    const history = parseDailyDoc(d).sections["important-not-urgent"].entries[0];
     expect(textAfterChanges(text, [removeEntrySpec(d, history)])).toBe(
-      "# d\n\n# 待办\n\n## 今日待办\n- [ ] 甲\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n",
+      "# d\n\n# 待办\n\n## 重要紧急\n- [ ] 甲\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n",
     );
   });
 });
@@ -411,22 +477,24 @@ describe("todo rollover: rolloverBlocks", () => {
       "  - [ ] transformer",
       "- [ ] 了解一下aihot",
     ].join("\n");
-    expect(rolloverBlocks(prev)).toEqual([
-      [
-        "- [ ] cs336第一次作业",
-        "  - [ ] 注意力机制",
-        "    - [ ] 带rope的多头注意力",
-        "  - [ ] transformer",
-      ],
-      ["- [ ] 了解一下aihot"],
-    ]);
+    expect(rolloverBlocks(prev)).toEqual(
+      firstOnly([
+        [
+          "- [ ] cs336第一次作业",
+          "  - [ ] 注意力机制",
+          "    - [ ] 带rope的多头注意力",
+          "  - [ ] transformer",
+        ],
+        ["- [ ] 了解一下aihot"],
+      ]),
+    );
   });
 
   it("a completed middle node is the anchor of an unfinished descendant: it is kept, the hierarchy is not broken", () => {
     const prev = ["- [ ] 父", "  - [x] 中间 ✅ 2026-09-22", "    - [ ] 剩下的"].join("\n");
-    expect(rolloverBlocks(prev)).toEqual([
-      ["- [ ] 父", "  - [x] 中间 ✅ 2026-09-22", "    - [ ] 剩下的"],
-    ]);
+    expect(rolloverBlocks(prev)).toEqual(
+      firstOnly([["- [ ] 父", "  - [x] 中间 ✅ 2026-09-22", "    - [ ] 剩下的"]]),
+    );
   });
 
   it("a completed sibling subtree is skipped as a whole, it does not reach beyond the indentation window and grab the wrong block", () => {
@@ -436,7 +504,7 @@ describe("todo rollover: rolloverBlocks", () => {
       "  - [ ] 活着的子项",
       "  - [x] 另一个完成 ✅ 2026-09-22",
     ].join("\n");
-    expect(rolloverBlocks(prev)).toEqual([["- [ ] 父", "  - [ ] 活着的子项"]]);
+    expect(rolloverBlocks(prev)).toEqual(firstOnly([["- [ ] 父", "  - [ ] 活着的子项"]]));
   });
 
   it("a completed top-level block: with an unfinished descendant the whole chain follows, without one the block is skipped", () => {
@@ -447,7 +515,7 @@ describe("todo rollover: rolloverBlocks", () => {
       "- [x] 纯完成 ✅ 2026-09-22",
       "  - [x] 完成的子项 ✅ 2026-09-22",
     ].join("\n");
-    expect(rolloverBlocks(prev)).toEqual([["- [x] 大盘还未完", "  - [ ] 还没做的子项"]]);
+    expect(rolloverBlocks(prev)).toEqual(firstOnly([["- [x] 大盘还未完", "  - [ ] 还没做的子项"]]));
   });
 
   it("a plain bullet block: without an unfinished todo it is skipped; with one it is kept as the anchor, its plain leaves are filtered out too", () => {
@@ -458,21 +526,47 @@ describe("todo rollover: rolloverBlocks", () => {
       "  - 普通备注",
       "  - [ ] 真正的待办",
     ].join("\n");
-    expect(rolloverBlocks(prev)).toEqual([["- 有活的分组", "  - [ ] 真正的待办"]]);
+    expect(rolloverBlocks(prev)).toEqual(firstOnly([["- 有活的分组", "  - [ ] 真正的待办"]]));
   });
 
   it("a `- [ ]` inside a fenced code block is code, it does not follow", () => {
     const prev = ["```", "- [ ] 代码里的假待办", "```", "", "- [ ] 真待办"].join("\n");
-    expect(rolloverBlocks(prev)).toEqual([["- [ ] 真待办"]]);
+    expect(rolloverBlocks(prev)).toEqual(firstOnly([["- [ ] 真待办"]]));
   });
 
   it("all completed / empty document: there is nothing to follow", () => {
-    expect(rolloverBlocks("# d\n\n- [x] 甲 ✅ 2026-09-22\n")).toEqual([]);
-    expect(rolloverBlocks("")).toEqual([]);
+    expect(rolloverBlocks("# d\n\n- [x] 甲 ✅ 2026-09-22\n")).toEqual(firstOnly([]));
+    expect(rolloverBlocks("")).toEqual(firstOnly([]));
   });
 
   it("an unfinished todo with empty text follows too (one uniform rule, no special case)", () => {
-    expect(rolloverBlocks("- [ ] ")).toEqual([["- [ ] "]]);
+    expect(rolloverBlocks("- [ ] ")).toEqual(firstOnly([["- [ ] "]]));
+  });
+
+  it("a template note carries each section into the same section (old-template titles map to the new sections)", () => {
+    const prev = [
+      "# 2026-10-02",
+      "",
+      "# 待办",
+      "",
+      "## 今日待办",
+      "- [ ] 甲",
+      "",
+      "## 临时待办",
+      "- [ ] 乙",
+      "",
+      "## 历史待办",
+      "- [ ] 丙",
+      "- [x] 已完成的 ✅ 2026-10-02",
+      "",
+      "# 足迹",
+      "- [ ] 足迹里的正文",
+    ].join("\n");
+    expect(rolloverBlocks(prev)).toEqual({
+      "important-urgent": [["- [ ] 甲"]],
+      "urgent-not-important": [["- [ ] 乙"]],
+      "important-not-urgent": [["- [ ] 丙"]],
+    });
   });
 });
 
@@ -487,21 +581,29 @@ describe("todo rollover: previousDailyFile", () => {
 
 describe("todo rollover: composeDailyScaffold", () => {
   it("no blocks = the bare fixed template", () => {
-    expect(composeDailyScaffold("2026-10-03", [])).toBe(dailyScaffold("2026-10-03"));
+    expect(composeDailyScaffold("2026-10-03", {})).toBe(dailyScaffold("2026-10-03"));
   });
 
-  it("with blocks: they land in 历史待办, adjacent, and nothing else moves", () => {
-    expect(composeDailyScaffold("2026-10-03", [["- [ ] 甲", "  - [ ] 乙"], ["- [ ] 丙"]])).toBe(
-      "# 2026-10-03\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] 甲\n  - [ ] 乙\n- [ ] 丙\n\n# 足迹\n",
+  it("with blocks: each section's blocks land in the same section of the new note, adjacent, and nothing else moves", () => {
+    expect(
+      composeDailyScaffold("2026-10-03", {
+        "important-urgent": [["- [ ] 甲", "  - [ ] 乙"]],
+        "urgent-not-important": [["- [ ] 丙"]],
+        "important-not-urgent": [["- [ ] 丁"]],
+      }),
+    ).toBe(
+      "# 2026-10-03\n\n# 待办\n\n## 重要紧急\n- [ ] 甲\n  - [ ] 乙\n\n## 紧急不重要\n- [ ] 丙\n\n## 重要不紧急\n- [ ] 丁\n\n# 足迹\n",
     );
   });
 
-  it("a block is never written into 今日待办 or 临时待办 by the rollover", () => {
-    const text = composeDailyScaffold("2026-10-03", [["- [ ] 甲"]]);
+  it("a block is never written into another section by the rollover", () => {
+    const text = composeDailyScaffold("2026-10-03", {
+      "important-not-urgent": [["- [ ] 甲"]],
+    });
     const parsed = parseDailyDoc(doc(text));
-    expect(parsed.sections.today.entries).toEqual([]);
-    expect(parsed.sections.temp.entries).toEqual([]);
-    expect(parsed.sections.history.entries).toEqual([{ start: 10, end: 10 }]);
+    expect(parsed.sections["important-urgent"].entries).toEqual([]);
+    expect(parsed.sections["urgent-not-important"].entries).toEqual([]);
+    expect(parsed.sections["important-not-urgent"].entries).toEqual([{ start: 10, end: 10 }]);
   });
 });
 
@@ -573,9 +675,11 @@ describe("appendEntrySpec / prependEntrySpec: empty and headerless shapes", () =
 
 describe("composeDailyScaffold: a custom base", () => {
   it("the blocks are appended to the given body instead of the bare scaffold", () => {
-    const base = "# 标题\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n\n# 足迹\n";
-    expect(composeDailyScaffold("2026-10-03", [["- [ ] 甲"]], base)).toBe(
-      "# 标题\n\n# 待办\n\n## 今日待办\n\n## 临时待办\n\n## 历史待办\n- [ ] 甲\n\n# 足迹\n",
+    const base = "# 标题\n\n# 待办\n\n## 重要紧急\n\n## 紧急不重要\n\n## 重要不紧急\n\n# 足迹\n";
+    expect(
+      composeDailyScaffold("2026-10-03", { "important-not-urgent": [["- [ ] 甲"]] }, base),
+    ).toBe(
+      "# 标题\n\n# 待办\n\n## 重要紧急\n\n## 紧急不重要\n\n## 重要不紧急\n- [ ] 甲\n\n# 足迹\n",
     );
   });
 });

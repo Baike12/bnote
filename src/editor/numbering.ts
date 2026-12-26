@@ -199,7 +199,7 @@ export interface NumberingSettings {
  * Whether heading auto-numbering applies to the document at `path`.
  *
  * A daily note has a switch of its own: its document is a fixed template
- * (待办 / 今日待办 / 临时待办 / 历史待办 / 足迹), and numbers in front of those
+ * (待办 / 重要紧急 / 紧急不重要 / 重要不紧急 / 足迹), and numbers in front of those
  * headings are noise the user did not ask for - so the default is off, and the
  * global switch does not reach into it. Every other note follows the global one.
  */

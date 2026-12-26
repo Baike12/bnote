@@ -2,10 +2,12 @@
  * Three-way merge of one day document (base / local / remote), entry-level.
  *
  * The document is the fixed daily template (see daily/model): `# title`, then
- * `# 待办` with the `## 今日待办` / `## 临时待办` / `## 历史待办` lists, then
+ * `# 待办` with the `## 重要紧急` / `## 紧急不重要` / `## 重要不紧急` lists, then
  * `# 足迹`. Each list is merged on its own - an entry never crosses a section,
- * so a phone completing a todo in 今日待办 and a desktop capturing one into
- * 临时待办 both land.
+ * so a phone completing a todo in 重要紧急 and a desktop capturing one into
+ * 紧急不重要 both land. The previous template's titles (今日待办 / 临时待办 /
+ * 历史待办) are read as aliases of the same three sections, so an old note merges
+ * into the current template instead of losing its entries.
  *
  * The identity of a top-level entry is its todo text (checkbox and done stamp
  * stripped), the same rule the cross-file link engine uses. Per entry: a side
@@ -25,7 +27,7 @@
  * down in merge.test.ts.
  */
 
-import { DAILY_SHELL, type DailySection } from "@/daily/model";
+import { DAILY_SHELL, matchShellHeading, SECTION_KEYS, type DailySection } from "@/daily/model";
 
 const LIST_LINE_RE = /^([ \t]*)([-*+]|\d+[.)])([ \t]+)(.*)$/;
 const BOX_RE = /^\[([ xX])\][ \t]?/;
@@ -46,15 +48,17 @@ interface Block {
 interface ParsedDoc {
   /** The `# …` line, or null. */
   header: string | null;
-  /** Whether every heading of the fixed template is present: a note created before it carries no opinion about 临时待办 / 历史待办. */
+  /** Whether every heading of the fixed template is present: a note created before it carries no opinion about the other two sections. */
   shell: boolean;
-  /** The three todo lists of the template (a legacy note: its head list is 今日待办). */
+  /** The three todo lists of the template (a legacy note: its head list is the first section). */
   sections: Record<DailySection, Block[]>;
   /** Every line outside the template's headings and entry lists, in document order. */
   rest: string;
 }
 
-const SECTION_KEYS: readonly DailySection[] = ["today", "temp", "history"];
+function isSectionKey(key: string): key is DailySection {
+  return (SECTION_KEYS as readonly string[]).includes(key);
+}
 
 function headingOf(line: string): { level: number; title: string } | null {
   const m = HEADING_RE.exec(line);
@@ -96,36 +100,46 @@ function listBlocks(lines: string[], from: number): { blocks: Block[]; end: numb
   return { blocks, end };
 }
 
-/** Parses a document into the fixed template's pieces; a note created before the template (title + one list) parses with its head list as 今日待办. */
+/** Heading line indices of every template part present; a current title wins over a previous-template alias. */
+function locateParts(lines: string[]): Map<string, number> {
+  const found = new Map<string, number>();
+  const visit = (legacy: boolean) => {
+    for (let i = 0; i < lines.length; i++) {
+      const h = headingOf(lines[i]);
+      if (!h) continue;
+      const hit = matchShellHeading(h.level, h.title);
+      if (!hit || hit.legacyTitle !== legacy || found.has(hit.key)) continue;
+      found.set(hit.key, i);
+    }
+  };
+  visit(false);
+  visit(true);
+  return found;
+}
+
+/** Parses a document into the fixed template's pieces; a note created before the template (title + one list) parses with its head list as the first section. */
 function parseDoc(doc: string): ParsedDoc {
   const lines = doc.split("\n");
   const header = lines.length >= 1 && HEADER_RE.test(lines[0]) ? lines[0] : null;
-  const found = new Map<string, number>();
-  for (let i = 0; i < lines.length; i++) {
-    const h = headingOf(lines[i]);
-    if (!h) continue;
-    for (const part of DAILY_SHELL) {
-      if (h.level === part.level && h.title === part.title && !found.has(part.key))
-        found.set(part.key, i);
-    }
-  }
+  const found = locateParts(lines);
   const shell = DAILY_SHELL.every((p) => found.has(p.key));
-  const sections: Record<DailySection, Block[]> = { today: [], temp: [], history: [] };
+  const sections = {} as Record<DailySection, Block[]>;
+  for (const key of SECTION_KEYS) sections[key] = [];
   /** Line indices consumed by the template (headings and entry lists). */
   const consumed = new Set<number>();
   if (header !== null) consumed.add(0);
   if (shell) {
     for (const part of DAILY_SHELL) {
-      const at = found.get(part.key)!;
+      const at = found.get(part.key) ?? 0;
       consumed.add(at);
-      if (!SECTION_KEYS.includes(part.key as DailySection)) continue;
+      if (!isSectionKey(part.key)) continue;
       const { blocks, end } = listBlocks(lines, at + 1);
-      sections[part.key as DailySection] = blocks;
+      sections[part.key] = blocks;
       for (let i = at + 1; i < end; i++) consumed.add(i);
     }
   } else {
     const { blocks, end } = listBlocks(lines, header !== null ? 1 : 0);
-    sections.today = blocks;
+    sections[SECTION_KEYS[0]] = blocks;
     for (let i = header !== null ? 1 : 0; i < end; i++) consumed.add(i);
   }
   const rest = lines
@@ -240,24 +254,28 @@ export function mergeDocs(base: string, local: string, remote: string): string {
 
   const header = l.header !== b.header ? l.header : r.header;
   const rest = l.rest !== b.rest ? l.rest : r.rest;
-  // A side without the fixed template has no opinion about the two inbox lists
+  // A side without the fixed template has no opinion about the other two lists
   // (it cannot even show them): its own copy counts as "unchanged from base"
   // instead of "everything deleted".
-  const side = (doc: ParsedDoc, key: "temp" | "history") =>
+  const side = (doc: ParsedDoc, key: DailySection) =>
     doc.shell ? doc.sections[key] : b.sections[key];
-  const sections = {
-    today: mergeBlocks(b.sections.today, l.sections.today, r.sections.today),
-    temp: mergeBlocks(b.sections.temp, side(l, "temp"), side(r, "temp")),
-    history: mergeBlocks(b.sections.history, side(l, "history"), side(r, "history")),
-  };
+  const sections = {} as Record<DailySection, string[][]>;
+  for (const key of SECTION_KEYS) {
+    const first = key === SECTION_KEYS[0];
+    sections[key] = mergeBlocks(
+      b.sections[key],
+      first ? l.sections[key] : side(l, key),
+      first ? r.sections[key] : side(r, key),
+    );
+  }
 
   const out: string[] = [];
   if (header !== null) out.push(header);
   for (const part of DAILY_SHELL) {
     if (out.length > 0) out.push("");
     out.push("#".repeat(part.level) + " " + part.title);
-    if (!(part.key in sections)) continue;
-    const entries = sections[part.key as DailySection];
+    if (!isSectionKey(part.key)) continue;
+    const entries = sections[part.key];
     if (entries.length === 0) continue;
     out.push("");
     out.push(...entries.flat());

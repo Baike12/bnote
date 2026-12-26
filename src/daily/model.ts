@@ -1,5 +1,4 @@
 import { EditorState, type Text } from "@codemirror/state";
-import { fenceStateScan } from "@/editor/context";
 import { DONE_STAMP_RE } from "@/lib/todoStamp";
 
 /**
@@ -177,19 +176,26 @@ function listRegionAfter(doc: Text, anchor: number): DailyRegion {
 
 // ---------------------------------------------------------------- the fixed daily template
 
+/** The three todo lists of a daily note, in document order. */
+export const SECTION_KEYS = [
+  "important-urgent",
+  "urgent-not-important",
+  "important-not-urgent",
+] as const;
+
 /** The todo lists of a daily note. */
-export type DailySection = "today" | "temp" | "history";
+export type DailySection = (typeof SECTION_KEYS)[number];
 
 /** Every heading of the fixed template, in document order. */
 const SHELL_PARTS = [
   { key: "day", level: 1, title: "待办" },
-  { key: "today", level: 2, title: "今日待办" },
-  { key: "temp", level: 2, title: "临时待办" },
-  { key: "history", level: 2, title: "历史待办" },
+  { key: "important-urgent", level: 2, title: "重要紧急" },
+  { key: "urgent-not-important", level: 2, title: "紧急不重要" },
+  { key: "important-not-urgent", level: 2, title: "重要不紧急" },
   { key: "footprint", level: 1, title: "足迹" },
 ] as const;
 
-type ShellPartKey = (typeof SHELL_PARTS)[number]["key"];
+export type ShellPartKey = (typeof SHELL_PARTS)[number]["key"];
 
 /** Heading line of every part of the fixed template. */
 export type DailyShell = Record<ShellPartKey, number>;
@@ -197,11 +203,32 @@ export type DailyShell = Record<ShellPartKey, number>;
 /** The fixed template, in document order: the one definition the parser, the writers and the sync merge all read. */
 export const DAILY_SHELL = SHELL_PARTS;
 
+/** Section titles of the template before the importance/urgency lists: read as aliases, renamed on the next write. */
+const LEGACY_TITLE_OF: Partial<Record<DailySection, string>> = {
+  "important-urgent": "今日待办",
+  "urgent-not-important": "临时待办",
+  "important-not-urgent": "历史待办",
+};
+
+/** The template part a heading belongs to (by level and title); `legacyTitle` marks a title of the previous template. */
+export function matchShellHeading(
+  level: number,
+  title: string,
+): { key: ShellPartKey; legacyTitle: boolean } | null {
+  for (const part of SHELL_PARTS) {
+    if (part.level !== level) continue;
+    if (part.title === title) return { key: part.key, legacyTitle: false };
+    if (LEGACY_TITLE_OF[part.key as DailySection] === title)
+      return { key: part.key, legacyTitle: true };
+  }
+  return null;
+}
+
 /** A heading of the fixed template plus the list region hanging from it. */
 export interface DailyDoc {
   /** The five headings when the whole template is in place; null on a note created before it. */
   shell: DailyShell | null;
-  /** The three todo lists. On a legacy note the list under the title is `today` and the other two are empty. */
+  /** The three todo lists. On a legacy note the list under the title is the first section and the other two are empty. */
   sections: Record<DailySection, DailyRegion>;
 }
 
@@ -215,16 +242,25 @@ function headingOf(text: string): { level: number; title: string } | null {
   return { level: m[1].length, title: m[2].replace(TITLE_NUMBER_RE, "").trim() };
 }
 
-function locateParts(doc: Text): Partial<DailyShell> {
-  const found: Partial<DailyShell> = {};
-  for (let n = 1; n <= doc.lines; n++) {
-    const h = headingOf(doc.line(n).text);
-    if (!h) continue;
-    for (const part of SHELL_PARTS) {
-      if (h.level !== part.level || h.title !== part.title) continue;
-      if (found[part.key] === undefined) found[part.key] = n;
+interface LocatedPart {
+  line: number;
+  legacyTitle: boolean;
+}
+
+/** Heading lines of every template part present; a current title wins over a previous-template alias. */
+function locateParts(doc: Text): Partial<Record<ShellPartKey, LocatedPart>> {
+  const found: Partial<Record<ShellPartKey, LocatedPart>> = {};
+  const visit = (legacy: boolean) => {
+    for (let n = 1; n <= doc.lines; n++) {
+      const h = headingOf(doc.line(n).text);
+      if (!h) continue;
+      const hit = matchShellHeading(h.level, h.title);
+      if (!hit || hit.legacyTitle !== legacy || found[hit.key] !== undefined) continue;
+      found[hit.key] = { line: n, legacyTitle: hit.legacyTitle };
     }
-  }
+  };
+  visit(false);
+  visit(true);
   return found;
 }
 
@@ -237,37 +273,35 @@ function legacyAnchor(doc: Text): number {
  * Structure of a daily note.
  *
  * The note is a fixed document: a `# title`, the `# 待办` block with its three
- * `##` lists (今日待办 / 临时待办 / 历史待办) and a closing `# 足迹`. The title is
- * not part of the shell: it carries the date and is never created here. A note
- * written before the template (a title and one list at the head) parses as a
- * legacy document - its head list is 今日待办, so every entry and link keeps
- * resolving; `dailyShellChanges` installs the template on the first write.
+ * `##` lists (重要紧急 / 紧急不重要 / 重要不紧急) and a closing `# 足迹`. The
+ * title is not part of the shell: it carries the date and is never created
+ * here. The previous template's titles (今日待办 / 临时待办 / 历史待办) are read
+ * as aliases of the same three sections, so old notes parse unchanged; a note
+ * written before any template (a title and one list at the head) parses as a
+ * legacy document - its head list is the first section, so every entry and link
+ * keeps resolving; `dailyShellChanges` installs the template on the first write.
  */
 export function parseDailyDoc(doc: Text): DailyDoc {
   const found = locateParts(doc);
   const complete = SHELL_PARTS.every((p) => found[p.key] !== undefined);
   if (complete) {
-    const shell = found as DailyShell;
-    return {
-      shell,
-      sections: {
-        today: listRegionAfter(doc, shell.today),
-        temp: listRegionAfter(doc, shell.temp),
-        history: listRegionAfter(doc, shell.history),
-      },
-    };
+    const shell = {} as DailyShell;
+    for (const part of SHELL_PARTS) shell[part.key] = found[part.key]?.line ?? 0;
+    const sections = {} as Record<DailySection, DailyRegion>;
+    for (const key of SECTION_KEYS) sections[key] = listRegionAfter(doc, shell[key]);
+    return { shell, sections };
   }
   return {
     shell: null,
     sections: {
-      today: listRegionAfter(doc, legacyAnchor(doc)),
-      temp: { anchor: 0, entries: [], lastListLine: 0 },
-      history: { anchor: 0, entries: [], lastListLine: 0 },
+      "important-urgent": listRegionAfter(doc, legacyAnchor(doc)),
+      "urgent-not-important": { anchor: 0, entries: [], lastListLine: 0 },
+      "important-not-urgent": { anchor: 0, entries: [], lastListLine: 0 },
     },
   };
 }
 
-/** The list region at the head of a legacy daily note (title plus list); 今日待办 of a template-less file. */
+/** The list region at the head of a legacy daily note (title plus list); the first section of a template-less file. */
 export function parseDailyRegion(doc: Text): DailyRegion {
   return listRegionAfter(doc, legacyAnchor(doc));
 }
@@ -281,28 +315,50 @@ export function dailyScaffold(day: string): string {
   ].join("\n");
 }
 
+/** Change replacing only the title text of a heading line, keeping its hashes, numbering prefix and spacing. */
+function renameHeadingSpec(doc: Text, lineNo: number, title: string): DocChange {
+  const line = doc.line(lineNo);
+  const m = HEADING_TEXT_RE.exec(line.text);
+  if (!m) return { from: line.from, to: line.to, insert: line.text };
+  const restStart = line.text.length - m[2].length;
+  const num = TITLE_NUMBER_RE.exec(m[2])?.[0] ?? "";
+  const lead = m[2].slice(num.length).match(/^[ \t]*/)?.[0] ?? "";
+  const titleStart = line.from + restStart + num.length + lead.length;
+  const titleEnd = line.from + restStart + m[2].replace(/[ \t]+$/, "").length;
+  return { from: titleStart, to: titleEnd, insert: title };
+}
+
 /**
- * Changes installing the fixed template around the existing content (a note
- * created before it); empty when every heading is already in place.
+ * Changes bringing the fixed template up to date; empty when every heading is
+ * already the current one.
  *
- * Nothing is moved or deleted: the list at the head of a legacy note ends up
- * under `## 今日待办` (the placeholder headings are inserted above it), and every
- * heading that follows is appended after the previous section's last list line.
- * All offsets are original-document offsets, so the changes apply in one
- * transaction.
+ * A note of the previous template (今日待办 / 临时待办 / 历史待办) only gets its
+ * three headings renamed in place - entries, order and numbering prefixes stay.
+ * A note created before any template gets the headings installed around its
+ * content: the list at the head ends up under the first section (the placeholder
+ * headings are inserted above it), and every heading that follows is appended
+ * after the previous section's last list line. Nothing is moved or deleted. All
+ * offsets are original-document offsets, so the changes apply in one transaction.
  */
 export function dailyShellChanges(doc: Text, day: string): DocChange[] {
   if (doc.toString().trim() === "")
     return [{ from: 0, to: doc.length, insert: dailyScaffold(day) }];
   const found = locateParts(doc);
-  if (SHELL_PARTS.every((p) => found[p.key] !== undefined)) return [];
   const changes: DocChange[] = [];
+  for (const part of SHELL_PARTS) {
+    const hit = found[part.key];
+    if (hit?.legacyTitle) changes.push(renameHeadingSpec(doc, hit.line, part.title));
+  }
+  if (SHELL_PARTS.every((p) => found[p.key] !== undefined))
+    return changes.sort((a, b) => a.from - b.from);
   const title = legacyAnchor(doc);
   let anchorAt = title >= 1 ? doc.line(title).to : 0;
-  // A note without `## 今日待办` means "the list under the title is 今日待办", so
-  // the sections after it belong below that list - not wedged between the title
-  // and the placeholder headings.
-  const legacyEnd = found.today === undefined ? parseDailyRegion(doc).lastListLine : 0;
+  // A note without the first section heading means "the list under the title is
+  // that section", so the headings after it belong below that list - not wedged
+  // between the title and the placeholder headings.
+  const firstKey = SECTION_KEYS[0];
+  const secondKey = SECTION_KEYS[1];
+  const legacyEnd = found[firstKey] === undefined ? parseDailyRegion(doc).lastListLine : 0;
   let pending: string[] = [];
   const flush = () => {
     if (pending.length === 0) return;
@@ -310,9 +366,9 @@ export function dailyShellChanges(doc: Text, day: string): DocChange[] {
     pending = [];
   };
   for (const part of SHELL_PARTS) {
-    const line = found[part.key];
-    if (line === undefined) {
-      if (part.key === "temp" && pending.length > 0 && legacyEnd > title) {
+    const hit = found[part.key];
+    if (hit === undefined) {
+      if (part.key === secondKey && pending.length > 0 && legacyEnd > title) {
         flush();
         anchorAt = doc.line(legacyEnd).to;
       }
@@ -320,7 +376,7 @@ export function dailyShellChanges(doc: Text, day: string): DocChange[] {
       continue;
     }
     flush();
-    const end = part.level === 2 ? listRegionAfter(doc, line).lastListLine : line;
+    const end = part.level === 2 ? listRegionAfter(doc, hit.line).lastListLine : hit.line;
     anchorAt = doc.line(end).to;
   }
   flush();
@@ -384,7 +440,7 @@ export function findEntryByText(
   return best;
 }
 
-/** The entry of that text in any of the three sections (the user may move one from 今日待办 to 临时待办); the closest to `nearLine` wins. */
+/** The entry of that text in any of the three sections (the user may move one between sections); the closest to `nearLine` wins. */
 export function findDailyEntry(
   doc: Text,
   daily: DailyDoc,
@@ -393,7 +449,7 @@ export function findDailyEntry(
 ): DailyEntry | null {
   let best: DailyEntry | null = null;
   let bestDist = Infinity;
-  for (const key of ["today", "temp", "history"] as const) {
+  for (const key of SECTION_KEYS) {
     const entry = findEntryByText(doc, daily.sections[key], normalized, nearLine);
     if (!entry) continue;
     const d = Math.abs(entry.start - nearLine);
@@ -485,7 +541,7 @@ export function replaceEntrySpec(doc: Text, entry: DailyEntry, block: string[]):
 function lastOfTemplateSection(doc: Text, entry: DailyEntry): boolean {
   const daily = parseDailyDoc(doc);
   if (daily.shell === null) return false;
-  return (["today", "temp", "history"] as const).some((key) => {
+  return SECTION_KEYS.some((key) => {
     const region = daily.sections[key];
     return entry.end === region.lastListLine && region.entries.some((e) => e.start === entry.start);
   });
@@ -566,118 +622,4 @@ export function resolveRootLine(doc: Text, texts: string[], hint: number | null)
 
 function EditorStateOf(docText: string): EditorState {
   return EditorState.create({ doc: docText });
-}
-
-// ---------------------------------------------------------------- todo rollover
-
-const DATE_FILE_RE = /^(\d{4}-\d{2}-\d{2})\.md$/;
-
-/** Lines kept from a block: the unfinished lines plus the ancestor chain of every unfinished descendant; null when nothing is unfinished. */
-function carriedLines(doc: Text, rootNo: number, endNo: number): string[] | null {
-  const indent: number[] = [];
-  const kept: boolean[] = [];
-  for (let n = rootNo; n <= endNo; n++) {
-    const p = parseListLine(doc.line(n).text);
-    if (!p) break; // blockEnd guarantees every line up to endNo is a list line
-    indent.push(p.indent.length);
-    kept.push(p.box === " ");
-  }
-  // Add anchors bottom-up: when the window of deeper consecutive lines holds a
-  // kept descendant, this line has to stay too, otherwise the hierarchy breaks.
-  // The window closes at the first line with indent <= this line's, so it never
-  // reaches into a sibling subtree.
-  for (let i = kept.length - 2; i >= 0; i--) {
-    if (kept[i]) continue;
-    for (let j = i + 1; j < kept.length && indent[j] > indent[i]; j++) {
-      if (kept[j]) {
-        kept[i] = true;
-        break;
-      }
-    }
-  }
-  if (!kept.some(Boolean)) return null;
-  const lines: string[] = [];
-  for (let i = 0; i < kept.length; i++) if (kept[i]) lines.push(doc.line(rootNo + i).text);
-  return lines;
-}
-
-/** Top-level list blocks (lines inside fenced code do not count): root line
- *  number and block end line. The root is a list line with indent 0 (todo or plain
- *  bullet - filtering is left to the caller, which knows the semantics). */
-function topBlocks(doc: Text, fenced: boolean[]): { rootNo: number; endNo: number }[] {
-  const out: { rootNo: number; endNo: number }[] = [];
-  let n = 1;
-  while (n <= doc.lines) {
-    if (fenced[n - 1]) {
-      n++;
-      continue;
-    }
-    const p = parseListLine(doc.line(n).text);
-    if (!p || p.indent.length > 0) {
-      n++;
-      continue;
-    }
-    const end = blockEnd(doc, n);
-    out.push({ rootNo: n, endNo: end });
-    n = end + 1;
-  }
-  return out;
-}
-
-/**
- * Block extraction for todo rollover: every block inside the three todo sections
- * of the previous note that contains an unfinished item (including blocks rooted
- * at a plain bullet and todos with empty text - handwritten shapes in the daily
- * note get no special casing). A note without the fixed template falls back to
- * the whole document, which is what it was before the template existed. The
- * footprint section is deliberately left out: a bullet written there is prose,
- * not a todo. The rollover rule lives in carriedLines.
- */
-export function rolloverBlocks(prevText: string): string[][] {
-  const doc = EditorState.create({ doc: prevText }).doc;
-  const fenced = fenceStateScan(doc);
-  const daily = parseDailyDoc(doc);
-  const ranges = daily.shell
-    ? (["today", "temp", "history"] as const)
-        .map((key) => daily.sections[key])
-        .filter((r) => r.entries.length > 0)
-        .map((r) => ({ from: r.entries[0].start, to: r.lastListLine }))
-    : null;
-  const out: string[][] = [];
-  for (const b of topBlocks(doc, fenced)) {
-    if (ranges && !ranges.some((r) => b.rootNo >= r.from && b.rootNo <= r.to)) continue;
-    const carried = carriedLines(doc, b.rootNo, b.endNo);
-    if (carried) out.push(carried);
-  }
-  return out;
-}
-
-/** The most recent daily note date earlier than `today` among the file names in
- *  Daily/; null when there is none. After a few days without writing we roll over
- *  from the most recent note, not strictly from "yesterday". */
-export function previousDailyFile(names: string[], today: string): string | null {
-  let best: string | null = null;
-  for (const name of names) {
-    const m = DATE_FILE_RE.exec(name);
-    if (!m || m[1] >= today) continue;
-    if (best === null || m[1] > best) best = m[1];
-  }
-  return best;
-}
-
-/** Initial content of a new daily note: the fixed template (the caller may pass
- *  another base text) plus the rolled-over blocks appended to 历史待办. */
-export function composeDailyScaffold(
-  day: string,
-  blocks: string[][],
-  base: string = dailyScaffold(day),
-): string {
-  let text = base;
-  for (const block of blocks) {
-    const doc = EditorState.create({ doc: text }).doc;
-    for (const step of addEntryToSection(doc, "history", block, "end", day).steps) {
-      text = textAfterChanges(text, step);
-    }
-  }
-  return text;
 }

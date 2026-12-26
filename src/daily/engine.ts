@@ -10,7 +10,6 @@ import {
   blockEnd,
   blockLines,
   blockRootLine,
-  composeDailyScaffold,
   dailyPathFor,
   dailyScaffold,
   findDailyEntry,
@@ -18,18 +17,17 @@ import {
   isTodo,
   parseDailyDoc,
   parseListLine,
-  previousDailyFile,
   removeEntrySpec,
   replaceEntrySpec,
   resolveRootLine,
   reindentBlock,
-  rolloverBlocks,
   textAfterChanges,
   todoText,
   todoTextAt,
   type DailyWrite,
   type DocChange,
 } from "./model";
+import { composeDailyScaffold, previousDailyFile, rolloverBlocks } from "./rollover";
 
 /**
  * Cross-file todo sync engine.
@@ -512,7 +510,7 @@ async function applySend(
       // rollover or pasted by hand): claim it as the mirror root
       dailyLine = existing.start;
     } else {
-      const write = addEntryToSection(bdoc, "today", reindented, "end", day);
+      const write = addEntryToSection(bdoc, "important-urgent", reindented, "end", day);
       await commitDailyWrite(deps, dailyPath, base, write, daily.editor);
       dailyLine = write.line;
     }
@@ -535,9 +533,9 @@ async function applySend(
 /**
  * Initial content of a new day's daily note: the fixed template (model.dailyScaffold
  * - the structure is part of the product, not a user file) plus the unfinished
- * todos of the previous note, appended to 历史待办 (todo rollover, the rule lives
- * in model.rolloverBlocks). The "previous note" is the most recent one in Daily/
- * that is older than today.
+ * todos of the previous note, each section carrying its own into the same
+ * section of the new note (todo rollover, the rule lives in rollover.ts). The
+ * "previous note" is the most recent one in Daily/ that is older than today.
  *
  * Rollover is an enhancement, not an obligation: if the directory cannot be
  * listed or the previous note cannot be read, the plain template is returned and
@@ -716,7 +714,7 @@ export async function sendTodoToDaily(
       } else {
         const write = addEntryToSection(
           bdoc,
-          "today",
+          "important-urgent",
           reindented,
           position === "prepend" ? "front" : "end",
           today,
