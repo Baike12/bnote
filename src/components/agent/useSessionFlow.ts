@@ -39,6 +39,29 @@ const transcriptCache = createTranscriptCache();
 export type AgentModeName = "study" | "creative" | "coding" | "invest";
 export type SessionFlow = ReturnType<typeof useSessionFlow>;
 
+/**
+ * Absolute path of one session record, resolved from the session kind: a
+ * coding session lives in its project's agent-home directory, every other
+ * mode (a material, creative, invest) under the material's record root.
+ * Starting and restoring both call this. Deriving the path only in the start
+ * path once wrote creative/invest records to a null path (the home branch
+ * required a code home directory), so those sessions were never saved while
+ * the history list read a root that was never written.
+ */
+export function sessionRecordPath(
+  mode: AgentModeName,
+  code: CodeSessionScope | null,
+  relDir: string | null,
+  vaultStatePath: string | null,
+  homePath: string | null,
+  id: string,
+): string | null {
+  if (mode === "coding") return codeSessionPath(code?.homeDir ?? null, id);
+  if (!relDir) return null;
+  const root = sessionRecordRoot(relDir, vaultStatePath, homePath);
+  return root ? sessionFilePath(root, relDir, id) : null;
+}
+
 /** The refs and setters the session flow reads (the panel owns them). */
 export type SessionFlowArgs = {
   codeScopeRef: RefObject<CodeSessionScope | null>;
@@ -217,17 +240,18 @@ export function useSessionFlow(args: SessionFlowArgs) {
         const home =
           opts?.transcriptHome ??
           (agentModeRef.current === "coding" || (relDir !== null && sessionRecordsInHome(relDir)));
-        const homeDir = codeScopeRef.current?.homeDir ?? null;
         // Materials are this vault's content state; creative and invest
         // sessions live in the agent home (see the Rust sessions commands).
-        const sessionRoot = relDir ? sessionRecordRoot(relDir, vaultStatePath, homePath) : null;
         const transcriptPath =
           opts?.transcriptPath ??
-          (home
-            ? codeSessionPath(homeDir, info.sessionId)
-            : sessionRoot && relDir
-              ? sessionFilePath(sessionRoot, relDir, info.sessionId)
-              : null);
+          sessionRecordPath(
+            agentModeRef.current,
+            codeScopeRef.current,
+            relDir,
+            vaultStatePath,
+            homePath,
+            info.sessionId,
+          );
         const fileName = transcriptPath?.split("/").pop() ?? null;
         const sessionFileId = fileName ? fileName.replace(/\.jsonl$/, "") : null;
         if (transcriptPath) transcriptRef.current.set(convKey, transcriptPath);
@@ -400,12 +424,9 @@ export function useSessionFlow(args: SessionFlowArgs) {
       const info = materialRef.current?.info;
       const code = codeScopeRef.current;
       const { vaultStatePath, homePath } = useAppStore.getState();
-      const recordPath = (id: string): string | null => {
-        if (code) return codeSessionPath(code.homeDir, id);
-        if (!info) return null;
-        const root = sessionRecordRoot(info.relDir, vaultStatePath, homePath);
-        return root ? sessionFilePath(root, info.relDir, id) : null;
-      };
+      const relDir = creativeModeRef.current ? "creative" : (info?.relDir ?? null);
+      const recordPath = (id: string): string | null =>
+        sessionRecordPath(agentModeRef.current, code, relDir, vaultStatePath, homePath, id);
       if (!code && (!info || !vaultStatePath)) return;
       const family = resolveFamily(anchorId, sessions.map(toSessionNode));
       if (!family) return;
@@ -497,6 +518,8 @@ export function useSessionFlow(args: SessionFlowArgs) {
       launchRestored,
       materialRef,
       codeScopeRef,
+      agentModeRef,
+      creativeModeRef,
       convsRef,
       busyRef,
       restoreTokenRef,

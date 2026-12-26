@@ -74,7 +74,16 @@ describe("a coding record lives in the agent home", () => {
   it("the scope is resolved through the home workspace command", () => {
     expect(code).toMatch(/homeApi\s*\.\s*workspace\(codeProject\.path\)/);
     expect(code).toMatch(/homeApi\s*\.\s*sessionsList\(codeProject\.path\)/);
-    expect(code).toMatch(/codeSessionPath\(homeDir, info\.sessionId\)/);
+    expect(code).toMatch(/codeSessionPath\(code\?\.homeDir \?\? null, id\)/);
+  });
+
+  it("start and restore resolve the record through one path function", () => {
+    // 2026-12-26: the start path took the home branch from the coding home
+    // directory, which is null in invest/creative, so those records landed on
+    // a null path and were never written while the list read ~/.bnote/invest.
+    expect(code).toMatch(/export function sessionRecordPath\(/);
+    expect(code).toMatch(/sessionRecordPath\(\s*agentModeRef\.current,\s*codeScopeRef\.current,/);
+    expect(code).toMatch(/sessionRecordPath\(agentModeRef\.current, code, relDir,/);
   });
 
   it("the session list and the title write use the home API when coding", () => {
