@@ -219,16 +219,15 @@ export function pushToolStep(turn: Turn, id: string, at: number): void {
 }
 
 /**
- * One rendered block of a turn: the collapsible work process (thinking, tool
- * calls and the narration prose written between them, in stream order), or
- * the final assistant text drawn as the answer below it.
+ * One rendered block of a turn: a collapsible work run (thinking and tool
+ * calls, in stream order), or an assistant text message drawn outside it.
  *
- * A turn can write prose several times while working ("now edit the Rust
- * side", then tools, then the answer). Only the last text row is the answer;
- * every earlier text row is part of the one work process and folds with it,
- * so a finished turn shows the final output plus a single work summary. A
- * turn that ends on work keeps its last prose visible rather than hiding it
- * behind a trailing tool call.
+ * Visibility is decided by kind, never by position: every text stretch is its
+ * own visible message and only thinking/tool rows fold. Inferring the answer
+ * as "the turn's last text" broke whenever the model wrote prose and then
+ * continued in the same turn (a housekeeping TodoWrite call, a Stop hook, the
+ * todo gate, a background wake): the answer was reclassified as narration and
+ * disappeared into the collapsed work section, leaving only the trailing note.
  */
 export type TurnBlock =
   | {
@@ -239,21 +238,14 @@ export type TurnBlock =
     }
   | { kind: "text"; start: number; end: number };
 
-/** Split the turn into its single work process and the final assistant text. */
+/** Split the turn into its work runs and the visible text messages between them. */
 export function turnBlocks(turn: Turn): TurnBlock[] {
-  let answer = -1;
-  for (let i = turn.steps.length - 1; i >= 0; i--) {
-    if (turn.steps[i]?.kind === "text") {
-      answer = i;
-      break;
-    }
-  }
   const blocks: TurnBlock[] = [];
   let work: Extract<TurnBlock, { kind: "work" }> | null = null;
   for (let i = 0; i < turn.steps.length; i++) {
     const step = turn.steps[i];
     if (!step) continue;
-    if (i === answer && step.kind === "text") {
+    if (step.kind === "text") {
       work = null;
       blocks.push({ kind: "text", start: step.start, end: step.end });
       continue;
@@ -302,6 +294,16 @@ export interface ChatEntry {
   /** The screenshots and images attached to a user message (display only; on the model side the backend session history is the truth). */
   images?: AgentImage[];
   turn?: Turn;
+  /**
+   * True while this entry is the live streaming draft of its turn. The stream
+   * reducer is the single writer: it sets the flag on every draft write and
+   * clears it when the turn is committed. The transcript keys its streaming
+   * state on this flag instead of the entry's position, so a notice appended
+   * after the draft (a background task or subagent finishing) can never make
+   * the running turn look settled. Never recorded; restored and forked
+   * entries are never live.
+   */
+  draft?: boolean;
   /**
    * Set on a `compact` entry: the history lengths around the compaction and
    * who asked for it. The entry's `text` is the summary the model continued
@@ -748,8 +750,11 @@ function cloneChatItem(item: AgentChatItem): AgentChatItem {
 }
 
 export function cloneEntry(e: ChatEntry): ChatEntry {
+  // A copy is never a live draft: the source may have been captured while
+  // streaming, and a forked/restored entry must render as settled.
+  const { draft: _draft, ...rest } = e;
   return {
-    ...e,
+    ...rest,
     images: e.images?.map((img) => ({ ...img })),
     compact: e.compact
       ? { ...e.compact, history: e.compact.history?.map(cloneChatItem) }

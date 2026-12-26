@@ -366,6 +366,13 @@ pub enum AgentEvent {
     /// length after the user message was appended; the prompt itself arrives
     /// as the following `user_message`.
     TurnStart { items: usize },
+    /// The model completed an answer (a reply with no tool calls) and the turn
+    /// continues anyway because the backend injected a reminder (a Stop hook
+    /// block or the todo gate). Display-only boundary: everything streamed so
+    /// far is a finished answer, so the panel closes the draft and opens a new
+    /// segment below instead of folding the answer into the continuation's
+    /// work run. The model history and the record's rounds are unchanged.
+    TurnSegment { reason: String },
     /// A user message entered the session, from either view. Each view ignores
     /// the echo of its own optimistic line by comparing `clientId` (empty for
     /// sends made by the desktop's local IPC path).

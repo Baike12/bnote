@@ -156,7 +156,7 @@ export function createStreamHandler(
    * matching only the tail appended the whole accumulated text a second time
    * on the next write — the reader saw the same answer twice around the notice.
    */
-  function writeEntries(convKey: string, turn: Turn, items: number | null) {
+  function writeEntries(convKey: string, turn: Turn, items: number | null, live = true) {
     if (discarded(convKey)) return;
     ctx.patchConvs((prev) =>
       prev.map((c) => {
@@ -168,6 +168,10 @@ export function createStreamHandler(
           at: Date.now(),
           turn,
           items,
+          // The transcript keys its streaming state on this flag, never on the
+          // entry's position: a notice landing after the draft must not make
+          // the running turn look settled.
+          draft: live,
         };
         let draftIndex = -1;
         for (let i = entries.length - 1; i >= 0; i -= 1) {
@@ -198,7 +202,7 @@ export function createStreamHandler(
     // A turn being edited away never lands: no row and no record line — the
     // caller rewinds both to before the prompt.
     if (discarded(convKey)) return;
-    writeEntries(convKey, turn, items);
+    writeEntries(convKey, turn, items, false);
     ctx.persistTurn(convKey, turn);
   }
 
@@ -531,6 +535,24 @@ export function createStreamHandler(
             },
           ],
         }));
+        break;
+      }
+      case "turn_segment": {
+        // The model completed an answer and the backend is continuing the same
+        // turn with an injected reminder (a Stop hook block or the todo gate).
+        // The streamed draft is a finished answer: close it and open a fresh
+        // segment below, so the answer's work run never owns the continuation.
+        // Busy stays on (the session is still generating) and the title still
+        // waits for turn_end. The record keeps the boundary for the same
+        // reason a wake turn does: without it a restore would merge the
+        // continuation into the answer's turn.
+        if (discarded(conv.key)) break;
+        const answer = ctx.turns.get(conv.key);
+        if (!answer) break;
+        // An empty round (no text, no tools) simply continues the same draft.
+        if (answer.steps.length === 0 && answer.text === "") break;
+        commitTurn(conv.key, null);
+        ctx.persistTurnBoundary?.(conv.key);
         break;
       }
       case "turn_end": {

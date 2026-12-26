@@ -513,9 +513,7 @@ export const AgentTranscript = memo(function AgentTranscript({
                         entry={entry}
                         index={index}
                         rowKey={`${conversationKey}:${index}`}
-                        streaming={
-                          index === entries.length - 1 && busy && entry.role === "assistant"
-                        }
+                        streaming={busy && entry.role === "assistant" && entry.draft === true}
                         forkable={allowFork && !busy}
                         actions={actions}
                         onFork={onFork}

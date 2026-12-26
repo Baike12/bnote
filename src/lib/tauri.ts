@@ -428,6 +428,14 @@ export type AgentEvent =
   | { type: "permission_request"; id: string; tool: string; input: unknown }
   /** `ask_user_question` is waiting; answer with agentApi.questionReply. */
   | { type: "question"; id: string; questions: unknown }
+  /**
+   * The model completed an answer (a reply with no tool calls) and the turn
+   * continues anyway because the backend injected a reminder (a Stop hook
+   * block or the todo gate). Display-only boundary: everything streamed so far
+   * is a finished answer and the continuation opens a new segment below. The
+   * model history and the record's rounds are unchanged.
+   */
+  | { type: "turn_segment"; reason: string }
   | { type: "turn_end"; reason: string; items: number }
   | { type: "error"; message: string; items: number }
   /** A turn is starting (the send won the busy CAS); clears the previous error. */

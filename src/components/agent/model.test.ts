@@ -468,8 +468,8 @@ describe("turn steps keep the stream order", () => {
       { kind: "text", start: 5, end: 7 },
     ]);
     expect(turn.text).toBe("先定位落点结论");
-    // The first stretch is narration: it folds into the work process.
-    expect(turnBlocks(turn).map((b) => b.kind)).toEqual(["work", "text"]);
+    // Both prose stretches stay visible; only the tool between them folds.
+    expect(turnBlocks(turn).map((b) => b.kind)).toEqual(["text", "work", "text"]);
     expect(lastText(turn)).toBe("结论");
   });
 

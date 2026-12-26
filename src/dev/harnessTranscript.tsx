@@ -119,7 +119,16 @@ window.__mountTranscript = (lines = [], opts = {}) => {
         pushToolStep(turn, row.id, at);
       }
     }
-    entries = [{ role: "assistant", text: turn.text, at, items: null, turn }];
+    entries = [
+      {
+        role: "assistant",
+        text: turn.text,
+        at,
+        items: null,
+        turn,
+        draft: Boolean(opts.streaming),
+      },
+    ];
   }
   root.render(
     createElement(AgentTranscript, {
@@ -186,6 +195,7 @@ window.__mountAgentTranscript = (spec) => {
     at: Date.now(),
     turn,
     items: null,
+    draft: spec.busy ?? false,
   };
 
   const root = createRoot(host);

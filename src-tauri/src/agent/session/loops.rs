@@ -299,9 +299,11 @@ impl Session {
                 // A response with no tool calls ends the turn. A background
                 // notice that arrived while this answer streamed must NOT
                 // extend it: the queue's release hands that notice to its own
-                // wake turn. Extending a finished turn behind its answer made
-                // the UI (whose answer is the turn's trailing text) fold the
-                // answer into the collapsed work section.
+                // wake turn. A Stop hook block or the todo gate continues the
+                // same backend turn, but the answer is already complete: emit
+                // the segment boundary before injecting the reminder so the
+                // panel closes the answer and opens the continuation below it
+                // instead of swallowing the answer into the work section.
                 let stop = self
                     .run_hook(
                         "Stop",
@@ -314,6 +316,9 @@ impl Session {
                     let reason = stop.reason.unwrap_or_else(|| {
                         "The stop hook blocked the end of the turn; continue the work.".to_string()
                     });
+                    self.emit(AgentEvent::TurnSegment {
+                        reason: "stop_hook".into(),
+                    });
                     self.push_history(ChatItem::user_text(&format!(
                         "<system-reminder>{}</system-reminder>",
                         reason
@@ -323,6 +328,9 @@ impl Session {
                 if todo_gates < todo::MAX_GATE_FIRES {
                     if let Some(reminder) = self.todo_gate_reminder() {
                         todo_gates += 1;
+                        self.emit(AgentEvent::TurnSegment {
+                            reason: "todo_gate".into(),
+                        });
                         self.push_history(ChatItem::user_text(&format!(
                             "<system-reminder>{reminder}</system-reminder>"
                         )));

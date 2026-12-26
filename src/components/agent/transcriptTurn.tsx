@@ -3,7 +3,7 @@ import { workIcon, workStats, workStatsLabel } from "./turnStats";
 import { applySectionToggle, openWhenSettled } from "./turnWork";
 import { useDisclosure } from "./transcriptDisclosure";
 import { isSilentTool, workDurationLabel } from "./toolSummary";
-import { formatSessionTime, lastText, turnBlocks, type ChatEntry, type TurnStep } from "./model";
+import { formatSessionTime, turnBlocks, type ChatEntry, type TurnStep } from "./model";
 import { writeClipboardText } from "@/lib/clipboard";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
@@ -80,15 +80,17 @@ function CompactRow({ entry }: { entry: ChatEntry }) {
 }
 
 /**
- * The collapsible around a turn's work process (ZCode's
- * ConversationWorkSegmentFlow): thinking, tool cards and the narration prose
- * written between them live inside in stream order; only the final answer
- * text stays outside. While this block is the live tail of a streaming turn
- * it is open ("工作中", ticking); once the final answer starts or the turn
- * ends, it auto-collapses to its statistics summary unless the user toggled
- * the section by hand — their choice wins, the same rule as ThinkingBlock. A
- * turn that failed or that the user stopped stays open to show why. The rules
- * live in `./turnWork.ts`; this component only feeds them the DOM events.
+ * The collapsible around a turn's work run (ZCode's
+ * ConversationWorkSegmentFlow): thinking and tool cards in stream order.
+ * Assistant text is never inside: every text stretch is drawn as its own
+ * message between the work runs, so a reply cannot be swallowed by the fold
+ * when the model continues after it. While this block is the live tail of a
+ * streaming turn it is open ("工作中", ticking); once a later row starts or the
+ * turn ends, it auto-collapses to its statistics summary unless the user
+ * toggled the section by hand — their choice wins, the same rule as
+ * ThinkingBlock. A turn that failed or that the user stopped stays open to
+ * show why. The rules live in `./turnWork.ts`; this component only feeds them
+ * the DOM events.
  */
 export function TurnWork({
   entry,
@@ -434,16 +436,22 @@ export const EntryRow = memo(function EntryRow({
   onStopAgent: (run: SubagentRun) => void;
 }) {
   const turn = entry.turn;
-  // One work process holds every step before the final text, including the
-  // narration prose the model wrote between tool calls; only the last text row
-  // is drawn outside as the answer. Derived on every render: `Turn` is a
-  // mutable streaming draft (the panel mutates its steps in place and
-  // republishes the entry), so memoizing on the turn's identity freezes the
-  // view at the first delta.
+  // Visibility is decided by kind, never by position: every text row stays
+  // visible as a message and only work rows (thinking and tool cards) fold,
+  // in runs between text rows. A reply the model continued after (a
+  // housekeeping tool call, the todo gate, a Stop hook) therefore keeps its
+  // prose on screen instead of being reclassified as narration. Derived on
+  // every render: `Turn` is a mutable streaming draft (the panel mutates its
+  // steps in place and republishes the entry), so memoizing on the turn's
+  // identity freezes the view at the first delta.
   const blocks = turn ? turnBlocks(turn) : [];
-  const workBlocks = blocks.filter((block) => block.kind === "work").length;
+  // The turn's clock appears once, on the last work run: the live tail while
+  // working, the settled summary afterwards.
+  const lastWorkBlock = blocks.map((block) => block.kind).lastIndexOf("work");
   const lastTextBlock = blocks.map((block) => block.kind).lastIndexOf("text");
-  const copyText = !turn ? entry.text : lastText(turn) || entry.text;
+  // Every text row is visible, so copy hands over all of the turn's prose: the
+  // old "last text" proxy dropped a report whenever a short note followed it.
+  const copyText = entry.text;
   // The turn's sources, numbered by the full turn text so every message cites
   // the same numbers; the last message lists only those it cites.
   const turnText = turn?.text;
@@ -504,7 +512,7 @@ export const EntryRow = memo(function EntryRow({
                     entry={entry}
                     streaming={live}
                     steps={block.steps}
-                    showTime={workBlocks === 1}
+                    showTime={i === lastWorkBlock}
                     disclosureKey={`${rowKey}:work:${i}`}
                   >
                     <TurnSteps

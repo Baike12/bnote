@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { fakeVault } from "@/test/fakeVault";
 import type { AgentEvent } from "@/lib/tauri";
-import { parseTranscript, type TranscriptLine } from "@/study/transcript";
+import { parseTranscript, historyFromTranscript, type TranscriptLine } from "@/study/transcript";
 import { createStreamHandler, type StreamContext } from "./streamEvents";
 import { createTranscriptWriter } from "./transcriptWriter";
 import { createStreamPacer } from "./streamPacer";
-import { findConvBySession, lastText, type ChatEntry, type Conv, type Turn } from "./model";
+import {
+  entriesFromLines,
+  findConvBySession,
+  lastText,
+  type ChatEntry,
+  type Conv,
+  type Turn,
+} from "./model";
 
 /**
  * The stream reducer and the record writer together, through the real
@@ -66,6 +73,7 @@ function makeHarness() {
     persistTurn: (convKey, turn, pathOverride, force) => {
       writer.persistTurn(convKey, turn, pathOverride, force);
     },
+    persistTurnBoundary: (convKey) => writer.persistTurnBoundary(convKey),
     clearBusy: () => {},
     setApproval: () => {},
     setPendingQuestion: () => {},
@@ -176,6 +184,46 @@ describe("one streamed turn through the record writer", () => {
     const lines = assistantLines();
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ text: "答", thinking: "想" });
+  });
+
+  it("turn_segment splits the display turns without changing the model history", async () => {
+    const h = makeHarness();
+    h.writer.persistUserLine("c1", { type: "user", at: 1, text: "分析英伟达" });
+    h.send({ type: "turn_start", items: 1 });
+    h.send({ type: "thinking_delta", text: "汇总" });
+    h.send({ type: "text_delta", text: "报告正文" });
+    // The model finished an answer; the todo gate continues the same backend
+    // turn with a TodoWrite call and a short closing note.
+    h.send({ type: "turn_segment", reason: "todo_gate" });
+    h.send({ type: "tool_start", id: "t1", name: "TodoWrite", input: {} });
+    h.send({ type: "tool_end", id: "t1", ok: true, output: "ok" });
+    h.send({ type: "text_delta", text: "报告已完成。" });
+    h.send({ type: "turn_end", reason: "end_turn", items: 4 });
+    await until(() => expect(rawLines()).toHaveLength(5));
+
+    const lines = record();
+    const assistants = lines.filter(
+      (line): line is Extract<TranscriptLine, { type: "assistant" }> => line.type === "assistant",
+    );
+    expect(assistants.map((line) => line.text).join("")).toBe("报告正文报告已完成。");
+    // The record marks the continuation as a new display turn: the first line
+    // of each display turn carries the marker.
+    expect(assistants.map((line) => line.turnStart === true)).toEqual([true, true, false]);
+
+    // Restoring keeps the report as its own turn, so the fold cannot swallow it.
+    const restored = entriesFromLines(lines).filter((entry) => entry.role === "assistant");
+    expect(restored).toHaveLength(2);
+    expect(restored[0]?.text).toBe("报告正文");
+    expect(restored[1]?.text).toBe("报告已完成。");
+
+    // The boundary is display-only: the model history is identical to the one
+    // rebuilt without the turnStart markers.
+    const withoutMarkers = lines.map((line) => {
+      if (line.type !== "assistant") return line;
+      const { turnStart: _turnStart, ...rest } = line;
+      return rest as TranscriptLine;
+    });
+    expect(historyFromTranscript(lines)).toEqual(historyFromTranscript(withoutMarkers));
   });
 });
 

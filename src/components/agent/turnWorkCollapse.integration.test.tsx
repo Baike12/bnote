@@ -147,10 +147,10 @@ describe("the work section at the streaming → done edge", () => {
     expect(section().open).toBe(false);
   });
 
-  it("narration prose folds into one work section; only the final text stays outside", () => {
-    // 2026-12-25: narration between tool calls ("现在修改 Rust 端。") split a
-    // finished turn into several work sections with text between them. All of
-    // it belongs to the one work process; the answer is the only text outside.
+  it("every prose row stays visible outside the work runs", () => {
+    // Visibility is decided by kind, never by position: narration between tool
+    // calls ("现在修改 Rust 端。") is its own visible message and only the work
+    // between prose stretches folds into runs.
     const turn = newTurn(1_000);
     appendThinking(turn, "先看现状", 1_100);
     pushToolStep(turn, "t1", 1_200);
@@ -196,19 +196,71 @@ describe("the work section at the streaming → done edge", () => {
     const sections = [
       ...(host.querySelectorAll<HTMLDetailsElement>("details.agent-turn-work") ?? []),
     ];
-    expect(sections).toHaveLength(1);
-    const section = sections[0];
-    expect(section?.open).toBe(false);
-    expect(section?.textContent ?? "").toContain("现在修改 Rust 端。");
-    expect(section?.textContent ?? "").toContain("接下来修改两个流式循环。");
-    expect(section?.textContent ?? "").not.toContain("已完成。重试状态由后端驱动。");
+    expect(sections).toHaveLength(3);
+    for (const section of sections) {
+      expect(section.open).toBe(false);
+      expect(section.textContent ?? "").not.toContain("现在修改 Rust 端。");
+      expect(section.textContent ?? "").not.toContain("接下来修改两个流式循环。");
+      expect(section.textContent ?? "").not.toContain("已完成。重试状态由后端驱动。");
+    }
     const row = host.querySelector(".agent-msg-assistant");
-    const answer = row
-      ? [...row.children].find(
-          (child) => !(child instanceof HTMLDetailsElement) && (child.textContent ?? "").trim(),
-        )
-      : null;
-    expect(answer?.textContent ?? "").toContain("已完成。重试状态由后端驱动。");
+    const text = row?.textContent ?? "";
+    expect(text).toContain("现在修改 Rust 端。");
+    expect(text).toContain("接下来修改两个流式循环。");
+    expect(text).toContain("已完成。重试状态由后端驱动。");
+  });
+
+  it("keeps the report visible when a housekeeping tool and a short note follow it", () => {
+    // The 2026-12-26 invest regression: the report was written, TodoWrite ran
+    // (the todo gate), then a short closing note arrived. The report must stay
+    // a visible message instead of being folded into the work section.
+    const turn = newTurn(1_000);
+    appendThinking(turn, "汇总四位专家的报告", 1_100);
+    appendText(turn, "英伟达综合分析报告：正文。");
+    pushToolStep(turn, "t1", 1_200);
+    turn.tools.push({ id: "t1", name: "TodoWrite", input: {}, ok: true });
+    appendText(turn, "报告已完成。");
+    turn.turnMs = 4_000;
+    const entry: ChatEntry = {
+      role: "assistant",
+      text: turn.text,
+      at: 1_000,
+      items: null,
+      turn,
+    };
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const noop = () => {};
+    act(() => {
+      root?.render(
+        createElement(EntryRow, {
+          entry,
+          index: 0,
+          rowKey: "row:report",
+          streaming: false,
+          forkable: false,
+          actions: false,
+          onFork: noop,
+          editable: false,
+          editing: false,
+          onEdit: noop,
+          agents: createAgentCards(),
+          onOpenAgent: noop,
+          onStopAgent: noop,
+        }),
+      );
+    });
+    const sections = [
+      ...(host.querySelectorAll<HTMLDetailsElement>("details.agent-turn-work") ?? []),
+    ];
+    expect(sections).toHaveLength(2);
+    for (const section of sections) {
+      expect(section.textContent ?? "").not.toContain("英伟达综合分析报告：正文。");
+    }
+    const row = host.querySelector(".agent-msg-assistant");
+    expect(row?.textContent ?? "").toContain("英伟达综合分析报告：正文。");
+    expect(row?.textContent ?? "").toContain("报告已完成。");
   });
 
   it("keeps the last text visible when a housekeeping tool call follows it", () => {
