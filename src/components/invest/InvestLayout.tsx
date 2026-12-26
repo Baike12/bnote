@@ -9,7 +9,7 @@ import { DetailTabs, SECTOR_TABS, STOCK_TABS } from "@/components/invest/DetailT
 import { DocTabs } from "@/components/invest/DocTabs";
 import { ImportPanel } from "@/components/invest/ImportPanel";
 import { setActiveKeyRegion } from "@/commands/globalKeys";
-import { useAppStore } from "@/state/appStore";
+import { selectMainColumn, useAppStore } from "@/state/appStore";
 import { useInvestStore } from "@/invest/store";
 import { investFocusedClass } from "@/study/layoutModel";
 import { columnsInOrder } from "../layoutColumns";
@@ -65,7 +65,7 @@ export function InvestLayout() {
   const agentWidth = useAppStore((s) => s.settings.investAgentWidth);
   const contentWidth = useAppStore((s) => s.settings.investContentWidth);
   const detailHeight = useAppStore((s) => s.settings.investDetailHeight);
-  const mainColumn = useAppStore((s) => s.mainColumn);
+  const mainColumn = useAppStore(selectMainColumn);
   const setMainColumn = useAppStore((s) => s.setMainColumn);
   const patchSettings = useAppStore((s) => s.patchSettings);
   const focused = investFocusedClass(mainColumn);

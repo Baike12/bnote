@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type StudyContent } from "@/lib/tauri";
 import { getKeymapRevision, subscribeKeymap } from "@/commands/keybindingOverrides";
-import { useAppStore } from "@/state/appStore";
+import { selectMainColumn, useAppStore } from "@/state/appStore";
 import { recentMaterials } from "@/study/history";
 import { currentMaterialKey } from "@/study/studyContent";
 import { normalizePageStep } from "@/study/reading";
@@ -67,7 +67,7 @@ export function ContentPane() {
   const studyOnScreen = useAppStore((s) => s.mode === "study");
   // The assistant taking the middle changes what the paging keys scroll: the
   // in-page runtime has to be told (see the two effects below).
-  const mainColumn = useAppStore((s) => s.mainColumn);
+  const mainColumn = useAppStore(selectMainColumn);
   // The canvas is a fullscreen overlay: the native view must not paint above it.
   const canvasOpen = useAppStore((s) => s.drawingSession !== null);
 

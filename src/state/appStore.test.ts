@@ -17,6 +17,7 @@ import {
   hasPendingPersist,
   persistConfig,
   rememberCursorPosition,
+  selectMainColumn,
   setConfigSnapshot,
   toggleCodeMode,
   toggleInvestMode,
@@ -24,6 +25,7 @@ import {
   toggleStudyMode,
   useAppStore,
 } from "./appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 
 /**
  * Request semantics of "focus sidebar" (⌘I): a one-shot ticket, not a history
@@ -364,9 +366,9 @@ describe("mode toggles", () => {
   });
 });
 
-describe("mainColumn", () => {
+describe("mainColumns", () => {
   it("only writes on a real transition", () => {
-    useAppStore.setState({ mainColumn: "content" });
+    useAppStore.setState({ mode: "study", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
     let writes = 0;
     const unsub = useAppStore.subscribe(() => {
       writes++;
@@ -375,29 +377,72 @@ describe("mainColumn", () => {
     expect(writes).toBe(0);
     useAppStore.getState().setMainColumn("agent");
     expect(writes).toBe(1);
-    expect(useAppStore.getState().mainColumn).toBe("agent");
+    expect(selectMainColumn(useAppStore.getState())).toBe("agent");
     useAppStore.getState().setMainColumn("notes");
     expect(writes).toBe(2);
-    expect(useAppStore.getState().mainColumn).toBe("notes");
+    expect(selectMainColumn(useAppStore.getState())).toBe("notes");
     unsub();
   });
 
   it("a locked notes column refuses the middle and yields it when locking", () => {
-    useAppStore.setState({ mainColumn: "notes", settings: { ...DEFAULT_SETTINGS } });
+    useAppStore.setState({
+      mode: "study",
+      mainColumns: { ...DEFAULT_MAIN_COLUMNS, study: "notes" },
+      settings: { ...DEFAULT_SETTINGS },
+    });
     useAppStore.getState().setNotesPositionLocked(true);
     expect(useAppStore.getState().settings.notesPositionLocked).toBe(true);
     expect(getConfigSnapshot().settings?.notesPositionLocked).toBe(true);
     // Locking while the notes held the middle restores the default layout.
-    expect(useAppStore.getState().mainColumn).toBe("content");
+    expect(selectMainColumn(useAppStore.getState())).toBe("content");
 
     useAppStore.getState().setMainColumn("agent");
     useAppStore.getState().setMainColumn("notes");
-    expect(useAppStore.getState().mainColumn).toBe("agent");
+    expect(selectMainColumn(useAppStore.getState())).toBe("agent");
 
     useAppStore.getState().toggleNotesPositionLocked();
     expect(useAppStore.getState().settings.notesPositionLocked).toBe(false);
     useAppStore.getState().setMainColumn("notes");
-    expect(useAppStore.getState().mainColumn).toBe("notes");
+    expect(selectMainColumn(useAppStore.getState())).toBe("notes");
+  });
+
+  it("each arranged mode keeps its own middle column", () => {
+    // The bug this locks: one shared value meant the agent stayed centered
+    // in study after being centered in code.
+    useAppStore.setState({ mode: "code", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
+    useAppStore.getState().setMainColumn("agent");
+    expect(useAppStore.getState().mainColumns.code).toBe("agent");
+    // Switching shapes reveals the arrangement that mode kept: study's slot
+    // was never touched, so the content column is in the middle.
+    useAppStore.setState({ mode: "study" });
+    expect(selectMainColumn(useAppStore.getState())).toBe("content");
+    useAppStore.getState().setMainColumn("notes");
+    expect(useAppStore.getState().mainColumns.study).toBe("notes");
+    // Back to code: its arrangement survived the visit.
+    useAppStore.setState({ mode: "code" });
+    expect(selectMainColumn(useAppStore.getState())).toBe("agent");
+    useAppStore.setState({ mode: "invest" });
+    expect(selectMainColumn(useAppStore.getState())).toBe("content");
+  });
+
+  it("locking the notes yields the middle in every mode", () => {
+    useAppStore.setState({
+      mode: "study",
+      mainColumns: { study: "notes", code: "notes", invest: "content" },
+      settings: { ...DEFAULT_SETTINGS },
+    });
+    useAppStore.getState().setNotesPositionLocked(true);
+    expect(useAppStore.getState().mainColumns).toEqual({
+      study: "content",
+      code: "content",
+      invest: "content",
+    });
+  });
+
+  it("a shape without an arrangement has no slot to write", () => {
+    useAppStore.setState({ mode: "notes", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
+    useAppStore.getState().setMainColumn("agent");
+    expect(useAppStore.getState().mainColumns).toEqual(DEFAULT_MAIN_COLUMNS);
   });
 });
 

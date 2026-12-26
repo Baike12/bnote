@@ -9,7 +9,7 @@ import {
   scheduleCursorSave,
 } from "@/editor/cursorMemory";
 import { applySettingsToEditor, newNote, openNote, saveNote } from "@/app/actions";
-import { useAppStore } from "@/state/appStore";
+import { selectMainColumn, useAppStore } from "@/state/appStore";
 import { currentVimMode } from "@/editor/vim/vim";
 import { fileName } from "@/lib/path";
 import { notesColumnEditable, notesKeyRegion } from "@/study/layoutModel";
@@ -52,7 +52,7 @@ export function EditorPane() {
   const currentFile = useAppStore((s) => s.currentFile);
   const autoSave = useAppStore((s) => s.settings.autoSave);
   const mode = useAppStore((s) => s.mode);
-  const mainColumn = useAppStore((s) => s.mainColumn);
+  const mainColumn = useAppStore(selectMainColumn);
   const notesLocked = useAppStore((s) => s.settings.notesPositionLocked);
   const editable = notesColumnEditable(mode, mainColumn, notesLocked);
   const viewRef = useRef<ReturnType<typeof createEditor> | null>(null);
@@ -90,14 +90,14 @@ export function EditorPane() {
     viewRef.current = view;
     // The pane's editability follows the arrangement, not the document (see
     // notesColumnEditable); this instance's initial value comes from the store.
-    const {
-      mode: initialMode,
-      mainColumn: initialColumn,
-      settings: initialSettings,
-    } = useAppStore.getState();
+    const initialState = useAppStore.getState();
     reconfigureEditable(
       view,
-      notesColumnEditable(initialMode, initialColumn, initialSettings.notesPositionLocked),
+      notesColumnEditable(
+        initialState.mode,
+        selectMainColumn(initialState),
+        initialState.settings.notesPositionLocked,
+      ),
     );
     // Scrolling with the wheel is reading progress too: the scroll position and the caret share one debounced save.
     const disposeScrollSave = observeScrollSave(view, () => useAppStore.getState().currentFile);

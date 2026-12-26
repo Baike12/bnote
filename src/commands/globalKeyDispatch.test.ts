@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/commands/builtin";
-import { useAppStore, setConfigSnapshot } from "@/state/appStore";
+import { selectMainColumn, useAppStore, setConfigSnapshot } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 import {
   resolveBoundCommand,
   runBoundKey,
@@ -26,7 +27,7 @@ beforeEach(() => {
   useAppStore.setState({
     mode: "notes",
     modal: null,
-    mainColumn: "content",
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS },
     agentPanelCommand: null,
     studyContent: null,
     settings: { ...useAppStore.getState().settings, studyWebZoom: 1, fontSize: 16 },
@@ -80,7 +81,7 @@ describe("resolving a key to its command", () => {
     resolveBoundCommand("Mod-Alt-a", "reading");
     resolveBoundCommand("Mod-Alt-a", "reading");
     expect(useAppStore.getState().agentPanelCommand).toBeNull();
-    expect(useAppStore.getState().mainColumn).toBe("content");
+    expect(selectMainColumn(useAppStore.getState())).toBe("content");
   });
 });
 

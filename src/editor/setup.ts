@@ -39,7 +39,7 @@ import {
 } from "./vim/vim";
 import { vimCursorFlushExtension } from "./vim/cursorFlush";
 import { cutSelection, copySelection, pasteClipboard } from "./ops";
-import { useAppStore } from "@/state/appStore";
+import { selectMainColumn, useAppStore } from "@/state/appStore";
 import { enterContinueListItem } from "./ops";
 import { editorPerfProbe } from "@/perf/editorProbe";
 import type { VimMapping } from "./vim/vimrc";
@@ -374,7 +374,8 @@ function primeSyntaxTree(view: EditorView) {
  * the async path then aligns once more with the latest vimrc.
  */
 function restoreCompartments(view: EditorView) {
-  const { settings, mode, mainColumn } = useAppStore.getState();
+  const state = useAppStore.getState();
+  const { settings } = state;
   configureLivePreview({ mathPreview: settings.mathPreview });
   configureLatexSuite(settings.latex);
   reconfigureVim(view, settings.vim, lastVimMappings);
@@ -383,7 +384,10 @@ function restoreCompartments(view: EditorView) {
   // A state recreated by loadDocument starts all compartments at their initial
   // values: without this a read-only side notes pane would become typable on
   // the next file switch.
-  reconfigureEditable(view, notesColumnEditable(mode, mainColumn, settings.notesPositionLocked));
+  reconfigureEditable(
+    view,
+    notesColumnEditable(state.mode, selectMainColumn(state), settings.notesPositionLocked),
+  );
 }
 
 /**

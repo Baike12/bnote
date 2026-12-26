@@ -11,6 +11,7 @@ vi.hoisted(() => {
 import "@/commands/builtin";
 import { fakeVault } from "@/test/fakeVault";
 import { setConfigSnapshot, useAppStore } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 import { runBoundKey, installGlobalKeybindings, setActiveKeyRegion } from "./globalKeys";
 import { runCommand } from "./registry";
 
@@ -46,7 +47,7 @@ beforeEach(() => {
     linkBack: [],
     studyContent: null,
     agentPanelCommand: null,
-    mainColumn: "content",
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS },
     settings: { ...useAppStore.getState().settings, fontSize: 16, studyWebZoom: 1, vim: false },
   });
 });

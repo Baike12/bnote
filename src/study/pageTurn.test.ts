@@ -8,16 +8,20 @@ import {
   turnPage,
 } from "./pageTurn";
 import { useAppStore, type AppMode } from "@/state/appStore";
-import type { MainColumn } from "@/study/layoutModel";
+import { arrangedMode, DEFAULT_MAIN_COLUMNS, type MainColumn } from "@/study/layoutModel";
 
 /**
  * The page-turn command scrolls the middle column of the three-column layout.
- * The layout's `mainColumn` is the single writer of "which column is in the
- * middle"; the reader slots only say "I can turn", so the visible column and
- * the key target cannot disagree.
+ * The current mode's slot in the layout's `mainColumns` is the single writer
+ * of "which column is in the middle"; the reader slots only say "I can
+ * turn", so the visible column and the key target cannot disagree.
  */
 function mode(next: AppMode, mainColumn: MainColumn): void {
-  useAppStore.setState({ mode: next, mainColumn });
+  const arranged = arrangedMode(next);
+  useAppStore.setState({
+    mode: next,
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS, ...(arranged ? { [arranged]: mainColumn } : {}) },
+  });
 }
 
 function recorder(name: string, calls: string[], allowed = () => true) {

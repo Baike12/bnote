@@ -27,16 +27,48 @@ import type { AppMode } from "@/state/settings";
  */
 
 /**
- * The occupant of the middle column. It is the **single** value the
- * three-column arrangement is derived from, and the three arrangements are
- * exactly the ones that keep the assistant out of the right column and the
- * notes out of the left one:
+ * The occupant of a layout's middle column. It is the **single** value that
+ * one mode's arrangement is derived from (each mode keeps its own — see
+ * `MainColumns`), and the three arrangements are exactly the ones that keep
+ * the assistant out of the right column and the notes out of the left one:
  *
  *   content | agent | notes    (assistant focused)
  *   agent | content | notes    (default)
  *   agent | notes | content    (notes focused)
  */
 export type MainColumn = "agent" | "content" | "notes";
+
+/**
+ * The modes whose main area is a three-column workspace. Each owns its own
+ * middle-column arrangement: working in one mode never reshapes another, the
+ * same per-mode ownership the column widths already follow (code mode's
+ * widths never touch study's, and its arrangement never touches study's).
+ */
+export type ArrangedMode = "study" | "code" | "invest";
+
+/** The middle column of every arranged mode: one slot per mode, no sharing. */
+export type MainColumns = Record<ArrangedMode, MainColumn>;
+
+export const DEFAULT_MAIN_COLUMNS: MainColumns = {
+  study: "content",
+  code: "content",
+  invest: "content",
+};
+
+/** The arranged mode a shape belongs to, or null when it has no arrangement. */
+export function arrangedMode(mode: AppMode): ArrangedMode | null {
+  return mode === "study" || mode === "code" || mode === "invest" ? mode : null;
+}
+
+/**
+ * The middle column of `mode`: its own slot. A shape without an arrangement
+ * reads the default, which its readers ignore (notesColumnEditable returns
+ * true for them, pageTurnTarget bails before the slot).
+ */
+export function mainColumnFor(mode: AppMode, columns: MainColumns): MainColumn {
+  const arranged = arrangedMode(mode);
+  return arranged ? columns[arranged] : "content";
+}
 
 /**
  * The layout class that realizes the arrangement (see `.agent-focused` /

@@ -334,11 +334,12 @@ export function AgentPanel({
 
   /**
    * The assistant column owns its own placement. Working in it puts it in the
-   * middle (mainColumn); the arrangement is **sticky** — only working in
-   * another column moves it: a click in the reader (or the focus-reading
-   * command) puts the content back in the middle, a click in the notes column
-   * puts the notes there. The same state decides what the page-turn key
-   * scrolls, so the visible layout and the key target cannot disagree.
+   * middle (the current mode's slot in `mainColumns`); the arrangement is
+   * **sticky within the mode** — only working in another column moves it: a
+   * click in the reader (or the focus-reading command) puts the content back
+   * in the middle, a click in the notes column puts the notes there. The same
+   * state decides what the page-turn key scrolls, so the visible layout and
+   * the key target cannot disagree.
    */
   useEffect(() => {
     const el = panelRef.current;

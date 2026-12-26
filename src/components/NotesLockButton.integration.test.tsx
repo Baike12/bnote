@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { NotesLockButton } from "./NotesLockButton";
 import { DEFAULT_SETTINGS, setConfigSnapshot, useAppStore } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 
 /**
  * The notes position lock in the notes status bar: it reflects the persisted
@@ -34,7 +35,10 @@ async function mount(): Promise<{ host: HTMLDivElement; unmount: () => Promise<v
 afterEach(() => {
   for (const host of hosts.splice(0)) host.remove();
   setConfigSnapshot({});
-  useAppStore.setState({ settings: { ...DEFAULT_SETTINGS }, mainColumn: "content" });
+  useAppStore.setState({
+    settings: { ...DEFAULT_SETTINGS },
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS },
+  });
 });
 
 describe("the notes lock button", () => {

@@ -14,7 +14,13 @@ import {
   type WereadBookEntry,
 } from "@/study/history";
 import { resolveRestoredStudyContent } from "@/study/studyContent";
-import type { MainColumn } from "@/study/layoutModel";
+import {
+  arrangedMode,
+  mainColumnFor,
+  DEFAULT_MAIN_COLUMNS,
+  type MainColumn,
+  type MainColumns,
+} from "@/study/layoutModel";
 import {
   Settings,
   DEFAULT_SETTINGS,
@@ -156,18 +162,20 @@ interface AppState {
    */
   agentPanelCommand: AgentPanelCommandRequest | null;
   /**
-   * Which column sits in the middle of the three-column layout: the content
+   * Which column sits in the middle of each three-column layout: the content
    * column by default, the assistant or the notes column once the user works
-   * in it. It is the only arrangement state the layouts keep — the rest
-   * (which column is left, which is right) is derived from it, because the
-   * three panes have exactly one legal order per middle occupant (the
-   * assistant never goes right, the notes never go left; see
-   * `focusedClass`). Sticky: it follows explicit actions (a click inside a
-   * column, a focus region command), never "where the focus happens to be",
-   * and switching shapes does not reset it. The page-turn command scrolls the
-   * column that sits in the middle.
+   * in it. Every arranged mode owns its own slot — working in code mode never
+   * reshapes study or invest, and switching shapes reveals the arrangement
+   * that mode kept (the same per-mode ownership the column widths follow).
+   * It is the only arrangement state the layouts keep — the rest (which
+   * column is left, which is right) is derived from it, because the three
+   * panes have exactly one legal order per middle occupant (the assistant
+   * never goes right, the notes never go left; see `focusedClass`). Sticky
+   * within a mode: it follows explicit actions (a click inside a column, a
+   * focus region command), never "where the focus happens to be". The
+   * page-turn command scrolls the column that sits in the middle.
    */
-  mainColumn: MainColumn;
+  mainColumns: MainColumns;
 
   setVault: (info: VaultInfo) => void;
   setHomePath: (path: string | null) => void;
@@ -230,7 +238,7 @@ interface AppState {
   bumpAgentSwitchSessionSignal: () => void;
   /** The study assistant panel command (see agentPanelCommand). */
   runAgentPanelCommand: (kind: AgentPanelCommand, payload?: AgentPanelPayload) => void;
-  /** Put one column in the middle (see mainColumn). */
+  /** Put one column in the middle of the current mode's layout (see mainColumns). */
   setMainColumn: (column: MainColumn) => void;
   /**
    * Lock or unlock the notes column's right-hand position. Locking while the
@@ -282,7 +290,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   agentConfigVersion: 0,
   agentSwitchSessionSignal: 0,
   agentPanelCommand: null,
-  mainColumn: "content",
+  // A copy: the constant stays the pristine default no writer can mutate.
+  mainColumns: { ...DEFAULT_MAIN_COLUMNS },
 
   setVault: (info) =>
     set({
@@ -501,13 +510,28 @@ export const useAppStore = create<AppState>((set, get) => ({
     // A locked notes column never takes the middle: its position is fixed on
     // the right, whatever UI path asks for it.
     if (column === "notes" && get().settings.notesPositionLocked) return;
-    if (get().mainColumn !== column) set({ mainColumn: column });
+    // The write lands in the current mode's slot and nowhere else: no other
+    // mode's arrangement can be touched by working in this one. Shapes
+    // without an arrangement have no slot to write.
+    const mode = arrangedMode(get().mode);
+    if (!mode) return;
+    const columns = get().mainColumns;
+    if (columns[mode] !== column) set({ mainColumns: { ...columns, [mode]: column } });
   },
   setNotesPositionLocked: (locked) => {
     get().patchSettings({ notesPositionLocked: locked });
     // Locking the notes while they hold the middle sends them back to their
-    // fixed right-hand position; the default arrangement takes over.
-    if (locked && get().mainColumn === "notes") set({ mainColumn: "content" });
+    // fixed right-hand position; the default arrangement takes over. The lock
+    // is global, so every mode's slot yields.
+    if (!locked) return;
+    const columns = get().mainColumns;
+    set({
+      mainColumns: {
+        study: columns.study === "notes" ? "content" : columns.study,
+        code: columns.code === "notes" ? "content" : columns.code,
+        invest: columns.invest === "notes" ? "content" : columns.invest,
+      },
+    });
   },
   toggleNotesPositionLocked: () => {
     get().setNotesPositionLocked(!get().settings.notesPositionLocked);
@@ -517,12 +541,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().patchSettings({ codePureMode: pure });
     // Pure mode has no notes column: notes holding the middle would give the
     // arrangement back an invisible workspace, so they yield to the content.
-    if (pure && get().mainColumn === "notes") set({ mainColumn: "content" });
+    // Pure mode is code-only, so only code's slot yields.
+    if (pure) {
+      const columns = get().mainColumns;
+      if (columns.code === "notes") set({ mainColumns: { ...columns, code: "content" } });
+    }
   },
   toggleCodePureMode: () => {
     get().setCodePureMode(!get().settings.codePureMode);
   },
 }));
+
+/**
+ * The middle column of the current mode (see `mainColumns`): the one selector
+ * every arrangement reader goes through, so a layout or a predicate can never
+ * read another mode's slot.
+ */
+export function selectMainColumn(s: { mode: AppMode; mainColumns: MainColumns }): MainColumn {
+  return mainColumnFor(s.mode, s.mainColumns);
+}
 
 /** The single writer of the persisted "material open in study mode". */
 function rememberStudyContent(studyContent: StudyContent | null): void {

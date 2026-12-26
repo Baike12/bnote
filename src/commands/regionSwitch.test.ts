@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/commands/builtin";
 import { getCommand } from "./registry";
 import { keyRegionOwner, setActiveKeyRegion } from "./globalKeys";
-import { useAppStore } from "@/state/appStore";
+import { selectMainColumn, useAppStore } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 import { useCodeStore } from "@/code/store";
 import {
   registerCodeEditor,
@@ -74,10 +75,14 @@ describe("reaching the agent input", () => {
 
   for (const mode of ["study", "code"] as const) {
     it(`puts the assistant in the middle and asks its panel to focus the input (${mode})`, () => {
-      useAppStore.setState({ mode, mainColumn: "content", agentPanelCommand: null });
+      useAppStore.setState({
+        mode,
+        mainColumns: { ...DEFAULT_MAIN_COLUMNS },
+        agentPanelCommand: null,
+      });
       getCommand("region.focus-agent")?.run();
       const store = useAppStore.getState();
-      expect(store.mainColumn).toBe("agent");
+      expect(selectMainColumn(store)).toBe("agent");
       // Identical in both modes: the signal, not a mode-specific branch.
       expect(store.agentPanelCommand?.kind).toBe("focus-input");
     });
@@ -101,7 +106,11 @@ describe("reaching the agent input", () => {
     const handle = fakeEditor(SOURCE, from, from + "  return 1;".length);
     registerCodeEditor(handle);
     try {
-      useAppStore.setState({ mode: "code", mainColumn: "content", agentPanelCommand: null });
+      useAppStore.setState({
+        mode: "code",
+        mainColumns: { ...DEFAULT_MAIN_COLUMNS },
+        agentPanelCommand: null,
+      });
       getCommand("region.focus-agent")?.run();
       const req = useAppStore.getState().agentPanelCommand;
       expect(req?.kind).toBe("focus-input");
@@ -115,7 +124,11 @@ describe("reaching the agent input", () => {
     const handle = fakeEditor(SOURCE, 5, 5);
     registerCodeEditor(handle);
     try {
-      useAppStore.setState({ mode: "code", mainColumn: "content", agentPanelCommand: null });
+      useAppStore.setState({
+        mode: "code",
+        mainColumns: { ...DEFAULT_MAIN_COLUMNS },
+        agentPanelCommand: null,
+      });
       getCommand("region.focus-agent")?.run();
       const req = useAppStore.getState().agentPanelCommand;
       expect(req?.kind).toBe("focus-input");
@@ -179,22 +192,22 @@ describe("reaching the notes editor", () => {
   });
 
   it("leaves code mode's pure layout before putting the notes in the middle", () => {
-    useAppStore.setState({ mode: "code", mainColumn: "content" });
+    useAppStore.setState({ mode: "code", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
     useAppStore.getState().setCodePureMode(true);
     getCommand("region.focus-notes")?.run();
     expect(useAppStore.getState().settings.codePureMode).toBe(false);
-    expect(useAppStore.getState().mainColumn).toBe("notes");
+    expect(selectMainColumn(useAppStore.getState())).toBe("notes");
   });
 
   it("keeps locked notes in place and only moves the keyboard into them", () => {
     const settings = useAppStore.getState().settings;
     useAppStore.setState({
       mode: "study",
-      mainColumn: "content",
+      mainColumns: { ...DEFAULT_MAIN_COLUMNS },
       settings: { ...settings, notesPositionLocked: true },
     });
     getCommand("region.focus-notes")?.run();
-    expect(useAppStore.getState().mainColumn).toBe("content");
+    expect(selectMainColumn(useAppStore.getState())).toBe("content");
     expect(keyRegionOwner()).toBe("notes");
   });
 });
@@ -202,7 +215,9 @@ describe("reaching the notes editor", () => {
 describe("switching to the content column", () => {
   beforeEach(() => {
     stubFrame();
-    useAppStore.setState({ mainColumn: "agent" });
+    // The precondition of this describe: the assistant holds the middle.
+    // Every arranged mode's slot says so, whatever mode a test switches to.
+    useAppStore.setState({ mainColumns: { study: "agent", code: "agent", invest: "agent" } });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -219,7 +234,7 @@ describe("switching to the content column", () => {
     useAppStore.setState({ mode: "code" });
     useCodeStore.setState({ diffOpen: true });
     getCommand("region.focus-reading")?.run();
-    expect(useAppStore.getState().mainColumn).toBe("content");
+    expect(selectMainColumn(useAppStore.getState())).toBe("content");
     expect(useCodeStore.getState().diffOpen).toBe(false);
   });
 

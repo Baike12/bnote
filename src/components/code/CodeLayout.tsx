@@ -6,7 +6,7 @@ import { ProjectsSidebar } from "@/code/components/ProjectsSidebar";
 import { WorktreeModal } from "@/code/components/WorktreeModal";
 import { EditorPane } from "../EditorPane";
 import { JsonFilePane } from "../JsonFilePane";
-import { DEFAULT_SETTINGS, useAppStore } from "@/state/appStore";
+import { DEFAULT_SETTINGS, selectMainColumn, useAppStore } from "@/state/appStore";
 import { fileName, isJsonPath } from "@/lib/path";
 import {
   focusedClass,
@@ -44,7 +44,7 @@ export function CodeLayout() {
   const agentWidth = useAppStore((s) => s.settings.codeAgentWidth);
   const contentWidth = useAppStore((s) => s.settings.codeContentWidth);
   const patchSettings = useAppStore((s) => s.patchSettings);
-  const mainColumn = useAppStore((s) => s.mainColumn);
+  const mainColumn = useAppStore(selectMainColumn);
   const setMainColumn = useAppStore((s) => s.setMainColumn);
   const focused = focusedClass(mainColumn);
   const currentFile = useAppStore((s) => s.currentFile);

@@ -12,7 +12,8 @@ import { useCodeStore } from "@/code/store";
 import { useFocusStore } from "@/focus/store";
 import { focusedProjectPath, loadProjects, setFocusedProject } from "@/projects/store";
 import { fakeVault } from "@/test/fakeVault";
-import { setConfigSnapshot, useAppStore } from "@/state/appStore";
+import { selectMainColumn, setConfigSnapshot, useAppStore } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 import { getCommand, runCommand } from "./registry";
 import { keyRegionOwner } from "./globalKeys";
 
@@ -38,7 +39,7 @@ beforeEach(() => {
     linkBack: [],
     linkSuggest: null,
     mode: "notes",
-    mainColumn: "content",
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS },
     agentPanelCommand: null,
     agentSwitchSessionSignal: 0,
     toast: null,
@@ -224,9 +225,13 @@ describe("region signals", () => {
   });
 
   it("the focus-agent command puts the assistant in the middle column and asks for its input", () => {
-    useAppStore.setState({ mode: "study", mainColumn: "content", agentPanelCommand: null });
+    useAppStore.setState({
+      mode: "study",
+      mainColumns: { ...DEFAULT_MAIN_COLUMNS },
+      agentPanelCommand: null,
+    });
     runCommand("region.focus-agent");
-    expect(useAppStore.getState().mainColumn).toBe("agent");
+    expect(selectMainColumn(useAppStore.getState())).toBe("agent");
     expect(useAppStore.getState().agentPanelCommand?.kind).toBe("focus-input");
   });
 
@@ -234,18 +239,21 @@ describe("region signals", () => {
     const settings = useAppStore.getState().settings;
     useAppStore.setState({
       mode: "study",
-      mainColumn: "notes",
+      mainColumns: { ...DEFAULT_MAIN_COLUMNS, study: "notes" },
       settings: { ...settings, notesPositionLocked: false },
     });
     runCommand("agent.toggle-notes-lock");
     expect(useAppStore.getState().settings.notesPositionLocked).toBe(true);
-    expect(useAppStore.getState().mainColumn).toBe("content");
+    expect(selectMainColumn(useAppStore.getState())).toBe("content");
     runCommand("agent.toggle-notes-lock");
     expect(useAppStore.getState().settings.notesPositionLocked).toBe(false);
   });
 
   it("the focus-reading command centers the content and takes the keyboard with it", () => {
-    useAppStore.setState({ mode: "study", mainColumn: "notes" });
+    useAppStore.setState({
+      mode: "study",
+      mainColumns: { ...DEFAULT_MAIN_COLUMNS, study: "notes" },
+    });
     // The notes editor's DOM holds the caret. The real editor is a
     // contenteditable; an input exercises the same activeElement path.
     const notes = document.createElement("div");
@@ -258,7 +266,7 @@ describe("region signals", () => {
 
     runCommand("region.focus-reading");
 
-    expect(useAppStore.getState().mainColumn).toBe("content");
+    expect(selectMainColumn(useAppStore.getState())).toBe("content");
     // The middle column owns the keyboard: the notes must not keep the caret.
     expect(document.activeElement).not.toBe(input);
     expect(keyRegionOwner()).toBe("reading");
@@ -266,7 +274,7 @@ describe("region signals", () => {
   });
 
   it("the focus-reading command also leaves the change list in code mode", () => {
-    useAppStore.setState({ mode: "code", mainColumn: "agent" });
+    useAppStore.setState({ mode: "code", mainColumns: { ...DEFAULT_MAIN_COLUMNS, code: "agent" } });
     useCodeStore.setState({ diffOpen: true });
     runCommand("region.focus-reading");
     expect(useCodeStore.getState().diffOpen).toBe(false);

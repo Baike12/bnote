@@ -33,18 +33,21 @@ export function investLayout(): BoxScenario {
     title: "invest middle column golden-ratio split and list refresh geometry",
     async run(ctx) {
       const previousSettings = window.__store.getState().settings;
-      const previousMainColumn = window.__store.getState().mainColumn;
+      const previousMainColumns = window.__store.getState().mainColumns;
       ctx.cleanup(() => {
         window.__store.getState().patchSettings({
           investListWidth: previousSettings.investListWidth,
           investAgentWidth: previousSettings.investAgentWidth,
           investContentWidth: previousSettings.investContentWidth,
         });
-        window.__store.getState().setMainColumn(previousMainColumn);
+        window.__store.setState({ mainColumns: previousMainColumns });
       });
       // The scenario asserts the default arrangement; the previous scenario
-      // (or the user) may have left the agent in the middle.
-      window.__store.getState().setMainColumn("content");
+      // (or the user) may have left the agent in the middle. The write lands
+      // in invest's own slot whatever the current mode is.
+      window.__store.setState({
+        mainColumns: { ...window.__store.getState().mainColumns, invest: "content" },
+      });
       const unmount = window.__mountInvestLayout();
       ctx.cleanup(unmount);
       await waitMounted(ctx, [

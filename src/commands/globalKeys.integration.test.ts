@@ -9,7 +9,8 @@ vi.hoisted(() => {
 
 import "@/commands/builtin";
 import { setAgentPageTurn, setPdfPageTurn } from "@/study/pageTurn";
-import { useAppStore, setConfigSnapshot } from "@/state/appStore";
+import { selectMainColumn, useAppStore, setConfigSnapshot } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 import {
   activeKeyRegion,
   installGlobalKeybindings,
@@ -73,7 +74,7 @@ beforeEach(() => {
     modal: null,
     toast: null,
     mode: "notes",
-    mainColumn: "content",
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS },
     agentPanelCommand: null,
     studyContent: null,
     settings: { ...useAppStore.getState().settings, vim: false, studyWebZoom: 1 },
@@ -233,12 +234,12 @@ describe("a keydown resolves in the region it was pressed in", () => {
     applyOverrides({ code: { "region.focus-agent": "Mod-w" } });
     const code = region("code");
     setActiveKeyRegion("code");
-    useAppStore.setState({ mode: "code", mainColumn: "content" });
+    useAppStore.setState({ mode: "code", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
 
     const event = keydown(code, "w");
 
     expect(event.defaultPrevented).toBe(true);
-    expect(useAppStore.getState().mainColumn).toBe("agent");
+    expect(selectMainColumn(useAppStore.getState())).toBe("agent");
     expect(useAppStore.getState().agentPanelCommand?.kind).toBe("focus-input");
     // The jump claims the region it moved the keyboard to.
     expect(keyRegionOwner()).toBe("agent");
@@ -257,7 +258,7 @@ describe("a keydown resolves in the region it was pressed in", () => {
     const notes = region("notes");
     const pager = { canFlip: () => true, prev: vi.fn(), next: vi.fn() };
     setPdfPageTurn(pager);
-    useAppStore.setState({ mode: "study", mainColumn: "content" });
+    useAppStore.setState({ mode: "study", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
 
     try {
       setActiveKeyRegion("reading");
@@ -282,7 +283,10 @@ describe("a keydown resolves in the region it was pressed in", () => {
     setPdfPageTurn(pager);
     setAgentPageTurn(agent);
     // The assistant column took the middle; the keyboard is still in the notes.
-    useAppStore.setState({ mode: "study", mainColumn: "agent" });
+    useAppStore.setState({
+      mode: "study",
+      mainColumns: { ...DEFAULT_MAIN_COLUMNS, study: "agent" },
+    });
     setActiveKeyRegion("notes");
 
     try {
@@ -299,7 +303,7 @@ describe("a keydown resolves in the region it was pressed in", () => {
     const notes = region("notes");
     const agent = { canFlip: () => true, prev: vi.fn(), next: vi.fn() };
     setAgentPageTurn(agent);
-    useAppStore.setState({ mode: "code", mainColumn: "content" });
+    useAppStore.setState({ mode: "code", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
     setActiveKeyRegion("notes");
 
     try {

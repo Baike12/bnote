@@ -5,7 +5,7 @@ import { TERM_DEFAULT_HEIGHT } from "@/code/term/tabs";
 import { CODE_FONT_DEFAULT } from "@/code/fontSize";
 import { DEFAULT_PROJECTS_WIDTH } from "@/code/projectsWidth";
 import { DRAWING_DEFAULT_HEIGHT, DRAWING_DEFAULT_WIDTH } from "@/app/drawingWindow";
-import { DEFAULT_AGENT_WIDTH, DEFAULT_CONTENT_WIDTH } from "@/study/layoutModel";
+import { arrangedMode, DEFAULT_AGENT_WIDTH, DEFAULT_CONTENT_WIDTH } from "@/study/layoutModel";
 import { DEFAULT_DAILY_WIDTH, DEFAULT_SIDE_WIDTH } from "@/projects/layoutModel";
 import {
   DEFAULT_INVEST_AGENT_WIDTH,
@@ -371,14 +371,15 @@ export type AppMode = "notes" | "study" | "code" | "projects" | "invest";
 /**
  * Whether the mode's main area is the three-column workspace (assistant |
  * middle | notes): study, code and invest mount it, the notes / project views
- * replace it. The middle column's occupant is `mainColumn` (the assistant,
- * the content or the notes column — study and code order all three columns by
- * it, the invest workspace swaps the assistant and the chart and keeps its
- * list rail and notes put); the assistant column's focus commands and the
- * page-turn target both read that state.
+ * replace it. The middle column's occupant is the mode's own slot in
+ * `mainColumns` (the assistant, the content or the notes column — study and
+ * code order all three columns by it, the invest workspace swaps the
+ * assistant and the chart and keeps its list rail and notes put); the
+ * assistant column's focus commands and the page-turn target both read that
+ * state. One predicate owns "which modes have an arrangement" (arrangedMode).
  */
 export function hasThreeColumnLayout(mode: AppMode): boolean {
-  return mode === "study" || mode === "code" || mode === "invest";
+  return arrangedMode(mode) !== null;
 }
 
 /** The code project open in code mode (the repository is independent of the vault). */

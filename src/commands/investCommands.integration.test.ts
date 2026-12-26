@@ -6,6 +6,7 @@ vi.hoisted(() => {
 
 import "@/commands/builtin";
 import { useAppStore } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 import { runCommand } from "./registry";
 
 /**
@@ -43,7 +44,10 @@ const INVEST_EVENTS: Array<[string, string, unknown?]> = [
 ];
 
 beforeEach(() => {
-  useAppStore.setState({ mode: "invest", mainColumn: "agent" });
+  useAppStore.setState({
+    mode: "invest",
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS, invest: "agent" },
+  });
 });
 
 describe("the invest command surface", () => {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BINDINGS, applyOverrides, commandsForKey, defaultRegionOf } from "@/commands/keys";
 import { getConfigSnapshot, toggleCodeMode, useAppStore } from "@/state/appStore";
 import { DEFAULT_SETTINGS } from "@/state/settings";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 import { codeSessionIdentity, codeSessionPath } from "@/code/sessionScope";
 
 /**
@@ -26,7 +27,7 @@ afterEach(() => {
     mode: "notes",
     creativeMode: false,
     sidebarOpen: true,
-    mainColumn: "content",
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS },
     settings: { ...settings, codePureMode: DEFAULT_SETTINGS.codePureMode },
   });
 });
@@ -83,18 +84,18 @@ describe("code mode has a normal and a pure layout", () => {
     state().setMode("code");
     state().setMainColumn("notes");
     state().setCodePureMode(true);
-    expect(state().mainColumn).toBe("content");
+    expect(state().mainColumns.code).toBe("content");
     state().setCodePureMode(false);
-    expect(state().mainColumn).toBe("content");
+    expect(state().mainColumns.code).toBe("content");
   });
 
   it("keeps the agent-focused arrangement for the return to normal mode", () => {
     state().setMode("code");
     state().setMainColumn("agent");
     state().setCodePureMode(true);
-    expect(state().mainColumn).toBe("agent");
+    expect(state().mainColumns.code).toBe("agent");
     state().setCodePureMode(false);
-    expect(state().mainColumn).toBe("agent");
+    expect(state().mainColumns.code).toBe("agent");
   });
 });
 

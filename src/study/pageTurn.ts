@@ -2,10 +2,11 @@
  * Where the page-turn command lands: the column that sits in the middle of a
  * three-column layout.
  *
- * The middle column is the appStore's `mainColumn` — the pane the user works
- * in takes it (a click inside a column, the assistant's focusin, or a focus
- * region command), and it is sticky. The same state decides the layout's
- * geometry and the key target, which is why they cannot disagree.
+ * The middle column is the current mode's slot in the appStore's
+ * `mainColumns` — the pane the user works in takes it (a click inside a
+ * column, the assistant's focusin, or a focus region command), and it is
+ * sticky within that mode. The same state decides the layout's geometry and
+ * the key target, which is why they cannot disagree.
  *
  * Each pane registers its own handler slot here and withdraws it on unmount;
  * the command layer only asks "can it turn" and "turn it", never which reader
@@ -14,7 +15,7 @@
  * not: the code editor owns PageUp/PageDown natively, and the market chart has
  * its own keys — a page-turn there would steal them.
  */
-import { hasThreeColumnLayout, useAppStore } from "@/state/appStore";
+import { hasThreeColumnLayout, selectMainColumn, useAppStore } from "@/state/appStore";
 
 export interface PageTurnHandlers {
   /** Whether the context allows turning the page (not while a selection is
@@ -31,11 +32,12 @@ export interface PageTurnHandlers {
  * code editor (which pages itself) / the invest chart holds it.
  */
 export function pageTurnTarget(): "agent" | "content" | null {
-  const { mode, mainColumn } = useAppStore.getState();
-  if (!hasThreeColumnLayout(mode)) return null;
+  const state = useAppStore.getState();
+  if (!hasThreeColumnLayout(state.mode)) return null;
+  const mainColumn = selectMainColumn(state);
   if (mainColumn === "agent") return "agent";
   if (mainColumn === "notes") return null;
-  return mode === "study" ? "content" : null;
+  return state.mode === "study" ? "content" : null;
 }
 
 // One slot per reader. The PDF and the web page coexist briefly while the

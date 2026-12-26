@@ -4,7 +4,7 @@ import { ContentPane } from "./ContentPane";
 import { CreativePreview } from "./CreativePreview";
 import { EditorPane } from "../EditorPane";
 import { JsonFilePane } from "../JsonFilePane";
-import { DEFAULT_SETTINGS, useAppStore } from "@/state/appStore";
+import { DEFAULT_SETTINGS, selectMainColumn, useAppStore } from "@/state/appStore";
 import { fileName, isJsonPath } from "@/lib/path";
 import { focusedClass, leftDividerWidths, middleDividerWidth } from "@/study/layoutModel";
 import { columnsInOrder } from "../layoutColumns";
@@ -99,7 +99,7 @@ export function StudyLayout({ parked = false }: { parked?: boolean } = {}) {
   const agentWidth = useAppStore((s) => s.settings.studyAgentWidth);
   const contentWidth = useAppStore((s) => s.settings.studyContentWidth);
   const patchSettings = useAppStore((s) => s.patchSettings);
-  const mainColumn = useAppStore((s) => s.mainColumn);
+  const mainColumn = useAppStore(selectMainColumn);
   const setMainColumn = useAppStore((s) => s.setMainColumn);
   const focused = focusedClass(mainColumn);
   const creativeMode = useAppStore((s) => s.creativeMode);

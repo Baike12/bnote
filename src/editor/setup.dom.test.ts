@@ -15,6 +15,7 @@ import {
 import { documentPath } from "./docPath";
 import { blockDecorationsField } from "./livePreview";
 import { useAppStore } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS } from "@/study/layoutModel";
 import { currentVimMode } from "./vim/vim";
 
 /**
@@ -84,7 +85,7 @@ afterEach(() => {
 
 describe("reconfigureEditable: read-only is a pane state, not a document state", () => {
   afterEach(() => {
-    useAppStore.setState({ mode: "notes", mainColumn: "content" });
+    useAppStore.setState({ mode: "notes", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
   });
 
   it("flips the facet and the content DOM without touching the document", () => {
@@ -110,10 +111,10 @@ describe("reconfigureEditable: read-only is a pane state, not a document state",
       onDocChanged: () => {},
       onCursorMoved: () => {},
     });
-    useAppStore.setState({ mode: "study", mainColumn: "content" });
+    useAppStore.setState({ mode: "study", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
     loadDocument(view, "beta\n");
     expect(view.state.facet(EditorView.editable)).toBe(false);
-    useAppStore.setState({ mainColumn: "notes" });
+    useAppStore.setState({ mainColumns: { ...DEFAULT_MAIN_COLUMNS, study: "notes" } });
     loadDocument(view, "gamma\n");
     expect(view.state.facet(EditorView.editable)).toBe(true);
   });

@@ -26,7 +26,7 @@ import { registerJsonView, unregisterJsonView } from "@/editor/jsonDocument";
 import { api } from "@/lib/tauri";
 import { fileName, isJsonPath } from "@/lib/path";
 import { notesColumnEditable, notesKeyRegion } from "@/study/layoutModel";
-import { useAppStore } from "@/state/appStore";
+import { selectMainColumn, useAppStore } from "@/state/appStore";
 
 const AUTOSAVE_DELAY = 800;
 
@@ -65,7 +65,7 @@ export function JsonFilePane() {
   const typewriter = useAppStore((s) => s.settings.typewriter);
   const typewriterPosition = useAppStore((s) => s.settings.typewriterPosition);
   const mode = useAppStore((s) => s.mode);
-  const mainColumn = useAppStore((s) => s.mainColumn);
+  const mainColumn = useAppStore(selectMainColumn);
   const notesLocked = useAppStore((s) => s.settings.notesPositionLocked);
   // A side notes column in study/code is a preview, not a typing surface (the
   // same rule as the markdown pane; see notesColumnEditable). Locked notes
@@ -146,7 +146,7 @@ export function JsonFilePane() {
       const store = useAppStore.getState();
       const editableNow = notesColumnEditable(
         store.mode,
-        store.mainColumn,
+        selectMainColumn(store),
         settings.notesPositionLocked,
       );
       const view = new EditorView({
