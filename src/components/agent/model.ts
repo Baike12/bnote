@@ -218,47 +218,6 @@ export function pushToolStep(turn: Turn, id: string, at: number): void {
   turn.steps.push({ kind: "tool", id });
 }
 
-/**
- * One rendered block of a turn: a collapsible work run (thinking and tool
- * calls, in stream order), or an assistant text message drawn outside it.
- *
- * Visibility is decided by kind, never by position: every text stretch is its
- * own visible message and only thinking/tool rows fold. Inferring the answer
- * as "the turn's last text" broke whenever the model wrote prose and then
- * continued in the same turn (a housekeeping TodoWrite call, a Stop hook, the
- * todo gate, a background wake): the answer was reclassified as narration and
- * disappeared into the collapsed work section, leaving only the trailing note.
- */
-export type TurnBlock =
-  | {
-      kind: "work";
-      /** Index of the first step in `Turn.steps`, scoping step disclosure keys. */
-      start: number;
-      steps: TurnStep[];
-    }
-  | { kind: "text"; start: number; end: number };
-
-/** Split the turn into its work runs and the visible text messages between them. */
-export function turnBlocks(turn: Turn): TurnBlock[] {
-  const blocks: TurnBlock[] = [];
-  let work: Extract<TurnBlock, { kind: "work" }> | null = null;
-  for (let i = 0; i < turn.steps.length; i++) {
-    const step = turn.steps[i];
-    if (!step) continue;
-    if (step.kind === "text") {
-      work = null;
-      blocks.push({ kind: "text", start: step.start, end: step.end });
-      continue;
-    }
-    if (!work) {
-      work = { kind: "work", start: i, steps: [] };
-      blocks.push(work);
-    }
-    work.steps.push(step);
-  }
-  return blocks;
-}
-
 /** The turn's last assistant text slice (`""` when the model wrote no prose). */
 export function lastText(turn: Turn): string {
   for (let i = turn.steps.length - 1; i >= 0; i--) {

@@ -10,7 +10,7 @@
  * Pure functions on purpose: the virtualizer in `Transcript.tsx` owns the DOM,
  * these own the arithmetic.
  */
-import type { TranscriptUnit } from "./transcriptUnits";
+import { unitKey, type TranscriptUnit } from "./transcriptUnits";
 
 /** The vertical gap between units (kept in sync with `.agent-unit`'s margin). */
 export const UNIT_GAP = 12;
@@ -29,7 +29,7 @@ export interface UnitGeometry {
 
 export function unitGeometry(
   units: readonly TranscriptUnit[],
-  heights: ReadonlyMap<number, number>,
+  heights: ReadonlyMap<string, number>,
   estimate = UNIT_ESTIMATE,
   gap = UNIT_GAP,
 ): UnitGeometry {
@@ -38,7 +38,7 @@ export function unitGeometry(
   let at = 0;
   for (const unit of units) {
     starts.push(at);
-    const height = heights.get(unit.start) ?? estimate;
+    const height = heights.get(unitKey(unit)) ?? estimate;
     sizes.push(height);
     at += height + gap;
   }
@@ -104,6 +104,8 @@ function lastStartingBefore(geometry: UnitGeometry, offset: number): number {
 export interface UnitAnchor {
   /** Absolute start index of the unit. */
   start: number;
+  /** Block offset of a sliced turn unit (see `TranscriptUnit.blockStart`); absent = 0. */
+  block?: number;
   /**
    * The unit top relative to the viewport top, in DOM terms: negative when the
    * unit starts above the viewport, positive when the viewport shows the
@@ -128,7 +130,13 @@ export function anchorAt(
   let index = lastStartingBefore(geometry, offset + 1);
   if (index < 0) index = 0;
   if (index >= units.length) index = units.length - 1;
-  return { start: units[index].start, delta: geometry.starts[index] - offset };
+  const unit = units[index]!;
+  const anchor: UnitAnchor = {
+    start: unit.start,
+    delta: geometry.starts[index]! - offset,
+  };
+  if (unit.blockStart !== undefined && unit.blockStart > 0) anchor.block = unit.blockStart;
+  return anchor;
 }
 
 /**
@@ -171,16 +179,21 @@ export function scrollTopForAnchor(
   padTop: number,
 ): number | null {
   if (units.length === 0) return null;
+  const block = anchor.block ?? 0;
   let low = 0;
   let high = units.length - 1;
   while (low <= high) {
     const mid = (low + high) >> 1;
-    const start = units[mid].start;
-    if (start === anchor.start) {
-      return Math.max(0, padTop + geometry.starts[mid] - anchor.delta);
+    const unit = units[mid]!;
+    const unitBlock = unit.blockStart ?? 0;
+    if (unit.start === anchor.start && unitBlock === block) {
+      return Math.max(0, padTop + geometry.starts[mid]! - anchor.delta);
     }
-    if (start < anchor.start) low = mid + 1;
-    else high = mid - 1;
+    if (unit.start < anchor.start || (unit.start === anchor.start && unitBlock < block)) {
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
   }
   return null;
 }

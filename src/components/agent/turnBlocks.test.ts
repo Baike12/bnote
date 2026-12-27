@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { appendText, appendThinking, lastText, newTurn, pushToolStep, turnBlocks } from "./model";
+import {
+  appendText,
+  appendThinking,
+  closeThinking,
+  lastText,
+  newTurn,
+  pushToolStep,
+} from "./model";
+import { WORK_BLOCK_MAX_STEPS, turnBlockCount, turnBlocks } from "./turnBlocks";
 
 /** Visibility by kind: every text row is a message, only thinking/tools fold. */
 describe("turn blocks", () => {
@@ -82,5 +90,60 @@ describe("turn blocks", () => {
     const turn = newTurn(0);
     appendText(turn, "只回答");
     expect(turnBlocks(turn).map((block) => block.kind)).toEqual(["text"]);
+  });
+
+  it("folds a long work run into chunks of at most WORK_BLOCK_MAX_STEPS steps", () => {
+    const turn = newTurn(0);
+    const expected: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      if (i % 2 === 0) {
+        appendThinking(turn, `想${i}`, 1_000 + i);
+        expected.push("thinking");
+      } else {
+        pushToolStep(turn, `t${i}`, 1_000 + i);
+        expected.push(`tool:t${i}`);
+      }
+    }
+    expect(WORK_BLOCK_MAX_STEPS).toBeGreaterThan(0);
+    expect(WORK_BLOCK_MAX_STEPS).toBeLessThanOrEqual(12);
+    const blocks = turnBlocks(turn);
+    expect(blocks.map((block) => block.kind)).toEqual(["work", "work", "work"]);
+    expect(blocks.map((block) => (block.kind === "work" ? block.steps.length : -1))).toEqual([
+      WORK_BLOCK_MAX_STEPS,
+      WORK_BLOCK_MAX_STEPS,
+      20 - WORK_BLOCK_MAX_STEPS * 2,
+    ]);
+    // Each chunk keeps its absolute first step index (disclosure keys) and
+    // together they preserve the run's steps in order.
+    expect(blocks.map((block) => (block.kind === "work" ? block.start : -1))).toEqual([0, 8, 16]);
+    const seen = blocks.flatMap((block) =>
+      block.kind === "work"
+        ? block.steps.map((step) => (step.kind === "tool" ? `tool:${step.id}` : step.kind))
+        : [],
+    );
+    expect(seen).toEqual(expected);
+    expect(turnBlockCount(turn)).toBe(blocks.length);
+  });
+
+  it("turnBlockCount always equals the block list (the virtualizer's budget depends on it)", () => {
+    // The unit budget counts blocks without materializing them; if the two
+    // ever disagree a unit slices past its budget or drops a block.
+    let state = 0x2f6e2b1;
+    const next = (n: number) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % n;
+    };
+    for (let run = 0; run < 120; run += 1) {
+      const turn = newTurn(0);
+      const steps = 1 + next(30);
+      for (let s = 0; s < steps; s += 1) {
+        const action = next(4);
+        if (action === 0) appendThinking(turn, "想", 1_000 + s);
+        else if (action === 1) closeThinking(turn, 1_000 + s);
+        else if (action === 2) appendText(turn, "文");
+        else pushToolStep(turn, `t${s}`, 1_000 + s);
+      }
+      expect(turnBlockCount(turn)).toBe(turnBlocks(turn).length);
+    }
   });
 });

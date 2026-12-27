@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { splitAgentMarkdown } from "@/study/agentMarkdown";
 import { createStreamPacer } from "@/components/agent/streamPacer";
+import {
+  appendText,
+  newTurn,
+  pushToolStep,
+  type ChatEntry,
+  type Turn,
+} from "@/components/agent/model";
+import { buildTranscriptUnits } from "@/components/agent/transcriptUnits";
 import type { AgentEvent } from "@/lib/tauri";
 import { currentLoadVerdict, perfRequired, skipNotice } from "@/perf/loadGate";
 
@@ -113,5 +121,34 @@ perfDescribe("agent stream display gate", () => {
     // deadline arithmetic stopped converging.
     expect(framesRun).toBeLessThan(30);
     expect(elapsed).toBeLessThan(50);
+  });
+
+  it("builds the bounded virtual units of a long turn well under a frame", () => {
+    // The unit builder runs on every entries republish (each streamed delta),
+    // and it counts a turn's blocks without materializing them. A restored
+    // 81-round turn is a few hundred steps; a pathological multi-thousand-step
+    // turn must still be a linear scan, not a quadratic walk.
+    const turnOf = (steps: number): Turn => {
+      const turn = newTurn(0);
+      for (let i = 0; i < steps; i += 1) {
+        if (i % 2 === 0) appendText(turn, `p${i}`);
+        else pushToolStep(turn, `t${i}`, 0);
+      }
+      return turn;
+    };
+    const entriesOf = (turn: Turn): ChatEntry[] => [
+      { role: "user", text: "q", at: 0, items: null },
+      { role: "assistant", text: turn.text, at: 0, items: null, turn },
+    ];
+    const entries = entriesOf(turnOf(4000));
+    expect(buildTranscriptUnits(entries).length).toBeGreaterThan(400);
+    const median = medianOf(() => {
+      const start = performance.now();
+      buildTranscriptUnits(entries);
+      return performance.now() - start;
+    }, 40);
+    // Measured well under 0.2 ms on an idle machine; 2 ms is the
+    // order-of-magnitude budget (a frame is 16 ms).
+    expect(median).toBeLessThan(2);
   });
 });

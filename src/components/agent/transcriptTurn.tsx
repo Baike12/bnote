@@ -3,7 +3,8 @@ import { workIcon, workStats, workStatsLabel } from "./turnStats";
 import { applySectionToggle, openWhenSettled } from "./turnWork";
 import { useDisclosure } from "./transcriptDisclosure";
 import { isSilentTool, workDurationLabel } from "./toolSummary";
-import { formatSessionTime, turnBlocks, type ChatEntry, type TurnStep } from "./model";
+import { formatSessionTime, type ChatEntry, type TurnStep } from "./model";
+import { turnBlocks } from "./turnBlocks";
 import { writeClipboardText } from "@/lib/clipboard";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
@@ -269,7 +270,12 @@ export function TurnWork({
           <path d="m9 18 6-6-6-6" />
         </svg>
       </summary>
-      <div className="agent-turn-work-body">{children}</div>
+      {/* The rows are built only while open: a restored transcript's work
+          runs hold hundreds of thinking and tool summaries, and a collapsed
+          fold is a single summary line. Keeping them mounted was most of the
+          transcript's DOM (1,686 <details> on 2026-12-27) and every row below
+          the fold paid for it in layout. */}
+      {open && <div className="agent-turn-work-body">{children}</div>}
     </details>
   );
 }
@@ -406,6 +412,8 @@ export const EntryRow = memo(function EntryRow({
   entry,
   index,
   rowKey,
+  blockStart,
+  blockEnd,
   streaming,
   forkable,
   actions,
@@ -421,6 +429,15 @@ export const EntryRow = memo(function EntryRow({
   index: number;
   /** The row's stable identity (conversation + absolute index), for disclosure state. */
   rowKey: string;
+  /**
+   * The [blockStart, blockEnd) slice of the entry's turn blocks this unit
+   * renders (see `transcriptUnits`): a long turn is split across consecutive
+   * virtual units so no mounted unit holds an unbounded subtree. Omitted = the
+   * whole entry; `blockEnd` omitted = through the end of the turn (a growing
+   * streaming tail).
+   */
+  blockStart?: number;
+  blockEnd?: number;
   streaming: boolean;
   forkable: boolean;
   /** Draw the end-of-reply footer (the main transcript; a subagent preview stays compact). */
@@ -445,10 +462,16 @@ export const EntryRow = memo(function EntryRow({
   // steps in place and republishes the entry), so memoizing on the turn's
   // identity freezes the view at the first delta.
   const blocks = turn ? turnBlocks(turn) : [];
-  // The turn's clock appears once, on the last work run: the live tail while
-  // working, the settled summary afterwards.
+  // The turn's clock appears once, on its last work run: the live tail while
+  // working, the settled summary afterwards. Sliced units compare against the
+  // whole turn, not their own slice.
+  const firstBlock = blockStart ?? 0;
+  const lastBlock = blockEnd === undefined ? blocks.length : Math.min(blockEnd, blocks.length);
+  const slice = blocks.slice(firstBlock, lastBlock);
   const lastWorkBlock = blocks.map((block) => block.kind).lastIndexOf("work");
   const lastTextBlock = blocks.map((block) => block.kind).lastIndexOf("text");
+  // The row's closing bits (error, footer) belong to its tail unit only.
+  const showsTail = lastBlock >= blocks.length;
   // Every text row is visible, so copy hands over all of the turn's prose: the
   // old "last text" proxy dropped a report whenever a short note followed it.
   const copyText = entry.text;
@@ -492,7 +515,8 @@ export const EntryRow = memo(function EntryRow({
       ) : (
         <div className="agent-msg agent-msg-assistant">
           {turn
-            ? blocks.map((block, i) => {
+            ? slice.map((block, offset) => {
+                const i = firstBlock + offset;
                 const live = streaming && i === blocks.length - 1;
                 if (block.kind === "text") {
                   return (
@@ -530,8 +554,8 @@ export const EntryRow = memo(function EntryRow({
                 );
               })
             : entry.text && <AssistantText text={entry.text} citations={citations} showSources />}
-          {turn?.error && <div className="agent-error">{turn.error}</div>}
-          {actions && !streaming && entry.text.trim() !== "" && (
+          {turn?.error && showsTail && <div className="agent-error">{turn.error}</div>}
+          {actions && !streaming && showsTail && entry.text.trim() !== "" && (
             <EntryFooter
               at={entry.at}
               text={copyText}

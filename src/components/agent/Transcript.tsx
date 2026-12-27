@@ -21,7 +21,7 @@ import { type SubagentRun } from "./subagents";
 import { EntryRow } from "./transcriptTurn";
 import { NO_EDIT } from "./transcriptTools";
 import { atEndAfterScroll, lastProgrammaticTop, setScrollTop } from "./panelScroll";
-import { buildTranscriptUnits } from "./transcriptUnits";
+import { buildTranscriptUnits, unitKey } from "./transcriptUnits";
 import {
   UNIT_ESTIMATE,
   UNIT_GAP,
@@ -62,18 +62,24 @@ function anchorFromDom(scroller: HTMLElement): UnitAnchor | null {
   const unit = best ?? units[0];
   const start = Number(unit.dataset.unitStart);
   if (!Number.isFinite(start)) return null;
-  return { start, delta: unit.getBoundingClientRect().top - top };
+  const block = Number(unit.dataset.unitBlock);
+  const anchor: UnitAnchor = { start, delta: unit.getBoundingClientRect().top - top };
+  if (Number.isFinite(block) && block > 0) anchor.block = block;
+  return anchor;
 }
 
 /**
  * The scrolling conversation body: the welcome state when there is nothing
  * yet, otherwise the entries.
  *
- * Only the turns around the viewport are mounted (ZCode's timeline model):
- * a restored long history no longer walks every row on mount, and a switch
- * between sessions no longer pays for rows the reader cannot see. Measured
- * unit heights are kept per conversation, so returning to a conversation is
- * the same render with the same scroll position — no re-landing, no cover.
+ * Only the turns around the viewport are mounted (ZCode's timeline model),
+ * and each unit is bounded by `UNIT_MAX_BLOCKS` rendered blocks — a long
+ * assistant turn is drawn as consecutive slices, so no mounted unit grows
+ * with the turn's length. A restored long history no longer walks every row
+ * on mount, and a switch between sessions no longer pays for rows the reader
+ * cannot see. Measured unit heights are kept per conversation, so returning
+ * to a conversation is the same render with the same scroll position — no
+ * re-landing, no cover.
  *
  * The scroller is the only scroll owner: the top/bottom spacers reproduce the
  * exact content height, the live tail stays in the window, and following the
@@ -159,14 +165,14 @@ export const AgentTranscript = memo(function AgentTranscript({
   );
 
   const units = useMemo(() => buildTranscriptUnits(entries), [entries]);
-  const unitIndexByStart = useMemo(
-    () => new Map(units.map((unit, index) => [unit.start, index])),
+  const unitIndexByKey = useMemo(
+    () => new Map(units.map((unit, index) => [unitKey(unit), index])),
     [units],
   );
-  // Measured unit heights per conversation (start index → px).
-  const heightsByConv = useRef(new Map<string, Map<number, number>>());
+  // Measured unit heights per conversation (unit key → px).
+  const heightsByConv = useRef(new Map<string, Map<string, number>>());
   const knownHeights = heightsByConv.current.get(conversationKey);
-  const heights = knownHeights ?? new Map<number, number>();
+  const heights = knownHeights ?? new Map<string, number>();
   if (knownHeights === undefined) heightsByConv.current.set(conversationKey, heights);
   // A measurement changes the map in place; this version makes the geometry
   // useMemo see it and re-render the spacers.
@@ -184,8 +190,8 @@ export const AgentTranscript = memo(function AgentTranscript({
   geometryRef.current = geometry;
   const unitsRef = useRef(units);
   unitsRef.current = units;
-  const unitIndexRef = useRef(unitIndexByStart);
-  unitIndexRef.current = unitIndexByStart;
+  const unitIndexRef = useRef(unitIndexByKey);
+  unitIndexRef.current = unitIndexByKey;
   const scrollTopRef = useRef(0);
   /**
    * A place waiting to be put back exactly (a conversation switch, a re-parented
@@ -290,22 +296,22 @@ export const AgentTranscript = memo(function AgentTranscript({
     let changed = false;
     for (const record of records) {
       const el = record.target as HTMLElement;
-      const start = Number(el.dataset.unitStart);
-      if (!Number.isFinite(start)) continue;
+      const key = el.dataset.unitKey;
+      if (key === undefined) continue;
       const rect = el.getBoundingClientRect();
       if (rect.height <= 0) continue;
-      const previous = heights.get(start);
+      const previous = heights.get(key);
       if (previous !== undefined && Math.abs(previous - rect.height) <= 0.5) continue;
       // The height the last render's spacers used for this unit: its previous
       // measurement, or the estimate a never-measured unit contributed.
-      const index = unitIndexRef.current.get(start);
+      const index = unitIndexRef.current.get(key);
       const before =
         previous ??
         (index === undefined
           ? UNIT_ESTIMATE
           : (geometryRef.current.heights[index] ?? UNIT_ESTIMATE));
       const delta = rect.height - before;
-      heights.set(start, rect.height);
+      heights.set(key, rect.height);
       changed = true;
       // A unit built at its real height while the spacer above still held
       // `before` moved every row below it by `delta`; measurementShift pays
@@ -452,7 +458,9 @@ export const AgentTranscript = memo(function AgentTranscript({
     const anchorEl =
       restore === null
         ? null
-        : scroller.querySelector<HTMLElement>(`.agent-unit[data-unit-start="${restore.start}"]`);
+        : scroller.querySelector<HTMLElement>(
+            `.agent-unit[data-unit-start="${restore.start}"][data-unit-block="${restore.block ?? 0}"]`,
+          );
     const plan = planScrollFrame({
       scrollTop: scroller.scrollTop,
       scrollHeight: scroller.scrollHeight,
@@ -498,36 +506,47 @@ export const AgentTranscript = memo(function AgentTranscript({
                   aria-hidden="true"
                 />
               )}
-              {units.slice(first, last + 1).map((unit) => (
-                <div
-                  className="agent-unit"
-                  key={`${conversationKey}:${unit.start}`}
-                  data-unit-start={unit.start}
-                  ref={observeUnit}
-                >
-                  {entries.slice(unit.start, unit.end).map((entry, i) => {
-                    const index = unit.start + i;
-                    return (
-                      <EntryRow
-                        key={index}
-                        entry={entry}
-                        index={index}
-                        rowKey={`${conversationKey}:${index}`}
-                        streaming={busy && entry.role === "assistant" && entry.draft === true}
-                        forkable={allowFork && !busy}
-                        actions={actions}
-                        onFork={onFork}
-                        editable={editTarget === index}
-                        editing={editingIndex === index}
-                        onEdit={onEdit ?? NO_EDIT}
-                        agents={agents}
-                        onOpenAgent={onOpenAgent}
-                        onStopAgent={onStopAgent}
-                      />
-                    );
-                  })}
-                </div>
-              ))}
+              {units.slice(first, last + 1).map((unit) => {
+                const key = unitKey(unit);
+                const sliced = unit.blockStart !== undefined || unit.blockEnd !== undefined;
+                return (
+                  <div
+                    className="agent-unit"
+                    key={`${conversationKey}:${key}`}
+                    data-unit-start={unit.start}
+                    data-unit-block={unit.blockStart ?? 0}
+                    data-unit-key={key}
+                    ref={observeUnit}
+                  >
+                    {entries.slice(unit.start, unit.end).map((entry, i) => {
+                      const index = unit.start + i;
+                      // A sliced assistant turn is drawn block by block across
+                      // consecutive units; only the unit's last entry is sliced.
+                      const split = sliced && index === unit.end - 1;
+                      return (
+                        <EntryRow
+                          key={index}
+                          entry={entry}
+                          index={index}
+                          rowKey={`${conversationKey}:${index}`}
+                          blockStart={split ? (unit.blockStart ?? 0) : undefined}
+                          blockEnd={split ? unit.blockEnd : undefined}
+                          streaming={busy && entry.role === "assistant" && entry.draft === true}
+                          forkable={allowFork && !busy}
+                          actions={actions}
+                          onFork={onFork}
+                          editable={editTarget === index}
+                          editing={editingIndex === index}
+                          onEdit={onEdit ?? NO_EDIT}
+                          agents={agents}
+                          onOpenAgent={onOpenAgent}
+                          onStopAgent={onStopAgent}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })}
               {bottomSpacer > 0 && (
                 <div
                   className="agent-unit-spacer"

@@ -9,7 +9,7 @@ import {
   unitGeometry,
   visibleUnitRange,
 } from "./transcriptVirtual";
-import type { TranscriptUnit } from "./transcriptUnits";
+import { unitKey, type TranscriptUnit } from "./transcriptUnits";
 
 const units: TranscriptUnit[] = [
   { start: 0, end: 2 },
@@ -20,7 +20,7 @@ const units: TranscriptUnit[] = [
 
 describe("unitGeometry", () => {
   it("uses measured heights and the estimate for unknown units, separated by the gap", () => {
-    const geometry = unitGeometry(units, new Map([[0, 100]]));
+    const geometry = unitGeometry(units, new Map([["0", 100]]));
     expect(geometry.starts).toEqual([
       0,
       100 + UNIT_GAP,
@@ -40,10 +40,10 @@ describe("visibleUnitRange", () => {
   const geometry = unitGeometry(
     units,
     new Map([
-      [0, 100],
-      [2, 100],
-      [4, 100],
-      [6, 100],
+      ["0", 100],
+      ["2", 100],
+      ["4", 100],
+      ["6", 100],
     ]),
   );
   // starts = 0, 112, 224, 336; each unit 100 + 12 gap → total 448.
@@ -79,10 +79,10 @@ describe("anchorAt / scrollTopForAnchor", () => {
   const geometry = unitGeometry(
     units,
     new Map([
-      [0, 100],
-      [2, 200],
-      [4, 300],
-      [6, 400],
+      ["0", 100],
+      ["2", 200],
+      ["4", 300],
+      ["6", 400],
     ]),
   );
   const padTop = 16;
@@ -163,5 +163,37 @@ describe("measurementShift", () => {
 
   it("does nothing when the measurement is unchanged", () => {
     expect(measurementShift(-1000, 800, 0, 0)).toBe(0);
+  });
+});
+
+describe("sliced turn units", () => {
+  const sliced: TranscriptUnit[] = [
+    { start: 0, end: 2, blockEnd: 8 },
+    { start: 1, end: 2, blockStart: 8, blockEnd: 16 },
+    { start: 1, end: 2, blockStart: 16 },
+  ];
+  const geometry = unitGeometry(
+    sliced,
+    new Map([
+      ["0", 100],
+      ["1:8", 200],
+      ["1:16", 300],
+    ]),
+  );
+
+  it("gives every slice of one entry its own key and height slot", () => {
+    expect(sliced.map(unitKey)).toEqual(["0", "1:8", "1:16"]);
+    expect(geometry.starts).toEqual([0, 112, 324]);
+    expect(geometry.heights).toEqual([100, 200, 300]);
+  });
+
+  it("anchors to the slice that carries the block offset and restores it", () => {
+    const anchor = anchorAt(sliced, geometry, 150);
+    expect(anchor).toEqual({ start: 1, block: 8, delta: 112 - 150 });
+    expect(scrollTopForAnchor(sliced, geometry, anchor!, 16)).toBe(16 + 150);
+    // A unit without a block offset is the turn's first slice (start 0 here).
+    expect(scrollTopForAnchor(sliced, geometry, { start: 0, delta: 0 }, 16)).toBe(16);
+    // A block offset no slice carries means the place is gone.
+    expect(scrollTopForAnchor(sliced, geometry, { start: 1, block: 4, delta: 0 }, 16)).toBeNull();
   });
 });

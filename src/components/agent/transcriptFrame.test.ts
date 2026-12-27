@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planScrollFrame, type ScrollFrameInput } from "./transcriptFrame";
 import { UNIT_GAP, unitGeometry, visibleUnitRange, type UnitGeometry } from "./transcriptVirtual";
-import type { TranscriptUnit } from "./transcriptUnits";
+import { unitKey, type TranscriptUnit } from "./transcriptUnits";
 
 /**
  * The commit-order contract, simulated.
@@ -31,15 +31,15 @@ const UNITS: TranscriptUnit[] = Array.from({ length: 14 }, (_, i) => ({
 const REAL = UNITS.map((_, i) => 240 + ((i * 97) % 180));
 const UNMEASURED = 6;
 
-function geometryOf(measured: ReadonlyMap<number, number>): UnitGeometry {
+function geometryOf(measured: ReadonlyMap<string, number>): UnitGeometry {
   return unitGeometry(UNITS, measured);
 }
 
 /** Every unit measured but `UNMEASURED` (an estimate stands in until it mounts). */
-function measuredHeights(): Map<number, number> {
-  const measured = new Map<number, number>();
+function measuredHeights(): Map<string, number> {
+  const measured = new Map<string, number>();
   UNITS.forEach((unit, i) => {
-    if (i !== UNMEASURED) measured.set(unit.start, REAL[i]);
+    if (i !== UNMEASURED) measured.set(unitKey(unit), REAL[i]);
   });
   return measured;
 }
@@ -321,8 +321,8 @@ describe("one commit cannot feed the next", () => {
         };
         let measuredNow = false;
         for (let u = synced.first; u <= synced.last; u += 1) {
-          if (!measured.has(UNITS[u].start)) {
-            measured.set(UNITS[u].start, REAL[u]);
+          if (!measured.has(unitKey(UNITS[u]!))) {
+            measured.set(unitKey(UNITS[u]!), REAL[u]);
             measuredNow = true;
           }
         }

@@ -356,19 +356,28 @@ describe("the work section at the streaming → done edge", () => {
     });
     render(true);
     expect(host.textContent ?? "").toContain("先想一想");
+    // The tool row lands while the work run is still the live tail: the fold
+    // is open, so its (lazy-mounted) body shows the call.
     act(() => {
       pushToolStep(turn, "t1", 1_200);
       turn.tools = [
         ...turn.tools,
         { id: "t1", name: "Bash", input: { command: "echo hi" }, ok: true },
       ];
-      appendText(turn, "最终回答");
     });
     render(true);
     expect(host.textContent ?? "").toContain("echo hi");
+    // The reply arrives: the run is no longer the live tail, so it collapses
+    // and its body unmounts; the answer is drawn outside the fold.
+    act(() => {
+      appendText(turn, "最终回答");
+    });
+    render(true);
     const row = host.querySelector(".agent-msg-assistant");
     expect(row?.textContent ?? "").toContain("最终回答");
-    const section = host.querySelector("details.agent-turn-work");
+    const section = host.querySelector<HTMLDetailsElement>("details.agent-turn-work");
+    expect(section?.open).toBe(false);
     expect(section?.textContent ?? "").not.toContain("最终回答");
+    expect(section?.textContent ?? "").not.toContain("echo hi");
   });
 });

@@ -19,10 +19,10 @@ import {
   thinkingSecondsAt,
   thinkingSummaryLine,
   toSessionNode,
-  turnBlocks,
   type ChatEntry,
   type Turn,
 } from "./model";
+import { turnBlocks } from "./turnBlocks";
 import { openWhenSettled } from "./turnWork";
 
 /**
