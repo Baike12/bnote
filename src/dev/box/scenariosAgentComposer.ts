@@ -385,3 +385,69 @@ export function agentReadShade(): BoxScenario {
     },
   };
 }
+
+/**
+ * The skill pill's text shares the baseline of the text typed after it: the
+ * 2026-12-28 screenshot showed the pill's name riding a few pixels above the
+ * following text (its old bottom padding lifted it off the baseline). The
+ * glyph boxes of both runs are the browser's own Range rects, so the check
+ * fails on any padding/vertical-align change that moves one off the other.
+ */
+export function agentSkillChipAlign(): BoxScenario {
+  return {
+    id: "agent-skill-chip-align",
+    title: "skill pill text shares the baseline of the following typed text",
+    async run(ctx) {
+      const unmount = window.__mountAgentComposer({
+        text: "/html-explainer 后续文本",
+        skills: ["html-explainer"],
+        width: 560,
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, ["#agent-composer-host", ".agent-skill-chip"]);
+      await ctx.waitFor(
+        "composer prompt ready",
+        () => quiet(ctx, "#agent-composer-host")?.dataset.ready === "1",
+      );
+      const chip = ctx.element(".agent-skill-chip");
+      const line = ctx.element(".agent-input .cm-line");
+      if (!chip || !line) throw new Error("skill chip or input line not found");
+      const glyphBox = (range: Range) => {
+        const r = range.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, height: r.height, left: r.left, right: r.right };
+      };
+      const chipRange = document.createRange();
+      chipRange.selectNodeContents(chip);
+      const chipText = glyphBox(chipRange);
+      let following: ReturnType<typeof glyphBox> | null = null;
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const text = node.textContent ?? "";
+        const at = text.indexOf("后续文本");
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 4);
+        following = glyphBox(range);
+      }
+      if (!following) throw new Error("following text not found in the input line");
+      ctx.visible("skill chip visible", ctx.measure(".agent-skill-chip"), 40, 14);
+      ctx.check(
+        "the pill text sits on the following text's baseline",
+        Math.abs(chipText.top - following.top) <= 0.5 &&
+          Math.abs(chipText.bottom - following.bottom) <= 0.5,
+        `pill ${chipText.top}..${chipText.bottom}, text ${following.top}..${following.bottom}`,
+      );
+      ctx.check(
+        "the following text stays right of the pill",
+        following.left >= chipText.right,
+        `following left ${following.left}, pill right ${chipText.right}`,
+      );
+      const chipBox = ctx.measure(".agent-skill-chip");
+      const lineBox = ctx.measure(".agent-input .cm-line");
+      ctx.inside("skill pill sits inside the input line", chipBox, lineBox, 0.5);
+      ctx.heightBetween("the pill does not grow the input line", lineBox, 20, 24);
+    },
+  };
+}

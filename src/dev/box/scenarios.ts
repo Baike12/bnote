@@ -11,6 +11,7 @@ import {
   agentSkillHint,
   agentTodos,
   agentToolAbsolutePath,
+  agentSkillChipAlign,
   agentToolSearchSilent,
   agentTranscript,
 } from "./scenariosAgentComposer";
@@ -634,6 +635,7 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
   agentTranscript(),
   agentReadShade(),
   agentToolAbsolutePath(),
+  agentSkillChipAlign(),
   agentToolSearchSilent(),
   agentCodeLine(),
   agentCodeWrap(),
