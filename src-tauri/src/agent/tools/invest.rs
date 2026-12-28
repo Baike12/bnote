@@ -32,6 +32,7 @@ pub const INVEST_TOOL_NAMES: &[&str] = &[
     "invest_record_forecast",
     "invest_live_quote",
     "invest_longbridge_sync",
+    "invest_longbridge_account",
 ];
 
 pub fn is_invest_tool(name: &str) -> bool {
@@ -212,13 +213,23 @@ pub fn schemas() -> Vec<(&'static str, &'static str, Value)> {
         ),
         (
             "invest_longbridge_sync",
-            "Explicitly sync the scope's stock from Longbridge into the local database: live snapshot, the last 500 daily bars, today's fund-flow distribution, annual financial statements (IS/BS/CF) and recent news. Writes bars/events with source longbridge and adds the instrument when missing; after it returns, the local research tools read the refreshed data. Each part is best-effort and failures are listed in errors. Read-only Longbridge methods only — it never trades.",
+            "Explicitly sync the scope's stock from Longbridge into the local database: live snapshot, five years of daily bars (incremental after the first sync), today's fund-flow distribution, annual financial statements (IS/BS/CF) and recent news. Writes raw bars with source longbridge and adds the instrument when missing; after it returns, the local research tools read the refreshed data. Each part is best-effort and failures are listed in errors. Read-only Longbridge methods only — it never trades.",
             json!({
                 "type": "object",
                 "properties": {
                     "scope": {"type": "string", "description": SCOPE_DESC},
                     "market": {"type": "string", "enum": ["cn", "hk", "us", "sg"], "description": "Explicit market for a symbol not yet in the local database (pair with code)"},
                     "code": {"type": "string", "description": "Explicit code for a symbol not yet in the local database (pair with market)"}
+                }
+            }),
+        ),
+        (
+            "invest_longbridge_account",
+            "Read the user's Longbridge account (read-only): assets (net assets, cash, buying power, margin, risk level, per-currency cash), stock positions with live price, market value, unrealized P/L and today's P/L, and the watchlist groups. Account data is fetched live and never written into the local database. Requires the longbridge CLI installed and logged in. Records evidence for citation as [eN].",
+            json!({
+                "type": "object",
+                "properties": {
+                    "refresh": {"type": "boolean", "description": "Bypass the 15-second in-process account cache"}
                 }
             }),
         ),

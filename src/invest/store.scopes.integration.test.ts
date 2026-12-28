@@ -9,11 +9,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const openFile = vi.hoisted(() => vi.fn());
 const findEditorFor = vi.hoisted(() => vi.fn());
+const appMode = vi.hoisted(() => ({ current: "invest" as string }));
 
 vi.mock("@/state/appStore", () => ({
   // The store only reads vaultPath and delegates file opening through the
   // app store (the editor owns currentFile).
-  useAppStore: { getState: () => ({ vaultPath: "/vault", homePath: "/vault/.bnote", openFile }) },
+  useAppStore: {
+    getState: () => ({
+      vaultPath: "/vault",
+      homePath: "/vault/.bnote",
+      mode: appMode.current,
+      openFile,
+    }),
+  },
 }));
 
 vi.mock("@/editor/api", () => ({ findEditorFor }));
@@ -31,12 +39,14 @@ const investApi = vi.hoisted(() => ({
   financials: vi.fn(),
   events: vi.fn(),
   readSkill: vi.fn(),
-  setWatch: vi.fn(),
   ingestRun: vi.fn(),
   forecastReplay: vi.fn(),
   backtestRun: vi.fn(),
   snapshotRefresh: vi.fn(),
   longbridgeSync: vi.fn(),
+  longbridgeKlineSync: vi.fn(),
+  longbridgeAccount: vi.fn(),
+  longbridgeWatchlist: vi.fn(),
   quoteOverview: vi.fn(),
 }));
 
@@ -93,6 +103,7 @@ const sectors: InvestSector[] = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  appMode.current = "invest";
   openFile.mockClear();
   investApi.listInstruments.mockResolvedValue([a, b]);
   investApi.listSectors.mockResolvedValue(sectors);
@@ -109,9 +120,6 @@ beforeEach(() => {
     memory: "m",
     versions: [],
   });
-  investApi.setWatch.mockImplementation(
-    async (_market: string, _code: string, watch: boolean) => watch,
-  );
   investApi.ensureScopeDocs.mockImplementation(async (scope: string) => [
     doc(scope, scope.split(":")[1] ?? ""),
   ]);
@@ -132,6 +140,30 @@ beforeEach(() => {
     fetched_at_text: "2024-10-27 22:13:20 UTC",
   });
   investApi.quoteOverview.mockResolvedValue([]);
+  investApi.longbridgeKlineSync.mockResolvedValue({
+    market: "cn",
+    code: "600519",
+    symbol: "600519.SH",
+    mode: "incremental",
+    added: 0,
+    updated: 0,
+    total: 1,
+    factor_rebuilt: false,
+    latest_ts: "2025-01-01",
+    fetched_at: 1,
+    fetched_at_text: "2025-01-01 00:00:00 UTC",
+  });
+  investApi.longbridgeWatchlist.mockResolvedValue({
+    groups: [],
+    synced_at: null,
+    synced_at_text: null,
+  });
+  investApi.longbridgeAccount.mockResolvedValue({
+    assets: null,
+    positions: [],
+    fetched_at: 1,
+    fetched_at_text: "2025-01-01 00:00:00 UTC",
+  });
   findEditorFor.mockReset();
   findEditorFor.mockReturnValue(null);
   // Reset the shared store to its initial shape (the module instance is

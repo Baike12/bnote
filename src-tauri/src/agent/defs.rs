@@ -267,6 +267,7 @@ pub fn registry() -> Vec<AgentDefinition> {
                 "invest_instruments",
                 "invest_quote",
                 "invest_live_quote",
+                "invest_longbridge_account",
                 "invest_price_history",
                 "invest_technicals",
                 "invest_indicators",

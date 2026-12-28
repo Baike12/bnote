@@ -33,6 +33,7 @@ pub const SOURCE_COMPUTED: &str = "local compute";
 pub const SOURCE_LEDGER: &str = "forecast ledger";
 pub const SOURCE_LONGBRIDGE: &str = "longbridge";
 pub const SOURCE_LONGBRIDGE_LIVE: &str = "longbridge live";
+pub const SOURCE_LONGBRIDGE_ACCOUNT: &str = "longbridge account";
 
 /// One tool answer: what the evidence header says, and the JSON payload the
 /// model reads.

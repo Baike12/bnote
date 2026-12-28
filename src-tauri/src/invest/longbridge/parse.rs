@@ -394,7 +394,6 @@ pub fn parse_news(payload: &Value, fallback_date: &str) -> Vec<NewsRow> {
 pub struct ParsedSync {
     pub name: Option<String>,
     pub snapshot: Option<Snapshot>,
-    pub bars: Vec<Bar>,
     pub fund_flow: Option<FundFlowDay>,
     pub financials: Vec<Financial>,
     pub news: Vec<NewsRow>,
@@ -408,7 +407,6 @@ pub fn parse_sync(
     quote: Option<&Value>,
     static_info: Option<&Value>,
     calc: Option<&Value>,
-    candlesticks: Option<&Value>,
     capital: Option<&Value>,
     sheets: &[(String, Value)],
     news: Option<&Value>,
@@ -431,9 +429,6 @@ pub fn parse_sync(
         name,
         snapshot: quote_item
             .and_then(|item| parse_snapshot(item, static_item, calc_item, market, code, now)),
-        bars: candlesticks
-            .map(|payload| parse_bars(payload, super::SOURCE))
-            .unwrap_or_default(),
         fund_flow: capital.and_then(|payload| parse_fund_flow(payload, &today)),
         financials: parse_financials(sheets),
         news: news

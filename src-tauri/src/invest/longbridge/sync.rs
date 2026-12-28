@@ -14,8 +14,8 @@ use serde_json::{json, Value};
 use super::client::LongbridgeClient;
 use super::{parse, symbol, LongbridgeService};
 use crate::invest::db::{self, Db};
+use crate::invest::instruments;
 use crate::invest::model::Instrument;
-use crate::invest::{instruments, kline};
 
 /// The statements REST endpoint enforces a 1-second interval between calls.
 const STATEMENT_PACE: Duration = Duration::from_millis(1100);
@@ -87,19 +87,13 @@ pub async fn sync_symbol(
         &mut errors,
     )
     .await;
-    let candlesticks = fetch(
-        &client,
-        "quote.candlesticks",
-        json!({
-            "symbol": &symbol,
-            "period": "day",
-            "count": super::SYNC_BARS,
-            "adjust": "forward"
-        }),
-        "daily bars",
-        &mut errors,
-    )
-    .await;
+    let kline_summary = match super::kline_sync::sync_kline(service, db, market, code).await {
+        Ok(summary) => Some(summary),
+        Err(err) => {
+            errors.push(format!("daily bars: {err}"));
+            None
+        }
+    };
     let capital = fetch(
         &client,
         "quote.capital_distribution",
@@ -145,14 +139,14 @@ pub async fn sync_symbol(
         quote.as_ref(),
         static_info.as_ref(),
         calc.as_ref(),
-        candlesticks.as_ref(),
         capital.as_ref(),
         &sheets,
         news.as_ref(),
     );
     let price = parsed.snapshot.as_ref().and_then(|snapshot| snapshot.price);
     let name = parsed.name.clone().unwrap_or_else(|| code.to_string());
-    let counts = db::with_conn(db, |conn| write(conn, market, code, &parsed))?;
+    let mut counts = db::with_conn(db, |conn| write(conn, market, code, &parsed))?;
+    counts.bars = kline_summary.as_ref().map(|s| s.added).unwrap_or(0);
 
     // Every part failed while the process answered: report it as a failure
     // instead of a misleading empty summary.
@@ -231,9 +225,6 @@ pub fn write(
         instruments::upsert_snapshot(conn, snapshot)?;
         counts.snapshot = true;
     }
-    if !parsed.bars.is_empty() {
-        counts.bars = kline::upsert_bars(conn, market, code, &parsed.bars)?;
-    }
     if let Some(day) = &parsed.fund_flow {
         instruments::upsert_fund_flow_day(conn, market, code, day)?;
         counts.fund_flow = true;
@@ -278,10 +269,6 @@ mod tests {
             "total_shares": 24100000000u64, "circulating_shares": 23330891375u64
         }]);
         let calc = json!([{"pe_ttm_ratio": "15.11", "pb_ratio": "12.82", "turnover_rate": "0.5"}]);
-        let bars = json!([
-            {"close": "141.830", "open": "140.020", "low": "139.880", "high": "143.568",
-             "volume": 116821516, "turnover": "16602243033.000", "timestamp": "2026-12-24T05:00:00Z"}
-        ]);
         let capital = json!({
             "timestamp": "2026-12-24 21:00:00.0 +00:00:00",
             "capital_in": {"large": "100", "medium": "50", "small": "50"},
@@ -308,7 +295,6 @@ mod tests {
             Some(&quote),
             Some(&info),
             Some(&calc),
-            Some(&bars),
             Some(&capital),
             &sheets,
             Some(&news),
@@ -323,7 +309,6 @@ mod tests {
 
         let first = write(&conn, "us", "NVDA", &parsed).expect("first write");
         assert!(first.snapshot);
-        assert_eq!(first.bars, 1);
         assert!(first.fund_flow);
         assert_eq!(first.financials, 1);
         assert_eq!(first.news, 1);
@@ -354,7 +339,6 @@ mod tests {
         // Re-syncing does not duplicate the news event and refreshes rows in place.
         let second = write(&conn, "us", "NVDA", &parsed).expect("second write");
         assert_eq!(second.news, 0);
-        assert_eq!(second.bars, 1);
         assert_eq!(second.financials, 1);
         assert_eq!(
             ingest::list_events(&conn, "stock:NVDA", 10)

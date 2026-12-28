@@ -9,7 +9,9 @@
 //! - Live quotes are timestamped and cached for a short TTL; they never enter
 //!   `kline_daily` (historical series stay settled and reproducible).
 
+pub mod account;
 pub mod client;
+pub mod kline_sync;
 pub mod live;
 pub mod parse;
 pub mod symbol;
@@ -17,7 +19,9 @@ pub mod sync;
 
 use std::path::{Path, PathBuf};
 
+pub use account::{fetch_account, fetch_watchlist, AccountView, WatchlistGroup, WatchlistView};
 pub use client::LongbridgeClient;
+pub use kline_sync::{sync_kline, KlineSyncSummary};
 pub use live::{live_quote, LiveQuote};
 pub use sync::{sync_symbol, SyncSummary};
 
@@ -25,8 +29,6 @@ pub use sync::{sync_symbol, SyncSummary};
 pub const SOURCE: &str = "longbridge";
 /// How long a live quote is reused before hitting Longbridge again.
 pub const LIVE_TTL_SECS: u64 = 15;
-/// Daily bars pulled per sync (enough for a 200-day SMA and a year of returns).
-pub const SYNC_BARS: usize = 500;
 
 pub fn now_secs() -> i64 {
     std::time::SystemTime::now()
@@ -111,6 +113,7 @@ fn is_executable(path: &Path) -> bool {
 pub struct LongbridgeService {
     inner: tokio::sync::Mutex<Option<std::sync::Arc<LongbridgeClient>>>,
     cache: std::sync::Mutex<live::LiveCache>,
+    account_cache: std::sync::Mutex<Option<(std::time::Instant, account::AccountView)>>,
 }
 
 impl Default for LongbridgeService {
@@ -126,6 +129,7 @@ impl LongbridgeService {
             cache: std::sync::Mutex::new(live::LiveCache::new(std::time::Duration::from_secs(
                 LIVE_TTL_SECS,
             ))),
+            account_cache: std::sync::Mutex::new(None),
         }
     }
 
@@ -160,6 +164,22 @@ impl LongbridgeService {
     pub(crate) fn cache_put(&self, key: &str, now: std::time::Instant, quote: &LiveQuote) {
         if let Ok(mut cache) = self.cache.lock() {
             cache.put(key, now, quote.clone());
+        }
+    }
+
+    pub(crate) fn account_cache_get(
+        &self,
+        now: std::time::Instant,
+    ) -> Option<account::AccountView> {
+        let guard = self.account_cache.lock().ok()?;
+        let (at, view) = guard.as_ref()?;
+        (now.duration_since(*at) < std::time::Duration::from_secs(account::ACCOUNT_TTL_SECS))
+            .then(|| view.clone())
+    }
+
+    pub(crate) fn account_cache_put(&self, now: std::time::Instant, view: &account::AccountView) {
+        if let Ok(mut cache) = self.account_cache.lock() {
+            *cache = Some((now, view.clone()));
         }
     }
 }

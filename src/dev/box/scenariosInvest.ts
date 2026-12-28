@@ -445,3 +445,168 @@ export function investLayout(): BoxScenario {
     },
   };
 }
+
+export function investAccount(): BoxScenario {
+  return {
+    id: "invest-account",
+    title: "invest account view: header controls, asset cards and positions table geometry",
+    async run(ctx) {
+      const previousSettings = window.__store.getState().settings;
+      const previousMainColumns = window.__store.getState().mainColumns;
+      ctx.cleanup(() => {
+        window.__store.getState().patchSettings({
+          investListWidth: previousSettings.investListWidth,
+          investAgentWidth: previousSettings.investAgentWidth,
+          investContentWidth: previousSettings.investContentWidth,
+        });
+        window.__store.setState({ mainColumns: previousMainColumns });
+      });
+      window.__store.setState({
+        mainColumns: { ...window.__store.getState().mainColumns, invest: "content" },
+      });
+      const unmount = window.__mountInvestLayout({
+        viewKind: "account",
+        account: {
+          assets: {
+            currency: "USD",
+            net_assets: 128450.55,
+            total_cash: 2310.2,
+            buy_power: 4600,
+            max_finance_amount: 0,
+            remaining_finance_amount: 0,
+            init_margin: 12400,
+            maintenance_margin: 8200,
+            margin_call: 0,
+            risk_level: "1",
+            cash_infos: [
+              {
+                currency: "USD",
+                available_cash: 2310.2,
+                frozen_cash: 0,
+                settling_cash: 0,
+                withdraw_cash: 2000,
+              },
+              {
+                currency: "HKD",
+                available_cash: 800,
+                frozen_cash: 0,
+                settling_cash: 0,
+                withdraw_cash: 800,
+              },
+            ],
+          },
+          positions: [
+            {
+              market: "us",
+              code: "NVDA",
+              symbol: "NVDA.US",
+              name: "NVIDIA",
+              currency: "USD",
+              quantity: 120,
+              available_quantity: 100,
+              cost_price: 101.5,
+              price: 141.83,
+              prev_close: 140.81,
+              market_value: 17019.6,
+              pnl: 4839.6,
+              pnl_pct: 0.3973,
+              today_pnl: 122.4,
+            },
+            {
+              market: "hk",
+              code: "700",
+              symbol: "700.HK",
+              name: "腾讯控股",
+              currency: "HKD",
+              quantity: 200,
+              available_quantity: 200,
+              cost_price: 320.4,
+              price: 400.2,
+              prev_close: 398.1,
+              market_value: 80040,
+              pnl: 15960,
+              pnl_pct: 0.2491,
+              today_pnl: 420,
+            },
+          ],
+          fetched_at: 1_798_146_600,
+          fetched_at_text: "2026-12-24 21:10:00 UTC",
+        },
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        ".invest-layout",
+        ".invest-account",
+        ".invest-account-assets",
+        ".invest-position-row",
+        '[data-testid="invest-account-btn"]',
+      ]);
+
+      const listHead = ctx.measure(".invest-list-head");
+      const viewBtn = ctx.measure(".invest-list-head .invest-view-btn");
+      const accountBtn = ctx.measure('[data-testid="invest-account-btn"]');
+      const importBtn = ctx.measure(".invest-list-head .invest-ingest-btn");
+      const ingestBtns = ctx.measureAll(".invest-list-head .invest-ingest-btn");
+      ctx.visible("account toggle is a real hit target", accountBtn, 20, 16);
+      ctx.inside("account toggle inside the list header", accountBtn, listHead, 1);
+      ctx.inside("view toggle inside the list header", viewBtn, listHead, 1);
+      ctx.inside("import button inside the list header", importBtn, listHead, 1);
+      ctx.disjoint("view toggle vs account toggle", viewBtn, accountBtn);
+      ctx.disjoint("account toggle vs import", accountBtn, importBtn);
+      if (ingestBtns[1]) {
+        ctx.disjoint("import vs ingest", ingestBtns[0], ingestBtns[1]);
+        ctx.inside("ingest button inside the list header", ingestBtns[1], listHead, 1);
+      }
+      ctx.hitTest("account toggle is reachable", '[data-testid="invest-account-btn"]');
+
+      const centerContent = ctx.measure(".invest-center-content");
+      const pane = ctx.measure(".invest-account");
+      const asof = ctx.measure(".invest-account-asof");
+      ctx.inside("account pane inside the middle column", pane, centerContent, 1);
+      ctx.aligned("account pane fills the middle width", pane, centerContent, "left", 1);
+      ctx.inside("as-of line inside the account pane", asof, pane, 1);
+      const refresh = ctx.measure('[data-testid="invest-account-refresh"]');
+      ctx.visible("account refresh is a real hit target", refresh, 28, 18);
+      ctx.inside(
+        "account refresh inside the center header",
+        refresh,
+        ctx.measure(".invest-center-head"),
+        1,
+      );
+
+      const cards = ctx.measureAll(".invest-account-asset");
+      ctx.check("six asset cards render", cards.length === 6, `measured ${cards.length}`);
+      const assets = ctx.measure(".invest-account-assets");
+      for (const card of cards) ctx.inside("asset card inside the assets grid", card, assets, 1);
+      ctx.disjoint("first two asset cards are disjoint", cards[0], cards[1]);
+      ctx.disjoint("second and third asset cards are disjoint", cards[1], cards[2]);
+      ctx.aligned("first asset row shares the top", cards[0], cards[2], "top", 1);
+      ctx.leftOf("asset cards read left to right", cards[0], cards[1], 1);
+
+      const rows = ctx.measureAll("button.invest-position-row");
+      ctx.check("two position rows render", rows.length === 2, `measured ${rows.length}`);
+      const table = ctx.measure(".invest-account-positions");
+      ctx.inside("positions table inside the account pane", table, pane, 1);
+      for (const row of rows) ctx.inside("position row inside the table", row, table, 1);
+      ctx.check(
+        "positions rows stack without overlap",
+        rows[1].top >= rows[0].bottom - 0.5,
+        `row0 bottom ${Math.round(rows[0].bottom)} vs row1 top ${Math.round(rows[1].top)}`,
+      );
+      const cellBoxes = ctx.measureAll("button.invest-position-row > span");
+      ctx.check(
+        "each position row has seven columns",
+        cellBoxes.length === 14,
+        `measured ${cellBoxes.length} cells for ${rows.length} rows`,
+      );
+      for (let i = 0; i < 7 && i < cellBoxes.length; i += 1) {
+        ctx.inside(`position cell ${i + 1} stays inside its row`, cellBoxes[i], rows[0], 0.5);
+      }
+      ctx.check(
+        "position rows stay inside the pane width",
+        rows[0].left >= pane.left - 1 && rows[0].right <= pane.right + 1,
+        `row [${Math.round(rows[0].left)}, ${Math.round(rows[0].right)}] vs pane [${Math.round(pane.left)}, ${Math.round(pane.right)}]`,
+      );
+    },
+  };
+}

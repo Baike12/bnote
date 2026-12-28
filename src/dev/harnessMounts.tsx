@@ -20,6 +20,7 @@ import { StudyMaterialsSwitcher } from "@/components/study/StudyMaterialsSwitche
 import { CodeLayout } from "@/components/code/CodeLayout";
 import { InvestLayout } from "@/components/invest/InvestLayout";
 import { useInvestStore } from "@/invest/store";
+import { useInvestAccountStore } from "@/invest/accountStore";
 import { DiffView } from "@/code/components/DiffView";
 import { codeApi } from "@/code/api";
 import { useCodeStore } from "@/code/store";
@@ -482,7 +483,7 @@ window.__mountStudyMaterialsSwitcher = () => {
  * as the real first load (the chart's data-arrival path is the one under test).
  * The whole store snapshot is restored on unmount.
  */
-window.__mountInvestLayout = () => {
+window.__mountInvestLayout = (options) => {
   const host = document.createElement("div");
   host.id = "invest-layout-host";
   host.style.position = "fixed";
@@ -492,6 +493,7 @@ window.__mountInvestLayout = () => {
   host.style.background = "var(--bg0)";
   document.body.appendChild(host);
   const previousInvest = useInvestStore.getState();
+  const previousAccount = useInvestAccountStore.getState();
   const previousMode = useAppStore.getState().mode;
   const bars = Array.from({ length: 500 }, (_, i) => ({
     ts: new Date(Date.UTC(2024, 11, 18 + i)).toISOString().slice(0, 10),
@@ -522,7 +524,15 @@ window.__mountInvestLayout = () => {
     selectedTitle: "贵州茅台",
     bars: [],
     barsLoading: true,
+    ...(options?.viewKind ? { viewKind: options.viewKind } : {}),
   });
+  if (options && "account" in options) {
+    useInvestAccountStore.setState({
+      account: options.account ?? null,
+      accountBusy: false,
+      accountError: null,
+    });
+  }
   useAppStore.setState({ mode: "invest" });
   const root = createRoot(host);
   root.render(
@@ -536,6 +546,7 @@ window.__mountInvestLayout = () => {
     root.unmount();
     host.remove();
     useInvestStore.setState(previousInvest, true);
+    useInvestAccountStore.setState(previousAccount, true);
     useAppStore.setState({ mode: previousMode });
   };
 };

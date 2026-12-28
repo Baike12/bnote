@@ -8,9 +8,11 @@ import { KlinePane } from "@/components/invest/KlinePane";
 import { DetailTabs, SECTOR_TABS, STOCK_TABS } from "@/components/invest/DetailTabs";
 import { DocTabs } from "@/components/invest/DocTabs";
 import { ImportPanel } from "@/components/invest/ImportPanel";
+import { AccountPane } from "@/components/invest/AccountPane";
 import { setActiveKeyRegion } from "@/commands/globalKeys";
 import { selectMainColumn, useAppStore } from "@/state/appStore";
 import { useInvestStore } from "@/invest/store";
+import { useInvestAccountStore } from "@/invest/accountStore";
 import { investFocusedClass } from "@/study/layoutModel";
 import { columnsInOrder } from "../layoutColumns";
 import {
@@ -46,6 +48,21 @@ function toggleInvestView() {
   }
 }
 
+/** Toggles the middle column's account view; leaving it returns to the chart
+ * (landing on the first watched stock when nothing was selected yet). */
+function toggleAccountView() {
+  const state = useInvestStore.getState();
+  if (state.viewKind === "account") {
+    state.setViewKind("stocks");
+    if (!state.selectedScope) {
+      const first = state.instruments.find((i) => i.watch) ?? state.instruments[0];
+      if (first) void state.selectScope(scopeFor("stock", first.code), first.name);
+    }
+  } else {
+    state.setViewKind("account");
+  }
+}
+
 /**
  * Invest-mode four-column layout: instrument-list rail (leftmost, flat like
  * the code projects rail) | agent analysis | K-line + details | notes, with
@@ -71,6 +88,7 @@ export function InvestLayout() {
   const focused = investFocusedClass(mainColumn);
   const currentFile = useAppStore((s) => s.currentFile);
   const viewKind = useInvestStore((s) => s.viewKind);
+  const accountBusy = useInvestAccountStore((s) => s.accountBusy);
   const selectedTitle = useInvestStore((s) => s.selectedTitle);
   const selectedScope = useInvestStore((s) => s.selectedScope);
   const refreshSnapshot = useInvestStore((s) => s.refreshSnapshot);
@@ -375,7 +393,15 @@ export function InvestLayout() {
             onClick={toggleInvestView}
             title="切换标的 / 板块视图 (⌘⌥S)"
           >
-            {viewKind === "stocks" ? "标的" : "板块"}
+            {viewKind === "sectors" ? "板块" : "标的"}
+          </button>
+          <button
+            className={`invest-view-btn invest-account-btn${viewKind === "account" ? " active" : ""}`}
+            data-testid="invest-account-btn"
+            onClick={toggleAccountView}
+            title="长桥账户：资产与持仓"
+          >
+            账户
           </button>
           <span className="invest-list-spacer" />
           <button
@@ -419,10 +445,20 @@ export function InvestLayout() {
         <div className="invest-center-head" data-tauri-drag-region="deep">
           {/* Subscribed, not getState(): a render-time read would freeze the
              title at whatever was selected on mount. */}
-          <span className="invest-center-title">{selectedTitle || "未选择标的"}</span>
-          {/* B14: the snapshot refresh lives in the header action slot, not in
-             the tab row (blind test F P2-5), with loading + result toast. */}
-          {selectedScope?.startsWith("stock:") ? (
+          <span className="invest-center-title">
+            {viewKind === "account" ? "长桥账户" : selectedTitle || "未选择标的"}
+          </span>
+          {viewKind === "account" ? (
+            <button
+              className="invest-center-refresh"
+              data-testid="invest-account-refresh"
+              disabled={accountBusy}
+              title="重新读取长桥账户资产、持仓与实时报价"
+              onClick={() => void useInvestAccountStore.getState().loadAccount(true)}
+            >
+              {accountBusy ? "刷新中…" : "刷新账户"}
+            </button>
+          ) : selectedScope?.startsWith("stock:") ? (
             <>
               <button
                 className="invest-center-refresh"
@@ -448,23 +484,27 @@ export function InvestLayout() {
           ) : null}
         </div>
         <div className="invest-center-content">
-          {/* The market pane claims the invest region: the chart has no
+          {viewKind === "account" ? (
+            <AccountPane />
+          ) : (
+            /* The market pane claims the invest region: the chart has no
              focusable element of its own, so without the attribute a click
              on the chart never hands the keyboard to the invest bindings
-             and the ⌘⌥←/→ instrument switch dies after it. */}
-          <div className="invest-market" data-key-region="invest">
-            <KlinePane />
-            <div
-              className="invest-splitter"
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label="Resize chart and detail height"
-              title="Drag to resize the chart and detail panes; double-click to restore the default split"
-              data-testid="invest-detail-resizer"
-              onPointerDown={startDetailDrag}
-            />
-            <DetailTabs />
-          </div>
+             and the ⌘⌥←/→ instrument switch dies after it. */
+            <div className="invest-market" data-key-region="invest">
+              <KlinePane />
+              <div
+                className="invest-splitter"
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize chart and detail height"
+                title="Drag to resize the chart and detail panes; double-click to restore the default split"
+                data-testid="invest-detail-resizer"
+                onPointerDown={startDetailDrag}
+              />
+              <DetailTabs />
+            </div>
+          )}
         </div>
       </div>
       <div

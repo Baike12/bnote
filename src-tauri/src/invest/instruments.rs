@@ -111,6 +111,21 @@ pub fn upsert(conn: &Connection, inst: &Instrument) -> Result<bool, String> {
     Ok(existed.is_none())
 }
 
+/// Creates a master row when absent, leaving an existing row (name, industry,
+/// note, watch) untouched. Used by external data sources that discover
+/// symbols (Longbridge watchlist, K-line sync).
+pub fn ensure(conn: &Connection, market: &str, code: &str, name: &str) -> Result<(), String> {
+    let name = if name.trim().is_empty() { code } else { name };
+    conn.execute(
+        "INSERT INTO instruments(code, market, name, industry, kind, note, watch, updated_at)
+         VALUES (?1, ?2, ?3, '', 'stock', '', 0, strftime('%s','now'))
+         ON CONFLICT(market, code) DO NOTHING",
+        rusqlite::params![code, market, name],
+    )
+    .map_err(|e| format!("DB_WRITE_FAILED: instrument {}: {}", code, e))?;
+    Ok(())
+}
+
 /// Toggles the watchlist flag; returns the new value.
 pub fn set_watch(conn: &Connection, market: &str, code: &str, watch: bool) -> Result<bool, String> {
     let n = conn

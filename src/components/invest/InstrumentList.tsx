@@ -4,7 +4,9 @@ import { useRef } from "react";
  * sign inline (¥ / HK$ / US$) instead of sending the user to the detail tab. */
 const SIGN: Record<string, string> = { cn: "¥", hk: "HK$", us: "US$" };
 import { useInvestStore } from "@/invest/store";
-import { filterInstruments, scopeFor } from "@/invest/layoutModel";
+import { useInvestAccountStore } from "@/invest/accountStore";
+import { findWatchlistGroup, visibleStockInstruments } from "@/invest/account";
+import { scopeFor } from "@/invest/layoutModel";
 
 /**
  * The left column: the instrument / sector list. One list component serves
@@ -28,8 +30,10 @@ export function InstrumentList() {
   const setQuery = useInvestStore((s) => s.setQuery);
   const appendQuery = useInvestStore((s) => s.appendQuery);
   const selectScope = useInvestStore((s) => s.selectScope);
-  const toggleWatch = useInvestStore((s) => s.toggleWatch);
   const moveListCursor = useInvestStore((s) => s.moveListCursor);
+  const watchlist = useInvestAccountStore((s) => s.watchlist);
+  const watchlistGroupId = useInvestAccountStore((s) => s.watchlistGroupId);
+  const setWatchlistGroup = useInvestAccountStore((s) => s.setWatchlistGroup);
   const quoteByCode = useInvestStore((s) => s.quoteByCode);
   const busy = useInvestStore((s) => s.busy);
   const refreshLibrary = useInvestStore((s) => s.refreshLibrary);
@@ -107,11 +111,18 @@ export function InstrumentList() {
     );
   }
 
-  const filtered = filterInstruments(instruments, query);
-  // E23: the watchlist reads first (the walk order in moveListCursor matches).
-  const watched = filtered.filter((i) => i.watch);
-  const rest = filtered.filter((i) => !i.watch);
-  const row = (i: (typeof filtered)[number]) => {
+  // The Longbridge watchlist group is the "自选" source; when the mirror is
+  // empty the local watch flag (mirrored membership) orders the rows.
+  const { watched, rest } = visibleStockInstruments(
+    instruments,
+    watchlist,
+    watchlistGroupId,
+    query,
+  );
+  const ordered = [...watched, ...rest];
+  const group = findWatchlistGroup(watchlist, watchlistGroupId);
+  const watchLabel = group ? (group.name === "all" ? "自选" : `自选 · ${group.name}`) : "自选";
+  const row = (i: (typeof instruments)[number]) => {
     const quote = quoteByCode[i.code];
     const change =
       quote?.prev_close && quote.prev_close > 0
@@ -139,13 +150,6 @@ export function InstrumentList() {
           {quote ? `${SIGN[i.market] ?? ""}${quote.price.toFixed(2)}` : "—"}
           <em>{change == null ? "" : `${change >= 0 ? "+" : ""}${(change * 100).toFixed(2)}%`}</em>
         </span>
-        <button
-          className={`invest-row-watch${i.watch ? " on" : ""}`}
-          title={i.watch ? "移出自选" : "加入自选"}
-          onClick={() => void toggleWatch(i.code)}
-        >
-          {i.watch ? "★" : "☆"}
-        </button>
       </div>
     );
   };
@@ -169,7 +173,7 @@ export function InstrumentList() {
               // selection on the previous instrument — Enter takes the top
               // match of the current filter.
               e.preventDefault();
-              const top = filtered[0];
+              const top = ordered[0];
               if (top) void selectScope(scopeFor("stock", top.code), top.name);
             }
           }}
@@ -177,15 +181,29 @@ export function InstrumentList() {
         {refreshButton}
       </div>
       <div className="invest-list-rows">
-        {filtered.length > 0 && watched.length > 0 ? (
-          <div className="invest-list-section">自选</div>
+        {watchlist && watchlist.groups.length > 1 ? (
+          <select
+            className="invest-watchlist-group"
+            aria-label="长桥自选分组"
+            value={group?.id ?? ""}
+            onChange={(e) => setWatchlistGroup(e.target.value)}
+          >
+            {watchlist.groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name === "all" ? "自选（全部）" : g.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        {ordered.length > 0 && watched.length > 0 ? (
+          <div className="invest-list-section">{watchLabel}</div>
         ) : null}
         {watched.map(row)}
-        {filtered.length > 0 && rest.length > 0 && watched.length > 0 ? (
+        {ordered.length > 0 && rest.length > 0 && watched.length > 0 ? (
           <div className="invest-list-section">全部</div>
         ) : null}
         {rest.map(row)}
-        {filtered.length === 0 && (
+        {ordered.length === 0 && (
           <div className="invest-list-empty">
             {query.trim()
               ? "无匹配标的。"

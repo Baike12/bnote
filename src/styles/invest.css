@@ -70,6 +70,13 @@
 }
 .invest-list-head {
   padding-left: var(--study-lead, 12px);
+  padding-right: 8px;
+  gap: 4px;
+}
+.invest-list-head .invest-view-btn,
+.invest-list-head .invest-ingest-btn {
+  padding: 0 6px;
+  font-size: 11px;
 }
 
 .invest-list-spacer {
@@ -334,26 +341,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.invest-row-watch {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  font-size: 12px;
-  line-height: 1;
-  color: var(--text-faint);
-  background: transparent;
-  opacity: 0.55;
-}
-.invest-row-watch:hover {
-  background: var(--bg3);
-  opacity: 1;
-}
-.invest-row-watch.on {
-  color: var(--accent);
-  opacity: 1;
 }
 
 .invest-list-empty {
@@ -968,4 +955,168 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Longbridge watchlist group selector ------------------------------------------- */
+.invest-watchlist-group {
+  margin: 2px 10px 4px;
+  height: 24px;
+  max-width: calc(100% - 20px);
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--bg2);
+}
+
+/* Account view ------------------------------------------------------------------ */
+.invest-account {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.invest-account-state {
+  padding: 24px 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.invest-account-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+.invest-account-asof {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.invest-account-assets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.invest-account-asset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg1);
+}
+.invest-account-asset span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.invest-account-asset strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.invest-account-cash {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.invest-account-cash-chip {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--bg2);
+}
+.invest-account-positions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.invest-account-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.invest-account-section-head em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
+}
+.invest-position-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.9fr)
+    minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1.2fr);
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--text);
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+button.invest-position-row:hover {
+  background: var(--bg3);
+}
+.invest-position-head {
+  padding-top: 0;
+  font-size: 10.5px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.invest-position-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.invest-position-row > span:first-child {
+  text-align: left;
+}
+.invest-position-row em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.invest-position-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.invest-position-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.invest-position-row .up,
+.invest-position-row .up em {
+  color: var(--up);
+}
+.invest-position-row .down,
+.invest-position-row .down em {
+  color: var(--down);
 }

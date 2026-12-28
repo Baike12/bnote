@@ -12,7 +12,10 @@ use crate::invest::research::{self, Answer};
 
 /// Whether `name` is one of the Longbridge-backed invest tools.
 pub(super) fn is_live_tool(name: &str) -> bool {
-    matches!(name, "invest_live_quote" | "invest_longbridge_sync")
+    matches!(
+        name,
+        "invest_live_quote" | "invest_longbridge_sync" | "invest_longbridge_account"
+    )
 }
 
 pub(super) async fn run(
@@ -84,6 +87,37 @@ pub(super) async fn run(
                     label: target.label,
                     as_of,
                     source: research::SOURCE_LONGBRIDGE,
+                    data,
+                },
+            )
+        }
+        "invest_longbridge_account" => {
+            let service = ctx.longbridge.as_ref().ok_or_else(|| {
+                "LONGBRIDGE_UNAVAILABLE: this invest session has no Longbridge source".to_string()
+            })?;
+            let refresh = input
+                .get("refresh")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let account = crate::invest::longbridge::fetch_account(service, refresh).await?;
+            let watchlist = crate::invest::longbridge::fetch_watchlist(service).await?;
+            let as_of = Some(account.fetched_at_text.clone());
+            let data = json!({
+                "account": account,
+                "watchlist_groups": watchlist,
+                "notes": [
+                    "values are in each position's own currency; nothing converts across currencies",
+                    "account data is live (fetched_at_text) and is not part of the local historical series",
+                    "read-only: orders and watchlist edits are never sent"
+                ]
+            });
+            render(
+                ctx,
+                name,
+                Answer {
+                    label: "Longbridge account".to_string(),
+                    as_of,
+                    source: research::SOURCE_LONGBRIDGE_ACCOUNT,
                     data,
                 },
             )

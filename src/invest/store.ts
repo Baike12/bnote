@@ -16,15 +16,12 @@ import { findEditorFor } from "@/editor/api";
 import { investApi } from "@/lib/tauri";
 import { useAppStore } from "@/state/appStore";
 import { homeDotPath } from "@/study/vaultJson";
-import {
-  importTargetScope,
-  cycleIndex,
-  filterInstruments,
-  parseScope,
-  scopeFor,
-} from "./layoutModel";
+import { importTargetScope, cycleIndex, parseScope, scopeFor } from "./layoutModel";
 import { ingestToast } from "./ingestToast";
 import { buildSnapshotMarkdown } from "./snapshotNote";
+import { visibleStockInstruments } from "./account";
+import { useInvestAccountStore } from "./accountStore";
+import { investModeActive } from "./mode";
 import type {
   InvestDocInfo,
   InvestEvent,
@@ -86,6 +83,12 @@ interface InvestState {
   knowledgeFocusTick: number;
   /** E23: price/prev_close per code, one query for the whole list. */
   quoteByCode: Record<string, { price: number; prev_close: number | null }>;
+  /** Last background K-line delta attempt per symbol (throttle, epoch ms). */
+  klineSyncAt: Record<string, number>;
+  /** The symbol whose background K-line delta is in flight. */
+  klineSyncing: string | null;
+  /** Last background delta error; suppresses repeating the same toast. */
+  lastKlineSyncError: string | null;
 
   initialize: () => Promise<void>;
   setViewKind: (kind: InvestViewKind) => void;
@@ -107,7 +110,9 @@ interface InvestState {
   /** ⌘⌥P: the detail tabs land on knowledge and its search box focuses. */
   focusKnowledge: () => void;
   refreshDocs: () => Promise<void>;
-  toggleWatch: (code: string) => Promise<void>;
+  /** Opens a position's stock from the account view (adds a synthetic row
+   * when the local master has not seen the symbol yet). */
+  selectPosition: (market: string, code: string, name: string) => Promise<void>;
   runIngest: () => Promise<void>;
   /** B14: re-fetch the live snapshot of the current stock scope. */
   refreshSnapshot: () => Promise<void>;
@@ -187,12 +192,26 @@ export const useInvestStore = create<InvestState>((set, get) => ({
   docByScope: {},
   knowledgeFocusTick: 0,
   quoteByCode: {},
+  klineSyncAt: {},
+  klineSyncing: null,
+  lastKlineSyncError: null,
 
   initialize: async () => {
-    if (get().initialized) return;
+    if (get().initialized) {
+      // Re-entering the mode refreshes the Longbridge watchlist mirror in the
+      // background (gated on the mode being active); the local library stays.
+      void refreshWatchlistAndLibrary();
+      return;
+    }
     set({ initialized: true });
     try {
-      set(await fetchLibrary());
+      // The mirrored watchlist is local (fast); the instrument rows carry its
+      // watch flags from the last refresh.
+      const [library] = await Promise.all([
+        fetchLibrary(),
+        useInvestAccountStore.getState().loadCachedWatchlist(),
+      ]);
+      set(library);
     } catch (e) {
       set({ toast: `行情库加载失败: ${String(e)}`, initialized: false });
       return;
@@ -203,9 +222,15 @@ export const useInvestStore = create<InvestState>((set, get) => ({
     const { instruments } = get();
     const first = instruments.find((i) => i.watch) ?? instruments[0];
     if (first) await get().selectScope(scopeFor("stock", first.code), first.name);
+    // Refresh the Longbridge watchlist in the background; a changed mirror
+    // re-reads the library (new symbols get their instrument rows).
+    void refreshWatchlistAndLibrary();
   },
 
-  setViewKind: (kind) => set({ viewKind: kind }),
+  setViewKind: (kind) => {
+    set({ viewKind: kind });
+    if (kind === "account") void useInvestAccountStore.getState().loadAccount(false);
+  },
   setQuery: (query) => set({ query }),
   appendQuery: (ch) => set((s) => ({ query: s.query + ch })),
 
@@ -214,6 +239,9 @@ export const useInvestStore = create<InvestState>((set, get) => ({
     set({
       selectedScope: scope,
       selectedTitle: title,
+      ...(get().viewKind === "account" && scope.startsWith("stock:")
+        ? { viewKind: "stocks" as const }
+        : {}),
       barsGeneration: gen,
       detailGeneration: gen,
       barsLoading: true,
@@ -243,13 +271,18 @@ export const useInvestStore = create<InvestState>((set, get) => ({
     }
     await Promise.all([loadBars(gen), loadDetail(gen, scope)]);
     await get().refreshSkill();
+    // Lazy K-line sync: opening a stock pulls the incremental delta in the
+    // background (throttled per symbol); new bars reload only if still selected.
+    if (scope.startsWith("stock:")) void syncKlineDelta(scope, gen);
   },
 
   cycleInstrument: async (delta) => {
-    const { viewKind, instruments, sectors, selectedScope } = get();
-    if (viewKind === "stocks") {
-      const index = instruments.findIndex((i) => scopeFor("stock", i.code) === selectedScope);
-      const next = instruments[cycleIndex(index, instruments.length, delta)];
+    const { viewKind, instruments, sectors, selectedScope, query } = get();
+    if (viewKind !== "sectors") {
+      const ordered = orderedStockInstruments(instruments, query);
+      if (ordered.length === 0) return;
+      const index = ordered.findIndex((i) => scopeFor("stock", i.code) === selectedScope);
+      const next = ordered[cycleIndex(index, ordered.length, delta)];
       if (next) await get().selectScope(scopeFor("stock", next.code), next.name);
     } else {
       const index = sectors.findIndex((s) => scopeFor("sector", s.code) === selectedScope);
@@ -264,9 +297,8 @@ export const useInvestStore = create<InvestState>((set, get) => ({
    * selected yet, the first row wins. */
   moveListCursor: async (delta) => {
     const { viewKind, instruments, sectors, query, selectedScope } = get();
-    if (viewKind === "stocks") {
-      const filtered = filterInstruments(instruments, query);
-      const ordered = [...filtered.filter((i) => i.watch), ...filtered.filter((i) => !i.watch)];
+    if (viewKind !== "sectors") {
+      const ordered = orderedStockInstruments(instruments, query);
       if (ordered.length === 0) return;
       const index = ordered.findIndex((i) => scopeFor("stock", i.code) === selectedScope);
       const next = ordered[cycleIndex(index, ordered.length, delta)];
@@ -351,33 +383,28 @@ export const useInvestStore = create<InvestState>((set, get) => ({
     }
   },
 
-  toggleWatch: async (code) => {
-    // Toggle semantics (blind-test P1: the star hardcoded `true` and could
-    // never unwatch): flip the current value, update optimistically, roll
-    // back when the write fails.
-    const current = get().instruments.find((i) => i.code === code);
-    if (!current) return;
-    const next = !current.watch;
-    set({
-      instruments: get().instruments.map((i) => (i.code === code ? { ...i, watch: next } : i)),
-    });
-    try {
-      const watch = await investApi.setWatch(
-        marketOf(`stock:${code}`, get().instruments),
-        code,
-        next,
-      );
-      if (watch !== next) {
-        set({ instruments: get().instruments.map((i) => (i.code === code ? { ...i, watch } : i)) });
-      }
-    } catch (e) {
+  selectPosition: async (market, code, name) => {
+    const existing = get().instruments.find((inst) => inst.market === market && inst.code === code);
+    if (!existing) {
       set({
-        instruments: get().instruments.map((i) =>
-          i.code === code ? { ...i, watch: current.watch } : i,
-        ),
-        toast: `自选切换失败: ${String(e)}`,
+        instruments: [
+          ...get().instruments,
+          {
+            code,
+            market,
+            name: name || code,
+            industry: "",
+            sector_code: null,
+            sector_sub: null,
+            kind: "stock",
+            note: "",
+            watch: false,
+          },
+        ],
       });
+      void get().reloadQuotes();
     }
+    await get().selectScope(scopeFor("stock", code), name || code);
   },
 
   runIngest: async () => {
@@ -536,6 +563,8 @@ export const useInvestStore = create<InvestState>((set, get) => ({
     if (get().busy === "library") return;
     set({ busy: "library" });
     try {
+      await useInvestAccountStore.getState().refreshWatchlist();
+      const watchError = useInvestAccountStore.getState().watchlistError;
       const { instruments, sectors } = await fetchLibrary();
       set({ instruments, sectors });
       void get().reloadQuotes();
@@ -543,10 +572,12 @@ export const useInvestStore = create<InvestState>((set, get) => ({
       // path back to a working middle column, so land on a row the same way
       // initialize does.
       if (get().selectedScope === null) {
-        const first = instruments.find((i) => i.watch) ?? instruments[0];
+        const ordered = orderedStockInstruments(instruments, "");
+        const first = ordered[0];
         if (first) await get().selectScope(scopeFor("stock", first.code), first.name);
       }
-      set({ toast: `已刷新：${instruments.length} 个标的` });
+      const suffix = watchError ? `（长桥自选刷新失败: ${watchError}）` : "";
+      set({ toast: `已刷新：${instruments.length} 个标的${suffix}` });
     } catch (e) {
       set({ toast: `列表刷新失败: ${String(e)}` });
     } finally {
@@ -604,6 +635,89 @@ export const useInvestStore = create<InvestState>((set, get) => ({
     set({ toast: "快照表格已插入当前文档" });
   },
 }));
+
+/** The visible stock order shared by the rail and the keyboard cursor. */
+function orderedStockInstruments(instruments: InvestInstrument[], query: string) {
+  const account = useInvestAccountStore.getState();
+  const { watched, rest } = visibleStockInstruments(
+    instruments,
+    account.watchlist,
+    account.watchlistGroupId,
+    query,
+  );
+  return [...watched, ...rest];
+}
+
+/** Throttle between automatic background K-line syncs for one symbol. */
+const AUTO_KLINE_SYNC_MS = 60_000;
+
+/**
+ * Pulls the incremental Longbridge K-line delta for the opened stock. It runs
+ * in the background, is throttled per symbol, and reloads the chart only when
+ * new bars (or a factor rebuild) landed and the scope is still selected.
+ */
+async function syncKlineDelta(scope: string, barsGen: number) {
+  const parsed = parseScope(scope);
+  if (!parsed || parsed.kind !== "stock") return;
+  if (!investModeActive()) return;
+  const state = useInvestStore.getState();
+  const key = `${scope}`;
+  const now = Date.now();
+  const last = state.klineSyncAt[key] ?? 0;
+  if (now - last < AUTO_KLINE_SYNC_MS || state.klineSyncing === parsed.code) return;
+  useInvestStore.setState({
+    klineSyncAt: { ...(state.klineSyncAt ?? {}), [key]: now },
+    klineSyncing: parsed.code,
+  });
+  try {
+    const market = marketOf(scope, useInvestStore.getState().instruments);
+    const summary = await investApi.longbridgeKlineSync(market, parsed.code);
+    const current = useInvestStore.getState();
+    const changed = summary.added > 0 || summary.factor_rebuilt;
+    useInvestStore.setState({
+      klineSyncing: current.klineSyncing === parsed.code ? null : current.klineSyncing,
+      lastKlineSyncError: null,
+    });
+    if (
+      changed &&
+      investModeActive() &&
+      current.selectedScope === scope &&
+      current.barsGeneration === barsGen
+    ) {
+      await loadBars(barsGen);
+    }
+  } catch (e) {
+    const message = String(e);
+    const current = useInvestStore.getState();
+    useInvestStore.setState({
+      klineSyncing: current.klineSyncing === parsed.code ? null : current.klineSyncing,
+      ...(current.lastKlineSyncError === message
+        ? {}
+        : { lastKlineSyncError: message, toast: `K 线增量同步失败: ${message}` }),
+    });
+  }
+}
+
+/** Refreshes the Longbridge watchlist mirror and reloads the library when it
+ * changed (new or removed symbols). Background path: errors stay in the store. */
+async function refreshWatchlistAndLibrary() {
+  if (!investModeActive()) return;
+  const changed = await useInvestAccountStore.getState().refreshWatchlist();
+  if (!changed || !investModeActive()) return;
+  try {
+    const library = await fetchLibrary();
+    if (!investModeActive()) return;
+    useInvestStore.setState(library);
+    void useInvestStore.getState().reloadQuotes();
+    const state = useInvestStore.getState();
+    if (state.selectedScope === null) {
+      const first = orderedStockInstruments(library.instruments, "")[0];
+      if (first) await state.selectScope(scopeFor("stock", first.code), first.name);
+    }
+  } catch {
+    // The mirror is already stored; the next manual refresh re-reads the list.
+  }
+}
 
 /** Loads the bars of the current selection; stale generations never write. */
 async function loadBars(gen: number) {

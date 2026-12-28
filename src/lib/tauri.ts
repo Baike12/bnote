@@ -11,7 +11,10 @@ import type {
   InvestGraphView,
   InvestIngestRunResult,
   InvestInstrument,
+  InvestAccountView,
+  InvestKlineSyncSummary,
   InvestLongbridgeSyncSummary,
+  InvestWatchlistView,
   InvestPeriod,
   InvestQuoteSummary,
   InvestScope,
@@ -1421,8 +1424,6 @@ export const investApi = {
       watchOnly: watchOnly ?? null,
       limit: limit ?? null,
     }),
-  setWatch: (market: string, code: string, watch: boolean) =>
-    invoke<boolean>("invest_set_watch", { market, code, watch }),
   klineQuery: (
     market: string,
     code: string,
@@ -1444,6 +1445,12 @@ export const investApi = {
     invoke<InvestSnapshot | null>("invest_snapshot_refresh", { market, code }),
   longbridgeSync: (market: string, code: string) =>
     invoke<InvestLongbridgeSyncSummary>("invest_longbridge_sync", { market, code }),
+  longbridgeKlineSync: (market: string, code: string) =>
+    invoke<InvestKlineSyncSummary>("invest_longbridge_kline_sync", { market, code }),
+  longbridgeAccount: (refresh = false) =>
+    invoke<InvestAccountView>("invest_longbridge_account", { refresh }),
+  longbridgeWatchlist: (refresh = false) =>
+    invoke<InvestWatchlistView>("invest_longbridge_watchlist", { refresh }),
   fundFlow: (market: string, code: string, limit?: number) =>
     invoke<InvestFundFlowDay[]>("invest_fund_flow", { market, code, limit: limit ?? null }),
   financials: (market: string, code: string, limit?: number) =>

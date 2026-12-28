@@ -250,4 +250,86 @@ export interface InvestLongbridgeSyncSummary {
   fetched_at_text: string;
 }
 
-export type InvestViewKind = "stocks" | "sectors";
+export interface InvestWatchlistItem {
+  market: string;
+  code: string;
+  symbol: string;
+  name: string;
+  watched_price: number | null;
+  watched_at: string | null;
+  pinned: boolean;
+}
+
+export interface InvestWatchlistGroup {
+  id: string;
+  name: string;
+  items: InvestWatchlistItem[];
+}
+
+export interface InvestWatchlistView {
+  groups: InvestWatchlistGroup[];
+  synced_at: number | null;
+  synced_at_text: string | null;
+}
+
+export interface InvestCashInfo {
+  currency: string;
+  available_cash: number | null;
+  frozen_cash: number | null;
+  settling_cash: number | null;
+  withdraw_cash: number | null;
+}
+
+export interface InvestAccountAssets {
+  currency: string;
+  net_assets: number | null;
+  total_cash: number | null;
+  buy_power: number | null;
+  max_finance_amount: number | null;
+  remaining_finance_amount: number | null;
+  init_margin: number | null;
+  maintenance_margin: number | null;
+  margin_call: number | null;
+  risk_level: string | null;
+  cash_infos: InvestCashInfo[];
+}
+
+export interface InvestAccountPosition {
+  market: string;
+  code: string;
+  symbol: string;
+  name: string;
+  currency: string;
+  quantity: number;
+  available_quantity: number;
+  cost_price: number | null;
+  price: number | null;
+  prev_close: number | null;
+  market_value: number | null;
+  pnl: number | null;
+  pnl_pct: number | null;
+  today_pnl: number | null;
+}
+
+export interface InvestAccountView {
+  assets: InvestAccountAssets | null;
+  positions: InvestAccountPosition[];
+  fetched_at: number;
+  fetched_at_text: string;
+}
+
+export interface InvestKlineSyncSummary {
+  market: string;
+  code: string;
+  symbol: string;
+  mode: "full" | "incremental" | string;
+  added: number;
+  updated: number;
+  total: number;
+  factor_rebuilt: boolean;
+  latest_ts: string | null;
+  fetched_at: number;
+  fetched_at_text: string;
+}
+
+export type InvestViewKind = "stocks" | "sectors" | "account";

@@ -9,11 +9,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const openFile = vi.hoisted(() => vi.fn());
 const findEditorFor = vi.hoisted(() => vi.fn());
+const appMode = vi.hoisted(() => ({ current: "invest" as string }));
 
 vi.mock("@/state/appStore", () => ({
   // The store only reads vaultPath and delegates file opening through the
   // app store (the editor owns currentFile).
-  useAppStore: { getState: () => ({ vaultPath: "/vault", homePath: "/vault/.bnote", openFile }) },
+  useAppStore: {
+    getState: () => ({
+      vaultPath: "/vault",
+      homePath: "/vault/.bnote",
+      mode: appMode.current,
+      openFile,
+    }),
+  },
 }));
 
 vi.mock("@/editor/api", () => ({ findEditorFor }));
@@ -31,12 +39,14 @@ const investApi = vi.hoisted(() => ({
   financials: vi.fn(),
   events: vi.fn(),
   readSkill: vi.fn(),
-  setWatch: vi.fn(),
   ingestRun: vi.fn(),
   forecastReplay: vi.fn(),
   backtestRun: vi.fn(),
   snapshotRefresh: vi.fn(),
   longbridgeSync: vi.fn(),
+  longbridgeKlineSync: vi.fn(),
+  longbridgeAccount: vi.fn(),
+  longbridgeWatchlist: vi.fn(),
   quoteOverview: vi.fn(),
 }));
 
@@ -93,6 +103,7 @@ const sectors: InvestSector[] = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  appMode.current = "invest";
   openFile.mockClear();
   investApi.listInstruments.mockResolvedValue([a, b]);
   investApi.listSectors.mockResolvedValue(sectors);
@@ -109,14 +120,35 @@ beforeEach(() => {
     memory: "m",
     versions: [],
   });
-  investApi.setWatch.mockImplementation(
-    async (_market: string, _code: string, watch: boolean) => watch,
-  );
   investApi.ensureScopeDocs.mockImplementation(async (scope: string) => [
     doc(scope, scope.split(":")[1] ?? ""),
   ]);
   investApi.snapshotRefresh.mockResolvedValue(undefined);
   investApi.quoteOverview.mockResolvedValue([]);
+  investApi.longbridgeKlineSync.mockResolvedValue({
+    market: "cn",
+    code: "600519",
+    symbol: "600519.SH",
+    mode: "incremental",
+    added: 0,
+    updated: 0,
+    total: 1,
+    factor_rebuilt: false,
+    latest_ts: "2025-01-01",
+    fetched_at: 1,
+    fetched_at_text: "2025-01-01 00:00:00 UTC",
+  });
+  investApi.longbridgeWatchlist.mockResolvedValue({
+    groups: [],
+    synced_at: null,
+    synced_at_text: null,
+  });
+  investApi.longbridgeAccount.mockResolvedValue({
+    assets: null,
+    positions: [],
+    fetched_at: 1,
+    fetched_at_text: "2025-01-01 00:00:00 UTC",
+  });
   findEditorFor.mockReset();
   findEditorFor.mockReturnValue(null);
   // Reset the shared store to its initial shape (the module instance is
@@ -149,6 +181,9 @@ beforeEach(() => {
     docByScope: {},
     knowledgeFocusTick: 0,
     quoteByCode: {},
+    klineSyncAt: {},
+    klineSyncing: null,
+    lastKlineSyncError: null,
   });
 });
 
@@ -382,28 +417,78 @@ describe("runIngest", () => {
   });
 });
 
-describe("toggleWatch", () => {
-  it("applies the server answer to the matching row", async () => {
-    useInvestStore.setState({ instruments: [a] });
-    investApi.setWatch.mockResolvedValue(true);
-    await useInvestStore.getState().toggleWatch("600519");
-    expect(useInvestStore.getState().instruments[0].watch).toBe(true);
+describe("selectPosition", () => {
+  it("opens the stock and leaves the account view", async () => {
+    useInvestStore.setState({ instruments: [a], viewKind: "account" });
+    await useInvestStore.getState().selectPosition("us", "NVDA", "NVIDIA");
+    const state = useInvestStore.getState();
+    expect(state.viewKind).toBe("stocks");
+    expect(state.selectedScope).toBe("stock:NVDA");
+    expect(state.selectedTitle).toBe("NVIDIA");
+    const synthetic = state.instruments.find((i) => i.code === "NVDA");
+    expect(synthetic?.market).toBe("us");
+    expect(investApi.klineQuery).toHaveBeenCalledWith("us", "NVDA", {
+      period: "1d",
+      limit: 500,
+    });
   });
 
-  it("adopts the server's answer when it disagrees with the optimistic flip", async () => {
-    useInvestStore.setState({ instruments: [a] });
-    investApi.setWatch.mockResolvedValue(false);
-    await useInvestStore.getState().toggleWatch("600519");
-    expect(useInvestStore.getState().instruments[0].watch).toBe(false);
-    expect(useInvestStore.getState().toast).toBeNull();
+  it("reuses an existing instrument row for its market", async () => {
+    const us = { ...instrument("NVDA"), market: "us", name: "NVIDIA" };
+    useInvestStore.setState({ instruments: [us] });
+    await useInvestStore.getState().selectPosition("us", "NVDA", "NVIDIA");
+    expect(useInvestStore.getState().instruments).toHaveLength(1);
+  });
+});
+
+describe("lazy K-line sync on open", () => {
+  it("pulls the incremental delta for the opened stock and reloads new bars", async () => {
+    investApi.klineQuery.mockClear();
+    investApi.longbridgeKlineSync.mockResolvedValueOnce({
+      market: "cn",
+      code: "600519",
+      symbol: "600519.SH",
+      mode: "incremental",
+      added: 2,
+      updated: 0,
+      total: 3,
+      factor_rebuilt: false,
+      latest_ts: "2025-01-03",
+      fetched_at: 1,
+      fetched_at_text: "2025-01-03 00:00:00 UTC",
+    });
+    await useInvestStore.getState().selectScope("stock:600519", "A");
+    await vi.waitFor(() => expect(investApi.klineQuery).toHaveBeenCalledTimes(2));
+    expect(investApi.longbridgeKlineSync).toHaveBeenCalledWith("cn", "600519");
+    expect(useInvestStore.getState().klineSyncing).toBeNull();
   });
 
-  it("surfaces a failed toggle", async () => {
-    useInvestStore.setState({ instruments: [a] });
-    investApi.setWatch.mockRejectedValue("unknown code");
-    await useInvestStore.getState().toggleWatch("600519");
-    expect(useInvestStore.getState().toast).toContain("自选切换失败");
-    expect(useInvestStore.getState().instruments[0].watch).toBe(false);
+  it("throttles repeated opens of the same stock within the window", async () => {
+    await useInvestStore.getState().selectScope("stock:600519", "A");
+    await useInvestStore.getState().selectScope("stock:600519", "A");
+    await vi.waitFor(() => expect(investApi.longbridgeKlineSync).toHaveBeenCalledTimes(1));
+  });
+
+  it("does not sync sectors", async () => {
+    await useInvestStore.getState().selectScope("sector:801010", "板块");
+    expect(investApi.longbridgeKlineSync).not.toHaveBeenCalled();
+  });
+
+  it("stays silent when the invest mode is not on screen", async () => {
+    appMode.current = "notes";
+    await useInvestStore.getState().selectScope("stock:600519", "A");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(investApi.longbridgeKlineSync).not.toHaveBeenCalled();
+    expect(useInvestStore.getState().klineSyncing).toBeNull();
+    expect(useInvestStore.getState().bars).toHaveLength(1);
+  });
+
+  it("surfaces a failed delta once without blocking the chart", async () => {
+    investApi.longbridgeKlineSync.mockRejectedValueOnce("AUTH_REQUIRED: login expired");
+    await useInvestStore.getState().selectScope("stock:600519", "A");
+    await vi.waitFor(() => expect(useInvestStore.getState().toast).toContain("K 线增量同步失败"));
+    expect(useInvestStore.getState().bars).toHaveLength(1);
+    expect(useInvestStore.getState().klineSyncing).toBeNull();
   });
 });
 

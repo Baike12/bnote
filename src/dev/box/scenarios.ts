@@ -2,7 +2,7 @@ import type { ScenarioContext } from "./context";
 import type { BoxScenario } from "./runner";
 import type { Box } from "./geometry";
 import { agentCacheRequests, agentMetaCollapse, agentMetaFooter } from "./scenariosAgentMeta";
-import { investLayout } from "./scenariosInvest";
+import { investAccount, investLayout } from "./scenariosInvest";
 import { quiet, waitMounted } from "./scenariosHelpers";
 import { diffGroups, diffVirtualized, diffWrap } from "./scenariosDiff";
 import {
@@ -624,6 +624,7 @@ export const BOX_SCENARIOS: readonly BoxScenario[] = [
     run: codeLayout,
   },
   investLayout(),
+  investAccount(),
   projectsLayout(),
   agentHeader(),
   agentComposer(),

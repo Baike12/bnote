@@ -158,7 +158,10 @@ declare global {
     /** Mount the code mode layout (agent | code project | notes), returns the unmount function. */
     __mountCodeLayout: () => () => void;
     /** Mount the invest mode layout with a seeded instrument and bars, returns the unmount function. */
-    __mountInvestLayout: () => () => void;
+    __mountInvestLayout: (options?: {
+      viewKind?: "stocks" | "sectors" | "account";
+      account?: import("@/invest/types").InvestAccountView | null;
+    }) => () => void;
     /** Mount the diff pane over one injected patch, returns the unmount function. */
     __mountDiffView: (patch: string) => () => void;
     /** Mount the diff pane over several injected changed files, returns the unmount function. */

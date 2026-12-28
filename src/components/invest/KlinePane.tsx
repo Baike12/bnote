@@ -28,11 +28,14 @@ export function KlinePane() {
   const title = useInvestStore((s) => s.selectedTitle);
   const selectedScope = useInvestStore((s) => s.selectedScope);
   const setPeriod = useInvestStore((s) => s.setPeriod);
+  const klineSyncing = useInvestStore((s) => s.klineSyncing);
   const barsSource = bars[0]?.source ?? "";
   // H6: the raw source tag ("sample") is a developer term — map the known
   // ones to their user-facing names, keep unknown tags verbatim.
   const sourceLabel =
-    { sample: "模拟数据", tencent: "实时行情", akshare: "akshare 导入" }[barsSource] ?? barsSource;
+    { sample: "模拟数据", tencent: "实时行情", akshare: "akshare 导入", longbridge: "长桥" }[
+      barsSource
+    ] ?? barsSource;
   // Data staleness (blind test Q-P1-17): the toolbar names the as-of date and
   // flags it once the data is more than 7 days old — a stale dataset must be
   // visible as stale, or every metric on top of it is quietly wrong. The
@@ -149,6 +152,7 @@ export function KlinePane() {
           {code ? <span className="invest-kline-code"> {code}</span> : null}
         </span>
         <span className={`invest-kline-source${staleLabel?.startsWith("⚠") ? " stale" : ""}`}>
+          {klineSyncing && klineSyncing === code ? "同步中… · " : ""}
           {staleLabel ? `${staleLabel} · ` : ""}
           {sourceLabel}
         </span>

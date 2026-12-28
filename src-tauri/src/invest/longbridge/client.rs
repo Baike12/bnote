@@ -20,8 +20,9 @@ use tokio::process::{Child, Command};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 /// Read-only subset of the `longbridge serve` method surface: every quote
-/// data getter plus `api.get`. Trading, order writes, `api.post`, watchlist
-/// group mutations and shutdown are absent on purpose.
+/// data getter, `api.get`, and the account read methods (balance and stock
+/// positions). Order writes, cancellations, watchlist-group mutations and
+/// shutdown are absent on purpose.
 const READ_ONLY_METHODS: &[&str] = &[
     "initialize",
     "api.get",
@@ -52,6 +53,8 @@ const READ_ONLY_METHODS: &[&str] = &[
     "quote.capital_distribution",
     "quote.subscriptions",
     "quote.us_crypto_overview",
+    "trade.account_balance",
+    "trade.stock_positions",
 ];
 
 /// Whether a Longbridge serve method is a read the invest mode may send.
@@ -312,6 +315,9 @@ mod tests {
             "quote.static_info",
             "quote.calc_indexes",
             "quote.capital_distribution",
+            "quote.watchlist",
+            "trade.account_balance",
+            "trade.stock_positions",
         ] {
             assert!(is_read_only_method(allowed), "{allowed} should be allowed");
         }
@@ -319,8 +325,9 @@ mod tests {
             "trade.submit_order",
             "trade.cancel_order",
             "trade.replace_order",
-            "trade.stock_positions",
-            "trade.account_balance",
+            "trade.today_orders",
+            "trade.history_orders",
+            "trade.cash_flow",
             "api.post",
             "quote.create_watchlist_group",
             "quote.update_watchlist_group",

@@ -1,34 +1,53 @@
 //! Daily bars: import, window query, weekly/monthly synthesis.
 //!
 //! The storage unit is the **share** (hoshi's convention); the UI converts CN
-//! lots (÷100). All queries are read-only against `kline_daily` — the read
-//! path never fetches from the network.
+//! lots (÷100). Stored OHLC is raw and immutable; reads pick one series
+//! source (the source of the newest bar) and derive forward-adjusted prices
+//! from the stored factor, so dividends and splits never rewrite history and
+//! mixed sources can never be merged into one series. All queries are
+//! read-only against `kline_daily` — the read path never fetches from the
+//! network.
+
+use std::collections::HashMap;
 
 use crate::invest::model::Bar;
 
-/// Upserts bars for one instrument. `source` is stored verbatim so a mixed
-/// provenance is visible in the UI badge (em_daily_kline_qfq / sina_daily…).
+/// Upserts bars for one instrument with factor 1.0 (the import path: imported
+/// series are treated as already adjusted or factor-free). `source` is stored
+/// verbatim so a mixed provenance is visible in the UI badge.
 pub fn upsert_bars(
     conn: &rusqlite::Connection,
     market: &str,
     code: &str,
     bars: &[Bar],
 ) -> Result<usize, String> {
+    let factored: Vec<(Bar, f64)> = bars.iter().map(|bar| (bar.clone(), 1.0)).collect();
+    upsert_bars_factored(conn, market, code, &factored)
+}
+
+/// Upserts raw bars paired with their forward-adjustment factor.
+pub fn upsert_bars_factored(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    bars: &[(Bar, f64)],
+) -> Result<usize, String> {
     let mut stmt = conn
         .prepare(
-            "INSERT INTO kline_daily(market, code, ts, open, high, low, close, volume, amount, source)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "INSERT INTO kline_daily(market, code, ts, open, high, low, close, volume, amount, source, adjust_factor)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(market, code, ts) DO UPDATE SET
                open=excluded.open, high=excluded.high, low=excluded.low, close=excluded.close,
-               volume=excluded.volume, amount=excluded.amount, source=excluded.source",
+               volume=excluded.volume, amount=excluded.amount, source=excluded.source,
+               adjust_factor=excluded.adjust_factor",
         )
         .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
     let mut n = 0;
-    for bar in bars {
+    for (bar, factor) in bars {
         let changed = stmt
             .execute(rusqlite::params![
                 market, code, bar.ts, bar.open, bar.high, bar.low, bar.close, bar.volume,
-                bar.amount, bar.source,
+                bar.amount, bar.source, factor,
             ])
             .map_err(|e| format!("DB_WRITE_FAILED: kline {} {}: {}", code, bar.ts, e))?;
         n += changed;
@@ -36,8 +55,215 @@ pub fn upsert_bars(
     Ok(n)
 }
 
+/// The source of the instrument's series (the source of its newest bar).
+pub fn series_source(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+) -> Result<Option<String>, String> {
+    match conn.query_row(
+        "SELECT source FROM kline_daily WHERE market=?1 AND code=?2 ORDER BY ts DESC LIMIT 1",
+        rusqlite::params![market, code],
+        |r| r.get(0),
+    ) {
+        Ok(source) => Ok(Some(source)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(format!("DB_QUERY_FAILED: {}", e)),
+    }
+}
+
+/// Deletes every stored bar of one source for an instrument (a full rebuild).
+pub fn delete_source_bars(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    source: &str,
+) -> Result<usize, String> {
+    conn.execute(
+        "DELETE FROM kline_daily WHERE market=?1 AND code=?2 AND source=?3",
+        rusqlite::params![market, code, source],
+    )
+    .map_err(|e| format!("DB_WRITE_FAILED: delete kline {}: {}", code, e))
+}
+
+/// The stored factors for a source in a date window (for adjustment change
+/// detection on overlap).
+pub fn stored_factors(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    source: &str,
+    from: &str,
+    to: &str,
+) -> Result<HashMap<String, f64>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT ts, adjust_factor FROM kline_daily
+              WHERE market=?1 AND code=?2 AND source=?3 AND ts>=?4 AND ts<=?5",
+        )
+        .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
+    let rows = stmt
+        .query_map(rusqlite::params![market, code, source, from, to], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?))
+        })
+        .map_err(|e| format!("DB_QUERY_FAILED: {}", e))?;
+    let mut out = HashMap::new();
+    for row in rows {
+        let (ts, factor) = row.map_err(|e| format!("DB_READ_FAILED: {}", e))?;
+        out.insert(ts, factor);
+    }
+    Ok(out)
+}
+
+/// The daily sync state of one source series.
+#[derive(Debug, Clone)]
+pub struct SyncState {
+    pub full_from: String,
+    pub factor_as_of: String,
+    pub latest_ts: String,
+    pub synced_at: i64,
+}
+
+pub fn get_sync_state(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    source: &str,
+) -> Result<Option<SyncState>, String> {
+    match conn.query_row(
+        "SELECT full_from, factor_as_of, latest_ts, synced_at FROM kline_sync_state
+          WHERE market=?1 AND code=?2 AND source=?3",
+        rusqlite::params![market, code, source],
+        |r| {
+            Ok(SyncState {
+                full_from: r.get(0)?,
+                factor_as_of: r.get(1)?,
+                latest_ts: r.get(2)?,
+                synced_at: r.get(3)?,
+            })
+        },
+    ) {
+        Ok(state) => Ok(Some(state)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(format!("DB_QUERY_FAILED: {}", e)),
+    }
+}
+
+pub fn put_sync_state(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    source: &str,
+    state: &SyncState,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO kline_sync_state(market, code, source, full_from, factor_as_of, latest_ts, synced_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(market, code, source) DO UPDATE SET
+           full_from=excluded.full_from, factor_as_of=excluded.factor_as_of,
+           latest_ts=excluded.latest_ts, synced_at=excluded.synced_at",
+        rusqlite::params![
+            market,
+            code,
+            source,
+            state.full_from,
+            state.factor_as_of,
+            state.latest_ts,
+            state.synced_at,
+        ],
+    )
+    .map_err(|e| format!("DB_WRITE_FAILED: kline sync state {}: {}", code, e))?;
+    Ok(())
+}
+
+/// The stored raw closes of one source in a window (for factor calculation
+/// during a full factor rebuild).
+pub fn source_closes(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    source: &str,
+    from: &str,
+    to: &str,
+) -> Result<HashMap<String, f64>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT ts, close FROM kline_daily
+              WHERE market=?1 AND code=?2 AND source=?3 AND ts>=?4 AND ts<=?5",
+        )
+        .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
+    let rows = stmt
+        .query_map(rusqlite::params![market, code, source, from, to], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?))
+        })
+        .map_err(|e| format!("DB_QUERY_FAILED: {}", e))?;
+    let mut out = HashMap::new();
+    for row in rows {
+        let (ts, close) = row.map_err(|e| format!("DB_READ_FAILED: {}", e))?;
+        out.insert(ts, close);
+    }
+    Ok(out)
+}
+
+/// Updates factors in place for existing raw bars (raw rows stay immutable).
+pub fn update_source_factors(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    source: &str,
+    factors: &[(String, f64)],
+) -> Result<usize, String> {
+    let mut stmt = conn
+        .prepare(
+            "UPDATE kline_daily SET adjust_factor=?4
+              WHERE market=?1 AND code=?2 AND source=?3 AND ts=?5",
+        )
+        .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
+    let mut n = 0;
+    for (ts, factor) in factors {
+        n += stmt
+            .execute(rusqlite::params![market, code, source, factor, ts])
+            .map_err(|e| format!("DB_WRITE_FAILED: factor {} {}: {}", code, ts, e))?;
+    }
+    Ok(n)
+}
+
+/// Number of stored bars of one source.
+pub fn count_source_bars(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    source: &str,
+) -> Result<usize, String> {
+    conn.query_row(
+        "SELECT count(*) FROM kline_daily WHERE market=?1 AND code=?2 AND source=?3",
+        rusqlite::params![market, code, source],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n as usize)
+    .map_err(|e| format!("DB_QUERY_FAILED: {}", e))
+}
+
+/// The newest stored date of one source (None = no rows).
+pub fn latest_ts_for_source(
+    conn: &rusqlite::Connection,
+    market: &str,
+    code: &str,
+    source: &str,
+) -> Result<Option<String>, String> {
+    conn.query_row(
+        "SELECT max(ts) FROM kline_daily WHERE market=?1 AND code=?2 AND source=?3",
+        rusqlite::params![market, code, source],
+        |r| r.get(0),
+    )
+    .map_err(|e| format!("DB_QUERY_FAILED: {}", e))
+}
+
 /// The window query: bars in `[from, to]` ascending, capped at `limit`
 /// (newest N when the range holds more). `from`/`to` may be empty = unbounded.
+/// Only the series source (the newest bar's source) is read, and OHLC is
+/// derived as raw * factor / latest_factor (forward-adjusted to the newest
+/// session) so the stored raw history stays immutable.
 pub fn query_bars(
     conn: &rusqlite::Connection,
     market: &str,
@@ -46,53 +272,79 @@ pub fn query_bars(
     to: &str,
     limit: usize,
 ) -> Result<Vec<Bar>, String> {
+    let Some(source) = series_source(conn, market, code)? else {
+        return Ok(Vec::new());
+    };
+    let latest_factor: f64 = conn
+        .query_row(
+            "SELECT adjust_factor FROM kline_daily
+              WHERE market=?1 AND code=?2 AND source=?3 ORDER BY ts DESC LIMIT 1",
+            rusqlite::params![market, code, &source],
+            |r| r.get(0),
+        )
+        .unwrap_or(1.0);
+    let latest_factor = if latest_factor > 0.0 && latest_factor.is_finite() {
+        latest_factor
+    } else {
+        1.0
+    };
     // The inner DESC + outer ASC keeps "the newest N bars, in time order"
     // without materializing the whole history (hoshi's kline SQL shape).
     // Parameters are renumbered per branch (?1..?n) so each branch binds
     // exactly the values its SQL names.
+    let columns = "ts, open, high, low, close, volume, amount, source, adjust_factor";
     let sql = match (from.is_empty(), to.is_empty()) {
-        (false, false) => {
-            "SELECT * FROM (SELECT ts, open, high, low, close, volume, amount, source
-              FROM kline_daily WHERE market=?1 AND code=?2 AND ts>=?3 AND ts<=?4
+        (false, false) => format!(
+            "SELECT {columns} FROM (SELECT {columns}
+              FROM kline_daily WHERE market=?1 AND code=?2 AND source=?3 AND ts>=?4 AND ts<=?5
+              ORDER BY ts DESC LIMIT ?6) ORDER BY ts ASC"
+        ),
+        (true, false) => format!(
+            "SELECT {columns} FROM (SELECT {columns}
+              FROM kline_daily WHERE market=?1 AND code=?2 AND source=?3 AND ts<=?4
               ORDER BY ts DESC LIMIT ?5) ORDER BY ts ASC"
-        }
-        (true, false) => {
-            "SELECT * FROM (SELECT ts, open, high, low, close, volume, amount, source
-              FROM kline_daily WHERE market=?1 AND code=?2 AND ts<=?3
+        ),
+        (false, true) => format!(
+            "SELECT {columns} FROM (SELECT {columns}
+              FROM kline_daily WHERE market=?1 AND code=?2 AND source=?3 AND ts>=?4
+              ORDER BY ts DESC LIMIT ?5) ORDER BY ts ASC"
+        ),
+        (true, true) => format!(
+            "SELECT {columns} FROM (SELECT {columns}
+              FROM kline_daily WHERE market=?1 AND code=?2 AND source=?3
               ORDER BY ts DESC LIMIT ?4) ORDER BY ts ASC"
-        }
-        (false, true) => {
-            "SELECT * FROM (SELECT ts, open, high, low, close, volume, amount, source
-              FROM kline_daily WHERE market=?1 AND code=?2 AND ts>=?3
-              ORDER BY ts DESC LIMIT ?4) ORDER BY ts ASC"
-        }
-        (true, true) => {
-            "SELECT * FROM (SELECT ts, open, high, low, close, volume, amount, source
-              FROM kline_daily WHERE market=?1 AND code=?2
-              ORDER BY ts DESC LIMIT ?3) ORDER BY ts ASC"
-        }
+        ),
     };
     let mut stmt = conn
-        .prepare(sql)
+        .prepare(&sql)
         .map_err(|e| format!("DB_PREPARE_FAILED: {}", e))?;
     let limit = clamp_limit(limit);
     let map = |r: &rusqlite::Row| -> rusqlite::Result<Bar> {
+        let factor: f64 = r.get(8)?;
+        let scale = if factor > 0.0 && factor.is_finite() {
+            factor / latest_factor
+        } else {
+            1.0
+        };
         Ok(Bar {
             ts: r.get(0)?,
-            open: r.get(1)?,
-            high: r.get(2)?,
-            low: r.get(3)?,
-            close: r.get(4)?,
+            open: r.get::<_, f64>(1)? * scale,
+            high: r.get::<_, f64>(2)? * scale,
+            low: r.get::<_, f64>(3)? * scale,
+            close: r.get::<_, f64>(4)? * scale,
             volume: r.get(5)?,
             amount: r.get(6)?,
             source: r.get(7)?,
         })
     };
     let rows = match (from.is_empty(), to.is_empty()) {
-        (false, false) => stmt.query_map(rusqlite::params![market, code, from, to, limit], map),
-        (true, false) => stmt.query_map(rusqlite::params![market, code, to, limit], map),
-        (false, true) => stmt.query_map(rusqlite::params![market, code, from, limit], map),
-        (true, true) => stmt.query_map(rusqlite::params![market, code, limit], map),
+        (false, false) => stmt.query_map(
+            rusqlite::params![market, code, &source, from, to, limit],
+            map,
+        ),
+        (true, false) => stmt.query_map(rusqlite::params![market, code, &source, to, limit], map),
+        (false, true) => stmt.query_map(rusqlite::params![market, code, &source, from, limit], map),
+        (true, true) => stmt.query_map(rusqlite::params![market, code, &source, limit], map),
     }
     .map_err(|e| format!("DB_QUERY_FAILED: {}", e))?;
     let mut out = Vec::new();
@@ -116,12 +368,10 @@ pub fn latest_ts(
     market: &str,
     code: &str,
 ) -> Result<Option<String>, String> {
-    conn.query_row(
-        "SELECT max(ts) FROM kline_daily WHERE market=?1 AND code=?2",
-        rusqlite::params![market, code],
-        |r| r.get(0),
-    )
-    .map_err(|e| format!("DB_QUERY_FAILED: {}", e))
+    let Some(source) = series_source(conn, market, code)? else {
+        return Ok(None);
+    };
+    latest_ts_for_source(conn, market, code, &source)
 }
 
 /// Synthesizes weekly or monthly bars from a daily series. The bucket key is
@@ -215,7 +465,7 @@ fn days_from_civil(ts: &str) -> Option<i64> {
 
 /// Howard Hinnant's days_from_civil algorithm (proleptic Gregorian); the
 /// -719468 offset converts to "days since 1970-01-01".
-fn days_from_civil_ymd(y: i64, m: i64, d: i64) -> i64 {
+pub(crate) fn days_from_civil_ymd(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -290,6 +540,96 @@ mod tests {
         );
         assert_eq!(got.last().unwrap().ts, bars[299].ts);
         assert!(got.windows(2).all(|w| w[0].ts < w[1].ts), "ascending order");
+    }
+
+    #[test]
+    fn query_bars_adjusts_prices_with_the_stored_factor_and_keeps_latest_basis() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        super::super::db::migrate(&conn).unwrap();
+        let bars = vec![
+            (bar("2026-01-02", 100.0, 100.0, 100.0, 10.0), 0.9),
+            (bar("2026-01-05", 100.0, 100.0, 100.0, 10.0), 1.0),
+        ];
+        upsert_bars_factored(&conn, "us", "NVDA", &bars).unwrap();
+        let got = query_bars(&conn, "us", "NVDA", "", "", 10).unwrap();
+        assert_eq!(got.len(), 2);
+        // The earlier raw 100 is derived at 100 * 0.9 / 1.0; the newest bar is
+        // the basis (factor / itself = 1).
+        assert!((got[0].close - 90.0).abs() < 1e-9);
+        assert!((got[1].close - 100.0).abs() < 1e-9);
+        // Stored raw prices stay untouched.
+        let raw: f64 = conn
+            .query_row(
+                "SELECT close FROM kline_daily WHERE market='us' AND code='NVDA' AND ts='2026-01-02'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(raw, 100.0);
+    }
+
+    #[test]
+    fn query_bars_reads_one_series_source_and_ignores_mixed_rows() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        super::super::db::migrate(&conn).unwrap();
+        let mut old = bar("2024-01-02", 10.0, 10.0, 10.0, 1.0);
+        old.source = "yahoo".into();
+        upsert_bars(&conn, "us", "NVDA", &[old]).unwrap();
+        let mut recent = bar("2026-01-05", 100.0, 100.0, 100.0, 1.0);
+        recent.source = "longbridge".into();
+        upsert_bars(&conn, "us", "NVDA", &[recent]).unwrap();
+        let got = query_bars(&conn, "us", "NVDA", "", "", 10).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].source, "longbridge");
+        assert_eq!(
+            latest_ts(&conn, "us", "NVDA").unwrap().as_deref(),
+            Some("2026-01-05")
+        );
+        assert_eq!(
+            series_source(&conn, "us", "NVDA").unwrap().as_deref(),
+            Some("longbridge")
+        );
+    }
+
+    #[test]
+    fn factor_update_rewrites_only_factors_and_sync_state_round_trips() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        super::super::db::migrate(&conn).unwrap();
+        let mut first = bar("2026-01-02", 100.0, 100.0, 100.0, 10.0);
+        first.source = "longbridge".into();
+        let mut second = bar("2026-01-05", 100.0, 100.0, 100.0, 10.0);
+        second.source = "longbridge".into();
+        upsert_bars_factored(&conn, "us", "NVDA", &[(first, 1.0), (second, 1.0)]).unwrap();
+        let n = update_source_factors(
+            &conn,
+            "us",
+            "NVDA",
+            "longbridge",
+            &[("2026-01-02".to_string(), 0.8)],
+        )
+        .unwrap();
+        assert_eq!(n, 1);
+        let got = query_bars(&conn, "us", "NVDA", "", "", 10).unwrap();
+        assert!((got[0].close - 80.0).abs() < 1e-9);
+        assert!((got[1].close - 100.0).abs() < 1e-9);
+
+        let state = SyncState {
+            full_from: "2021-12-24".into(),
+            factor_as_of: "2026-12-24".into(),
+            latest_ts: "2026-01-05".into(),
+            synced_at: 42,
+        };
+        put_sync_state(&conn, "us", "NVDA", "longbridge", &state).unwrap();
+        let loaded = get_sync_state(&conn, "us", "NVDA", "longbridge")
+            .unwrap()
+            .expect("state");
+        assert_eq!(loaded.full_from, "2021-12-24");
+        assert_eq!(loaded.latest_ts, "2026-01-05");
+        assert_eq!(loaded.synced_at, 42);
+        assert_eq!(
+            count_source_bars(&conn, "us", "NVDA", "longbridge").unwrap(),
+            2
+        );
     }
 
     #[test]

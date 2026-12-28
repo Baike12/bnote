@@ -79,6 +79,14 @@ pub fn migrate(conn: &Connection) -> Result<(), String> {
     ] {
         add_column_if_missing(conn, "snapshots", column, decl)?;
     }
+    // The K-line series keeps raw prices immutable and a per-bar forward
+    // adjustment factor; older libraries gain the column with factor 1.0.
+    add_column_if_missing(
+        conn,
+        "kline_daily",
+        "adjust_factor",
+        "REAL NOT NULL DEFAULT 1.0",
+    )?;
     dedupe_forecasts(conn)?;
     Ok(())
 }
@@ -151,15 +159,54 @@ CREATE TABLE IF NOT EXISTS instruments (
 CREATE INDEX IF NOT EXISTS idx_instruments_industry ON instruments(industry);
 CREATE INDEX IF NOT EXISTS idx_instruments_name ON instruments(name);
 
--- 日 K 线（volume 量纲：存“股”；展示层 CN ÷100 为“手”）
+-- Daily K-lines (volume in shares; CN UI displays lots). OHLC is the raw
+-- unadjusted price and is immutable; adjust_factor is the forward-adjustment
+-- factor relative to the newest session (forward_close / raw_close), so reads
+-- derive adjusted prices instead of rewriting stored history on dividends.
 CREATE TABLE IF NOT EXISTS kline_daily (
   market TEXT NOT NULL, code TEXT NOT NULL, ts TEXT NOT NULL,
   open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL,
   volume REAL NOT NULL, amount REAL,
   source TEXT NOT NULL DEFAULT '',
+  adjust_factor REAL NOT NULL DEFAULT 1.0,
   PRIMARY KEY (market, code, ts)
 );
 CREATE INDEX IF NOT EXISTS idx_kline_daily_recent ON kline_daily(market, code, ts DESC);
+
+-- Longbridge daily sync state: full_from is the start the history covers,
+-- factor_as_of the date factors were calibrated through, latest_ts the newest
+-- settled bar.
+CREATE TABLE IF NOT EXISTS kline_sync_state (
+  market TEXT NOT NULL, code TEXT NOT NULL, source TEXT NOT NULL,
+  full_from TEXT NOT NULL, factor_as_of TEXT NOT NULL, latest_ts TEXT NOT NULL,
+  synced_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (market, code, source)
+);
+
+-- Mirror of the Longbridge watchlist groups (offline display; replaced as a
+-- whole on every refresh).
+CREATE TABLE IF NOT EXISTS longbridge_watchlist (
+  group_id TEXT NOT NULL,
+  group_name TEXT NOT NULL,
+  group_pos INTEGER NOT NULL DEFAULT 0,
+  item_pos INTEGER NOT NULL DEFAULT 0,
+  market TEXT NOT NULL,
+  code TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  watched_price REAL,
+  watched_at TEXT,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (group_id, market, code)
+);
+CREATE INDEX IF NOT EXISTS idx_longbridge_watchlist_pos
+  ON longbridge_watchlist(group_pos, item_pos);
+
+-- Small metadata mirror (for example the watchlist refresh time).
+CREATE TABLE IF NOT EXISTS longbridge_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 
 -- 板块（默认骨架：申万一级行业；概念板块由导入扩充）
 CREATE TABLE IF NOT EXISTS sectors (
