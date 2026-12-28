@@ -261,6 +261,69 @@ export function agentToolSearchSilent(): BoxScenario {
 }
 
 /**
+ * A file tool row shows the absolute path it touched: the resolved path sits
+ * on its own line under the file name, wraps inside the row instead of
+ * overflowing the panel, and keeps the chip's name line above it.
+ */
+export function agentToolAbsolutePath(): BoxScenario {
+  const root = "/Users/baike3/CodeRepo/h20-gpu";
+  return {
+    id: "agent-tool-absolute-path",
+    title: "file tool rows show the resolved absolute path under the file name",
+    async run(ctx) {
+      const unmount = window.__mountAgentTranscript({
+        width: 520,
+        busy: true,
+        fileRoot: root,
+        rows: [
+          {
+            kind: "tool",
+            id: "w1",
+            name: "Write",
+            input: {
+              file_path: "docs/references/style-contract.md",
+              content: "a\nb\n",
+            },
+            output: "wrote style-contract.md",
+            ok: true,
+          },
+        ],
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        "#agent-transcript-host",
+        ".agent-tool",
+        ".agent-file-name",
+        ".agent-file-path",
+      ]);
+      const expected = `${root}/docs/references/style-contract.md`;
+      const name = ctx.element(".agent-file-name");
+      const path = ctx.element(".agent-file-path");
+      ctx.check("the chip keeps the bare file name", name?.textContent === "style-contract.md");
+      ctx.check(
+        "the row shows the resolved absolute path",
+        path?.textContent === expected,
+        path?.textContent ?? "",
+      );
+      const summary = ctx.measure(".agent-tool summary");
+      const head = ctx.measure(".agent-file-head");
+      const pathBox = ctx.measure(".agent-file-path");
+      const tool = ctx.measure(".agent-tool");
+      ctx.visible("absolute path visible", pathBox, 80, 8);
+      ctx.inside("absolute path inside the tool row", pathBox, tool, 1);
+      ctx.inside("absolute path stays inside the summary", pathBox, summary, 1);
+      ctx.above("file name line sits above the absolute path", head, pathBox, 0);
+      ctx.widthBetween("absolute path stays within the panel", pathBox, 80, 520);
+      ctx.check(
+        "the full path is readable text, not ellipsized",
+        (path?.textContent ?? "").endsWith("style-contract.md") &&
+          (path?.textContent ?? "").startsWith("/Users/"),
+      );
+    },
+  };
+}
+
+/**
  * The read shade of the assistant column shares the study readers' page step:
  * the past content above the boundary takes 1 - step of the column height, and
  * changing the 阅读 setting moves the boundary without remounting the panel.

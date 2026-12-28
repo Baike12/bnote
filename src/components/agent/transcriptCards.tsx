@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { createContext, memo, useContext, useMemo } from "react";
 import { CodeProjectRef } from "@/state/appStore";
 import { useInvestStore } from "@/invest/store";
 import { HtmlPreview } from "@/components/agent/HtmlPreview";
@@ -86,12 +86,23 @@ export function SettlingImage({ src, alt }: { src: string; alt: string }) {
   return <img className="agent-msg-image" src={src} alt={alt} />;
 }
 
+/**
+ * The session's working directory: relative file paths in tool calls resolve
+ * against it (the project for coding, the vault otherwise), the same root the
+ * backend resolves at execution. The panel sets it once per transcript; a bare
+ * card (a test, a preview) leaves it null and shows the raw path.
+ */
+export const FileRootContext = createContext<string | null>(null);
+
 /** A file's own icon, colored by the Material Icon Theme (see `code/fileIcon`). */
 export function FileChip({ path, name }: { path: string; name: string }) {
   return (
     <span className="agent-file" title={path}>
-      <img className="agent-file-icon" src={fileIconSrc(name)} alt="" aria-hidden="true" />
-      <span className="agent-file-name">{name}</span>
+      <span className="agent-file-head">
+        <img className="agent-file-icon" src={fileIconSrc(name)} alt="" aria-hidden="true" />
+        <span className="agent-file-name">{name}</span>
+      </span>
+      {path !== name && <span className="agent-file-path">{path}</span>}
     </span>
   );
 }
@@ -170,7 +181,8 @@ export const ToolCard = memo(function ToolCard({
 }) {
   const running = tool.ok === undefined;
   const failed = tool.ok === false;
-  const summary = toolSummary(tool.name, tool.input, running, tool.diff, tool.diffStats);
+  const fileRoot = useContext(FileRootContext);
+  const summary = toolSummary(tool.name, tool.input, running, tool.diff, tool.diffStats, fileRoot);
   const canonical = canonicalToolName(tool.name);
   const { open, update } = useDisclosure(disclosureKey, false);
   const isChange = canonical === "Edit" || canonical === "Write" || canonical === "NotebookEdit";

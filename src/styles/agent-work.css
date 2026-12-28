@@ -1731,15 +1731,25 @@
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
-/* The file a tool row touched (ZCode's file chip): the language's own icon and
-   the bare file name; the full path lives in the tooltip. A chip is a label,
-   not a button — the row already opens what it has to show. */
+/* The file a tool row touched: the language's own icon and file name, with
+   the resolved absolute path on its own line below so the reader always sees
+   where the write or read landed (a tooltip alone hides it). The path wraps
+   instead of ellipsizing: the whole path is the point. A chip is a label, not
+   a button — the row already opens what it has to show. */
 .agent-file {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.agent-file-head {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
-  flex-shrink: 0;
+  max-width: 100%;
 }
 .agent-file-icon {
   width: 14px;
@@ -1755,6 +1765,18 @@
   font-family: var(--font-mono);
   font-size: calc(var(--agent-text) * 0.77);
   color: var(--text);
+}
+.agent-file-path {
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 19px;
+  font-family: var(--font-mono);
+  font-size: calc(var(--agent-text) * 0.68);
+  line-height: 1.35;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+  /* Paths are for copying into a terminal or an editor. */
+  user-select: text;
 }
 /* The leading glyph of a command or a search row. */
 .agent-tool-icon {

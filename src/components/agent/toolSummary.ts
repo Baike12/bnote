@@ -16,9 +16,9 @@ export interface ToolSummary {
   /** The primary text: what the call touched (a path, a pattern, a command). */
   primary: string;
   /**
-   * The file name the row shows as a chip, with the language's own icon
-   * (ZCode's file chip: basename in the row, full path in the tooltip). Null
-   * when the call is not about a file.
+   * The file name the row shows as a chip, with the language's own icon. The
+   * row also shows the resolved absolute path under it; `primary` carries that
+   * path. Null when the call is not about a file.
    */
   file: string | null;
   /** For Edit/Write: the real +N/−N line counts ZCode shows next to the name. */
@@ -75,6 +75,33 @@ function fileNameOf(path: string): string | null {
   const trimmed = path.replace(/[\\/]+$/, "");
   const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   return cut < 0 ? trimmed : trimmed.slice(cut + 1);
+}
+
+/**
+ * The absolute path a file tool touched. The model may pass a path relative to
+ * the session's working directory (the project for coding, the vault for the
+ * other modes, matching `ToolContext::resolve` on the backend); the row always
+ * names the file the way the disk does. `~` paths stay as written — the renderer
+ * has no user home to expand them to. `..` and `.` collapse lexically, the same
+ * normalization the backend applies before opening the file.
+ */
+export function absoluteFilePath(path: string, root: string | null = null): string {
+  if (!path) return "";
+  if (path === "~" || path.startsWith("~/")) return path;
+  let joined: string;
+  if (path.startsWith("/")) joined = path;
+  else if (root) joined = `${root.replace(/\/+$/, "")}/${path}`;
+  else return path;
+  const segments: string[] = [];
+  for (const part of joined.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      segments.pop();
+      continue;
+    }
+    segments.push(part);
+  }
+  return `/${segments.join("/")}`;
 }
 
 /** The +N/−N of an edit's own strings, from a real line diff. */
@@ -167,24 +194,32 @@ export function stripAgentTrailer(output: string): string {
     .trimEnd();
 }
 
-/** The summary of one tool call; unknown tools fall back to their own name. */
+/**
+ * The summary of one tool call; unknown tools fall back to their own name.
+ * `fileRoot` is the session's working directory, used to resolve a relative
+ * file path so the row can show where the file really lives.
+ */
 export function toolSummary(
   name: string,
   input: unknown,
   running: boolean,
   appliedDiff?: AgentDiffRow[],
   appliedStats?: AgentDiffStats,
+  fileRoot: string | null = null,
 ): ToolSummary {
   const canonical = canonicalToolName(name);
   const inp = inputOf(input);
   const kind = (live: string, done: string) => (running ? live : done);
-  /** A file row: the path in full (tooltip), the name as the chip. */
-  const fileRow = (live: string, done: string, path: string): ToolSummary => ({
-    kind: kind(live, done),
-    primary: path,
-    file: fileNameOf(path),
-    diff: null,
-  });
+  /** A file row: the resolved absolute path, its file name as the chip. */
+  const fileRow = (live: string, done: string, path: string): ToolSummary => {
+    const absolute = absoluteFilePath(path, fileRoot);
+    return {
+      kind: kind(live, done),
+      primary: absolute,
+      file: fileNameOf(absolute),
+      diff: null,
+    };
+  };
   // An MCP call is named `mcp__server__tool`; the row reads "server · tool"
   // instead of the raw qualified name, which repeats the prefix on every row.
   const mcp = mcpToolName(name);

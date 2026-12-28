@@ -247,6 +247,8 @@ declare global {
       /** Mark the turn as live (the work section starts open). */
       busy?: boolean;
       width?: number;
+      /** The directory relative file paths resolve against (see `FileRootContext`). */
+      fileRoot?: string | null;
     }) => () => void;
     /**
      * Mount the real assistant transcript, so the rendered row order (prose at

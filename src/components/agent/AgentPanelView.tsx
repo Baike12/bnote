@@ -326,6 +326,11 @@ function ConversationBody({
   } = c;
 
   const goal = activeConv?.goal ?? null;
+  // The root the backend resolves relative tool paths against: the code
+  // project for a coding session, the open vault for every other mode. File
+  // rows show the resolved absolute path; see `FileRootContext`.
+  const vaultPath = useAppStore((s) => s.vaultPath);
+  const fileRoot = mode === "code" ? (codeProject?.path ?? null) : vaultPath;
   // The strip's buttons are the same actions as `/goal pause|resume|complete|clear`.
   const { goalAction } = goalActions;
   const quota = useProviderQuota(
@@ -412,6 +417,7 @@ function ConversationBody({
         scrollRef={scrollRef}
         entries={entries}
         busy={activeBusy}
+        fileRoot={fileRoot}
         reading={reading}
         viewMemory={viewMemory}
         visible={visible}

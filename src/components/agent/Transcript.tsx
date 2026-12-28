@@ -19,6 +19,7 @@ import { type ChatEntry } from "./model";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
 import { EntryRow } from "./transcriptTurn";
+import { FileRootContext } from "./transcriptCards";
 import { NO_EDIT } from "./transcriptTools";
 import { atEndAfterScroll, lastProgrammaticTop, setScrollTop } from "./panelScroll";
 import { buildTranscriptUnits, unitKey } from "./transcriptUnits";
@@ -111,12 +112,19 @@ export const AgentTranscript = memo(function AgentTranscript({
   visible = true,
   hostMoves = 0,
   atEndRef,
+  fileRoot = null,
 }: {
   /** Which conversation the view state belongs to (one entry per conversation). */
   conversationKey?: string;
   scrollRef: Ref<HTMLDivElement>;
   entries: ChatEntry[];
   busy: boolean;
+  /**
+   * The directory relative file paths in tool calls resolve against (the code
+   * project, or the vault for the other modes): the file rows show the
+   * absolute path the tools actually touched.
+   */
+  fileRoot?: string | null;
   /** The record is being read from disk: an empty list means "loading", not "new session". */
   reading?: boolean;
   welcome: ReactNode;
@@ -489,76 +497,78 @@ export const AgentTranscript = memo(function AgentTranscript({
 
   return (
     <DisclosureContext.Provider value={disclosureScope}>
-      <div className="agent-transcript-wrap">
-        <div className="agent-scroll" ref={scrollRef} onScroll={handleScroll}>
-          {entries.length === 0 ? (
-            reading ? (
-              <p className="agent-reading">正在读取会话…</p>
+      <FileRootContext.Provider value={fileRoot}>
+        <div className="agent-transcript-wrap">
+          <div className="agent-scroll" ref={scrollRef} onScroll={handleScroll}>
+            {entries.length === 0 ? (
+              reading ? (
+                <p className="agent-reading">正在读取会话…</p>
+              ) : (
+                welcome
+              )
             ) : (
-              welcome
-            )
-          ) : (
-            <>
-              {topSpacer > 0 && (
-                <div
-                  className="agent-unit-spacer"
-                  style={{ height: topSpacer }}
-                  aria-hidden="true"
-                />
-              )}
-              {units.slice(first, last + 1).map((unit) => {
-                const key = unitKey(unit);
-                const sliced = unit.blockStart !== undefined || unit.blockEnd !== undefined;
-                return (
+              <>
+                {topSpacer > 0 && (
                   <div
-                    className="agent-unit"
-                    key={`${conversationKey}:${key}`}
-                    data-unit-start={unit.start}
-                    data-unit-block={unit.blockStart ?? 0}
-                    data-unit-key={key}
-                    ref={observeUnit}
-                  >
-                    {entries.slice(unit.start, unit.end).map((entry, i) => {
-                      const index = unit.start + i;
-                      // A sliced assistant turn is drawn block by block across
-                      // consecutive units; only the unit's last entry is sliced.
-                      const split = sliced && index === unit.end - 1;
-                      return (
-                        <EntryRow
-                          key={index}
-                          entry={entry}
-                          index={index}
-                          rowKey={`${conversationKey}:${index}`}
-                          blockStart={split ? (unit.blockStart ?? 0) : undefined}
-                          blockEnd={split ? unit.blockEnd : undefined}
-                          streaming={busy && entry.role === "assistant" && entry.draft === true}
-                          forkable={allowFork && !busy}
-                          actions={actions}
-                          onFork={onFork}
-                          editable={editTarget === index}
-                          editing={editingIndex === index}
-                          onEdit={onEdit ?? NO_EDIT}
-                          agents={agents}
-                          onOpenAgent={onOpenAgent}
-                          onStopAgent={onStopAgent}
-                        />
-                      );
-                    })}
-                  </div>
-                );
-              })}
-              {bottomSpacer > 0 && (
-                <div
-                  className="agent-unit-spacer"
-                  style={{ height: bottomSpacer }}
-                  aria-hidden="true"
-                />
-              )}
-            </>
-          )}
+                    className="agent-unit-spacer"
+                    style={{ height: topSpacer }}
+                    aria-hidden="true"
+                  />
+                )}
+                {units.slice(first, last + 1).map((unit) => {
+                  const key = unitKey(unit);
+                  const sliced = unit.blockStart !== undefined || unit.blockEnd !== undefined;
+                  return (
+                    <div
+                      className="agent-unit"
+                      key={`${conversationKey}:${key}`}
+                      data-unit-start={unit.start}
+                      data-unit-block={unit.blockStart ?? 0}
+                      data-unit-key={key}
+                      ref={observeUnit}
+                    >
+                      {entries.slice(unit.start, unit.end).map((entry, i) => {
+                        const index = unit.start + i;
+                        // A sliced assistant turn is drawn block by block across
+                        // consecutive units; only the unit's last entry is sliced.
+                        const split = sliced && index === unit.end - 1;
+                        return (
+                          <EntryRow
+                            key={index}
+                            entry={entry}
+                            index={index}
+                            rowKey={`${conversationKey}:${index}`}
+                            blockStart={split ? (unit.blockStart ?? 0) : undefined}
+                            blockEnd={split ? unit.blockEnd : undefined}
+                            streaming={busy && entry.role === "assistant" && entry.draft === true}
+                            forkable={allowFork && !busy}
+                            actions={actions}
+                            onFork={onFork}
+                            editable={editTarget === index}
+                            editing={editingIndex === index}
+                            onEdit={onEdit ?? NO_EDIT}
+                            agents={agents}
+                            onOpenAgent={onOpenAgent}
+                            onStopAgent={onStopAgent}
+                          />
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+                {bottomSpacer > 0 && (
+                  <div
+                    className="agent-unit-spacer"
+                    style={{ height: bottomSpacer }}
+                    aria-hidden="true"
+                  />
+                )}
+              </>
+            )}
+          </div>
+          <ReadGuide />
         </div>
-        <ReadGuide />
-      </div>
+      </FileRootContext.Provider>
     </DisclosureContext.Provider>
   );
 });

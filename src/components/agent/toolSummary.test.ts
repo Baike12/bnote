@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  absoluteFilePath,
   canonicalToolName,
   isSilentTool,
   mcpToolName,
@@ -422,5 +423,65 @@ describe("invest research tools", () => {
     expect(toolSummary("invest_fund_flow", {}, false).kind).toBe("资金流向");
     expect(toolSummary("invest_events", {}, false).kind).toBe("事件");
     expect(toolSummary("read_skill", {}, false).kind).toBe("技能");
+  });
+});
+
+describe("file tools show the absolute path", () => {
+  const ROOT = "/Users/baike3/CodeRepo/h20-gpu";
+
+  it("resolves a relative path against the session root", () => {
+    expect(absoluteFilePath("docs/style-contract.md", ROOT)).toBe(`${ROOT}/docs/style-contract.md`);
+    expect(toolSummary("Write", { file_path: "docs/a.md" }, false, [], undefined, ROOT)).toEqual({
+      kind: "已写入",
+      primary: `${ROOT}/docs/a.md`,
+      file: "a.md",
+      diff: null,
+    });
+    expect(
+      toolSummary("Read", { file_path: "src/lib.rs" }, true, undefined, undefined, `${ROOT}/`)
+        .primary,
+    ).toBe(`${ROOT}/src/lib.rs`);
+    expect(
+      toolSummary(
+        "Edit",
+        { file_path: "./src/a.ts", old_string: "a", new_string: "b" },
+        false,
+        undefined,
+        undefined,
+        ROOT,
+      ).primary,
+    ).toBe(`${ROOT}/src/a.ts`);
+    expect(
+      toolSummary(
+        "NotebookEdit",
+        { notebook_path: "notes/n.ipynb" },
+        false,
+        undefined,
+        undefined,
+        ROOT,
+      ).primary,
+    ).toBe(`${ROOT}/notes/n.ipynb`);
+  });
+
+  it("keeps an absolute path as the model wrote it, normalized lexically", () => {
+    expect(
+      toolSummary("Read", { file_path: "/etc/hosts" }, false, [], undefined, ROOT).primary,
+    ).toBe("/etc/hosts");
+    expect(
+      toolSummary("Read", { file_path: "/a/b/../c/./d.md" }, false, [], undefined, ROOT).primary,
+    ).toBe("/a/c/d.md");
+    expect(absoluteFilePath("style-contract.md", null)).toBe("style-contract.md");
+    expect(absoluteFilePath("style-contract.md", "")).toBe("style-contract.md");
+    expect(absoluteFilePath("~/notes/a.md", ROOT)).toBe("~/notes/a.md");
+    expect(absoluteFilePath("", ROOT)).toBe("");
+  });
+
+  it("leaves the paths of non-file tools alone", () => {
+    expect(
+      toolSummary("Bash", { command: "cat docs/a.md" }, false, [], undefined, ROOT).primary,
+    ).toBe("cat docs/a.md");
+    expect(
+      toolSummary("Grep", { pattern: "a.md", path: "docs" }, false, [], undefined, ROOT).primary,
+    ).toBe("a.md");
   });
 });

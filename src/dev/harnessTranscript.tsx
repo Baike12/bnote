@@ -204,6 +204,7 @@ window.__mountAgentTranscript = (spec) => {
       scrollRef: createRef<HTMLDivElement>(),
       entries: [entry],
       busy: spec.busy ?? false,
+      fileRoot: spec.fileRoot ?? null,
       welcome: null,
       onFork: () => {},
       agents: createAgentCards(),
