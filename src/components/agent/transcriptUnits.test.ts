@@ -187,10 +187,10 @@ describe("buildTranscriptUnits", () => {
     }
   });
 
-  it("slices a restored long work run along its bounded folds", () => {
-    // The incident's shape: one continuous run of 95 thinking/tool steps is
-    // folded into WORK_BLOCK_MAX_STEPS-step chunks, and the turn's units slice
-    // those render blocks.
+  it("keeps one continuous work run as one block so its whole fold stays in one unit", () => {
+    // A long restored work run is a single fold (one block): the unit budget
+    // bounds the mounts between prose stretches and whole work runs, while
+    // the fold's lazy body keeps a collapsed long run out of the DOM.
     const turn = newTurn(0);
     for (let i = 0; i < 95; i += 1) {
       if (i % 2 === 0) appendThinking(turn, "想", i);
@@ -200,10 +200,10 @@ describe("buildTranscriptUnits", () => {
       entry("user"),
       { role: "assistant", text: turn.text, at: 0, items: null, turn },
     ];
-    expect(turnBlockCount(turn)).toBe(Math.ceil(95 / 8));
+    expect(turnBlockCount(turn)).toBe(1);
     const units = buildTranscriptUnits(entries);
+    expect(units).toEqual([{ start: 0, end: 2 }]);
     expect(renderedRows(units, entries)).toEqual(expectedRows(entries));
-    expect(maxRowsPerUnit(units, entries)).toBeLessThanOrEqual(UNIT_MAX_BLOCKS);
   });
 
   it("keeps the default budget small enough to bound a mounted window", () => {

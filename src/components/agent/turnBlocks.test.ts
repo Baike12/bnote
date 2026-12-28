@@ -7,7 +7,7 @@ import {
   newTurn,
   pushToolStep,
 } from "./model";
-import { WORK_BLOCK_MAX_STEPS, turnBlockCount, turnBlocks } from "./turnBlocks";
+import { turnBlockCount, turnBlocks } from "./turnBlocks";
 
 /** Visibility by kind: every text row is a message, only thinking/tools fold. */
 describe("turn blocks", () => {
@@ -92,7 +92,10 @@ describe("turn blocks", () => {
     expect(turnBlocks(turn).map((block) => block.kind)).toEqual(["text"]);
   });
 
-  it("folds a long work run into chunks of at most WORK_BLOCK_MAX_STEPS steps", () => {
+  it("folds a long work run into one fold, never a stack of per-chunk folds", () => {
+    // The 2026-12-28 regression: one continuous work run was chunked into
+    // separate folds every few steps, so a turn's intermediate work read as
+    // four summary rows plus a stray duration row instead of one fold.
     const turn = newTurn(0);
     const expected: string[] = [];
     for (let i = 0; i < 20; i += 1) {
@@ -104,24 +107,16 @@ describe("turn blocks", () => {
         expected.push(`tool:t${i}`);
       }
     }
-    expect(WORK_BLOCK_MAX_STEPS).toBeGreaterThan(0);
-    expect(WORK_BLOCK_MAX_STEPS).toBeLessThanOrEqual(12);
     const blocks = turnBlocks(turn);
-    expect(blocks.map((block) => block.kind)).toEqual(["work", "work", "work"]);
-    expect(blocks.map((block) => (block.kind === "work" ? block.steps.length : -1))).toEqual([
-      WORK_BLOCK_MAX_STEPS,
-      WORK_BLOCK_MAX_STEPS,
-      20 - WORK_BLOCK_MAX_STEPS * 2,
-    ]);
-    // Each chunk keeps its absolute first step index (disclosure keys) and
-    // together they preserve the run's steps in order.
-    expect(blocks.map((block) => (block.kind === "work" ? block.start : -1))).toEqual([0, 8, 16]);
-    const seen = blocks.flatMap((block) =>
-      block.kind === "work"
-        ? block.steps.map((step) => (step.kind === "tool" ? `tool:${step.id}` : step.kind))
-        : [],
-    );
+    expect(blocks.map((block) => block.kind)).toEqual(["work"]);
+    const work = blocks[0];
+    expect(work?.kind === "work" && work.start).toBe(0);
+    const seen =
+      work?.kind === "work"
+        ? work.steps.map((step) => (step.kind === "tool" ? `tool:${step.id}` : step.kind))
+        : [];
     expect(seen).toEqual(expected);
+    expect(turnBlockCount(turn)).toBe(1);
     expect(turnBlockCount(turn)).toBe(blocks.length);
   });
 

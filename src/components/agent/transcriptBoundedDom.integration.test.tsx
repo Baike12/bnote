@@ -11,12 +11,11 @@ import {
   pushToolStep,
   type ChatEntry,
 } from "./model";
-import { WORK_BLOCK_MAX_STEPS } from "./turnBlocks";
 import { UNIT_MAX_BLOCKS } from "./transcriptUnits";
 
 /**
- * The mounted transcript window is bounded by the unit budget and by the
- * folded work chunks, not by the turn's length.
+ * The mounted transcript window is bounded by the unit budget and by lazy
+ * fold bodies, not by the turn's length.
  *
  * The 2026-12-27 freeze: one restored turn with 81 assistant rounds mounted as
  * a single virtual unit, with every closed work fold's tool and thinking rows
@@ -24,8 +23,9 @@ import { UNIT_MAX_BLOCKS } from "./transcriptUnits";
  * IME caret-rect line walk over that DOM blocked the main thread for minutes.
  * jsdom has no layout engine, so this test locks the structural invariants
  * instead: a pathological turn mounts only the windowed units, each unit holds
- * at most UNIT_MAX_BLOCKS rendered blocks, one work fold holds at most
- * WORK_BLOCK_MAX_STEPS steps, and a collapsed fold's body is not in the DOM.
+ * at most UNIT_MAX_BLOCKS rendered blocks (a whole work run is one block and
+ * one fold), and a collapsed fold's body is not in the DOM while an open one
+ * shows its run's rows.
  */
 
 let root: Root | null = null;
@@ -133,30 +133,32 @@ describe("the transcript mounts a bounded window of a long turn", () => {
     expect(view.textContent).not.toContain(`step-${blocks - 1}`);
   });
 
-  it("keeps a collapsed work fold's rows out of the DOM for a long restored turn", () => {
-    // The incident's shape: one work run with dozens of rounds, settled, every
-    // fold collapsed. Previously every tool/thinking row stayed mounted inside
-    // the closed folds.
+  it("folds a long restored work run into one closed fold with its rows unmounted", () => {
+    // The incident's shape: one work run with dozens of rounds, settled. The
+    // whole run is ONE fold (all intermediate work together) whose closed body
+    // mounts nothing; the summary aggregates every tool and carries the clock.
     const entries: ChatEntry[] = [
       { role: "user", text: "做一个推理引擎教程", at: 0, items: null },
       oneLongRun(95),
     ];
     const view = mount(entries);
 
-    // 95 steps fold into chunks of at most WORK_BLOCK_MAX_STEPS.
-    const folds = view.querySelectorAll(".agent-turn-work");
-    expect(folds.length).toBe(Math.ceil(95 / WORK_BLOCK_MAX_STEPS));
-    for (const fold of folds) expect((fold as HTMLDetailsElement).open).toBe(false);
+    const folds = view.querySelectorAll<HTMLDetailsElement>("details.agent-turn-work");
+    expect(folds.length).toBe(1);
+    expect(folds[0]!.open).toBe(false);
+    expect(folds[0]!.querySelector("summary")?.textContent).toContain("已执行 47 命令");
+    expect(folds[0]!.querySelector("summary")?.textContent).toContain("1 分 30 秒");
     // No collapsed fold has mounted a thinking block or tool card.
     expect(view.querySelectorAll(".agent-tool").length).toBe(0);
     expect(view.querySelectorAll(".agent-thinking").length).toBe(0);
-    expect(view.querySelectorAll("details").length).toBe(folds.length);
+    expect(view.querySelectorAll("details").length).toBe(1);
     expect(view.textContent).toContain("最终回答");
   });
 
-  it("mounts only the live tail fold's rows while the long turn streams", () => {
-    // Streaming through a work round: the tail fold is open and draws its
-    // steps; the earlier folds are collapsed and their bodies are not mounted.
+  it("opens the one live work fold with all of its rows while the long turn streams", () => {
+    // Streaming through a work round: the single fold is the live tail and
+    // draws the whole run's steps (48 thinking + 47 tool rows), so opening it
+    // later shows the same complete process.
     const entries: ChatEntry[] = [
       { role: "user", text: "做一个推理引擎教程", at: 0, items: null },
       oneLongRun(95, true, false),
@@ -164,19 +166,14 @@ describe("the transcript mounts a bounded window of a long turn", () => {
     const view = mount(entries, true);
 
     const folds = view.querySelectorAll<HTMLDetailsElement>("details.agent-turn-work");
-    expect(folds.length).toBe(Math.ceil(95 / WORK_BLOCK_MAX_STEPS));
-    const open = Array.from(folds).filter((fold) => fold.open);
-    expect(open.length).toBe(1);
-    // The open fold is the live tail chunk: at most WORK_BLOCK_MAX_STEPS rows.
-    const rows = open[0]!.querySelectorAll(".agent-tool, .agent-thinking");
-    expect(rows.length).toBe(7);
-    expect(rows.length).toBeLessThanOrEqual(WORK_BLOCK_MAX_STEPS);
-    // No row from an earlier fold (steps 0..87) is mounted: the body holds
-    // exactly the tail chunk's 4 thinking rows and 3 tool rows.
-    expect(view.querySelectorAll(".agent-thinking").length).toBe(4);
-    expect(view.querySelectorAll(".agent-tool").length).toBe(3);
-    expect(view.textContent).not.toContain("想 0");
-    expect(view.textContent).toContain("step-89");
+    expect(folds.length).toBe(1);
+    expect(folds[0]!.open).toBe(true);
+    const rows = folds[0]!.querySelectorAll(".agent-tool, .agent-thinking");
+    expect(rows.length).toBe(95);
+    expect(view.querySelectorAll(".agent-thinking").length).toBe(48);
+    expect(view.querySelectorAll(".agent-tool").length).toBe(47);
+    expect(view.textContent).toContain("step-1");
+    expect(view.textContent).toContain("step-93");
   });
 
   it("renders the row's closing footer once, in the tail slice", () => {

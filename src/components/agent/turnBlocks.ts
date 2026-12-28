@@ -1,5 +1,6 @@
 /**
- * The rendered blocks of an assistant turn and their bounded-folding rules.
+ * The rendered blocks of an assistant turn: its collapsible work runs and the
+ * visible assistant text stretches between them.
  *
  * Kept beside the turn model (rather than inside it) so the turn's data
  * contract and its view projection each stay a small module.
@@ -26,37 +27,29 @@ export type TurnBlock =
     }
   | { kind: "text"; start: number; end: number };
 
-/**
- * Most steps one work fold holds. A long tool-driven turn keeps one fold per
- * run of bounded steps instead of a single fold holding every round: an open
- * fold mounts its rows, and a folded run must not stand between a 95-step turn
- * and an unbounded subtree (see the 2026-12-27 freeze in docs/TESTING.md).
- */
-export const WORK_BLOCK_MAX_STEPS = 8;
-
-/** Number of blocks `turnBlocks` produces: each text stretch plus each bounded work run. */
+/** Number of blocks `turnBlocks` produces: each text stretch plus each work run. */
 export function turnBlockCount(turn: Turn): number {
   let blocks = 0;
-  let run = 0;
+  let inWork = false;
   for (const step of turn.steps) {
     if (step.kind === "text") {
-      if (run > 0) {
-        blocks += Math.ceil(run / WORK_BLOCK_MAX_STEPS);
-        run = 0;
-      }
       blocks += 1;
-    } else {
-      run += 1;
+      inWork = false;
+    } else if (!inWork) {
+      blocks += 1;
+      inWork = true;
     }
   }
-  if (run > 0) blocks += Math.ceil(run / WORK_BLOCK_MAX_STEPS);
   return blocks;
 }
 
 /**
  * Split the turn into its work folds and the visible text messages between
- * them. A run of thinking/tool steps is folded in bounded chunks of
- * WORK_BLOCK_MAX_STEPS steps, so one fold holds a screenful of rows at most.
+ * them. All consecutive thinking/tool steps form one fold: a turn's whole
+ * intermediate work is one summary line the reader opens once, never a stack
+ * of per-chunk folds. A long run stays cheap while folded because the fold's
+ * body is built only while open (see `TurnWork`); virtual units slice at the
+ * block boundaries between text stretches and runs.
  */
 export function turnBlocks(turn: Turn): TurnBlock[] {
   const blocks: TurnBlock[] = [];
@@ -69,7 +62,7 @@ export function turnBlocks(turn: Turn): TurnBlock[] {
       blocks.push({ kind: "text", start: step.start, end: step.end });
       continue;
     }
-    if (!work || work.steps.length >= WORK_BLOCK_MAX_STEPS) {
+    if (!work) {
       work = { kind: "work", start: i, steps: [] };
       blocks.push(work);
     }

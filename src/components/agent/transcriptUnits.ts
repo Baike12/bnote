@@ -23,8 +23,9 @@ import { turnBlockCount } from "./turnBlocks";
 
 /**
  * Most blocks one virtual unit may render. Sized so a mounted window (the
- * viewport, a few units above and below) holds a bounded number of rows
- * regardless of how long the turn is; the gate test locks the ceiling.
+ * viewport, a few units above and below) holds a bounded number of rendered
+ * blocks — text stretches and whole work runs, whose rows mount only while
+ * their fold is open; the gate test locks the ceiling.
  */
 export const UNIT_MAX_BLOCKS = 8;
 
