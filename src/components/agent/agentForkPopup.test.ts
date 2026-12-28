@@ -68,6 +68,24 @@ describe("the popup collapses on Esc and is refocused by the fork shortcut", () 
     expect(panel).toContain("popupConversation.composerRef.current?.enterInsert();");
     expect(panel).toContain("focusPopup: popupConversation.focusInput");
   });
+
+  it("the slash-command shortcut invokes the skill picker in the open popup's composer", () => {
+    // While the auxiliary popup is open it owns the keyboard: Mod-/ must
+    // insert the slash and open the picker in the popup's box, never in the
+    // main composer behind it.
+    expect(panel).toContain("openPopupSlashCommands: popupConversation.openSlashCommands");
+    expect(panel).toContain("popupSuggestTrigger: popupConversation.suggestTrigger");
+    const slashAt = commands.indexOf('case "slash-command":');
+    const popupBranchAt = commands.indexOf("if (popupOpen) {", slashAt);
+    const popupOpenAt = commands.indexOf("openPopupSlashCommands();", slashAt);
+    const mainOpenAt = commands.indexOf("openSlashCommands();", slashAt);
+    expect(slashAt).toBeGreaterThan(-1);
+    expect(popupBranchAt).toBeGreaterThan(slashAt);
+    expect(popupOpenAt).toBeGreaterThan(popupBranchAt);
+    expect(mainOpenAt).toBeGreaterThan(popupOpenAt);
+    // Pressing it again while the popup's picker is open only refocuses it.
+    expect(commands.slice(slashAt, popupOpenAt)).toContain("focusPopup()");
+  });
 });
 
 describe("forked sessions route into the popup, leaving the main panel in place", () => {

@@ -20,6 +20,9 @@ export function usePanelCommands(args: {
   insertIntoInput: (block: string) => void;
   openSlashCommands: () => void;
   suggestTrigger: SuggestTrigger | null;
+  /** The popup's slash-command plumbing: the shortcut targets the popup while it is open. */
+  openPopupSlashCommands: () => void;
+  popupSuggestTrigger: SuggestTrigger | null;
   activeConv: Conv | null;
   parentConv: Conv | null;
   showToast: (msg: string) => void;
@@ -51,6 +54,8 @@ export function usePanelCommands(args: {
     insertIntoInput,
     openSlashCommands,
     suggestTrigger,
+    openPopupSlashCommands,
+    popupSuggestTrigger,
     activeConv,
     parentConv,
     showToast,
@@ -123,6 +128,15 @@ export function usePanelCommands(args: {
         focusInput();
         break;
       case "slash-command":
+        // The floating auxiliary popup owns the keyboard while it is open:
+        // the shortcut inserts the slash and opens the picker in the popup's
+        // composer, never in the main box behind it. Pressing it again while
+        // the picker is already open must not stack a second slash.
+        if (popupOpen) {
+          if (popupSuggestTrigger?.kind === "skill") focusPopup();
+          else openPopupSlashCommands();
+          break;
+        }
         // Pressing it again while the picker is already open must not stack a
         // second slash: it only puts the caret back into the box.
         if (suggestTrigger?.kind === "skill") focusInput();
@@ -209,6 +223,8 @@ export function usePanelCommands(args: {
     insertIntoInput,
     openSlashCommands,
     suggestTrigger,
+    openPopupSlashCommands,
+    popupSuggestTrigger,
     active,
     popupOpen,
     focusPopup,

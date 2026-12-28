@@ -605,6 +605,8 @@ export function AgentPanel({
     insertIntoInput: mainConversation.insertIntoInput,
     openSlashCommands: mainConversation.openSlashCommands,
     suggestTrigger: mainConversation.suggestTrigger,
+    openPopupSlashCommands: popupConversation.openSlashCommands,
+    popupSuggestTrigger: popupConversation.suggestTrigger,
     activeConv,
     parentConv,
     showToast,
