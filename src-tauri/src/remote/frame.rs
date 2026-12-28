@@ -337,8 +337,9 @@ impl RelayFrame {
             return Err(FrameError::new("BAD_FRAME", "payload length mismatch"));
         }
         // seq 0 is the handshake's: those frames are plaintext and carry no
-        // AEAD AAD. seq 1 is the encrypted `hs_confirm`; application messages
-        // start at 2. The E2E layer enforces the split.
+        // AEAD AAD. seq 1 is the encrypted `hs_confirm` (terminal → host) and
+        // `hs_ok` (host → terminal); application messages start at 2. The E2E
+        // layer enforces the split.
         Ok(())
     }
 }

@@ -466,11 +466,16 @@ impl Conn<'_> {
                 self.reject_handshake(device, &code, message, write).await;
                 return Ok(());
             }
-            self.send_plain(device, &keys::hs_ok(), write).await?;
+            // protocol/v2.md §6.3: `hs_ok` is AEAD-encrypted with `k_h2t` at
+            // seq 1 (the host half of the handshake's seq 1), not plaintext.
+            self.send_sealed(device, &session.keys.h2t, 1, &keys::hs_ok(), write)
+                .await?;
             let name = display_name(&session.name);
             if let Some(state) = self.devices.get_mut(device) {
                 state.established = true;
-                state.send_seq = 2;
+                // `send_app` increments before sending, so the first
+                // application message takes seq 2.
+                state.send_seq = 1;
                 state.keys = Some(session.keys);
                 state.name = name.clone();
             }
