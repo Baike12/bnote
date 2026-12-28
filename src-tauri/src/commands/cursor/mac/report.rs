@@ -35,13 +35,19 @@ fn request_registration(webview: &tauri::Webview, label: &str) {
     });
 }
 
+/// The cursor one report paints: the picture when it decodes, the reported CSS
+/// fallback shape otherwise — a `url(...)` cursor always names the shape the
+/// page wants when no usable image arrives.
+fn report_cursor(shape: &str, image: Option<&CursorImage>) -> *mut NSCursor {
+    image
+        .and_then(image_cursor)
+        .unwrap_or_else(|| shape_cursor(shape))
+}
+
 /// Stores one shape for the reporting page and paints it when the pointer is
 /// over that page.
 fn apply_report(label: &str, shape: &str, image: Option<&CursorImage>) {
-    let cursor_ptr = match image {
-        Some(image) => image_cursor(image).unwrap_or_else(|| shape_cursor("arrow")),
-        None => shape_cursor(shape),
-    };
+    let cursor_ptr = report_cursor(shape, image);
     let Some(cursor) =
         (unsafe { Retained::retain(cursor_ptr as *const NSCursor as *mut NSCursor) })
     else {
@@ -80,4 +86,9 @@ pub fn set_pointer_cursor(
     let app = webview.app_handle().clone();
     app.run_on_main_thread(move || apply_report(&label, &shape, image.as_ref()))
         .map_err(|error| format!("CURSOR_REPORT: {}", error))
+}
+
+#[cfg(test)]
+pub(crate) fn report_cursor_for_test(shape: &str, image: Option<&CursorImage>) -> *mut NSCursor {
+    report_cursor(shape, image)
 }

@@ -143,6 +143,38 @@ describe("cursorFromFacts — image cursors", () => {
     expect(shape("url(a.png 4 4, nonsense")).toBe("arrow");
   });
 
+  it("keeps the case of the picture's url", () => {
+    // A base64 data URL (how the build inlines the PDF highlight cursor) and a
+    // hashed asset path are both case-sensitive: lowercasing the declaration
+    // would fetch a picture that decodes to nothing and leave only the keyword.
+    const data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
+    const inline = cursorFromFacts(facts({ cursor: `url("${data}") 12 12, text` }));
+    expect(inline).toEqual({
+      kind: "image",
+      url: data,
+      hotX: 12,
+      hotY: 12,
+      fallback: "text",
+    });
+    const hashed = cursorFromFacts(
+      facts({ cursor: 'url("/assets/pdf-highlight-B_lzOk4a.png") 12 12, text' }),
+    );
+    expect(hashed.kind === "image" && hashed.url).toBe(
+      "http://localhost:1430/assets/pdf-highlight-B_lzOk4a.png",
+    );
+  });
+
+  it("still reads a keyword written in another case", () => {
+    const cursor = cursorFromFacts(facts({ cursor: "URL(a.png) 2 2, TEXT" }));
+    expect(cursor).toEqual({
+      kind: "image",
+      url: "http://localhost:1430/a.png",
+      hotX: 2,
+      hotY: 2,
+      fallback: "text",
+    });
+  });
+
   it("resolves a relative url against the document that declared it", () => {
     const cursor = cursorFromFacts(
       facts({

@@ -280,3 +280,5 @@ pub(crate) use cursors::{
 };
 #[cfg(test)]
 pub(crate) use install::pointer_inside_for_test;
+#[cfg(test)]
+pub(crate) use report::report_cursor_for_test;

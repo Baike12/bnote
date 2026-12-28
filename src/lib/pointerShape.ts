@@ -122,7 +122,7 @@ function keywordShape(keyword: string, facts: CursorFacts): CursorShape {
  * back to the trailing keyword.
  */
 function parseImageCursor(raw: string, base: string): PointerCursor | null {
-  const open = raw.indexOf("url(");
+  const open = raw.search(/url\(/i);
   if (open === -1) return null;
   const close = raw.indexOf(")", open);
   if (close === -1) return null;
@@ -165,15 +165,19 @@ function parseImageCursor(raw: string, base: string): PointerCursor | null {
 
 /** The cursor a set of facts resolves to. */
 export function cursorFromFacts(facts: CursorFacts): PointerCursor {
-  const raw = facts.cursor.trim().toLowerCase();
-  if (raw.startsWith("url(")) {
+  // Only the keyword is case-insensitive: a `url(...)` is case-sensitive (a
+  // base64 data URL, a hashed asset path), so the declaration keeps its case
+  // and the lowercased copy is used for keywords alone.
+  const raw = facts.cursor.trim();
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("url(")) {
     const image = parseImageCursor(raw, facts.base);
     if (image) return image;
     // A malformed image declaration keeps the keyword that follows it.
-    const tail = raw.split(",").pop()?.trim() ?? "";
+    const tail = lower.split(",").pop()?.trim() ?? "";
     return { kind: "shape", shape: keywordShape(tail, facts) };
   }
-  return { kind: "shape", shape: keywordShape(raw, facts) };
+  return { kind: "shape", shape: keywordShape(lower, facts) };
 }
 
 /**

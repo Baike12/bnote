@@ -229,6 +229,28 @@ fn image_cursors_from_the_page_are_deduplicated() {
     assert!(mac::image_cursor_for_test(&other).is_none());
 }
 
+/// A picture that does not decode leaves the shape the page named as the CSS
+/// fallback; the arrow it stranded on before was the visible symptom of a
+/// cursor URL the renderer had lowercased.
+#[test]
+fn an_undecodable_image_falls_back_to_the_reported_shape() {
+    let _guard = lock();
+    install();
+    let broken = CursorImage {
+        data: base64::engine::general_purpose::STANDARD.encode(b"not a picture"),
+        hot_x: 12.0,
+        hot_y: 12.0,
+    };
+    assert_eq!(
+        mac::report_cursor_for_test("text", Some(&broken)),
+        mac::shape_cursor_for_test("text")
+    );
+    assert_eq!(
+        mac::report_cursor_for_test("text", None),
+        mac::shape_cursor_for_test("text")
+    );
+}
+
 /// A synthetic move must only be posted while the pointer is inside the window
 /// it targets: a pointer on another screen or over another app's window must be
 /// left to the window that owns it, or the re-hit-test would decide the cursor
