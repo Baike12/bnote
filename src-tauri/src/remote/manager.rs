@@ -84,6 +84,7 @@ impl RemoteManager {
         }
         let data_dir = app.state::<crate::state::AppState>().data_dir();
         let identity = match tauri::async_runtime::spawn_blocking(move || {
+            let _ = settings::sync_recent_projects(&data_dir);
             settings::ensure_identity(&data_dir)
         })
         .await

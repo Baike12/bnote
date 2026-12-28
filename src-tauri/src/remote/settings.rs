@@ -346,6 +346,58 @@ pub fn save_allowed_projects(
     Ok(settings)
 }
 
+/// Adds a project the desktop just opened to the phone's allowlist while
+/// remote access is enabled, so `bnote` 里打开过的项目自动出现在手机上.
+pub fn remember_project(data_dir: &Path, root: &Path) -> Result<bool, String> {
+    let mut settings = load_settings(data_dir);
+    if !settings.enabled {
+        return Ok(false);
+    }
+    let Ok(path) = root.canonicalize() else {
+        return Ok(false);
+    };
+    let value = path.to_string_lossy().to_string();
+    if settings.allowed_projects.contains(&value) {
+        return Ok(false);
+    }
+    settings.allowed_projects.push(value);
+    save_settings(data_dir, &settings)?;
+    Ok(true)
+}
+
+/// Backfills the allowlist from the desktop's recently opened code projects
+/// (`config.json` → `recentCodeProjects`). Runs whenever remote access is
+/// enabled, so projects opened before enabling are visible on the phone too.
+pub fn sync_recent_projects(data_dir: &Path) -> Result<bool, String> {
+    let Ok(raw) = std::fs::read_to_string(data_dir.join("config.json")) else {
+        return Ok(false);
+    };
+    let Ok(config) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(false);
+    };
+    let Some(recent) = config.get("recentCodeProjects").and_then(|v| v.as_array()) else {
+        return Ok(false);
+    };
+    let mut settings = load_settings(data_dir);
+    let mut changed = false;
+    for item in recent {
+        let Some(path) = item.as_str() else { continue };
+        let Ok(path) = std::fs::canonicalize(path.trim()) else {
+            continue;
+        };
+        let value = path.to_string_lossy().to_string();
+        if value.is_empty() || settings.allowed_projects.contains(&value) {
+            continue;
+        }
+        settings.allowed_projects.push(value);
+        changed = true;
+    }
+    if changed {
+        save_settings(data_dir, &settings)?;
+    }
+    Ok(changed)
+}
+
 /// Resolves a project id to a canonical path, but only when it is on the
 /// allowlist. The phone never sends a path.
 pub fn allowed_project(data_dir: &Path, project_id: &str) -> Option<PathBuf> {
@@ -535,6 +587,55 @@ mod tests {
 
         // A path, not an id, is never accepted.
         assert!(allowed_project(&dir, &project.to_string_lossy()).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opened_projects_join_allowlist_and_recent_projects_backfill() {
+        let dir = temp_dir("opened");
+        let project = dir.join("proj");
+        let other = dir.join("other");
+        std::fs::create_dir_all(&project).expect("proj");
+        std::fs::create_dir_all(&other).expect("other");
+        let canonical = project
+            .canonicalize()
+            .expect("canonical")
+            .to_string_lossy()
+            .to_string();
+        let canonical_other = other
+            .canonicalize()
+            .expect("canonical")
+            .to_string_lossy()
+            .to_string();
+
+        // Disabled: opening a project does not touch the allowlist.
+        assert!(!remember_project(&dir, &project).expect("disabled"));
+        assert!(load_settings(&dir).allowed_projects.is_empty());
+
+        let mut s = load_settings(&dir);
+        s.enabled = true;
+        save_settings(&dir, &s).expect("enable");
+        assert!(remember_project(&dir, &project).expect("remember"));
+        assert_eq!(
+            load_settings(&dir).allowed_projects,
+            vec![canonical.clone()]
+        );
+        assert!(!remember_project(&dir, &project).expect("already listed"));
+
+        let config = serde_json::json!({
+            "recentCodeProjects": [
+                project.to_string_lossy(),
+                other.to_string_lossy(),
+                "/definitely/missing"
+            ]
+        });
+        std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
+        assert!(sync_recent_projects(&dir).expect("sync"));
+        let list = load_settings(&dir).allowed_projects;
+        assert_eq!(list.len(), 2);
+        assert!(list.contains(&canonical));
+        assert!(list.contains(&canonical_other));
+        assert!(!sync_recent_projects(&dir).expect("idempotent"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

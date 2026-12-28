@@ -317,7 +317,7 @@ export function RemoteTab() {
 
       <SettingsCard
         title="允许的项目"
-        desc="手机只能看到并驱动这里列出的代码项目；路径在 Mac 上解析，手机只收到不透明的项目 id。"
+        desc="在 bnote 中打开过的项目会自动加入这里，也可手动添加或移除；手机只能看到并驱动这里列出的代码项目，路径在 Mac 上解析，手机只收到不透明的项目 id。"
       >
         {status.allowedProjects.length === 0 ? (
           <div className="settings-empty">还没有允许的项目</div>

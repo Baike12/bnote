@@ -27,6 +27,12 @@ struct GitStatusEvent {
 #[tauri::command]
 pub async fn code_open_project(app: AppHandle, root: String) -> CmdResult<CodeProjectInfo> {
     let root = canonical_root(&root)?;
+    // A project opened in bnote joins the phone's allowlist while remote
+    // access is on, so the phone lists everything the desktop has opened.
+    let data_dir = app.state::<crate::state::AppState>().data_dir();
+    if let Err(error) = crate::remote::settings::remember_project(&data_dir, &root) {
+        eprintln!("[bnote] remember remote project failed: {error}");
+    }
     // Images in the project are rendered through the asset protocol, scoped to
     // this repository (see `paths::allow_asset_dir`).
     crate::paths::allow_asset_dir(&app, &root);
