@@ -52,7 +52,7 @@ function mount(tool: ToolRecord, fileRoot: string | null, open = false): HTMLDiv
 }
 
 describe("a file tool row's path", () => {
-  it("shows a relative Write path as absolute under the file name", () => {
+  it("shows a relative Write path as absolute after the file name", () => {
     const card = mount(
       {
         id: "t1",

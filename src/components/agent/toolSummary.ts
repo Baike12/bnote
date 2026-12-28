@@ -17,8 +17,8 @@ export interface ToolSummary {
   primary: string;
   /**
    * The file name the row shows as a chip, with the language's own icon. The
-   * row also shows the resolved absolute path under it; `primary` carries that
-   * path. Null when the call is not about a file.
+   * row also shows the resolved absolute path right after it; `primary`
+   * carries that path. Null when the call is not about a file.
    */
   file: string | null;
   /** For Edit/Write: the real +N/−N line counts ZCode shows next to the name. */

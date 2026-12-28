@@ -262,14 +262,14 @@ export function agentToolSearchSilent(): BoxScenario {
 
 /**
  * A file tool row shows the absolute path it touched: the resolved path sits
- * on its own line under the file name, wraps inside the row instead of
- * overflowing the panel, and keeps the chip's name line above it.
+ * right after the file name on the same line, wraps inside the row instead of
+ * overflowing the panel, and keeps the chip's name line leading it.
  */
 export function agentToolAbsolutePath(): BoxScenario {
   const root = "/Users/baike3/CodeRepo/h20-gpu";
   return {
     id: "agent-tool-absolute-path",
-    title: "file tool rows show the resolved absolute path under the file name",
+    title: "file tool rows show the resolved absolute path after the file name",
     async run(ctx) {
       const unmount = window.__mountAgentTranscript({
         width: 520,
@@ -312,7 +312,12 @@ export function agentToolAbsolutePath(): BoxScenario {
       ctx.visible("absolute path visible", pathBox, 80, 8);
       ctx.inside("absolute path inside the tool row", pathBox, tool, 1);
       ctx.inside("absolute path stays inside the summary", pathBox, summary, 1);
-      ctx.above("file name line sits above the absolute path", head, pathBox, 0);
+      ctx.leftOf("absolute path sits after the file name", head, pathBox, 0);
+      ctx.check(
+        "file name and absolute path share one line",
+        pathBox.top < head.bottom - 2 && pathBox.bottom > head.top + 2,
+        `name ${head.top.toFixed(1)}–${head.bottom.toFixed(1)}, path ${pathBox.top.toFixed(1)}–${pathBox.bottom.toFixed(1)}`,
+      );
       ctx.widthBetween("absolute path stays within the panel", pathBox, 80, 520);
       ctx.check(
         "the full path is readable text, not ellipsized",

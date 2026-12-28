@@ -1731,26 +1731,30 @@
 }
 
 /* The file a tool row touched: the language's own icon and file name, with
-   the resolved absolute path on its own line below so the reader always sees
-   where the write or read landed (a tooltip alone hides it). The path wraps
-   instead of ellipsizing: the whole path is the point. A chip is a label, not
-   a button — the row already opens what it has to show. */
+   the resolved absolute path right after it on the same line so the reader
+   always sees where the write or read landed (a tooltip alone hides it). The
+   path wraps beside the name instead of ellipsizing: the whole path is the
+   point. A chip is a label, not a button — the row already opens what it has
+   to show. */
 .agent-file {
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
+  align-items: baseline;
+  gap: 7px;
   min-width: 0;
   flex: 0 1 auto;
 }
+/* The icon centers on the line while the name carries the head's baseline, so
+   the path's baseline meets the name's, not the image's bottom edge. */
 .agent-file-head {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 5px;
   min-width: 0;
   max-width: 100%;
+  flex-shrink: 0;
 }
 .agent-file-icon {
+  align-self: center;
   width: 14px;
   height: 14px;
   flex-shrink: 0;
@@ -1766,9 +1770,8 @@
   color: var(--text);
 }
 .agent-file-path {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 100%;
-  padding-left: 19px;
   font-family: var(--font-mono);
   font-size: calc(var(--agent-text) * 0.68);
   line-height: 1.35;
