@@ -485,7 +485,7 @@ function quoteBox(
  */
 export function agentHighlightMarks(): BoxScenario {
   const quote = "可以被高亮";
-  const body = `第一段文字，${quote}的正文。\n\n第二段保持原样，确认标记只覆盖引用的文字。`;
+  const body = `第一段文字，${quote}的正文，见[链接](https://example.com)。\n\n第二段保持原样，确认标记只覆盖引用的文字。`;
   return {
     id: "agent-highlight-marks",
     title: "the highlight tool marks the quoted prose and switches the cursor",
@@ -534,12 +534,25 @@ export function agentHighlightMarks(): BoxScenario {
         "mark blends like a highlighter",
         ctx.computed(".agent-hl-mark", "mix-blend-mode") === "multiply",
       );
-      // The tool's heavier I-beam is the shared PDF highlight cursor.
-      const cursor = ctx.computed(".agent-md-text", "cursor");
+      // The tool's heavier I-beam is the shared PDF highlight cursor, and it
+      // covers the whole reading area: the scroller, the prose that inherits
+      // it, and the gaps between rows.
+      const cursor = ctx.computed(".agent-scroll", "cursor");
       ctx.check(
-        "the prose shows the highlight cursor while the tool is on",
+        "the reading area shows the highlight cursor while the tool is on",
         cursor.includes("pdf-highlight") && cursor.includes("12 12") && cursor.endsWith("text"),
         cursor,
+      );
+      ctx.check(
+        "the prose inherits the highlight cursor",
+        ctx.computed(".agent-md-text", "cursor") === cursor,
+        ctx.computed(".agent-md-text", "cursor"),
+      );
+      // A link inside the prose keeps its own hand.
+      ctx.check(
+        "links inside the prose keep their pointer",
+        ctx.computed(".agent-md-text a", "cursor") === "pointer",
+        ctx.computed(".agent-md-text a", "cursor"),
       );
     },
   };
@@ -568,6 +581,14 @@ export function agentHighlightToggle(): BoxScenario {
       ctx.check(
         "the button reports its pressed state",
         el?.getAttribute("aria-pressed") === "true",
+      );
+      // The click leaves the pointer on the button: the button itself has to
+      // show the tool's cursor, or nothing changes until the mouse moves.
+      const cursor = ctx.computed("[data-agent-highlight]", "cursor");
+      ctx.check(
+        "the active button shows the highlight cursor",
+        cursor.includes("pdf-highlight") && cursor.endsWith("text"),
+        cursor,
       );
       el?.click();
       ctx.check(

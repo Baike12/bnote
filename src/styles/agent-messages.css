@@ -316,9 +316,14 @@
   mix-blend-mode: multiply;
   pointer-events: none;
 }
-/* While the highlight tool is on, the prose carries the heavier I-beam; the
-   rest of the panel keeps its own cursors. */
-.agent-transcript-wrap.is-highlighting .agent-md-text {
+/* While the highlight tool is on, the whole transcript reading area carries
+   the heavier I-beam — the same contract as the PDF and web readers: a drag
+   starts on text, but the gaps between rows belong to the tool too, and an
+   arrow there would flip the pointer back and forth on every pass. Controls
+   inside the transcript (tool rows, copy buttons, links) declare their own
+   pointer cursor and keep it; the panel chrome outside the transcript keeps
+   its cursors as well. */
+.agent-transcript-wrap.is-highlighting .agent-scroll {
   cursor: var(--cursor-highlight);
 }
 .agent-md h1, .agent-md h2, .agent-md h3,

@@ -35,6 +35,19 @@ describe("cursor ownership", () => {
     expect(css).toContain("cursor: var(--cursor-highlight)");
   });
 
+  it("gives the agent highlight tool the same heavier I-beam across its reading area", () => {
+    const css = readAllCss();
+    // The whole transcript scroller, not just the prose blocks: the gaps
+    // between rows belong to the tool too (the PDF reader's rule is the same).
+    expect(css).toMatch(
+      /\.agent-transcript-wrap\.is-highlighting\s+\.agent-scroll\s*\{[^}]*cursor:\s*var\(--cursor-highlight\)/,
+    );
+    // The active header button keeps the tool's cursor right after the click.
+    expect(css).toMatch(
+      /\.agent-header\s+\.icon-btn\[data-agent-highlight\]\.is-active\s*\{[^}]*cursor:\s*var\(--cursor-highlight\)/,
+    );
+  });
+
   it("leaves no pen cursor on the annotation tools", () => {
     const content = READ_COMPONENT("src/components/study/ContentPane.tsx");
     const css = readAllCss();
