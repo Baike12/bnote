@@ -28,6 +28,10 @@
  */
 import { eventKeyName, parseBinding } from "@/commands/keys";
 import { collectCursorFacts } from "@/lib/pointerShape";
+import cursorHighlight from "@/assets/cursors/pdf-highlight.png?inline";
+import { previewHighlightRuntime } from "./previewHighlightRuntime";
+import { locateQuote, textPointAt } from "@/study/webAnnotations";
+import { mergeLineRects } from "@/study/pdfAnnotations";
 
 /** Sentinel used by both sides of the preview channel (HtmlPreview and the pointer owner listen for it). */
 export const PREVIEW_HEIGHT_FLAG = "__bnotePreview";
@@ -123,6 +127,10 @@ function previewScript(token: string, keys: string[]): string {
     'var d=e.data;if(!d||typeof d!=="object"||d[f]!==t)return;',
     'if(Array.isArray(d.keys)){var next=[];for(var i=0;i<d.keys.length;i++){var k=d.keys[i];if(typeof k==="string"&&k)next.push(k)}keys=next}',
     "});",
+    // The highlight runtime of this document: the frame owns the selection and
+    // the marks, the panel owns the stored list (see agent/htmlPreviewHighlight).
+    `var hl=(${source(previewHighlightRuntime)});`,
+    `hl({flag:f,token:t,locateQuote:${source(locateQuote)},textPointAt:${source(textPointAt)},mergeLineRects:${source(mergeLineRects)},cursorHighlight:${json(cursorHighlight)}});`,
     "})();<\/script>",
   ].join("");
 }

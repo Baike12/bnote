@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { agentPreviewForwardKeys } from "@/commands/keys";
 import { subscribeKeymap } from "@/commands/keybindingOverrides";
 import { regionFromTarget, runBoundKey, setActiveKeyRegion } from "@/commands/globalKeys";
 import { agentApi } from "@/lib/tauri";
 import { PREVIEW_HEIGHT_FLAG, wrapPreviewDocument } from "@/study/htmlPreview";
+import { codeFingerprint, htmlHighlights, type AgentHighlight } from "@/agent/highlights";
+import { AgentHighlightContext, type AgentHighlightApi } from "./AgentHighlights";
 import { knownPreviewHeight, rememberPreviewHeight } from "./htmlPreviewCache";
 import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 
@@ -19,11 +21,26 @@ function isTauriRuntime(): boolean {
   return "__TAURI_INTERNALS__" in window;
 }
 
-/** Hands the frame its current forwarded key list (the script matches against this). */
-function postPreviewKeys(frame: HTMLIFrameElement | null, token: string): void {
+/** The frame's whole input: the forwarded keys, its highlight anchors and the highlight tool's state. */
+interface FrameState {
+  keys: string[];
+  highlights: AgentHighlight[];
+  mode: "highlight" | null;
+}
+
+/** Hands the frame its current state (the script matches the keys and draws the highlights). */
+function postFrameState(frame: HTMLIFrameElement | null, token: string, state: FrameState): void {
   const target = frame?.contentWindow;
   if (!target) return;
-  target.postMessage({ [PREVIEW_HEIGHT_FLAG]: token, keys: agentPreviewForwardKeys() }, "*");
+  target.postMessage(
+    {
+      [PREVIEW_HEIGHT_FLAG]: token,
+      keys: state.keys,
+      highlights: state.highlights,
+      mode: state.mode,
+    },
+    "*",
+  );
 }
 
 /**
@@ -62,6 +79,29 @@ export function HtmlPreview({ code }: { code: string }) {
   // to the code that document was built from, which may already be superseded
   // when the report lands.
   const shown = useRef<{ token: string; code: string } | null>(null);
+  // Highlights live in the panel's store, keyed by this document's fingerprint:
+  // the frame reloads whenever the source changes or the row remounts, and
+  // the stored anchors are pushed into the fresh document.
+  const highlightsApi = useContext(AgentHighlightContext);
+  const codeId = useMemo(() => codeFingerprint(code), [code]);
+  const anchors = useMemo(
+    () =>
+      highlightsApi.annotations.filter((a) => a.target.kind === "html" && a.target.code === codeId),
+    [highlightsApi.annotations, codeId],
+  );
+  const pushRef = useRef<FrameState>({ keys: [], highlights: [], mode: null });
+  pushRef.current = {
+    keys: agentPreviewForwardKeys(),
+    highlights: anchors,
+    mode: highlightsApi.tool ? "highlight" : null,
+  };
+  // The message listener is subscribed once; it reaches the current store
+  // through a ref (the document it reports for is `shown.current.code`).
+  const reportRef = useRef<{ code: string; setHtml: AgentHighlightApi["setHtml"] }>({
+    code: codeId,
+    setHtml: highlightsApi.setHtml,
+  });
+  reportRef.current = { code: codeId, setHtml: highlightsApi.setHtml };
 
   // A new source starts from its own remembered height, not the old block's.
   useEffect(() => {
@@ -96,6 +136,15 @@ export function HtmlPreview({ code }: { code: string }) {
       const record = data as Record<string, unknown>;
       const current = shown.current;
       if (current === null || record[PREVIEW_HEIGHT_FLAG] !== current.token) return;
+      if (Array.isArray(record.highlights)) {
+        // The frame owns the highlight list of its document (it created or
+        // removed one); the panel persists what it reports.
+        reportRef.current.setHtml(
+          reportRef.current.code,
+          htmlHighlights(reportRef.current.code, record.highlights),
+        );
+        return;
+      }
       if (record.focus === true) {
         const region = regionFromTarget(rootRef.current);
         if (region) setActiveKeyRegion(region);
@@ -125,11 +174,20 @@ export function HtmlPreview({ code }: { code: string }) {
     if (!loaded) return;
     const push = () => {
       const current = shown.current;
-      if (current) postPreviewKeys(frameRef.current, current.token);
+      if (current) postFrameState(frameRef.current, current.token, pushRef.current);
     };
     push();
     return subscribeKeymap(push);
   }, [loaded]);
+
+  // The highlight list and the tool switch reach the live frame the same way:
+  // a highlight added in the prose of this message, a removal, or the tool
+  // being turned on or off while the preview is on screen.
+  useEffect(() => {
+    const current = shown.current;
+    if (!loaded || !current) return;
+    postFrameState(frameRef.current, current.token, pushRef.current);
+  }, [loaded, anchors, highlightsApi.tool]);
 
   // A late height (a first measurement, a reflow after a column resize) moves
   // every row below the block; the enclosing scroll container pays it in
@@ -173,7 +231,7 @@ export function HtmlPreview({ code }: { code: string }) {
             title="HTML 预览"
             onLoad={() => {
               const current = shown.current;
-              if (current) postPreviewKeys(frameRef.current, current.token);
+              if (current) postFrameState(frameRef.current, current.token, pushRef.current);
             }}
           />
         ) : (

@@ -411,6 +411,7 @@ export function EntryFooter({
 export const EntryRow = memo(function EntryRow({
   entry,
   index,
+  hlEntry,
   rowKey,
   blockStart,
   blockEnd,
@@ -427,6 +428,8 @@ export const EntryRow = memo(function EntryRow({
 }: {
   entry: ChatEntry;
   index: number;
+  /** The entry's index among the stored messages; the highlight anchors of its prose point at it. */
+  hlEntry?: number;
   /** The row's stable identity (conversation + absolute index), for disclosure state. */
   rowKey: string;
   /**
@@ -527,6 +530,7 @@ export const EntryRow = memo(function EntryRow({
                       end={block.end}
                       citations={citations}
                       showSources={i === lastTextBlock}
+                      hlEntry={hlEntry}
                     />
                   );
                 }
@@ -549,11 +553,19 @@ export const EntryRow = memo(function EntryRow({
                       agents={agents}
                       onOpenAgent={onOpenAgent}
                       onStopAgent={onStopAgent}
+                      hlEntry={hlEntry}
                     />
                   </TurnWork>
                 );
               })
-            : entry.text && <AssistantText text={entry.text} citations={citations} showSources />}
+            : entry.text && (
+                <AssistantText
+                  text={entry.text}
+                  citations={citations}
+                  showSources
+                  hlEntry={hlEntry}
+                />
+              )}
           {turn?.error && showsTail && <div className="agent-error">{turn.error}</div>}
           {actions && !streaming && showsTail && entry.text.trim() !== "" && (
             <EntryFooter

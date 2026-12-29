@@ -19,6 +19,7 @@ import { type ChatEntry } from "./model";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
 import { EntryRow } from "./transcriptTurn";
+import { useAgentHighlights } from "./AgentHighlights";
 import { FileRootContext } from "./transcriptCards";
 import { NO_EDIT } from "./transcriptTools";
 import { atEndAfterScroll, lastProgrammaticTop, setScrollTop } from "./panelScroll";
@@ -163,6 +164,10 @@ export const AgentTranscript = memo(function AgentTranscript({
   // the harness) reads the same positions, so two mounts of one conversation
   // never disagree about where the reader was.
   const memory = viewMemory ?? agentTranscriptViews;
+  // The highlight tool is the transcript's own state: the prose carries the
+  // heavier I-beam while it is on (a CSS class on the scroller, so the cursor
+  // rule lives with the marks instead of with the panel chrome).
+  const { tool: highlightTool } = useAgentHighlights();
   const ownAtEndRef = useRef(true);
   const atEnd = atEndRef ?? ownAtEndRef;
 
@@ -173,6 +178,19 @@ export const AgentTranscript = memo(function AgentTranscript({
   );
 
   const units = useMemo(() => buildTranscriptUnits(entries), [entries]);
+  // Index of every entry among the stored messages: display-only notices are
+  // never written to the record, so they are not counted (the highlight
+  // anchors of a message point at this index, see agent/highlights).
+  const storedIndex = useMemo(() => {
+    const map = new Map<number, number>();
+    let stored = 0;
+    entries.forEach((entry, i) => {
+      if (entry.role === "notice") return;
+      map.set(i, stored);
+      stored += 1;
+    });
+    return map;
+  }, [entries]);
   const unitIndexByKey = useMemo(
     () => new Map(units.map((unit, index) => [unitKey(unit), index])),
     [units],
@@ -498,7 +516,7 @@ export const AgentTranscript = memo(function AgentTranscript({
   return (
     <DisclosureContext.Provider value={disclosureScope}>
       <FileRootContext.Provider value={fileRoot}>
-        <div className="agent-transcript-wrap">
+        <div className={`agent-transcript-wrap${highlightTool ? " is-highlighting" : ""}`}>
           <div className="agent-scroll" ref={scrollRef} onScroll={handleScroll}>
             {entries.length === 0 ? (
               reading ? (
@@ -537,6 +555,7 @@ export const AgentTranscript = memo(function AgentTranscript({
                             key={index}
                             entry={entry}
                             index={index}
+                            hlEntry={storedIndex.get(index)}
                             rowKey={`${conversationKey}:${index}`}
                             blockStart={split ? (unit.blockStart ?? 0) : undefined}
                             blockEnd={split ? unit.blockEnd : undefined}

@@ -180,6 +180,8 @@ declare global {
       width?: number;
       /** Conversation font scale (--agent-fs, 1 by default). */
       fontScale?: number;
+      /** The highlight tool is on (its button shows the active state). */
+      highlightTool?: boolean;
     }) => () => void;
     /** Mount the real agent composer over a fake panel (no backend), to measure the skill pill and hint. The host turns data-ready="1" once the prompt is set. */
     __mountAgentComposer: (spec?: {
@@ -252,6 +254,10 @@ declare global {
       width?: number;
       /** The directory relative file paths resolve against (see `FileRootContext`). */
       fileRoot?: string | null;
+      /** Highlights the panel would hold for this conversation (anchored to the single entry). */
+      highlights?: { quote: string; prefix?: string; suffix?: string; offset?: number }[];
+      /** The highlight tool is on. */
+      highlightTool?: boolean;
     }) => () => void;
     /**
      * Mount the real assistant transcript, so the rendered row order (prose at

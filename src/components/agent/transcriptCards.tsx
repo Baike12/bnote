@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useMemo } from "react";
+import { createContext, memo, useContext, useMemo, useRef } from "react";
 import { CodeProjectRef } from "@/state/appStore";
 import { useInvestStore } from "@/invest/store";
 import { HtmlPreview } from "@/components/agent/HtmlPreview";
@@ -18,6 +18,7 @@ import { todoFromInput } from "./todos";
 import { type AgentCards } from "./agentCards";
 import { type SubagentRun } from "./subagents";
 import { ToolRow } from "./transcriptTools";
+import { MdHighlightMarks } from "./AgentHighlights";
 
 /** The empty state: what this session is for, by mode. */
 export function AgentWelcome({
@@ -365,6 +366,7 @@ export const TextStep = memo(function TextStep({
   end,
   citations,
   showSources = false,
+  hlEntry,
 }: {
   turn: Turn;
   start: number;
@@ -372,9 +374,19 @@ export const TextStep = memo(function TextStep({
   citations: readonly CitationSource[];
   /** Draw the source list under the text (the turn's last message carries it). */
   showSources?: boolean;
+  /** The stored-message index this row belongs to (highlight target); absent = no highlights. */
+  hlEntry?: number;
 }) {
   const text = useMemo(() => turn.text.slice(start, end), [turn.text, start, end]);
-  return <AssistantText text={text} citations={citations} showSources={showSources} />;
+  return (
+    <AssistantText
+      text={text}
+      citations={citations}
+      showSources={showSources}
+      hlEntry={hlEntry}
+      hlStep={start}
+    />
+  );
 });
 
 /**
@@ -395,6 +407,7 @@ export function TurnSteps({
   agents,
   onOpenAgent,
   onStopAgent,
+  hlEntry,
 }: {
   turn: Turn;
   steps: TurnStep[];
@@ -408,6 +421,8 @@ export function TurnSteps({
   agents: AgentCards;
   onOpenAgent: (convKey: string) => void;
   onStopAgent: (run: SubagentRun) => void;
+  /** The stored-message index of the entry, for the highlight anchors of its prose. */
+  hlEntry?: number;
 }) {
   const tools = new Map(turn.tools.map((tool) => [tool.id, tool]));
   return (
@@ -435,6 +450,7 @@ export function TurnSteps({
               start={step.start}
               end={step.end}
               citations={citations}
+              hlEntry={hlEntry}
             />
           );
         }
@@ -460,12 +476,18 @@ export const AssistantText = memo(function AssistantText({
   text,
   citations,
   showSources = false,
+  hlEntry,
+  hlStep = 0,
 }: {
   text: string;
   /** The turn's numbered sources; when present, `[eN]` ids in `text` become these numbers. */
   citations?: readonly CitationSource[];
   /** Draw the source list under the text (the final answer; process prose stays bare). */
   showSources?: boolean;
+  /** The stored-message index this text belongs to; absent = the highlights are not drawn. */
+  hlEntry?: number;
+  /** The text step's start offset inside the turn; part of the highlight target. */
+  hlStep?: number;
 }) {
   // The parse (and KaTeX for every formula) is pure per text: without this it
   // re-runs for every row on every panel render — each composer keystroke, an
@@ -479,16 +501,32 @@ export const AssistantText = memo(function AssistantText({
     () => (showSources && citations ? citedIn(text, citations) : []),
     [showSources, text, citations],
   );
+  const mdRef = useRef<HTMLDivElement>(null);
   return (
     <>
-      <div className="agent-md">
+      <div
+        className="agent-md"
+        ref={mdRef}
+        data-hl-entry={hlEntry}
+        data-hl-step={hlEntry === undefined ? undefined : hlStep}
+      >
         {blocks.map((block, bi) => {
           if (block.kind === "html") return <HtmlPreview key={bi} code={block.code} />;
           if (block.kind === "mermaid") return <MermaidBlock key={bi} code={block.code} />;
           if (block.kind === "code")
             return <CodeBlock key={bi} code={block.code} lang={block.lang} />;
-          return <div key={bi} dangerouslySetInnerHTML={{ __html: block.html }} />;
+          // The prose blocks are the highlightable text stream of the message.
+          return (
+            <div
+              key={bi}
+              className="agent-md-text"
+              dangerouslySetInnerHTML={{ __html: block.html }}
+            />
+          );
         })}
+        {hlEntry !== undefined && (
+          <MdHighlightMarks entry={hlEntry} step={hlStep} containerRef={mdRef} text={numbered} />
+        )}
       </div>
       {sources.length > 0 && (
         <div className="agent-citations" aria-label="数据来源">

@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { renderAgentMarkdown } from "@/study/agentMarkdown";
 import { HtmlPreview } from "@/components/agent/HtmlPreview";
 import { AgentTranscript } from "@/components/agent/Transcript";
+import { AgentHighlightContext, type AgentHighlightApi } from "@/components/agent/AgentHighlights";
 import { createAgentCards } from "@/components/agent/agentCards";
 import { AgentTodos } from "@/components/agent/TodoPanel";
 import { SubagentRun } from "@/components/agent/subagents";
@@ -199,18 +200,46 @@ window.__mountAgentTranscript = (spec) => {
   };
 
   const root = createRoot(host);
+  // The highlight list the panel would hold for this conversation: a `md`
+  // anchor points at the stored-message index of the entry (0 here).
+  const annotations = (spec.highlights ?? []).map((h, i) => ({
+    id: `hl-${i}`,
+    target: { kind: "md" as const, entry: 0, step: 0 },
+    quote: h.quote,
+    prefix: h.prefix ?? "",
+    suffix: h.suffix ?? "",
+    offset: h.offset ?? 0,
+    createdAt: 1,
+  }));
+  const highlightsApi: AgentHighlightApi = {
+    tool: spec.highlightTool ?? false,
+    annotations,
+    addMd: (entryIndex, step, anchor) => {
+      host.dataset.lastAction = `add:${entryIndex}:${step}:${anchor.quote}`;
+    },
+    remove: (id) => {
+      host.dataset.lastAction = `remove:${id}`;
+    },
+    setHtml: (code, list) => {
+      host.dataset.lastAction = `html:${code}:${list.length}`;
+    },
+  };
   root.render(
-    createElement(AgentTranscript, {
-      scrollRef: createRef<HTMLDivElement>(),
-      entries: [entry],
-      busy: spec.busy ?? false,
-      fileRoot: spec.fileRoot ?? null,
-      welcome: null,
-      onFork: () => {},
-      agents: createAgentCards(),
-      onOpenAgent: () => {},
-      onStopAgent: () => {},
-    }),
+    createElement(
+      AgentHighlightContext.Provider,
+      { value: highlightsApi },
+      createElement(AgentTranscript, {
+        scrollRef: createRef<HTMLDivElement>(),
+        entries: [entry],
+        busy: spec.busy ?? false,
+        fileRoot: spec.fileRoot ?? null,
+        welcome: null,
+        onFork: () => {},
+        agents: createAgentCards(),
+        onOpenAgent: () => {},
+        onStopAgent: () => {},
+      }),
+    ),
   );
   return () => {
     root.unmount();

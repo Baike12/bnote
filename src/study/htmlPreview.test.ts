@@ -61,6 +61,25 @@ describe("wrapPreviewDocument", () => {
     expect(() => new Function(script)).not.toThrow();
   });
 
+  it("carries the highlight runtime of the preview frame", () => {
+    const doc = wrapPreviewDocument("<p>带权最小二乘</p>", "t1", []);
+    // The highlight runtime runs inside the frame (the panel cannot reach its
+    // DOM), with its own mark host, the anchor relocation helpers and the
+    // heavier I-beam as an inlined data URL.
+    expect(doc).toContain("function previewHighlightRuntime");
+    expect(doc).toContain("bnote-preview-hl-host");
+    expect(doc).toContain("agent-hl-mark");
+    expect(doc).toContain("function locateQuote");
+    expect(doc).toContain("function textPointAt");
+    expect(doc).toContain("function mergeLineRects");
+    expect(doc).toContain("data:image/png;base64");
+    // Still one inline script, parseable as JavaScript.
+    const open = doc.slice(0, -1).lastIndexOf("<script>");
+    expect(open).toBeLessThan(doc.lastIndexOf("</script>"));
+    const script = doc.slice(open + "<script>".length, doc.lastIndexOf("</script>"));
+    expect(() => new Function(script)).not.toThrow();
+  });
+
   it("measures the body's content-sized box, never the viewport it is given", () => {
     const doc = wrapPreviewDocument("<p>x</p>", "t", []);
     // `documentElement.scrollHeight` is floored by the iframe viewport, and the

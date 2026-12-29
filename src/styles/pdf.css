@@ -11,12 +11,8 @@
   flex-direction: column;
   min-height: 0;
   background: var(--bg1);
-  /* The one declaration of the highlight picture. The mode rules below only
-     reference it, so the image, its hot spot and its fallback cannot drift
-     apart between the reading area and the active tool button. */
-  --cursor-highlight:
-    url("../assets/cursors/pdf-highlight.png") 12 12,
-    text;
+  /* The highlight picture is declared once in tokens.css (`--cursor-highlight`);
+     the mode rules below only reference it. */
 }
 
 .pdf-toolbar {

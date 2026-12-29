@@ -248,7 +248,8 @@ export function flushWebAnnotations(): void {
   store.flush();
 }
 
-function hash53(text: string): string {
+/** A 53-bit string hash (base36): stable identities for file names and fingerprints, not cryptography. */
+export function hash53(text: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {

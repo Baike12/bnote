@@ -456,3 +456,124 @@ export function agentSkillChipAlign(): BoxScenario {
     },
   };
 }
+
+/** The client box of a text range over `quote` in the rendered prose (null when the text is not there). */
+function quoteBox(
+  quote: string,
+): { left: number; top: number; right: number; bottom: number } | null {
+  for (const block of document.querySelectorAll(".agent-md-text")) {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node as Text;
+      const at = (text.nodeValue ?? "").indexOf(quote);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(text, at);
+      range.setEnd(text, at + quote.length);
+      const rect = range.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+    }
+  }
+  return null;
+}
+
+/**
+ * The highlight tool in the agent panel: a mark covers exactly the quoted
+ * prose (the same box as the quote's own text range), the mark layer never
+ * intercepts the pointer, and the prose carries the heavier I-beam while the
+ * tool is on.
+ */
+export function agentHighlightMarks(): BoxScenario {
+  const quote = "可以被高亮";
+  const body = `第一段文字，${quote}的正文。\n\n第二段保持原样，确认标记只覆盖引用的文字。`;
+  return {
+    id: "agent-highlight-marks",
+    title: "the highlight tool marks the quoted prose and switches the cursor",
+    async run(ctx) {
+      const unmount = window.__mountAgentTranscript({
+        width: 520,
+        rows: [{ kind: "text", text: body }],
+        highlights: [{ quote }],
+        highlightTool: true,
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, ["#agent-transcript-host", ".agent-md-text", ".agent-hl-mark"]);
+
+      const mark = ctx.measure(".agent-hl-mark");
+      const prose = ctx.measure(".agent-md-text");
+      const md = ctx.measure(".agent-md");
+      ctx.visible("mark visible", mark, 20, 8);
+      ctx.inside("mark inside the prose block", mark, prose, 1);
+      ctx.inside("mark inside the message", mark, md, 1);
+
+      const quoteRange = quoteBox(quote);
+      if (!quoteRange) throw new Error("the quoted text is not in the prose");
+      ctx.check(
+        "mark starts where the quoted text starts",
+        Math.abs(mark.left - quoteRange.left) <= 2,
+        `mark ${mark.left.toFixed(1)}, quote ${quoteRange.left.toFixed(1)}`,
+      );
+      ctx.check(
+        "mark ends where the quoted text ends",
+        Math.abs(mark.right - quoteRange.right) <= 2,
+        `mark ${mark.right.toFixed(1)}, quote ${quoteRange.right.toFixed(1)}`,
+      );
+      ctx.check(
+        "mark covers the quoted line",
+        Math.abs(mark.top - quoteRange.top) <= 3 && Math.abs(mark.bottom - quoteRange.bottom) <= 3,
+        `mark ${mark.top.toFixed(1)}–${mark.bottom.toFixed(1)}, quote ${quoteRange.top.toFixed(1)}–${quoteRange.bottom.toFixed(1)}`,
+      );
+
+      // The mark layer is decoration: clicks and selections belong to the text.
+      ctx.check(
+        "mark layer ignores the pointer",
+        ctx.computed(".agent-hl-layer", "pointer-events") === "none" &&
+          ctx.computed(".agent-hl-mark", "pointer-events") === "none",
+      );
+      ctx.check(
+        "mark blends like a highlighter",
+        ctx.computed(".agent-hl-mark", "mix-blend-mode") === "multiply",
+      );
+      // The tool's heavier I-beam is the shared PDF highlight cursor.
+      const cursor = ctx.computed(".agent-md-text", "cursor");
+      ctx.check(
+        "the prose shows the highlight cursor while the tool is on",
+        cursor.includes("pdf-highlight") && cursor.includes("12 12") && cursor.endsWith("text"),
+        cursor,
+      );
+    },
+  };
+}
+
+/** The header button that switches the highlight tool, with its active state. */
+export function agentHighlightToggle(): BoxScenario {
+  return {
+    id: "agent-highlight-toggle",
+    title: "the header highlight button shows its active state and reports a click",
+    async run(ctx) {
+      const unmount = window.__mountAgentHeader({
+        convs: [{ key: "main", label: "主会话", parent: null, basedOn: "" }],
+        activeKey: "main",
+        width: 420,
+        highlightTool: true,
+      });
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, ["#agent-header-host", ".agent-header", "[data-agent-highlight]"]);
+      const button = ctx.measure("[data-agent-highlight]");
+      const header = ctx.measure(".agent-header");
+      ctx.visible("highlight button visible", button, 20, 20);
+      ctx.inside("highlight button inside the header", button, header, 1);
+      const el = ctx.element("[data-agent-highlight]");
+      ctx.check("the active tool is marked", el?.classList.contains("is-active") === true);
+      ctx.check(
+        "the button reports its pressed state",
+        el?.getAttribute("aria-pressed") === "true",
+      );
+      el?.click();
+      ctx.check(
+        "a click toggles the tool",
+        (quiet(ctx, "#agent-header-host")?.dataset.lastAction ?? "") === "highlight",
+      );
+    },
+  };
+}

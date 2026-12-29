@@ -194,6 +194,12 @@
   --pane-inset: 3px;
   --pane-head-h: 34px;
   --pane-foot-h: 26px;
+  /* The highlight tool's heavier I-beam (the PDF reader and the agent panel's
+     markdown share it). Declared once: every mode rule references the token,
+     so the picture, its hot spot and its text fallback cannot drift apart. */
+  --cursor-highlight:
+    url("../assets/cursors/pdf-highlight.png") 12 12,
+    text;
 }
 
 /* Light: every variable of the same name must be given here (the

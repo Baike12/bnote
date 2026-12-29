@@ -53,6 +53,9 @@ interface AgentHeaderProps {
   fontScale: number;
   onFontStep: (direction: 1 | -1) => void;
   onFontReset: () => void;
+  /** The highlight tool: while it is on, dragging over a reply highlights it. */
+  highlightTool: boolean;
+  onToggleHighlight: () => void;
 }
 
 export function AgentHeader({
@@ -68,6 +71,8 @@ export function AgentHeader({
   fontScale,
   onFontStep,
   onFontReset,
+  highlightTool,
+  onToggleHighlight,
 }: AgentHeaderProps) {
   // Only one overlay at a time: the session list or the font scale.
   const [open, setOpen] = useState<null | "conv" | "font">(null);
@@ -198,6 +203,21 @@ export function AgentHeader({
             </div>
           )}
         </div>
+        <button
+          className={`icon-btn${highlightTool ? " is-active" : ""}`}
+          title={
+            highlightTool
+              ? "退出高亮(Esc):恢复普通选择与复制"
+              : "高亮:在回复正文或 HTML 预览里拖选即高亮,点已有高亮取消"
+          }
+          aria-pressed={highlightTool}
+          data-agent-highlight=""
+          onClick={onToggleHighlight}
+        >
+          <span className="agent-highlight-glyph" aria-hidden="true">
+            ✎
+          </span>
+        </button>
         <button
           className={`icon-btn${historyOpen ? " is-active" : ""}`}
           title="历史会话(这份材料保存过的对话)"

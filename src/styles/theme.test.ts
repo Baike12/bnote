@@ -44,6 +44,8 @@ const GEOMETRIC_VARS = new Set([
   "--pane-inset",
   "--pane-head-h",
   "--pane-foot-h",
+  // A cursor image, not a color: the highlight tool's I-beam is the same in both themes.
+  "--cursor-highlight",
 ]);
 
 /** Strip block comments before parsing - variable names or colors mentioned in

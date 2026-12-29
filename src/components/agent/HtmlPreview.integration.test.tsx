@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerCommands } from "@/commands/registry";
 import { keyRegionOwner, setActiveKeyRegion } from "@/commands/globalKeys";
 import { applyOverrides } from "@/commands/keys";
+import { codeFingerprint, type AgentHighlight } from "@/agent/highlights";
+import { AgentHighlightContext, type AgentHighlightApi } from "./AgentHighlights";
 import { HtmlPreview } from "./HtmlPreview";
 import { clearPreviewHeights, knownPreviewHeight, rememberPreviewHeight } from "./htmlPreviewCache";
 
@@ -57,16 +59,32 @@ afterEach(async () => {
   host = null;
 });
 
-async function mount(code: string): Promise<HTMLDivElement> {
+async function mount(code: string, api?: AgentHighlightApi): Promise<HTMLDivElement> {
   host = document.createElement("div");
   // The preview always lives inside the Agent panel's key region.
   host.setAttribute("data-key-region", "agent");
   document.body.append(host);
   root = createRoot(host);
+  const preview = createElement(HtmlPreview, { code });
   await act(async () => {
-    root?.render(createElement(HtmlPreview, { code }));
+    root?.render(
+      api ? createElement(AgentHighlightContext.Provider, { value: api }, preview) : preview,
+    );
   });
   return host;
+}
+
+function highlightApi(
+  over: Partial<AgentHighlightApi> & { annotations?: readonly AgentHighlight[] } = {},
+): AgentHighlightApi {
+  return {
+    tool: false,
+    annotations: [],
+    addMd: () => {},
+    remove: () => {},
+    setHtml: () => {},
+    ...over,
+  };
 }
 
 /** The height token the frame was built with (the script's `t` literal). */
@@ -148,6 +166,81 @@ describe("HtmlPreview", () => {
       );
     });
     expect(ran).toEqual([]);
+  });
+
+  it("pushes the document's highlights and the tool mode into the frame", async () => {
+    const code = "<p>highlight me</p>";
+    const sent: Record<string, unknown>[] = [];
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLIFrameElement.prototype,
+      "contentWindow",
+    );
+    Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
+      configurable: true,
+      get: () => ({ postMessage: (data: Record<string, unknown>) => sent.push(data) }),
+    });
+    try {
+      const annotations: AgentHighlight[] = [
+        {
+          id: "h1",
+          target: { kind: "html", code: codeFingerprint(code) },
+          quote: "highlight",
+          prefix: "",
+          suffix: "",
+          offset: 0,
+          createdAt: 1,
+        },
+        {
+          id: "other",
+          target: { kind: "html", code: codeFingerprint("<p>another document</p>") },
+          quote: "highlight",
+          prefix: "",
+          suffix: "",
+          offset: 0,
+          createdAt: 1,
+        },
+      ];
+      await mount(code, highlightApi({ tool: true, annotations }));
+      const last = sent[sent.length - 1];
+      expect(last?.mode).toBe("highlight");
+      expect(last?.highlights).toEqual([expect.objectContaining({ id: "h1", quote: "highlight" })]);
+    } finally {
+      if (descriptor)
+        Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", descriptor);
+    }
+  });
+
+  it("hands a frame's highlight list to the panel store", async () => {
+    const code = "<p>highlight me</p>";
+    const calls: { code: string; list: AgentHighlight[] }[] = [];
+    await mount(
+      code,
+      highlightApi({
+        setHtml: (doc, list) => {
+          calls.push({ code: doc, list });
+        },
+      }),
+    );
+    const token = await tokenOfLatestDocument();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            __bnotePreview: token,
+            highlights: [{ id: "h1", quote: "highlight", prefix: "", suffix: "", offset: 0 }],
+          },
+        }),
+      );
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.code).toBe(codeFingerprint(code));
+    expect(calls[0]?.list[0]).toEqual(
+      expect.objectContaining({
+        id: "h1",
+        quote: "highlight",
+        target: { kind: "html", code: codeFingerprint(code) },
+      }),
+    );
   });
 
   it("claims the agent region when the user acts inside the frame", async () => {

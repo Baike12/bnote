@@ -1,5 +1,7 @@
 import {
+  useEffect,
   useMemo,
+  useState,
   type CSSProperties,
   type Dispatch,
   type RefObject,
@@ -18,6 +20,8 @@ import { stripImageTokens } from "@/agent/attachments";
 import type { AgentBinding } from "./agentBinding";
 import { openAgentLink } from "./agentLinks";
 import { AgentHeader } from "./AgentHeader";
+import { AgentHighlightProvider } from "./AgentHighlights";
+import { requestPointerResolve } from "@/lib/pointerOwner";
 import { AgentSuggest } from "./AgentSuggest";
 import { AgentTranscript, AgentWelcome } from "./Transcript";
 import { AgentTodos } from "./TodoPanel";
@@ -113,6 +117,23 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     onClosePopup,
   } = props;
   const activeConv = main.conv;
+  // The highlight tool: one switch for the panel, off by default (a reply is
+  // normally read and copied with the ordinary selection). Esc leaves it, the
+  // same way the PDF reader's highlight tool does.
+  const [highlightTool, setHighlightTool] = useState(false);
+  // The tool changes the cursor under a pointer that may not move (turning it
+  // on from the button, Esc turning it off): resolve the CSS again.
+  useEffect(() => {
+    requestPointerResolve();
+  }, [highlightTool]);
+  useEffect(() => {
+    if (!highlightTool) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setHighlightTool(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [highlightTool]);
 
   return (
     // The panel is portalled into the layout's column, so the layout's own
@@ -176,9 +197,12 @@ export function AgentPanelView(props: AgentPanelViewProps) {
           patchSettings({ agentFontScale: stepAgentFont(agentFontScale, direction) })
         }
         onFontReset={() => patchSettings({ agentFontScale: DEFAULT_AGENT_FONT })}
+        highlightTool={highlightTool}
+        onToggleHighlight={() => setHighlightTool((v) => !v)}
       />
       <ConversationBody
         c={main}
+        highlightTool={highlightTool}
         mode={mode}
         creativeMode={creativeMode}
         codeProject={codeProject}
@@ -200,6 +224,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
         >
           <ConversationBody
             c={popup}
+            highlightTool={highlightTool}
             mode={mode}
             creativeMode={creativeMode}
             codeProject={codeProject}
@@ -243,6 +268,7 @@ export function AgentPanelView(props: AgentPanelViewProps) {
 
 type ConversationBodyProps = {
   c: AgentConversationController;
+  highlightTool: boolean;
   mode: AgentBinding["kind"];
   creativeMode: boolean;
   codeProject: CodeProjectRef | null;
@@ -259,6 +285,7 @@ type ConversationBodyProps = {
 /** One conversation's transcript, strips, approval dock and composer. */
 function ConversationBody({
   c,
+  highlightTool,
   mode,
   creativeMode,
   codeProject,
@@ -412,27 +439,34 @@ function ConversationBody({
           </button>
         </div>
       )}
-      <AgentTranscript
-        conversationKey={transcriptViewKey(activeConv)}
+      <AgentHighlightProvider
+        convKey={activeConv?.key ?? ""}
+        transcriptPath={activeConv?.transcriptPath ?? null}
+        tool={highlightTool}
         scrollRef={scrollRef}
-        entries={entries}
-        busy={activeBusy}
-        fileRoot={fileRoot}
-        reading={reading}
-        viewMemory={viewMemory}
-        visible={visible}
-        hostMoves={hostMoves}
-        atEndRef={atEndRef}
-        allowFork={!activeConv?.agent}
-        onFork={forkFrom}
-        editTarget={editTargetIndex}
-        editingIndex={editing && editing.convKey === activeConv?.key ? editing.index : null}
-        onEdit={beginEdit}
-        agents={agentCards}
-        onOpenAgent={onOpenConv}
-        onStopAgent={stopAgent}
-        welcome={welcome}
-      />
+      >
+        <AgentTranscript
+          conversationKey={transcriptViewKey(activeConv)}
+          scrollRef={scrollRef}
+          entries={entries}
+          busy={activeBusy}
+          fileRoot={fileRoot}
+          reading={reading}
+          viewMemory={viewMemory}
+          visible={visible}
+          hostMoves={hostMoves}
+          atEndRef={atEndRef}
+          allowFork={!activeConv?.agent}
+          onFork={forkFrom}
+          editTarget={editTargetIndex}
+          editingIndex={editing && editing.convKey === activeConv?.key ? editing.index : null}
+          onEdit={beginEdit}
+          agents={agentCards}
+          onOpenAgent={onOpenConv}
+          onStopAgent={stopAgent}
+          welcome={welcome}
+        />
+      </AgentHighlightProvider>
       {/* A compaction running right now: the summary request is a full model
           call, so the wait gets a labelled strip instead of an unexplained
           pause behind the generating spinner. */}

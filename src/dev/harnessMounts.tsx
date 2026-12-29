@@ -689,6 +689,8 @@ window.__mountAgentHeader = (spec) => {
       fontScale,
       onFontStep: (direction: 1 | -1) => record(`font:${direction}`),
       onFontReset: () => record("font:reset"),
+      highlightTool: spec.highlightTool ?? false,
+      onToggleHighlight: () => record("highlight"),
     }),
   );
   return () => {

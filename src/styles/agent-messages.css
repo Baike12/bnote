@@ -290,7 +290,36 @@
    in em) scales with it as well; only headings, tables and code below are
    derived separately. */
 .agent-md {
+  /* Anchors the highlight mark layer to the message box (the marks are laid
+     out in the message's own coordinates and scroll with the text). */
+  position: relative;
   font-size: var(--agent-text);
+}
+/* The highlight tool's marks: one layer per message, one absolutely positioned
+   mark per line box of the quoted text. The layer never takes pointer events —
+   the panel hit-tests the marks itself, the same contract as the study
+   column's highlight tool. */
+.agent-hl-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.agent-hl-mark {
+  position: absolute;
+  display: block;
+  border-radius: 2px;
+  background: var(--pdf-anno);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+/* While the highlight tool is on, the prose carries the heavier I-beam; the
+   rest of the panel keeps its own cursors. */
+.agent-transcript-wrap.is-highlighting .agent-md-text {
+  cursor: var(--cursor-highlight);
 }
 .agent-md h1, .agent-md h2, .agent-md h3,
 .agent-md h4, .agent-md h5, .agent-md h6 {

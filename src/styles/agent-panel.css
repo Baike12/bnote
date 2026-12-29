@@ -107,6 +107,10 @@
   font-weight: 600;
   letter-spacing: -0.2px;
 }
+.agent-highlight-glyph {
+  font-size: 13px;
+  line-height: 1;
+}
 .agent-font-pop {
   position: absolute;
   top: 30px;
