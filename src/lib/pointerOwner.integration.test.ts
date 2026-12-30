@@ -280,6 +280,46 @@ describe("createPointerOwner", () => {
     });
   });
 
+  it("decodes an inlined data URL cursor without fetching it", async () => {
+    const { send, frames } = owner();
+    const fetchSpy = vi.fn(async () => {
+      throw new Error("blocked by connect-src");
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((target) => {
+      const style = originalComputedStyle(target);
+      const declaration =
+        target instanceof HTMLElement ? target.dataset.cursorDeclaration : undefined;
+      if (declaration) return { ...style, cursor: declaration } as CSSStyleDeclaration;
+      return style;
+    });
+    pointAt(imageElement('url("data:image/png;base64,AQID") 4 6, text'));
+    move();
+    frames.flush();
+    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    expect(send).toHaveBeenLastCalledWith({
+      shape: "text",
+      image: { data: "AQID", hotX: 4, hotY: 6 },
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the shape for a malformed data URL cursor", async () => {
+    const { send, frames } = owner();
+    vi.spyOn(window, "getComputedStyle").mockImplementation((target) => {
+      const style = originalComputedStyle(target);
+      const declaration =
+        target instanceof HTMLElement ? target.dataset.cursorDeclaration : undefined;
+      if (declaration) return { ...style, cursor: declaration } as CSSStyleDeclaration;
+      return style;
+    });
+    pointAt(imageElement('url("data:image/png;base64,@@@") 1 1, pointer'));
+    move();
+    frames.flush();
+    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    expect(send).toHaveBeenLastCalledWith({ shape: "pointer" });
+  });
+
   it("falls back to the shape when the image cannot be fetched", async () => {
     const { send, frames } = owner();
     vi.stubGlobal(

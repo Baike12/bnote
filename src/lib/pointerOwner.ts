@@ -192,16 +192,52 @@ function readFacts(value: unknown): CursorFacts | null {
   };
 }
 
-/** Fetches an image cursor once; a url that cannot be read falls back to the shape. */
+/**
+ * Decodes an inline `data:` URL into its bytes. The packaged build inlines the
+ * small cursor pictures into the stylesheet as `data:` URLs, and the app's CSP
+ * `connect-src` does not allow `data:`: fetching one is rejected in WKWebView
+ * and every image cursor would silently degrade to its text fallback. The
+ * picture is already in the page (img-src allows `data:`), so decode it locally
+ * instead of widening the network policy.
+ */
+function decodeDataUrl(url: string): Uint8Array | null {
+  if (!/^data:/i.test(url)) return null;
+  const comma = url.indexOf(",");
+  if (comma < 0) return null;
+  const meta = url.slice(5, comma);
+  const payload = url.slice(comma + 1);
+  if (meta.split(";").some((part) => part.trim().toLowerCase() === "base64")) {
+    try {
+      const binary = atob(payload.replace(/\s+/g, ""));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const text = decodeURIComponent(payload);
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i) & 0xff;
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads an image cursor once; a url that cannot be read falls back to the shape. */
 function loadImageBytes(url: string): Promise<Uint8Array | null> {
   const cached = imageBytes.get(url);
   if (cached) return cached;
-  const load = fetch(url)
-    .then(async (response) => {
-      if (!response.ok) return null;
-      return new Uint8Array(await response.arrayBuffer());
-    })
-    .catch(() => null);
+  const load = /^data:/i.test(url)
+    ? Promise.resolve(decodeDataUrl(url))
+    : fetch(url)
+        .then(async (response) => {
+          if (!response.ok) return null;
+          return new Uint8Array(await response.arrayBuffer());
+        })
+        .catch(() => null);
   imageBytes.set(url, load);
   return load;
 }
