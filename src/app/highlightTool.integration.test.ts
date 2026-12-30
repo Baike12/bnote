@@ -15,6 +15,7 @@ import {
 } from "@/commands/globalKeys";
 import { applyOverrides } from "@/commands/keys";
 import { setConfigSnapshot, useAppStore } from "@/state/appStore";
+import { DEFAULT_MAIN_COLUMNS, type MainColumn } from "@/study/layoutModel";
 import { registerHighlightSurface, type HighlightSurfaceSlot } from "./highlightTool";
 
 // One install for the whole file: the dispatcher adds window listeners and has
@@ -44,11 +45,28 @@ function metaEscape(target: Element): KeyboardEvent {
   return event;
 }
 
-function recorder(name: string, calls: string[], enabled = () => true): HighlightSurfaceSlot {
-  return { enabled, toggle: () => calls.push(name) };
+function recorder(
+  name: string,
+  calls: string[],
+  opts: { enabled?: () => boolean; active?: () => boolean } = {},
+): HighlightSurfaceSlot {
+  return {
+    enabled: opts.enabled ?? (() => true),
+    active: opts.active ?? (() => false),
+    toggle: () => calls.push(name),
+  };
 }
 
 const cleanups: Array<() => void> = [];
+
+function baseState() {
+  return {
+    modal: null,
+    studyContent: null,
+    mode: "notes" as const,
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS },
+  };
+}
 
 beforeEach(() => {
   Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
@@ -57,13 +75,21 @@ beforeEach(() => {
   setHotkeyRecording(false);
   setKeyModalOpen(false);
   setActiveKeyRegion("notes");
-  useAppStore.setState({ modal: null, studyContent: null });
+  useAppStore.setState(baseState());
 });
 
 afterEach(() => {
   for (const off of cleanups.splice(0).reverse()) off();
   document.body.replaceChildren();
 });
+
+function studyUrl(middle: MainColumn = "content"): void {
+  useAppStore.setState({
+    mode: "study",
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS, study: middle },
+    studyContent: { kind: "url", url: "https://example.com", title: "e" },
+  });
+}
 
 describe("the global highlight shortcut (Mod-Escape)", () => {
   it("toggles the Agent panel's highlight tool while the Agent region owns the keyboard", () => {
@@ -77,14 +103,18 @@ describe("the global highlight shortcut (Mod-Escape)", () => {
     expect(calls).toEqual(["agent"]);
   });
 
-  it("routes to the PDF or the web surface from the open study content in the reading region", () => {
+  it("routes to the PDF or the web surface while the content column is in the middle", () => {
     const content = region("reading");
     setActiveKeyRegion("reading");
     const calls: string[] = [];
     cleanups.push(registerHighlightSurface("pdf", recorder("pdf", calls)));
     cleanups.push(registerHighlightSurface("web", recorder("web", calls)));
+    cleanups.push(registerHighlightSurface("agent", recorder("agent", calls)));
 
-    useAppStore.setState({ studyContent: { kind: "pdf", path: "/v/a.pdf", title: "a" } });
+    useAppStore.setState({
+      mode: "study",
+      studyContent: { kind: "pdf", path: "/v/a.pdf", title: "a" },
+    });
     expect(metaEscape(content).defaultPrevented).toBe(true);
 
     useAppStore.setState({
@@ -94,10 +124,66 @@ describe("the global highlight shortcut (Mod-Escape)", () => {
     expect(calls).toEqual(["pdf", "web"]);
   });
 
-  it("passes the key through in a region that cannot be highlighted", () => {
+  it("the middle column decides even while the notes column owns the keyboard", () => {
     const notes = region("notes");
     const calls: string[] = [];
+    cleanups.push(registerHighlightSurface("web", recorder("web", calls)));
     cleanups.push(registerHighlightSurface("agent", recorder("agent", calls)));
+
+    studyUrl("content");
+    expect(metaEscape(notes).defaultPrevented).toBe(true);
+
+    studyUrl("agent");
+    expect(metaEscape(notes).defaultPrevented).toBe(true);
+    expect(calls).toEqual(["web", "agent"]);
+  });
+
+  it("the middle column decides even while the reading region owns the keyboard", () => {
+    const content = region("reading");
+    setActiveKeyRegion("reading");
+    const calls: string[] = [];
+    cleanups.push(registerHighlightSurface("web", recorder("web", calls, { active: () => true })));
+    cleanups.push(registerHighlightSurface("agent", recorder("agent", calls)));
+
+    studyUrl("agent");
+    const event = metaEscape(content);
+    expect(event.defaultPrevented).toBe(true);
+    expect(calls).toEqual(["agent"]);
+  });
+
+  it("exits an active highlight when the notes column holds the middle", () => {
+    const notes = region("notes");
+    const calls: string[] = [];
+    cleanups.push(
+      registerHighlightSurface("agent", recorder("agent", calls, { active: () => true })),
+    );
+    studyUrl("notes");
+
+    const event = metaEscape(notes);
+    expect(event.defaultPrevented).toBe(true);
+    expect(calls).toEqual(["agent"]);
+  });
+
+  it("passes the key through when the notes column holds the middle and nothing is active", () => {
+    const notes = region("notes");
+    const calls: string[] = [];
+    cleanups.push(registerHighlightSurface("web", recorder("web", calls)));
+    cleanups.push(registerHighlightSurface("agent", recorder("agent", calls)));
+    studyUrl("notes");
+
+    const event = metaEscape(notes);
+    expect(event.defaultPrevented).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("passes the key through when no highlight surface is on screen (notes mode)", () => {
+    const notes = region("notes");
+    useAppStore.setState({
+      mode: "notes",
+      studyContent: { kind: "url", url: "https://example.com", title: "e" },
+    });
+    const calls: string[] = [];
+    cleanups.push(registerHighlightSurface("web", recorder("web", calls)));
 
     const event = metaEscape(notes);
     expect(event.defaultPrevented).toBe(false);

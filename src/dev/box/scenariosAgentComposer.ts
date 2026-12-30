@@ -399,6 +399,104 @@ export function agentReadShade(): BoxScenario {
  * glyph boxes of both runs are the browser's own Range rects, so the check
  * fails on any padding/vertical-align change that moves one off the other.
  */
+/**
+ * The global highlight shortcut (⌘Esc) in the study three-column layout while
+ * the notes column owns the keyboard: the visible web reader takes the
+ * switch instead of the key being swallowed, and a second press leaves it.
+ */
+export function studyNotesHighlightShortcut(): BoxScenario {
+  return {
+    id: "study-notes-highlight-shortcut",
+    title: "⌘Esc targets whichever study column holds the middle, from the notes keyboard region",
+    async run(ctx) {
+      window.__installGlobalKeys();
+      const store = window.__store.getState();
+      const previousLock = store.settings.notesPositionLocked;
+      const previousTranslate = store.settings.studyTranslate;
+      const previousContent = store.studyContent;
+      const previousColumns = store.mainColumns;
+      ctx.cleanup(() => {
+        window.__store.getState().patchSettings({
+          notesPositionLocked: previousLock,
+          studyTranslate: previousTranslate,
+        });
+        window.__store.getState().setStudyContent(previousContent);
+        window.__store.setState({ mainColumns: previousColumns });
+      });
+      window.__store.getState().patchSettings({
+        notesPositionLocked: true,
+        studyTranslate: { enabled: true },
+      });
+      // Another scenario may have left the Agent column in the middle.
+      window.__store.setState({
+        mainColumns: { ...previousColumns, study: "content" },
+      });
+      const unmount = window.__mountStudyLayout();
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [".study-layout", ".study-right .editor-pane", ".content-pane"]);
+      window.__store.getState().setStudyContent({
+        kind: "url",
+        url: "https://example.com/",
+        title: "e",
+      });
+      await ctx.waitFor("web toolbar", () => ctx.element(".content-pane .pdf-tool-btn"));
+
+      const notes = ctx.element(".study-right .editor-pane");
+      if (!notes) throw new Error("notes column not found");
+      // The notes column owns the keyboard (the user typed there last).
+      notes.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      const press = () => {
+        const event = new KeyboardEvent("keydown", {
+          key: "Escape",
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        notes.dispatchEvent(event);
+        return event;
+      };
+      const highlightOn = () =>
+        Array.from(document.querySelectorAll(".content-pane .pdf-tool-btn")).some(
+          (button) =>
+            button.classList.contains("active") && (button.textContent ?? "").includes("高亮"),
+        );
+
+      const on = press();
+      ctx.check("the shortcut is consumed in the notes region", on.defaultPrevented);
+      await ctx.waitFor("the web highlight button turns on", highlightOn);
+      ctx.check(
+        "the Agent panel stays out of highlight mode",
+        !ctx.element(".agent-transcript-wrap")?.classList.contains("is-highlighting"),
+      );
+
+      const off = press();
+      ctx.check("the second press is consumed as well", off.defaultPrevented);
+      await ctx.waitFor("the web highlight button turns off", () => !highlightOn());
+
+      // Clicking the Agent panel puts it in the middle; the shortcut now
+      // targets its prose instead of the side reader.
+      const panel = ctx.element(".agent-panel");
+      if (!panel) throw new Error("agent panel not found");
+      panel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await ctx.waitFor("the Agent panel is the middle column", () =>
+        ctx.element(".study-layout")?.classList.contains("agent-focused"),
+      );
+      const agentOn = () =>
+        ctx.element(".agent-transcript-wrap")?.classList.contains("is-highlighting") ?? false;
+      const agentPress = press();
+      ctx.check(
+        "the shortcut is consumed with the Agent panel in the middle",
+        agentPress.defaultPrevented,
+      );
+      await ctx.waitFor("the Agent highlight tool turns on", agentOn);
+      ctx.check("the side web reader stays out of highlight mode", !highlightOn());
+      const agentOff = press();
+      ctx.check("the second Agent press is consumed as well", agentOff.defaultPrevented);
+      await ctx.waitFor("the Agent highlight tool turns off", () => !agentOn());
+    },
+  };
+}
+
 export function agentSkillChipAlign(): BoxScenario {
   return {
     id: "agent-skill-chip-align",
@@ -632,8 +730,13 @@ export function agentHighlightShortcut(): BoxScenario {
         panel.dispatchEvent(event);
         return event;
       };
-      // A pointer down claims the Agent region, then the shortcut arrives.
+      // Clicking the panel puts the Agent column in the middle (the shortcut
+      // targets the middle column); the pointer down claims the Agent region.
       panel.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      panel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await ctx.waitFor("the Agent panel is the middle column", () =>
+        ctx.element(".study-layout")?.classList.contains("agent-focused"),
+      );
 
       const on = send("Escape", true);
       ctx.check("the shortcut is consumed", on.defaultPrevented, "⌘Esc was not handled");

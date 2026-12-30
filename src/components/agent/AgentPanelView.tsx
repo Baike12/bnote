@@ -127,9 +127,10 @@ export function AgentPanelView(props: AgentPanelViewProps) {
     if (!active) return;
     return registerHighlightSurface("agent", {
       enabled: () => true,
+      active: () => highlightTool,
       toggle: () => setHighlightTool((v) => !v),
     });
-  }, [active]);
+  }, [active, highlightTool]);
   // The tool changes the cursor under a pointer that may not move (turning it
   // on or off from the button or ⌘Esc): resolve the CSS again.
   useEffect(() => {

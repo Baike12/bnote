@@ -430,9 +430,10 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
     () =>
       registerHighlightSurface("pdf", {
         enabled: () => annotationsLoaded,
+        active: () => tool === "highlight",
         toggle: () => toggleTool("highlight"),
       }),
-    [annotationsLoaded, toggleTool],
+    [annotationsLoaded, toggleTool, tool],
   );
 
   return (

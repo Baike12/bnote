@@ -1,56 +1,57 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_MAIN_COLUMNS, type MainColumn } from "@/study/layoutModel";
 import { useAppStore } from "@/state/appStore";
 import {
   canToggleHighlight,
-  highlightSurfaceFor,
   registerHighlightSurface,
   toggleHighlight,
   type HighlightSurfaceSlot,
 } from "./highlightTool";
 
-function recorder(name: string, calls: string[], enabled = () => true): HighlightSurfaceSlot {
+function recorder(
+  name: string,
+  calls: string[],
+  opts: { enabled?: () => boolean; active?: () => boolean } = {},
+): HighlightSurfaceSlot {
   return {
-    enabled,
+    enabled: opts.enabled ?? (() => true),
+    active: opts.active ?? (() => false),
     toggle: () => calls.push(name),
   };
 }
 
 const cleanups: Array<() => void> = [];
 
+function baseState() {
+  return {
+    modal: null,
+    studyContent: null,
+    mode: "notes" as const,
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS },
+  };
+}
+
 beforeEach(() => {
-  useAppStore.setState({ modal: null, studyContent: null });
+  useAppStore.setState(baseState());
 });
 
 afterEach(() => {
   for (const off of cleanups.splice(0).reverse()) off();
-  useAppStore.setState({ modal: null, studyContent: null });
+  useAppStore.setState(baseState());
 });
 
-describe("highlightSurfaceFor", () => {
-  it("targets the Agent panel in the Agent region whatever the content is", () => {
-    for (const kind of [null, "pdf", "url"] as const) {
-      expect(highlightSurfaceFor("agent", kind)).toBe("agent");
-    }
+function studyUrl(middle: MainColumn = "content"): void {
+  useAppStore.setState({
+    mode: "study",
+    mainColumns: { ...DEFAULT_MAIN_COLUMNS, study: middle },
+    studyContent: { kind: "url", url: "https://example.com", title: "e" },
   });
-
-  it("targets the open study content in the reading region", () => {
-    expect(highlightSurfaceFor("reading", "pdf")).toBe("pdf");
-    expect(highlightSurfaceFor("reading", "url")).toBe("web");
-    expect(highlightSurfaceFor("reading", null)).toBeNull();
-  });
-
-  it("has no target in the regions that cannot be highlighted", () => {
-    for (const region of ["notes", "project", "code", "browser", "invest", "global"] as const) {
-      expect(highlightSurfaceFor(region, "pdf")).toBeNull();
-      expect(highlightSurfaceFor(region, "url")).toBeNull();
-    }
-  });
-});
+}
 
 describe("routing the shortcut to a surface", () => {
   it("does nothing while no surface is registered", () => {
-    expect(canToggleHighlight("agent")).toBe(false);
-    expect(toggleHighlight("agent")).toBe(false);
+    expect(canToggleHighlight()).toBe(false);
+    expect(toggleHighlight()).toBe(false);
   });
 
   it("toggles the registered Agent surface and forgets it on cleanup", () => {
@@ -58,13 +59,13 @@ describe("routing the shortcut to a surface", () => {
     const off = registerHighlightSurface("agent", recorder("agent", calls));
     cleanups.push(off);
 
-    expect(canToggleHighlight("agent")).toBe(true);
-    expect(toggleHighlight("agent")).toBe(true);
+    expect(canToggleHighlight()).toBe(true);
+    expect(toggleHighlight()).toBe(true);
     expect(calls).toEqual(["agent"]);
 
     off();
-    expect(canToggleHighlight("agent")).toBe(false);
-    expect(toggleHighlight("agent")).toBe(false);
+    expect(canToggleHighlight()).toBe(false);
+    expect(toggleHighlight()).toBe(false);
     expect(calls).toEqual(["agent"]);
   });
 
@@ -75,55 +76,145 @@ describe("routing the shortcut to a surface", () => {
     cleanups.push(second);
 
     first();
-    expect(toggleHighlight("agent")).toBe(true);
+    expect(toggleHighlight()).toBe(true);
     expect(calls).toEqual(["second"]);
   });
 
   it("a surface that is not ready refuses the switch (the PDF while annotations load)", () => {
     const calls: string[] = [];
     let ready = false;
-    useAppStore.setState({ studyContent: { kind: "pdf", path: "/v/a.pdf", title: "a" } });
+    useAppStore.setState({
+      mode: "study",
+      studyContent: { kind: "pdf", path: "/v/a.pdf", title: "a" },
+    });
     cleanups.push(
-      registerHighlightSurface(
-        "pdf",
-        recorder("pdf", calls, () => ready),
-      ),
+      registerHighlightSurface("pdf", recorder("pdf", calls, { enabled: () => ready })),
     );
 
-    expect(canToggleHighlight("reading")).toBe(false);
-    expect(toggleHighlight("reading")).toBe(false);
+    expect(canToggleHighlight()).toBe(false);
+    expect(toggleHighlight()).toBe(false);
     expect(calls).toEqual([]);
 
     ready = true;
-    expect(canToggleHighlight("reading")).toBe(true);
-    expect(toggleHighlight("reading")).toBe(true);
+    expect(canToggleHighlight()).toBe(true);
+    expect(toggleHighlight()).toBe(true);
     expect(calls).toEqual(["pdf"]);
   });
 
-  it("picks the PDF or the web surface from the open content", () => {
+  it("study mode targets the PDF or web surface while the content column is in the middle", () => {
     const calls: string[] = [];
     cleanups.push(registerHighlightSurface("pdf", recorder("pdf", calls)));
     cleanups.push(registerHighlightSurface("web", recorder("web", calls)));
-
-    useAppStore.setState({ studyContent: { kind: "pdf", path: "/v/a.pdf", title: "a" } });
-    expect(toggleHighlight("reading")).toBe(true);
+    cleanups.push(registerHighlightSurface("agent", recorder("agent", calls)));
 
     useAppStore.setState({
-      studyContent: { kind: "url", url: "https://example.com", title: "e" },
+      mode: "study",
+      studyContent: { kind: "pdf", path: "/v/a.pdf", title: "a" },
     });
-    expect(toggleHighlight("reading")).toBe(true);
+    expect(toggleHighlight()).toBe(true);
 
-    useAppStore.setState({ studyContent: null });
-    expect(toggleHighlight("reading")).toBe(false);
+    studyUrl("content");
+    expect(toggleHighlight()).toBe(true);
     expect(calls).toEqual(["pdf", "web"]);
   });
 
-  it("only asks the surface of the focused region", () => {
+  it("study mode targets the Agent panel while the agent column is in the middle", () => {
     const calls: string[] = [];
+    cleanups.push(registerHighlightSurface("web", recorder("web", calls, { active: () => true })));
     cleanups.push(registerHighlightSurface("agent", recorder("agent", calls)));
-    useAppStore.setState({ studyContent: { kind: "url", url: "https://example.com", title: "e" } });
-    expect(toggleHighlight("notes")).toBe(false);
-    expect(canToggleHighlight("reading")).toBe(false);
+    studyUrl("agent");
+
+    expect(canToggleHighlight()).toBe(true);
+    expect(toggleHighlight()).toBe(true);
+    // The middle column wins over a tool that is still on in the side reader.
+    expect(calls).toEqual(["agent"]);
+  });
+
+  it("study mode refuses when the agent is in the middle but its slot is gone", () => {
+    const calls: string[] = [];
+    cleanups.push(registerHighlightSurface("web", recorder("web", calls)));
+    studyUrl("agent");
+
+    expect(canToggleHighlight()).toBe(false);
+    expect(toggleHighlight()).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("exits an active highlight when the notes column holds the middle", () => {
+    const calls: string[] = [];
+    const agentOn = { value: true };
+    const webOn = { value: false };
+    cleanups.push(
+      registerHighlightSurface("agent", recorder("agent", calls, { active: () => agentOn.value })),
+    );
+    cleanups.push(
+      registerHighlightSurface("web", recorder("web", calls, { active: () => webOn.value })),
+    );
+    studyUrl("notes");
+
+    expect(toggleHighlight()).toBe(true);
+    expect(calls).toEqual(["agent"]);
+
+    agentOn.value = false;
+    webOn.value = true;
+    expect(toggleHighlight()).toBe(true);
+    expect(calls).toEqual(["agent", "web"]);
+
+    agentOn.value = false;
+    webOn.value = false;
+    expect(canToggleHighlight()).toBe(false);
+  });
+
+  it("exits an active highlight when the middle content has no highlightable material", () => {
+    const calls: string[] = [];
+    let agentOn = true;
+    cleanups.push(
+      registerHighlightSurface("agent", recorder("agent", calls, { active: () => agentOn })),
+    );
+    useAppStore.setState({ mode: "study", mainColumns: { ...DEFAULT_MAIN_COLUMNS } });
+
+    expect(toggleHighlight()).toBe(true);
+    expect(calls).toEqual(["agent"]);
+
+    agentOn = false;
+    expect(toggleHighlight()).toBe(false);
+  });
+
+  it("falls back to exiting an active highlight when the middle reader's slot is missing", () => {
+    const calls: string[] = [];
+    cleanups.push(
+      registerHighlightSurface("agent", recorder("agent", calls, { active: () => true })),
+    );
+    studyUrl("content");
+    // No web slot registered: the active Agent tool can still be exited.
+
+    expect(toggleHighlight()).toBe(true);
+    expect(calls).toEqual(["agent"]);
+  });
+
+  it("outside study mode the Agent panel takes the shortcut whatever the parked content is", () => {
+    const calls: string[] = [];
+    cleanups.push(registerHighlightSurface("web", recorder("web", calls)));
+    cleanups.push(registerHighlightSurface("agent", recorder("agent", calls)));
+    useAppStore.setState({
+      mode: "notes",
+      studyContent: { kind: "url", url: "https://example.com", title: "e" },
+    });
+
+    expect(toggleHighlight()).toBe(true);
+    expect(calls).toEqual(["agent"]);
+  });
+
+  it("passes through with no visible surface (notes mode, only a parked web slot)", () => {
+    const calls: string[] = [];
+    cleanups.push(registerHighlightSurface("web", recorder("web", calls)));
+    useAppStore.setState({
+      mode: "notes",
+      studyContent: { kind: "url", url: "https://example.com", title: "e" },
+    });
+
+    expect(canToggleHighlight()).toBe(false);
+    expect(toggleHighlight()).toBe(false);
     expect(calls).toEqual([]);
   });
 
@@ -132,12 +223,12 @@ describe("routing the shortcut to a surface", () => {
     cleanups.push(registerHighlightSurface("agent", recorder("agent", calls)));
     useAppStore.setState({ modal: "settings" });
 
-    expect(canToggleHighlight("agent")).toBe(false);
-    expect(toggleHighlight("agent")).toBe(false);
+    expect(canToggleHighlight()).toBe(false);
+    expect(toggleHighlight()).toBe(false);
     expect(calls).toEqual([]);
 
     useAppStore.setState({ modal: null });
-    expect(toggleHighlight("agent")).toBe(true);
+    expect(toggleHighlight()).toBe(true);
     expect(calls).toEqual(["agent"]);
   });
 });

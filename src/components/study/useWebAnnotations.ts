@@ -58,6 +58,7 @@ export function useWebAnnotations(args: {
     if (content?.kind !== "url") return;
     return registerHighlightSurface("web", {
       enabled: () => true,
+      active: () => webToolRef.current === "highlight",
       toggle: () => toggleWebTool("highlight"),
     });
   }, [content, toggleWebTool]);

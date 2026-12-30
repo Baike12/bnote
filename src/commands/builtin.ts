@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { registerCommands, runCommand, type CommandDef } from "./registry";
-import { setActiveKeyRegion, activeKeyRegion } from "./globalKeys";
+import { setActiveKeyRegion } from "./globalKeys";
 import { canToggleHighlight, toggleHighlight } from "@/app/highlightTool";
 import { getView } from "@/editor/api";
 import {
@@ -54,11 +54,6 @@ import { perfStats, startFullTrace, stopFullTrace } from "@/perf/trace";
 /** Whether the middle column has a web page open (only then do the zoom keys take over ⌘= / ⌘- / ⌘0). */
 function hasWebPreview(): boolean {
   return useAppStore.getState().studyContent?.kind === "url";
-}
-
-/** The key region the global highlight shortcut acts on; node (the command-surface tests) has no document and therefore no region. */
-function highlightRegion() {
-  return typeof document === "undefined" ? null : activeKeyRegion();
 }
 
 /** The writer is the settings: ContentPane subscribes to it and pushes it into the native child webview (see setStudyPreviewZoom). */
@@ -508,23 +503,19 @@ const defs: CommandDef[] = [
     run: () => useAppStore.getState().patchSettings({ studyWebZoom: DEFAULT_WEB_ZOOM }),
   },
   {
-    // The global highlight-tool switch (⌘Esc by default): the focused region
-    // routes to its mounted surface (Agent panel prose/HTML previews, PDF
-    // reader, web page) — see app/highlightTool.ts. Outside a highlightable
-    // surface `when` is false, so the key passes through untouched.
+    // The global highlight-tool switch (⌘Esc by default): in study mode the
+    // middle column picks its surface (content reader or Agent panel), other
+    // shapes route to the Agent panel — see app/highlightTool.ts. When no
+    // surface can take it `when` is false and the key passes through.
     id: "view.toggle-highlight",
-    title: "切换高亮(当前区域:回复正文 / HTML 预览 / PDF / 网页)",
+    title: "切换高亮(中间栏:回复正文 / HTML 预览 / PDF / 网页)",
     category: "视图",
-    when: () => {
-      const region = highlightRegion();
-      return region !== null && canToggleHighlight(region);
-    },
+    when: () => canToggleHighlight(),
     // Turning the tool only changes the page CSS or pushes the annotation
     // mode to the child webview: the page keeps its keyboard.
     keepsPageFocus: true,
     run: () => {
-      const region = highlightRegion();
-      if (region !== null) toggleHighlight(region);
+      toggleHighlight();
     },
   },
   {
