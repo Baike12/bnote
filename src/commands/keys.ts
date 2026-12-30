@@ -171,6 +171,11 @@ export const DEFAULT_BINDINGS: Record<string, string | string[]> = {
   // region-navigation family (⌘⌥A/N/R/P) instead — "go somewhere" always
   // reads the same.
   "view.toggle-invest-mode": "Mod-Alt-i",
+  // The highlight tool of the focused surface (Agent panel prose / HTML
+  // preview, PDF / web page in the content column). Global: the target is the
+  // focused region, and the web page forwards the global layer back to the
+  // main window (see pageForwardKeys).
+  "view.toggle-highlight": "Mod-Escape",
   "view.zoom-in": "Mod-=",
   "view.zoom-out": "Mod--",
   "view.zoom-reset": "Mod-0",

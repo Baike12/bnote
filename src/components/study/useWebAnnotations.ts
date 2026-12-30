@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { pageForwardKeys } from "@/commands/keys";
-import { resolveBoundCommand, runBoundKey } from "@/commands/globalKeys";
+import { resolveBoundCommand, runBoundKey, setActiveKeyRegion } from "@/commands/globalKeys";
+import { registerHighlightSurface } from "@/app/highlightTool";
 import { agentApi, type StudyContent } from "@/lib/tauri";
 import { useAppStore } from "@/state/appStore";
 import { needsMainWebviewFocus } from "@/study/previewFocus";
@@ -42,6 +43,24 @@ export function useWebAnnotations(args: {
   /** The web annotation tool: highlight / text annotation; null = plain reading. */
   const [webTool, setWebTool] = useState<WebAnnotationKind | null>(null);
   const webToolRef = useRef<WebAnnotationKind | null>(null);
+
+  /** Switching the web annotation tool: the state lives in the main window, the page only executes it (single writer). */
+  const toggleWebTool = useCallback((tool: WebAnnotationKind) => {
+    const next = webToolRef.current === tool ? null : tool;
+    webToolRef.current = next;
+    setWebTool(next);
+    void agentApi.setStudyPreviewAnnotationMode(next).catch(() => {});
+  }, []);
+
+  // The global highlight shortcut (⌘Esc) targets the web page in the reading
+  // region while a URL is open; the tool state stays owned here.
+  useEffect(() => {
+    if (content?.kind !== "url") return;
+    return registerHighlightSurface("web", {
+      enabled: () => true,
+      toggle: () => toggleWebTool("highlight"),
+    });
+  }, [content, toggleWebTool]);
 
   // Web annotations: the page runtime writes its changes into document.title,
   // Rust turns them into Tauri events and sends them back (no remote IPC).
@@ -130,6 +149,10 @@ export function useWebAnnotations(args: {
     subscribe<{ key?: unknown }>("study-preview-key", (payload) => {
       const key = typeof payload?.key === "string" ? payload.key : null;
       if (!key) return;
+      // A key forwarded from the page is the user acting in the reading
+      // region: claim it so region-scoped commands resolve the page instead
+      // of whichever main-window column was last touched.
+      setActiveKeyRegion("reading");
       const target = resolveBoundCommand(key, "reading");
       // The web zoom only changes a page attribute on the Rust side and
       // needs no focus in the main window. Stealing the focus would leave
@@ -204,14 +227,6 @@ export function useWebAnnotations(args: {
       flushWebAnnotations();
     };
   }, []);
-
-  /** Switching the web annotation tool: the state lives in the main window, the page only executes it (single writer). */
-  function toggleWebTool(tool: WebAnnotationKind) {
-    const next = webToolRef.current === tool ? null : tool;
-    webToolRef.current = next;
-    setWebTool(next);
-    void agentApi.setStudyPreviewAnnotationMode(next).catch(() => {});
-  }
 
   return { webTool, toggleWebTool };
 }

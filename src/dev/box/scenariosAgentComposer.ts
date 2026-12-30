@@ -1,3 +1,4 @@
+import "@/commands/builtin";
 import type { BoxScenario } from "./runner";
 import { quiet, waitMounted } from "./scenariosHelpers";
 
@@ -594,6 +595,80 @@ export function agentHighlightToggle(): BoxScenario {
       ctx.check(
         "a click toggles the tool",
         (quiet(ctx, "#agent-header-host")?.dataset.lastAction ?? "") === "highlight",
+      );
+    },
+  };
+}
+
+/**
+ * The global highlight shortcut (⌘Esc) in the real panel: while the Agent
+ * region owns the keyboard, pressing it turns the tool on (the transcript
+ * shows the highlight cursor) and a second press turns it off again.
+ */
+export function agentHighlightShortcut(): BoxScenario {
+  return {
+    id: "agent-highlight-shortcut",
+    title: "⌘Esc toggles the highlight tool and its cursor in the focused Agent panel",
+    async run(ctx) {
+      window.__installGlobalKeys();
+      const unmount = window.__mountStudyLayout();
+      ctx.cleanup(unmount);
+      await waitMounted(ctx, [
+        ".study-layout",
+        ".study-left .agent-panel",
+        ".agent-transcript-wrap",
+        ".agent-scroll",
+        "[data-agent-highlight]",
+      ]);
+      const panel = ctx.element(".study-left .agent-panel");
+      if (!panel) throw new Error("agent panel not found");
+      const send = (key: string, metaKey: boolean) => {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          metaKey,
+          bubbles: true,
+          cancelable: true,
+        });
+        panel.dispatchEvent(event);
+        return event;
+      };
+      // A pointer down claims the Agent region, then the shortcut arrives.
+      panel.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+
+      const on = send("Escape", true);
+      ctx.check("the shortcut is consumed", on.defaultPrevented, "⌘Esc was not handled");
+      await ctx.waitFor("highlight mode on", () =>
+        ctx.element(".agent-transcript-wrap")?.classList.contains("is-highlighting"),
+      );
+      const cursor = ctx.computed(".agent-scroll", "cursor");
+      ctx.check(
+        "the Agent transcript shows the highlight cursor",
+        cursor.includes("pdf-highlight") && cursor.endsWith("text"),
+        cursor,
+      );
+      ctx.check(
+        "the header highlight button reports the tool on",
+        ctx.element("[data-agent-highlight]")?.getAttribute("aria-pressed") === "true",
+      );
+
+      // Plain Esc is not the switch: the tool has to stay on until ⌘Esc again.
+      send("Escape", false);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      ctx.check(
+        "a plain Escape does not leave the highlight tool",
+        ctx.element(".agent-transcript-wrap")?.classList.contains("is-highlighting") === true,
+      );
+
+      send("Escape", true);
+      await ctx.waitFor(
+        "highlight mode off",
+        () => !ctx.element(".agent-transcript-wrap")?.classList.contains("is-highlighting"),
+      );
+      const cursorOff = ctx.computed(".agent-scroll", "cursor");
+      ctx.check("the highlight cursor is gone", !cursorOff.includes("pdf-highlight"), cursorOff);
+      ctx.check(
+        "the header highlight button reports the tool off",
+        ctx.element("[data-agent-highlight]")?.getAttribute("aria-pressed") === "false",
       );
     },
   };

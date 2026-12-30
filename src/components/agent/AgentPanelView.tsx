@@ -17,6 +17,7 @@ import type { CodeProjectRef, Settings } from "@/state/appStore";
 import { useAppStore } from "@/state/appStore";
 import { DEFAULT_AGENT_FONT, stepAgentFont } from "@/study/agentFont";
 import { stripImageTokens } from "@/agent/attachments";
+import { registerHighlightSurface } from "@/app/highlightTool";
 import type { AgentBinding } from "./agentBinding";
 import { openAgentLink } from "./agentLinks";
 import { AgentHeader } from "./AgentHeader";
@@ -118,21 +119,21 @@ export function AgentPanelView(props: AgentPanelViewProps) {
   } = props;
   const activeConv = main.conv;
   // The highlight tool: one switch for the panel, off by default (a reply is
-  // normally read and copied with the ordinary selection). Esc leaves it, the
-  // same way the PDF reader's highlight tool does.
+  // normally read and copied with the ordinary selection). ⌘Esc toggles it.
   const [highlightTool, setHighlightTool] = useState(false);
+  // The global shortcut (⌘Esc) reaches the panel through the active scope's
+  // registration: a parked panel never claims the key.
+  useEffect(() => {
+    if (!active) return;
+    return registerHighlightSurface("agent", {
+      enabled: () => true,
+      toggle: () => setHighlightTool((v) => !v),
+    });
+  }, [active]);
   // The tool changes the cursor under a pointer that may not move (turning it
-  // on from the button, Esc turning it off): resolve the CSS again.
+  // on or off from the button or ⌘Esc): resolve the CSS again.
   useEffect(() => {
     requestPointerResolve();
-  }, [highlightTool]);
-  useEffect(() => {
-    if (!highlightTool) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setHighlightTool(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
   }, [highlightTool]);
 
   return (

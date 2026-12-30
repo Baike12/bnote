@@ -207,7 +207,7 @@ export function AgentHeader({
           className={`icon-btn${highlightTool ? " is-active" : ""}`}
           title={
             highlightTool
-              ? "退出高亮(Esc):恢复普通选择与复制"
+              ? "退出高亮(⌘Esc):恢复普通选择与复制"
               : "高亮:在回复正文或 HTML 预览里拖选即高亮,点已有高亮取消"
           }
           aria-pressed={highlightTool}

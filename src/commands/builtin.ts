@@ -1,6 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { registerCommands, runCommand, type CommandDef } from "./registry";
-import { setActiveKeyRegion } from "./globalKeys";
+import { setActiveKeyRegion, activeKeyRegion } from "./globalKeys";
+import { canToggleHighlight, toggleHighlight } from "@/app/highlightTool";
 import { getView } from "@/editor/api";
 import {
   cycleHeading,
@@ -53,6 +54,11 @@ import { perfStats, startFullTrace, stopFullTrace } from "@/perf/trace";
 /** Whether the middle column has a web page open (only then do the zoom keys take over ⌘= / ⌘- / ⌘0). */
 function hasWebPreview(): boolean {
   return useAppStore.getState().studyContent?.kind === "url";
+}
+
+/** The key region the global highlight shortcut acts on; node (the command-surface tests) has no document and therefore no region. */
+function highlightRegion() {
+  return typeof document === "undefined" ? null : activeKeyRegion();
 }
 
 /** The writer is the settings: ContentPane subscribes to it and pushes it into the native child webview (see setStudyPreviewZoom). */
@@ -500,6 +506,26 @@ const defs: CommandDef[] = [
     when: hasWebPreview,
     keepsPageFocus: true,
     run: () => useAppStore.getState().patchSettings({ studyWebZoom: DEFAULT_WEB_ZOOM }),
+  },
+  {
+    // The global highlight-tool switch (⌘Esc by default): the focused region
+    // routes to its mounted surface (Agent panel prose/HTML previews, PDF
+    // reader, web page) — see app/highlightTool.ts. Outside a highlightable
+    // surface `when` is false, so the key passes through untouched.
+    id: "view.toggle-highlight",
+    title: "切换高亮(当前区域:回复正文 / HTML 预览 / PDF / 网页)",
+    category: "视图",
+    when: () => {
+      const region = highlightRegion();
+      return region !== null && canToggleHighlight(region);
+    },
+    // Turning the tool only changes the page CSS or pushes the annotation
+    // mode to the child webview: the page keeps its keyboard.
+    keepsPageFocus: true,
+    run: () => {
+      const region = highlightRegion();
+      if (region !== null) toggleHighlight(region);
+    },
   },
   {
     id: "study.switch-material",

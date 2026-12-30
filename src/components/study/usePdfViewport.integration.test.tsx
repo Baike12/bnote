@@ -68,8 +68,6 @@ async function mountReader(width: number): Promise<Reader> {
     const positionApplied = useRef(true);
     const [scrollWidth, setScrollWidth] = useState(0);
     usePdfViewport({
-      tool: null,
-      setTool: noop,
       scrollRef,
       stageRef,
       captureReflowAnchor: noop,

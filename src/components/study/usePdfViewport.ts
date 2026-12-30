@@ -20,7 +20,6 @@ import {
   type SnapshotPage,
 } from "@/study/pdfSnapshot";
 import { flushPdfAnnotations, type PdfAnnotation } from "@/study/pdfAnnotations";
-import type { PdfTool } from "@/components/study/pdf/types";
 
 /** Width changes settle before re-rendering every visible page. */
 const RESIZE_DEBOUNCE_MS = 140;
@@ -114,8 +113,6 @@ export function usePdfSnapshotSource(args: {
  * page registration.
  */
 export function usePdfViewport(args: {
-  tool: PdfTool | null;
-  setTool: Dispatch<SetStateAction<PdfTool | null>>;
   scrollRef: RefObject<HTMLDivElement | null>;
   stageRef: RefObject<HTMLDivElement | null>;
   captureReflowAnchor: () => void;
@@ -140,8 +137,6 @@ export function usePdfViewport(args: {
   isOnScreen: (n: number) => boolean;
 } {
   const {
-    tool,
-    setTool,
     scrollRef,
     stageRef,
     captureReflowAnchor,
@@ -162,16 +157,6 @@ export function usePdfViewport(args: {
     setAtScrollTop,
     setAtScrollBottom,
   } = args;
-
-  // Esc leaves the annotation mode (it does not collide with the Esc of the crop: entering the crop leaves the annotation mode first).
-  useEffect(() => {
-    if (!tool) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setTool(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [tool, setTool]);
 
   // The changes in the 300 ms debounce are flushed before leaving the page.
   useEffect(() => {

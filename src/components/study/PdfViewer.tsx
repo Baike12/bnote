@@ -1,7 +1,7 @@
 // Must be first: pdf.js 6 reads `Iterator.prototype.join` while its module is
 // evaluated, and WebKit on macOS 15 has no Iterator global yet.
 import "@/study/pdfjsCompat";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type PDFDocumentProxy } from "pdfjs-dist";
 import "pdfjs-dist/web/pdf_viewer.css";
 import { openPdfDocument, type PdfDocumentSession } from "@/study/pdfDocument";
@@ -9,6 +9,7 @@ import { api } from "@/lib/tauri";
 import { requestPointerResolve } from "@/lib/pointerOwner";
 import { bindingsForCommand, formatBinding } from "@/commands/keys";
 import { useAppStore } from "@/state/appStore";
+import { registerHighlightSurface } from "@/app/highlightTool";
 import { TranslateCard } from "./TranslateCard";
 import { loadPdfCrop } from "@/study/crop";
 import { loadPdfAnnotations } from "@/study/pdfAnnotations";
@@ -336,8 +337,6 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
   usePdfSnapshotSource({ scrollRef, pageEls, annotationsByPage, eyeCare });
 
   const { registerPage, isOnScreen } = usePdfViewport({
-    tool,
-    setTool,
     scrollRef,
     stageRef,
     captureReflowAnchor,
@@ -419,10 +418,22 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
     if (next) setTool(null);
   }
 
-  function toggleTool(next: PdfTool) {
+  const toggleTool = useCallback((next: PdfTool) => {
     setTool((current) => (current === next ? null : next));
     setCropping(false);
-  }
+  }, []);
+
+  // The global highlight shortcut (⌘Esc) reaches the PDF through this slot
+  // while the reader is the focused surface; annotations not loaded yet refuse
+  // the switch, the same as the toolbar button.
+  useEffect(
+    () =>
+      registerHighlightSurface("pdf", {
+        enabled: () => annotationsLoaded,
+        toggle: () => toggleTool("highlight"),
+      }),
+    [annotationsLoaded, toggleTool],
+  );
 
   return (
     <div
@@ -474,7 +485,7 @@ export function PdfViewer({ path, eyeCare, onToggleEyeCare, pageStep }: PdfViewe
             !annotationsLoaded
               ? "正在读取批注…"
               : tool === "highlight"
-                ? "退出高亮批注(Esc)"
+                ? "退出高亮批注(⌘Esc)"
                 : "高亮批注:单击一行或拖选文字,标成亮黄色;点已有高亮可取消"
           }
           disabled={!annotationsLoaded}
