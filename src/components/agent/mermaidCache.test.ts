@@ -1,11 +1,33 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearMermaidCache,
+  hoistSvgTitle,
   mermaidCacheKey,
   nextMermaidId,
   readMermaidSvg,
   storeMermaidSvg,
 } from "./mermaidCache";
+
+describe("the mermaid accessibility title", () => {
+  it("moves the root <title> into aria-label so no native tooltip appears", () => {
+    const svg =
+      `<svg id="d" role="graphics-document document" aria-labelledby="chart-title-d">` +
+      `<title id="chart-title-d">一次请求 &amp; 回环</title>` +
+      `<g><title>节点说明</title></g></svg>`;
+    expect(hoistSvgTitle(svg)).toBe(
+      `<svg id="d" role="graphics-document document" aria-label="一次请求 &amp; 回环">` +
+        `<g><title>节点说明</title></g></svg>`,
+    );
+  });
+
+  it("escapes quotes in the label and leaves untitled diagrams untouched", () => {
+    const svg =
+      `<svg id="d" aria-labelledby="chart-title-d">` +
+      `<title id="chart-title-d">"引号"</title></svg>`;
+    expect(hoistSvgTitle(svg)).toBe(`<svg id="d" aria-label="&quot;引号&quot;"></svg>`);
+    expect(hoistSvgTitle(`<svg id="d"></svg>`)).toBe(`<svg id="d"></svg>`);
+  });
+});
 
 describe("the mermaid render cache", () => {
   beforeEach(() => clearMermaidCache());

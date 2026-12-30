@@ -102,4 +102,23 @@ describe("MermaidBlock across remounts", () => {
     expect(canvas?.style.height).toBe("190px");
     await mounted.unmount();
   });
+
+  it("renders no <title> that would pop a native tooltip over the diagram", async () => {
+    renderMock.mockImplementationOnce(async (id: string) => ({
+      svg:
+        `<svg id="${id}" viewBox="0 0 100 100" aria-labelledby="chart-title-${id}">` +
+        `<title id="chart-title-${id}">一次请求在引擎里走过的七站与解码回环</title>` +
+        `<g></g></svg>`,
+    }));
+    const mounted = await mountDiagram("graph LR; A-->B");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    const canvas = mounted.host.querySelector(".agent-mermaid-canvas");
+    expect(canvas?.querySelector("title")).toBeNull();
+    expect(canvas?.querySelector("svg")?.getAttribute("aria-label")).toBe(
+      "一次请求在引擎里走过的七站与解码回环",
+    );
+    await mounted.unmount();
+  });
 });

@@ -12,6 +12,7 @@ import type { MermaidConfig } from "mermaid";
 import { useGestureCursor } from "@/components/useGestureCursor";
 import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 import {
+  hoistSvgTitle,
   mermaidCacheKey,
   nextMermaidId,
   readMermaidSvg,
@@ -433,8 +434,9 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: MermaidBlockPro
           const result = await mermaid.render(renderId, code);
           perfEnd(started, "mermaid.render", MERMAID_FIELDS, code.length);
           if (cancelled) return;
-          storeMermaidSvg(key, result.svg, renderId);
-          setSvg(result.svg);
+          const markup = hoistSvgTitle(result.svg);
+          storeMermaidSvg(key, markup, renderId);
+          setSvg(markup);
           setLoading(false);
         });
       } catch (err) {

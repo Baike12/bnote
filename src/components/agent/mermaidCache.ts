@@ -34,6 +34,21 @@ export function mermaidCacheKey(code: string, theme: MermaidTheme, fontSize: num
   return `${theme}|${fontSize}|${code}`;
 }
 
+/**
+ * Mermaid writes the diagram's accessibility title (frontmatter `accTitle` /
+ * `accTitle:` line) as a <title> child of the root <svg>, and browsers show any
+ * <title> as a native hover tooltip over the diagram. The name still belongs
+ * on the svg, so move it into aria-label and drop the element.
+ */
+export function hoistSvgTitle(svg: string): string {
+  const match = /<title id="chart-title-[^"]*">([\s\S]*?)<\/title>/.exec(svg);
+  if (match === null) return svg;
+  const label = match[1].replace(/"/g, "&quot;");
+  return svg
+    .replace(match[0], "")
+    .replace(/aria-labelledby="chart-title-[^"]*"/, () => `aria-label="${label}"`);
+}
+
 export function readMermaidSvg(key: string, id: string): string | null {
   const template = cache.get(key);
   if (template === undefined) return null;
