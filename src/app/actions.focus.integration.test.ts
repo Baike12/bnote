@@ -32,6 +32,10 @@ const setupMock = vi.hoisted(() => ({
   reconfigureVim: vi.fn(),
   loadDocument: vi.fn(),
 }));
+const cursorMock = vi.hoisted(() => ({
+  savedCursor: vi.fn(() => null as { pos: number; scroll: number } | null),
+  restoreScroll: vi.fn(),
+}));
 
 vi.mock("@/editor/api", () => ({
   getView: () => editorMock.view,
@@ -69,7 +73,8 @@ vi.mock("@/editor/cursorMemory", () => ({
   flushCursorSave: () => {
     flushCalls.push("flush");
   },
-  restoreSavedCursor: () => {},
+  savedCursor: cursorMock.savedCursor,
+  restoreScroll: cursorMock.restoreScroll,
 }));
 vi.mock("@/editor/jsonDocument", () => ({ saveJsonFile: vi.fn(async () => {}) }));
 vi.mock("@/daily/links", () => ({
@@ -96,6 +101,7 @@ import {
   insertPickedLink,
   linkShortcut,
   newNote,
+  openNote,
   reloadSnippetsFromVault,
   restoreEditorFocus,
   switchRecentVault,
@@ -142,6 +148,7 @@ beforeEach(() => {
   document.documentElement.style.removeProperty("--editor-font-size");
   document.documentElement.style.removeProperty("--code-pane-font-size");
   vi.clearAllMocks();
+  cursorMock.savedCursor.mockReturnValue(null);
   fakeVault.reset();
 });
 
@@ -225,17 +232,43 @@ describe("applySettingsToEditor: the theme has one writer", () => {
     expect(setupMock.reconfigureVim).toHaveBeenCalledWith(view, true, []);
   });
 
-  it("a target view that is no longer connected is not reconfigured", async () => {
-    await applySettingsToEditor(fakeView(false) as never);
+  it("an editor that is no longer connected is not reconfigured", async () => {
+    editorMock.editors = [fakeView(false)];
+    await applySettingsToEditor();
     expect(livePreviewMock.reconfigureLivePreview).not.toHaveBeenCalled();
   });
+});
 
-  it("a connected target view is the only one reconfigured", async () => {
-    const target = fakeView();
-    editorMock.editors = [fakeView()];
-    await applySettingsToEditor(target as never);
-    expect(livePreviewMock.reconfigureLivePreview).toHaveBeenCalledTimes(1);
-    expect(livePreviewMock.reconfigureLivePreview).toHaveBeenCalledWith(target, true);
+describe("openNote: the file switch commits in one synchronous step", () => {
+  it("hands the remembered caret to loadDocument and replays the scroll without a settings pass", async () => {
+    fakeVault.seed({ "a.md": "hello world" });
+    const info = await fakeVault.api.setVault("/fake/vault");
+    useAppStore.getState().setVault(info);
+    const view = fakeView();
+    editorMock.view = view;
+    cursorMock.savedCursor.mockReturnValue({ pos: 4, scroll: 120 });
+
+    await openNote("/fake/vault/a.md");
+
+    expect(setupMock.loadDocument).toHaveBeenCalledTimes(1);
+    const [target, doc, path, selection] = setupMock.loadDocument.mock.calls[0] as [
+      unknown,
+      string,
+      string,
+      { main: { head: number } },
+    ];
+    expect(target).toBe(view);
+    expect(doc).toBe("hello world");
+    expect(path).toBe("/fake/vault/a.md");
+    // The caret is part of the state that loadDocument builds: no selection
+    // transaction after setState, no IPC round-trip (vimrc) and no
+    // reconfigure pass between the read and the final frame.
+    expect(selection.main.head).toBe(4);
+    expect(cursorMock.restoreScroll).toHaveBeenCalledWith(view, 120);
+    expect(vimMock.loadVimrc).not.toHaveBeenCalled();
+    expect(setupMock.reconfigureVim).not.toHaveBeenCalled();
+    expect(setupMock.reconfigureTypewriter).not.toHaveBeenCalled();
+    expect(livePreviewMock.reconfigureLivePreview).not.toHaveBeenCalled();
   });
 });
 

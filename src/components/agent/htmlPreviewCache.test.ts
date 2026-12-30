@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { clearPreviewHeights, knownPreviewHeight, rememberPreviewHeight } from "./htmlPreviewCache";
+import {
+  clearPreviewHeights,
+  knownPreviewDocument,
+  knownPreviewHeight,
+  rememberPreviewDocument,
+  rememberPreviewHeight,
+} from "./htmlPreviewCache";
 
 /**
  * The transcript's virtualizer unmounts a turn that leaves the window and
@@ -32,5 +38,29 @@ describe("preview heights across remounts", () => {
     rememberPreviewHeight("<p>60</p>", 61);
     expect(knownPreviewHeight("<p>0</p>")).toBe(1);
     expect(knownPreviewHeight("<p>1</p>")).toBeNull();
+  });
+});
+
+describe("preview documents across remounts", () => {
+  beforeEach(() => clearPreviewHeights());
+
+  it("remembers the uploaded document per source so a remount does not upload again", () => {
+    expect(knownPreviewDocument("<p>a</p>")).toBeNull();
+    rememberPreviewDocument("<p>a</p>", { url: "agent-preview://localhost/1", token: "t1" });
+    expect(knownPreviewDocument("<p>a</p>")).toEqual({
+      url: "agent-preview://localhost/1",
+      token: "t1",
+    });
+    expect(knownPreviewDocument("<p>b</p>")).toBeNull();
+  });
+
+  it("is bounded like the height cache and cleared with it", () => {
+    for (let i = 0; i < 61; i += 1) {
+      rememberPreviewDocument(`<p>${i}</p>`, { url: `u${i}`, token: `t${i}` });
+    }
+    expect(knownPreviewDocument("<p>0</p>")).toBeNull();
+    expect(knownPreviewDocument("<p>60</p>")).not.toBeNull();
+    clearPreviewHeights();
+    expect(knownPreviewDocument("<p>60</p>")).toBeNull();
   });
 });

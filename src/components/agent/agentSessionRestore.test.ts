@@ -123,6 +123,21 @@ describe("session switch: lazy start", () => {
     expect(fn).toMatch(/launchRestored\(conv, restoreTokenRef\.current\)/);
   });
 
+  it("restoreFamily prefetches every idle member's record so a switch does not read inside the click", () => {
+    const body = code.slice(code.indexOf("const restoreFamily = useCallback"));
+    const fn = body.slice(0, body.indexOf("const activateConv"));
+    expect(fn).toMatch(/prefetch\.reset\(\)/);
+    expect(fn).toMatch(/prefetch\.request\(path, \(\) => transcriptIO\(home\)\.read\(path\)\)/);
+  });
+
+  it("launchRestored takes a settled prefetch synchronously before the async read", () => {
+    const fn = code.slice(code.indexOf("const launchRestored = useCallback"));
+    const body = fn.slice(0, fn.indexOf("const restoreFamily"));
+    expect(body).toMatch(/const settled = prefetch\.peek\(path\)/);
+    expect(body).toMatch(/applyRecord\(settled\)/);
+    expect(body.indexOf("prefetch.peek(path)")).toBeLessThan(body.indexOf("prefetch.wait(path"));
+  });
+
   it("the ⌘⇧Y switch and the command palette back both go through activateConv (no bare setActiveKey anymore)", () => {
     const start = code.indexOf("if (!active || agentSwitchSignal === 0) {");
     const switchEffect = code.slice(start, code.indexOf("  }, [", start));

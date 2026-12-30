@@ -16,6 +16,8 @@ import {
   hasPendingCursorSave,
   observeScrollSave,
   restoreSavedCursor,
+  restoreScroll,
+  savedCursor,
   scheduleCursorSave,
 } from "./cursorMemory";
 
@@ -88,6 +90,21 @@ describe("restoreSavedCursor", () => {
     restoreSavedCursor(view, "/v/unknown.md");
     runMeasures();
     expect(view.scrollDOM.scrollTop).toBe(0);
+  });
+
+  it("savedCursor clamps the caret to the document it is restored into", () => {
+    expect(savedCursor("/v/restored.md", 100)).toEqual({ pos: 30, scroll: 1234 });
+    expect(savedCursor("/v/restored.md", 10)).toEqual({ pos: 10, scroll: 1234 });
+    expect(savedCursor("/v/unknown.md", 100)).toBeNull();
+  });
+
+  it("restoreScroll replays only the scroll position, in the measure write phase", () => {
+    const { view, runMeasures } = fakeView({});
+    restoreScroll(view, 1234);
+    expect(view.scrollDOM.scrollTop).toBe(0);
+    runMeasures();
+    expect(view.scrollDOM.scrollTop).toBe(1234);
+    expect(view.state.selection.main.head).toBe(42);
   });
 });
 

@@ -26,7 +26,8 @@ import {
 } from "@/study/transcript";
 import { entriesFromLines, nextConvKey, toSessionNode, type Conv } from "./model";
 import { createTranscriptWriter } from "./transcriptWriter";
-import { createTranscriptCache } from "./transcriptCache";
+import { createTranscriptCache, type ParsedTranscript } from "./transcriptCache";
+import { createRecordPrefetch, type RecordPrefetch } from "./recordPrefetch";
 
 /**
  * Warm parses of the recently opened session records. Switching between
@@ -152,6 +153,12 @@ export function useSessionFlow(args: SessionFlowArgs) {
     setSavedSessions(list);
     return list;
   }, [codeScopeRef, materialRef, setSavedSessions]);
+
+  // The family's not-yet-started records, read off the switch path (see
+  // recordPrefetch): the activation takes their parse from here.
+  const prefetchRef = useRef<RecordPrefetch | null>(null);
+  if (!prefetchRef.current) prefetchRef.current = createRecordPrefetch(transcriptCache);
+  const prefetch = prefetchRef.current;
 
   // The record writer: its queue and metadata bookkeeping are private to it
   // (see transcriptWriter), the panel only says where a conv's record is.
@@ -352,16 +359,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
     async (conv: Conv, token: number) => {
       const path = conv.transcriptPath;
       if (!path) return;
-      // The placeholder holds until the entries land: the welcome state must
-      // not flash for the turn it takes to read and parse the record. Every
-      // exit clears it for this conv only (a newer restore may own the slot).
-      setReadingKey(conv.key);
-      try {
-        const raw = await transcriptIO(conv.transcriptHome === true)
-          .read(path)
-          .catch(() => null);
-        if (restoreTokenRef.current !== token) return;
-        const parsed = raw === null ? null : transcriptCache.get(path, raw);
+      const applyRecord = (parsed: ParsedTranscript | null) => {
         const lines = parsed?.lines ?? [];
         if (lines.length === 0) {
           showToast("这条会话记录是空的");
@@ -392,6 +390,26 @@ export function useSessionFlow(args: SessionFlowArgs) {
           model: sessionMeta?.model,
           taskListId: conv.sessionFileId ?? undefined,
         });
+      };
+      const readRecord = () => transcriptIO(conv.transcriptHome === true).read(path);
+      // The record was prefetched when the family was restored: the entries
+      // land synchronously, in the same task as the click, so the popup's
+      // first commit is the populated transcript (no placeholder frame, no
+      // disk read on the switch path).
+      const settled = prefetch.peek(path);
+      if (settled !== undefined) {
+        if (restoreTokenRef.current !== token) return;
+        applyRecord(settled);
+        return;
+      }
+      // The placeholder holds until the entries land: the welcome state must
+      // not flash for the turn it takes to read the record. Every exit clears
+      // it for this conv only (a newer restore may own the slot).
+      setReadingKey(conv.key);
+      try {
+        const parsed = await prefetch.wait(path, readRecord);
+        if (restoreTokenRef.current !== token) return;
+        applyRecord(parsed);
       } finally {
         setReadingKey((key) => (key === conv.key ? null : key));
       }
@@ -402,6 +420,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
       startSession,
       updateConv,
       writer,
+      prefetch,
       setReadingKey,
       restoreTokenRef,
       transcriptRef,
@@ -480,6 +499,16 @@ export function useSessionFlow(args: SessionFlowArgs) {
           goal: null,
         }));
       setConvs([...kept, ...additions]);
+      // Every member's record is read in the background now, so switching to
+      // a not-yet-started session later takes its entries from memory instead
+      // of waiting on the disk inside the click.
+      prefetch.reset();
+      for (const member of additions) {
+        const path = member.transcriptPath;
+        if (!path) continue;
+        const home = member.transcriptHome === true;
+        prefetch.request(path, () => transcriptIO(home).read(path));
+      }
 
       const focusId = activate === "anchor" && keyByFile.has(anchorId) ? anchorId : family.rootId;
       const focusKey = keyFor(focusId);
@@ -516,6 +545,7 @@ export function useSessionFlow(args: SessionFlowArgs) {
     },
     [
       launchRestored,
+      prefetch,
       materialRef,
       codeScopeRef,
       agentModeRef,

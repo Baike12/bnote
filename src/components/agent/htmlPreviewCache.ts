@@ -20,6 +20,8 @@
  */
 const LIMIT = 60;
 const heights = new Map<string, number>();
+/** Uploaded documents by source: the native preview URL and the frame's message token. */
+const documents = new Map<string, { url: string; token: string }>();
 
 /** The last measured height of `code`'s document, or null when it was never on screen. */
 export function knownPreviewHeight(code: string): number | null {
@@ -40,7 +42,33 @@ export function rememberPreviewHeight(code: string, height: number): void {
   }
 }
 
+/**
+ * The uploaded document of `code`, if this session already uploaded it.
+ *
+ * A remount (a conversation switch, a row scrolling back into the window)
+ * otherwise re-uploads the wrapped document and mounts the iframe one IPC
+ * round-trip later, painting the loading placeholder in between. Reading does
+ * not reorder the map: entries expire in upload order exactly like the native
+ * store's 64-entry FIFO, so a remembered URL cannot be evicted natively while
+ * the frontend still hands it out (the frontend drops a source after 60 newer
+ * uploads).
+ */
+export function knownPreviewDocument(code: string): { url: string; token: string } | null {
+  return documents.get(code) ?? null;
+}
+
+export function rememberPreviewDocument(code: string, doc: { url: string; token: string }): void {
+  documents.delete(code);
+  documents.set(code, doc);
+  while (documents.size > LIMIT) {
+    const oldest = documents.keys().next().value;
+    if (oldest === undefined) break;
+    documents.delete(oldest);
+  }
+}
+
 /** Test seam: the cache is a process-wide singleton. */
 export function clearPreviewHeights(): void {
   heights.clear();
+  documents.clear();
 }

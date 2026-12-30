@@ -148,6 +148,13 @@ describe("highlighting markdown prose", () => {
     expect(fakeVault.homeFiles.get("projects/demo/off.annotations.json")).toBeUndefined();
   });
 
+  it("mounts no mark layer or observer for a message without highlights", () => {
+    // Every prose block of a switched-in conversation mounts at once; without
+    // highlights neither the layer nor its ResizeObserver may exist.
+    mount(false, record("empty"));
+    expect(document.querySelector(".agent-hl-layer")).toBeNull();
+  });
+
   it("restores a session's highlights and draws the ones that still match", async () => {
     const path = record("restore");
     fakeVault.homeFiles.set(

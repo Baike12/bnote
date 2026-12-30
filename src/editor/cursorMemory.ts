@@ -86,29 +86,45 @@ export function hasPendingCursorSave() {
   return pending.size > 0;
 }
 
-/** Re-applies the remembered position/scroll for `path`, if any. */
-export function restoreSavedCursor(view: EditorView, path: string) {
+/** The remembered position for `path` clamped to a document of `docLength`. */
+export function savedCursor(
+  path: string,
+  docLength: number,
+): { pos: number; scroll: number } | null {
   const saved = getConfigSnapshot().cursorPositions?.[path];
-  if (!saved) return;
-  const pos = Math.min(saved.pos, view.state.doc.length);
-  view.dispatch({ selection: { anchor: pos } });
-  // scrollTop must be written in the write phase of the CM measurement cycle
-  // (same convention as typewriter.ts and the line jump in openNote). Right
-  // after loadDocument's setState the height table is still estimated, so a
-  // direct write lands in the estimated coordinate system; when the first
-  // measure right after it corrects the heights to real values, CM's scroll
-  // anchoring compensation shifts the position by the estimation error again
-  // (the deeper the restore point, the larger the error). The scroll save
-  // (the scroll event) then records that compensation as the reading
-  // position, so every reopen drifts further down (measured ratchet:
-  // 1000 -> 1369 -> 1921 -> ...). requestMeasure's write runs after the real
-  // geometry is established, so the compensation term is ~0 and the restore
-  // lands exactly on the saved value.
+  if (!saved) return null;
+  return { pos: Math.min(saved.pos, docLength), scroll: saved.scroll };
+}
+
+/**
+ * Replays the remembered scroll position of a document that has just been
+ * loaded. scrollTop must be written in the write phase of the CM measurement
+ * cycle (same convention as typewriter.ts and the line jump in openNote).
+ * Right after loadDocument's setState the height table is still estimated, so
+ * a direct write lands in the estimated coordinate system; when the first
+ * measure right after it corrects the heights to real values, CM's scroll
+ * anchoring compensation shifts the position by the estimation error again
+ * (the deeper the restore point, the larger the error). The scroll save (the
+ * scroll event) then records that compensation as the reading position, so
+ * every reopen drifts further down (measured ratchet: 1000 -> 1369 -> 1921 ->
+ * ...). requestMeasure's write runs after the real geometry is established, so
+ * the compensation term is ~0 and the restore lands exactly on the saved
+ * value.
+ */
+export function restoreScroll(view: EditorView, scroll: number): void {
   view.requestMeasure({
     read: () => null,
     write: () => {
       const dom = view.scrollDOM;
-      dom.scrollTop = Math.max(0, Math.min(saved.scroll, dom.scrollHeight));
+      dom.scrollTop = Math.max(0, Math.min(scroll, dom.scrollHeight));
     },
   });
+}
+
+/** Re-applies the remembered position/scroll for `path`, if any. */
+export function restoreSavedCursor(view: EditorView, path: string) {
+  const saved = savedCursor(path, view.state.doc.length);
+  if (!saved) return;
+  view.dispatch({ selection: { anchor: saved.pos } });
+  restoreScroll(view, saved.scroll);
 }

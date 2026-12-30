@@ -56,6 +56,16 @@ export function useAgentHighlights(): AgentHighlightApi {
   return useContext(AgentHighlightContext);
 }
 
+/** Whether two annotation lists hold the same items (identity per entry). */
+function sameHighlights(a: readonly AgentHighlight[], b: readonly AgentHighlight[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /** One `md` mark is hit at this point: the mark element under the pointer owns its id. */
 function markAt(root: Element, clientX: number, clientY: number): string | null {
   const marks = root.querySelectorAll<HTMLElement>(".agent-hl-mark[data-hl-id]");
@@ -118,10 +128,16 @@ export function AgentHighlightProvider({
   const suppressClickUntil = useRef(-1);
 
   const commit = useCallback((next: AgentHighlight[], persist: boolean) => {
+    const same = sameHighlights(listRef.current, next);
     listRef.current = next;
-    setAnnotations(next);
-    const file = pathRef.current;
-    if (persist && file) saveAgentHighlights(file, next);
+    // A switch between conversations without highlights clears an already
+    // empty list: the context value would change identity for nothing and
+    // re-render every subscribed row of the freshly mounted transcript.
+    if (!same) {
+      setAnnotations(next);
+      const file = pathRef.current;
+      if (persist && file) saveAgentHighlights(file, next);
+    }
   }, []);
 
   // Load when the conversation changes (or its record first appears). A read
@@ -278,24 +294,31 @@ export function MdHighlightMarks({
       ),
     [annotations, entry, step],
   );
+  const hasMarks = mine.length > 0;
 
   const paint = useCallback(() => {
     paintMarks(containerRef.current, layerRef.current, mine);
   }, [containerRef, mine]);
 
   // Layout effect: the marks must exist before the frame paints, or a
-  // restored row would flash without its highlights.
+  // restored row would flash without its highlights. Without highlights for
+  // this message neither the layer nor its observer exists: every mounted
+  // prose block of a switched-in conversation would otherwise register a
+  // ResizeObserver and run a layout pass for an empty layer.
   useLayoutEffect(() => {
+    if (!hasMarks) return;
     paint();
-  }, [paint, text]);
+  }, [paint, text, hasMarks]);
 
   useEffect(() => {
+    if (!hasMarks) return;
     const container = containerRef.current;
     if (!container || typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(() => paint());
     observer.observe(container);
     return () => observer.disconnect();
-  }, [containerRef, paint]);
+  }, [containerRef, paint, hasMarks]);
 
+  if (!hasMarks) return null;
   return <div className="agent-hl-layer" ref={layerRef} />;
 }

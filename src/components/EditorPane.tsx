@@ -8,7 +8,7 @@ import {
   restoreSavedCursor,
   scheduleCursorSave,
 } from "@/editor/cursorMemory";
-import { applySettingsToEditor, newNote, openNote, saveNote } from "@/app/actions";
+import { newNote, openNote, saveNote } from "@/app/actions";
 import { selectMainColumn, useAppStore } from "@/state/appStore";
 import { currentVimMode } from "@/editor/vim/vim";
 import { fileName } from "@/lib/path";
@@ -88,17 +88,9 @@ export function EditorPane() {
     editorApi.view = view;
     registerEditorView(view);
     viewRef.current = view;
-    // The pane's editability follows the arrangement, not the document (see
-    // notesColumnEditable); this instance's initial value comes from the store.
-    const initialState = useAppStore.getState();
-    reconfigureEditable(
-      view,
-      notesColumnEditable(
-        initialState.mode,
-        selectMainColumn(initialState),
-        initialState.settings.notesPositionLocked,
-      ),
-    );
+    // The pane's mode (editable, vim, typewriter, live preview) is part of the
+    // state createEditor builds from the store settings; only later changes
+    // go through the reconfigure functions.
     // Scrolling with the wheel is reading progress too: the scroll position and the caret share one debounced save.
     const disposeScrollSave = observeScrollSave(view, () => useAppStore.getState().currentFile);
     if (reuse) {
@@ -111,7 +103,6 @@ export function EditorPane() {
       // A fresh instance has loaded nothing: clear the marker and let the [currentFile] effect call openNote.
       loadedFile.current = null;
     }
-    void applySettingsToEditor();
     return () => {
       // The unmount path is the one the layout switch hits too: the pending autosave must not be lost, write it out first.
       if (saveTimer.current) {

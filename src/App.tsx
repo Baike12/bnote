@@ -8,6 +8,7 @@ import { installGlobalKeybindings, setKeyModalOpen } from "@/commands/globalKeys
 import { loadKeymap, reloadKeymap } from "@/commands/keybindingOverrides";
 import { installEditingChords } from "@/lib/editingChords";
 import { registerVimExCommands } from "@/editor/vim/vim";
+import { ensureVimrcLoaded } from "@/editor/vim/loader";
 import { reloadDocument } from "@/editor/setup";
 import { autoNumberEnabledFor, renumberHeadings } from "@/editor/numbering";
 import { documentPath } from "@/editor/docPath";
@@ -266,6 +267,10 @@ export default function App() {
       // notes switch; a legacy boolean is migrated once (see normalizeCodeVim).
       settings.codeVim = normalizeCodeVim(settings.codeVim);
       useAppStore.getState().replaceSettings(settings);
+      // The vim mappings belong to the settings an editor state is born with
+      // (see editor/setup): load them before any document opens so the first
+      // note already carries the user's vimrc.
+      if (settings.vim) await ensureVimrcLoaded();
       // The todo server is derived from the remote base URL. A config written
       // by the old two-service layout still points at the retired /b-todo
       // path; correct it here, after the loaded settings are installed, so the
@@ -641,8 +646,8 @@ async function handleVaultChanged(paths: string[]) {
   noteDailySyncPaths(paths);
 
   // Self-write echo: autosave/manual save triggers the watcher. When the only
-  // change is the open note and disk matches memory, do nothing — reloading
-  // would reset the cursor and drop the vim/snippet compartments.
+  // change is the open note and disk matches memory, do nothing — rebuilding
+  // the state would only churn the tree for a write this app just made.
   if (
     store.currentFile &&
     !store.dirty &&
@@ -666,11 +671,11 @@ async function handleVaultChanged(paths: string[]) {
       try {
         const content = await api.readFile(store.currentFile);
         if (content !== view.state.doc.toString()) {
-          // Genuine external edit: reload keeping the cursor in place, then
-          // re-apply settings — setState() resets the extension compartments.
+          // Genuine external edit: reload keeping the cursor in place. The
+          // rebuilt state is born with the current compartment configuration
+          // and primed syntax tree (see reloadDocument).
           reloadDocument(view, content, store.currentFile);
           loadedFile.current = store.currentFile;
-          await applySettingsToEditor(view);
         }
       } catch {
         // When the watcher events of the new and the old path of a just-opened file

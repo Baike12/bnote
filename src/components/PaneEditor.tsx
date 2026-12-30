@@ -3,7 +3,6 @@ import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { createEditor, loadDocument } from "@/editor/setup";
 import { registerEditorView, unregisterEditorView } from "@/editor/api";
-import { applySettingsToEditor } from "@/app/actions";
 
 const AUTOSAVE_DELAY = 800;
 
@@ -87,7 +86,6 @@ export function PaneEditor(props: PaneEditorProps) {
 
     registerEditorView(view);
     propsRef.current.onViewChange?.(view);
-    void applySettingsToEditor(view);
 
     return () => {
       if (timerRef.current) {

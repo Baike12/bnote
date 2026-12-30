@@ -1,6 +1,6 @@
 import { Compartment, EditorSelection, EditorState, Prec } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
-import { documentPath, setDocPath, docPathField, initialDocPath } from "./docPath";
+import { documentPath, docPathField, initialDocPath } from "./docPath";
 import { setActiveEditor } from "./api";
 import { EditorView, keymap, drawSelection } from "@codemirror/view";
 import {
@@ -42,6 +42,7 @@ import { cutSelection, copySelection, pasteClipboard } from "./ops";
 import { selectMainColumn, useAppStore } from "@/state/appStore";
 import { enterContinueListItem } from "./ops";
 import { editorPerfProbe } from "@/perf/editorProbe";
+import { vimMappings } from "./vim/loader";
 import type { VimMapping } from "./vim/vimrc";
 
 export interface EditorCallbacks {
@@ -83,6 +84,58 @@ const livePreviewCompartment = new Compartment();
 const vimCommandMapCompartment = new Compartment();
 const editableCompartment = new Compartment();
 
+/** The vim engine extensions mounted together with vim mode. */
+function vimExtensions(): Extension[] {
+  return [
+    // The current-line shade is mounted together with vim: vimActiveLine
+    // draws cm-activeLine with the decoration model, and its visibility
+    // criterion is literally the engine's cm-vimMode class (the block cursor
+    // criterion) — so it does not rely on an ancestor class selector and a
+    // stale style cannot cover the whole viewport on Esc/i.
+    vimModeExtension(),
+    // vimKeyCaptureExtension: in normal/visual mode the engine sees the key
+    // before the whole keymap chain (root cause and contract: see the
+    // capture dispatch comment block in vim.ts).
+    vimKeyCaptureExtension(),
+    vimActiveLine(),
+    vimVisualHighlight(),
+    vimCursorFlushExtension(selectionAffectsDecos),
+  ];
+}
+
+/**
+ * The compartment contents for a state born from the current store state.
+ *
+ * One builder for every birth of an editor state: createEditor and the file
+ * switch (loadDocument/reloadDocument) both inject these into the state's
+ * initial extension list, so the state is complete at creation — no follow-up
+ * transaction restores vim/typewriter/live preview/editable after a setState,
+ * and no async pass sits between a switch and its final state.
+ */
+function compartmentExtensions(): Extension[] {
+  const state = useAppStore.getState();
+  const { settings } = state;
+  configureLivePreview({ mathPreview: settings.mathPreview });
+  configureLatexSuite(settings.latex);
+  const mappings = vimMappings();
+  return [
+    livePreviewCompartment.of(settings.livePreview ? livePreviewExtension() : []),
+    typewriterCompartment.of(
+      settings.typewriter ? typewriterExtension(settings.typewriterPosition) : [],
+    ),
+    vimCompartment.of(settings.vim ? vimExtensions() : []),
+    vimCommandMapCompartment.of(settings.vim ? commandMappingKeymap(mappings) : []),
+    // Read-only is the pane's mode, not the document's (see
+    // notesColumnEditable): a state is born with the editable facet the
+    // current arrangement asks for.
+    editableCompartment.of(
+      EditorView.editable.of(
+        notesColumnEditable(state.mode, selectMainColumn(state), settings.notesPositionLocked),
+      ),
+    ),
+  ];
+}
+
 export interface EditorCreateOptions {
   /**
    * The "auto send" switch of todo sync: on for normal notes (typing a todo
@@ -100,11 +153,17 @@ export interface EditorCreateOptions {
   docPath?: string | null;
 }
 
-export function baseExtensions(
+/**
+ * The static halves of the extension list, split around the compartments so a
+ * rebuilt state (file switch / reload) can insert a fresh compartment
+ * configuration at the same precedence position without rebuilding the static
+ * extension objects.
+ */
+function extensionParts(
   callbacks: EditorCallbacks,
   options: EditorCreateOptions = {},
-): Extension[] {
-  return [
+): { before: Extension[]; after: Extension[] } {
+  const before: Extension[] = [
     // Key-latency probe: it only measures (capture-phase keydown → the frame
     // that shows the result) and allocates on slow/full tracing, so it stays
     // first where it sees the raw keydown before any handler.
@@ -176,11 +235,8 @@ export function baseExtensions(
         return false;
       },
     }),
-    livePreviewCompartment.of(livePreviewExtension()),
-    typewriterCompartment.of([]),
-    vimCompartment.of([]),
-    vimCommandMapCompartment.of([]),
-    editableCompartment.of(EditorView.editable.of(true)),
+  ];
+  const after: Extension[] = [
     // IME follow (self-gates on settings.vim + settings.ime.enabled).
     imeSwitchExtension(),
 
@@ -314,6 +370,7 @@ export function baseExtensions(
     // they only add another layer of decorations/gutters.
     ...(options.extraExtensions ?? []),
   ];
+  return { before, after };
 }
 
 /**
@@ -326,12 +383,49 @@ export function baseExtensions(
  * trigger the notes editor's autosave and overwrite the notes file with what
  * the notes pane held at that moment.
  */
-const extensionsByView = new WeakMap<EditorView, Extension[]>();
+type ExtensionParts = { before: Extension[]; after: Extension[] };
+const partsByView = new WeakMap<EditorView, ExtensionParts>();
 
-/** This instance's own extensions; returns null for instances not created by
- *  createEditor, and loadDocument leaves them untouched. */
-function ownExtensions(view: EditorView): Extension[] | null {
-  return extensionsByView.get(view) ?? null;
+export function baseExtensions(
+  callbacks: EditorCallbacks,
+  options: EditorCreateOptions = {},
+): Extension[] {
+  const parts = extensionParts(callbacks, options);
+  return [...parts.before, ...compartmentExtensions(), ...parts.after];
+}
+
+/**
+ * Builds the complete state of one document in a single synchronous step:
+ * document, path, compartment contents from the current settings, restored
+ * selection and the primed syntax tree. createEditor and the file switch share
+ * it, so a switch is one setState of a finished state — no post-setState
+ * transaction reconfigures compartments, moves the caret or rebuilds
+ * decorations, and no async round-trip sits between the switch and its final
+ * frame.
+ */
+function documentState(
+  parts: ExtensionParts,
+  doc: string,
+  docPath: string | null,
+  selection?: EditorSelection,
+): EditorState {
+  const state = EditorState.create({
+    doc,
+    ...(selection ? { selection } : {}),
+    extensions: [
+      ...parts.before,
+      ...compartmentExtensions(),
+      ...parts.after,
+      initialDocPath.of(docPath),
+    ],
+  });
+  // The tree is primed before the state enters the view: decorations built on
+  // the state's first layout already see the parsed tree instead of an empty
+  // shell (the root cause of "switching files renders nothing until the cursor
+  // moves"). `state.update({})` adopts the synchronously advanced parse into
+  // the language field without going through a view transaction.
+  ensureSyntaxTree(state, state.doc.length, 50);
+  return state.update({}).state;
 }
 
 export function createEditor(
@@ -340,123 +434,53 @@ export function createEditor(
   callbacks: EditorCallbacks,
   options: EditorCreateOptions = {},
 ): EditorView {
-  const extensions = baseExtensions(callbacks, options);
+  const parts = extensionParts(callbacks, options);
   const view = new EditorView({
-    state: EditorState.create({ doc, extensions }),
+    state: documentState(parts, doc, options.docPath ?? null),
     parent,
   });
-  extensionsByView.set(view, extensions);
+  partsByView.set(view, parts);
   installMathMotionClamp(view);
   return view;
 }
 
 /**
- * After setState the syntax tree is an empty shell (the background parse has
- * not started yet), so decorations are drawn against the empty tree — the
- * root cause of "switching files renders nothing until the cursor moves".
- * Push the parse synchronously within the budget, then dispatch an empty
- * transaction so the decoration field/plugin rebuild against the new tree,
- * guaranteeing the first frame is already the rendered state. For big
- * documents the part that did not finish keeps rebuilding as the background
- * parse advances the tree.
- */
-function primeSyntaxTree(view: EditorView) {
-  ensureSyntaxTree(view.state, view.state.doc.length, 50);
-  view.dispatch({});
-}
-
-/**
- * setState clears every compartment (vim/typewriter/livePreview all stop
- * working), while the applySettingsToEditor that restores them is async
- * (vimrc arrives over IPC) — during that window vim does not exist, so gg/G
- * in normal mode would be typed into the document as ordinary input. The
- * cached mappings restore it synchronously, so the window stays zero-width;
- * the async path then aligns once more with the latest vimrc.
- */
-function restoreCompartments(view: EditorView) {
-  const state = useAppStore.getState();
-  const { settings } = state;
-  configureLivePreview({ mathPreview: settings.mathPreview });
-  configureLatexSuite(settings.latex);
-  reconfigureVim(view, settings.vim, lastVimMappings);
-  reconfigureTypewriter(view, settings.typewriter);
-  reconfigureLivePreview(view, settings.livePreview);
-  // A state recreated by loadDocument starts all compartments at their initial
-  // values: without this a read-only side notes pane would become typable on
-  // the next file switch.
-  reconfigureEditable(
-    view,
-    notesColumnEditable(state.mode, selectMainColumn(state), settings.notesPositionLocked),
-  );
-}
-
-/**
- * Replaces the document (file switch) while keeping extension config.
+ * Replaces the document (file switch) while keeping extension config: the new
+ * state is born configured for the current settings and this file, with the
+ * given selection already in place.
  * `docPath` is the file the doc came from — image references resolve against
  * its directory (see livePreview.ts).
  */
-export function loadDocument(view: EditorView, doc: string, docPath: string | null = null) {
-  const extensions = ownExtensions(view);
-  if (!extensions) return;
-  // The state is born for this file: the field starts at the right path
-  // instead of null-then-corrected, so no listener can ever observe a document
-  // without its path (see docPath.ts).
-  view.setState(
-    EditorState.create({ doc, extensions: [...extensions, initialDocPath.of(docPath)] }),
-  );
-  restoreCompartments(view);
-  primeSyntaxTree(view);
-  view.dispatch({ effects: setDocPath.of(docPath) });
+export function loadDocument(
+  view: EditorView,
+  doc: string,
+  docPath: string | null = null,
+  selection?: EditorSelection,
+) {
+  const parts = partsByView.get(view);
+  if (!parts) return;
+  view.setState(documentState(parts, doc, docPath, selection));
 }
 
 /** Reloads fresh disk content (external edit) while keeping the cursor and
- *  scroll position as far as the new document allows. Callers must re-apply
- *  settings afterwards — setState() resets the extension compartments. */
+ *  scroll position as far as the new document allows. */
 export function reloadDocument(view: EditorView, doc: string, docPath: string | null = null) {
-  const extensions = ownExtensions(view);
-  if (!extensions) return;
+  const parts = partsByView.get(view);
+  if (!parts) return;
   const ranges = view.state.selection.ranges;
   const scrollTop = view.scrollDOM.scrollTop;
-  view.setState(
-    EditorState.create({ doc, extensions: [...extensions, initialDocPath.of(docPath)] }),
+  const max = doc.length;
+  const selection = EditorSelection.create(
+    ranges.map((r) => EditorSelection.range(Math.min(r.anchor, max), Math.min(r.head, max))),
   );
-  restoreCompartments(view);
-  primeSyntaxTree(view);
-  view.dispatch({ effects: setDocPath.of(docPath) });
-  const max = view.state.doc.length;
-  view.dispatch({
-    selection: EditorSelection.create(
-      ranges.map((r) => EditorSelection.range(Math.min(r.anchor, max), Math.min(r.head, max))),
-    ),
-  });
+  view.setState(documentState(parts, doc, docPath, selection));
   view.scrollDOM.scrollTop = Math.min(scrollTop, view.scrollDOM.scrollHeight);
 }
 
-let lastVimMappings: VimMapping[] = [];
-
 export function reconfigureVim(view: EditorView, enabled: boolean, mappings: VimMapping[]) {
-  lastVimMappings = mappings;
   view.dispatch({
     effects: [
-      // The current-line shade is mounted together with vim: vimActiveLine
-      // draws cm-activeLine with the decoration model, and its visibility
-      // criterion is literally the engine's cm-vimMode class (the block cursor
-      // criterion) — so it does not rely on an ancestor class selector and a
-      // stale style cannot cover the whole viewport on Esc/i.
-      // vimKeyCaptureExtension: in normal/visual mode the engine sees the key
-      // before the whole keymap chain (root cause and contract: see the
-      // capture dispatch comment block in vim.ts).
-      vimCompartment.reconfigure(
-        enabled
-          ? [
-              vimModeExtension(),
-              vimKeyCaptureExtension(),
-              vimActiveLine(),
-              vimVisualHighlight(),
-              vimCursorFlushExtension(selectionAffectsDecos),
-            ]
-          : [],
-      ),
+      vimCompartment.reconfigure(enabled ? vimExtensions() : []),
       vimCommandMapCompartment.reconfigure(enabled ? commandMappingKeymap(mappings) : []),
     ],
   });

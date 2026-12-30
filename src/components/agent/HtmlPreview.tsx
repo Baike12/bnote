@@ -7,7 +7,12 @@ import { agentApi } from "@/lib/tauri";
 import { PREVIEW_HEIGHT_FLAG, wrapPreviewDocument } from "@/study/htmlPreview";
 import { codeFingerprint, htmlHighlights, type AgentHighlight } from "@/agent/highlights";
 import { AgentHighlightContext, type AgentHighlightApi } from "./AgentHighlights";
-import { knownPreviewHeight, rememberPreviewHeight } from "./htmlPreviewCache";
+import {
+  knownPreviewDocument,
+  knownPreviewHeight,
+  rememberPreviewDocument,
+  rememberPreviewHeight,
+} from "./htmlPreviewCache";
 import { SCROLL_ROOT, holdViewOverBlock } from "./panelScroll";
 
 type Mode = "preview" | "code";
@@ -15,6 +20,8 @@ type Mode = "preview" | "code";
 interface Loaded {
   code: string;
   url: string;
+  /** The token the uploaded document reports its height/highlights with. */
+  token: string;
 }
 
 function isTauriRuntime(): boolean {
@@ -67,7 +74,13 @@ function postFrameState(frame: HTMLIFrameElement | null, token: string, state: F
  */
 export function HtmlPreview({ code }: { code: string }) {
   const [mode, setMode] = useState<Mode>("preview");
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // A source uploaded earlier in this session starts with its document at
+  // hand: the iframe mounts on the first render (no loading placeholder, no
+  // IPC round-trip on the switch path).
+  const [loaded, setLoaded] = useState<Loaded | null>(() => {
+    const known = knownPreviewDocument(code);
+    return known ? { code, url: known.url, token: known.token } : null;
+  });
   const [height, setHeight] = useState<number | null>(() => knownPreviewHeight(code));
   const rootRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -78,7 +91,9 @@ export function HtmlPreview({ code }: { code: string }) {
   // The document this component is currently showing. A height report belongs
   // to the code that document was built from, which may already be superseded
   // when the report lands.
-  const shown = useRef<{ token: string; code: string } | null>(null);
+  const shown = useRef<{ token: string; code: string } | null>(
+    loaded ? { token: loaded.token, code: loaded.code } : null,
+  );
   // Highlights live in the panel's store, keyed by this document's fingerprint:
   // the frame reloads whenever the source changes or the row remounts, and
   // the stored anchors are pushed into the fresh document.
@@ -111,6 +126,12 @@ export function HtmlPreview({ code }: { code: string }) {
   useEffect(() => {
     if (mode !== "preview") return;
     if (loaded && loaded.code === code) return;
+    const known = knownPreviewDocument(code);
+    if (known) {
+      shown.current = { token: known.token, code };
+      setLoaded({ code, url: known.url, token: known.token });
+      return;
+    }
     const mine = ++seq.current;
     const token = `${mine}-${Date.now().toString(36)}`;
     const document_ = wrapPreviewDocument(code, token, agentPreviewForwardKeys());
@@ -120,8 +141,9 @@ export function HtmlPreview({ code }: { code: string }) {
     upload
       .then((url) => {
         if (seq.current !== mine) return;
+        rememberPreviewDocument(code, { url, token });
         shown.current = { token, code };
-        setLoaded({ code, url });
+        setLoaded({ code, url, token });
       })
       .catch(() => {
         // No URL: keep the previous state; the code view is one click away

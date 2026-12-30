@@ -1,5 +1,5 @@
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import type { EditorState } from "@codemirror/state";
+import { EditorSelection, type EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { api, type FileNode } from "@/lib/tauri";
 import {
@@ -22,7 +22,7 @@ import { registerNoteOpener } from "@/lib/navigation";
 // footprint → app/actions → editor/setup → footprint circular.
 registerNoteOpener((path, line) => void openNote(path, line));
 import { loadedFile } from "@/editor/loadedFile";
-import { flushCursorSave, restoreSavedCursor } from "@/editor/cursorMemory";
+import { flushCursorSave, restoreScroll, savedCursor } from "@/editor/cursorMemory";
 import { reconfigureLivePreview, reconfigureTypewriter, reconfigureVim } from "@/editor/setup";
 import { configureLivePreview } from "@/editor/livePreview";
 import { loadVimrc } from "@/editor/vim/loader";
@@ -282,12 +282,16 @@ export async function openNote(path: string, line?: number): Promise<void> {
   // instance — the new instance would skip the read and start from an empty
   // document. Let its own effect open this note.
   if (getView() !== view) return;
-  loadDocument(view, content, path);
+  // The switch is one synchronous commit of a finished state: the document
+  // travels with its path, its compartments (read from the current settings
+  // by the state builder) and the restored caret, and the scroll position is
+  // replayed in the same task's measure cycle. No IPC round-trip (vimrc) or
+  // follow-up settings pass sits between the read and the final frame.
+  const saved = savedCursor(path, content.length);
+  loadDocument(view, content, path, saved ? EditorSelection.single(saved.pos) : undefined);
   loadedFile.current = path;
   useAppStore.getState().openFile(path);
-  // setState() reset compartment values — re-apply current settings.
-  await applySettingsToEditor(view);
-  restoreSavedCursor(view, path);
+  if (saved) restoreScroll(view, saved.scroll);
   if (line !== undefined) {
     // The footprint / a jump landing on a line number: the cursor memory
     // (restoreSavedCursor) runs first, this overrides it.
@@ -615,19 +619,21 @@ function applyTheme(theme: ThemeName): void {
 /**
  * Applies store settings (vim, typewriter, live preview, snippets) to the editors.
  *
+ * Settings changes only: a document switch and an editor mount build their
+ * state from the current settings (see documentState in editor/setup), so
+ * this function never runs on the switch path.
+ *
  * The project view holds several instances (the project cards / the journal
  * on the right), and a settings change has to reconfigure each of them:
  * applying it only to `getView()` would leave the unfocused one on the old
- * switches and make it "suddenly" change when it is focused again. `target`
- * is for the single instance that just swapped documents (after openNote
- * only that one is rebuilt).
+ * switches and make it "suddenly" change when it is focused again.
  */
-export async function applySettingsToEditor(target?: EditorView): Promise<void> {
+export async function applySettingsToEditor(): Promise<void> {
   const { settings } = useAppStore.getState();
   document.documentElement.style.setProperty("--editor-font-size", `${settings.fontSize}px`);
   document.documentElement.style.setProperty("--code-pane-font-size", `${settings.codeFontSize}px`);
   applyTheme(settings.theme);
-  const views = target ? (target.dom.isConnected ? [target] : []) : activeEditors();
+  const views = activeEditors();
   if (views.length === 0) return;
   // Only flip the switch, never touch the source: resetting the source to
   // null would push the vault snippets back to the built-in ones on every

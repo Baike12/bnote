@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
 import {
   createEditor,
   loadDocument,
@@ -190,6 +191,27 @@ describe("loadDocument: a file switch keeps the configuration", () => {
     const view = new EditorView({ doc: "", parent: host() });
     loadDocument(view, "new\n", "/vault/new.md");
     expect(view.state.doc.toString()).toBe("");
+  });
+
+  it("is one state commit: the path, the primed tree and the restored caret are all in the new state", () => {
+    const view = createEditor(host(), "old\n", { onDocChanged: () => {}, onCursorMoved: () => {} });
+    // Longer than the language field's initial 3000-char viewport: the tree
+    // spans the whole document only if loadDocument primed it before setState.
+    const doc = Array.from(
+      { length: 150 },
+      (_, i) => `# heading ${i}\n\nparagraph ${i} text.\n`,
+    ).join("");
+    const dispatch = vi.spyOn(view, "dispatch");
+
+    loadDocument(view, doc, "/vault/big.md", EditorSelection.single(12));
+
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(documentPath(view.state)).toBe("/vault/big.md");
+    expect(syntaxTree(view.state).length).toBe(doc.length);
+    expect(view.state.selection.main.head).toBe(12);
+    // No follow-up transaction (compartment restore, path effect, caret
+    // restore): the state handed to the view is already the final one.
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
 

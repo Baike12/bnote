@@ -254,4 +254,29 @@ describe("HtmlPreview", () => {
     });
     expect(keyRegionOwner()).toBe("agent");
   });
+
+  it("reuses the uploaded document on a remount and still accepts its height reports", async () => {
+    const code = "<p>remounted</p>";
+    const first = await mount(code);
+    const token = await tokenOfLatestDocument();
+    expect(first.querySelector("iframe.agent-html-frame")).not.toBeNull();
+    expect(blobs).toHaveLength(1);
+
+    await act(async () => root?.unmount());
+    root = null;
+    const second = await mount(code);
+
+    // No second upload: the iframe is there on the first render with the same document.
+    expect(blobs).toHaveLength(1);
+    const frame = second.querySelector<HTMLIFrameElement>("iframe.agent-html-frame");
+    expect(frame?.getAttribute("src")).toBe("blob:preview-1");
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { __bnotePreview: token, height: 321 } }),
+      );
+    });
+    expect(second.querySelector<HTMLIFrameElement>("iframe.agent-html-frame")?.style.height).toBe(
+      "321px",
+    );
+  });
 });
